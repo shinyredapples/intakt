@@ -352,11 +352,11 @@ A failed or parked verdict step must not count as waiting, because nothing would
 
 So late collection decides early. When round 1 (head A) is still collecting while round 2 (head B) and round 3 (head A) are decided, round 3 gets an event (its first round is round 2). When round 1 completes and is decided later, round 2 gets one too (its first round is round 1). The event for round 3 stays, because an event is never taken back, so A, B and A then give two events.
 
-When `RecordFailedVerdictStepHandler` records a failed verdict step, it decides the rounds the failed round held back in the same transaction. A verdict step parked because its failure message could not be dispatched releases them at the next verdict step of the change.
+When `RecordFailedVerdictStepHandler` records a failed verdict step, it records, in the same transaction, the recurrences the failed round held back. A verdict step parked because its failure message could not be dispatched releases them at the next verdict step of the change.
 
 For each key a settled round flags, the first round is the lowest-numbered round of the change that flags it. Every settled round flagging it on another head than the first round's head gets one `recurring_p1_found`, unless one for that round and key is recorded already (one scan of the `recurring_p1_found` events).
 
-Each call decides every settled round, not only the one just decided, so a round decided before an older round of the change gets its event when the older round is decided. Rounds on heads A, B and B record two events, decided in order or in reverse. Rounds on heads A, B and A record one, for the round on B, also when decided as round 2, round 3, round 1.
+Each call scans every settled round, not only the one just decided, so a round decided before an older round of the change gets its event when the older round is decided. Rounds on heads A, B and B record two events, decided in order or in reverse. Rounds on heads A, B and A record one, for the round on B, also when decided as round 2, round 3, round 1.
 
 A recurring P1 records one event per round that flags it again on another head than the one that first flagged it, so a count of recurrences counts distinct heads, not events. Only an older round whose verdict step waits holds back the events of every later round. What acts on the events is the reuse of a kept verdict, or else the queued escalation review (below).
 
@@ -377,7 +377,7 @@ Also `RoundLedgerPayloadsTest` (the payload as written) and `FailedVerdictStepsT
 
 Since issue #1760, `foundWith()` returns the recurrences of `RecurringP1s::judgingOf()`, from the same read of the settled rounds as the hand-overs (see [The third time](#the-third-time)), over every spelling of the change's address.
 
-For a round left under an old spelling, `lockChangeOf()` also locks the canonical row, because the judgings of both sequences read each other's rounds, and creates it only when that lock found none (`RoundsAcrossSpellingsTest`).
+For a round left under an old spelling, `lockChangeOf()` also locks the canonical row, because the verdict steps for both sequences read each other's rounds, and creates it only when that lock found none (`RoundsAcrossSpellingsTest`).
 
 ## A kept escalation verdict
 
