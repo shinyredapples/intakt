@@ -44,6 +44,8 @@ final class CiLogExcerptTest extends TestCase
         yield 'a whole-second completion before the second of its start' => [['steps' => [self::step(1, 'failure', '10:00:07.250Z', '10:00:06Z')]]];
         yield 'a step before with a completion that is no text' => [['steps' => [[...self::step(1, 'success', '10:00:02Z'), 'completed_at' => 3], self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
         yield 'a step before with a start in no form GitHub sends' => [['steps' => [self::step(1, 'success', 'yesterday', '10:00:03Z'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a skipped step before with a completion that is no text' => [['steps' => [[...self::step(1, 'skipped', '10:00:02Z'), 'completed_at' => 3], self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a skipped step before with a start in no form GitHub sends' => [['steps' => [self::step(1, 'skipped', 'yesterday', '10:00:03Z'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
     }
 
     /**
@@ -406,20 +408,55 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['Error: in the first second, without an echo before it', '##[group]Run nested/action', '##[endgroup]'], $excerpt?->lines);
     }
 
-    public function testReadingStopsOnceTheExcerptIsFull(): void
+    public function testAnExcerptThatStartsInASharedStartSecondStopsReadingAtTheLineThatFillsIt(): void
     {
         $log = (static function (): iterable {
-            yield '2026-12-01T10:00:05.0000000Z Error: boom';
-            for ($n = 1; $n <= 20; ++$n) {
-                yield sprintf('2026-12-01T10:00:05.%07dZ trace %d', $n, $n);
+            yield '2026-12-01T10:00:04.1000000Z ##[group]Run tests';
+            yield '2026-12-01T10:00:04.1100000Z ##[endgroup]';
+            yield '2026-12-01T10:00:04.2000000Z Error: boom';
+            for ($n = 1; $n < 19; ++$n) {
+                yield sprintf('2026-12-01T10:00:04.3%06dZ trace %d', $n, $n);
             }
+
+            yield '2026-12-01T10:00:05.0000000Z trace 19';
 
             throw new LogicException('The log was read past a full excerpt.');
         })();
 
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+            self::step(1, 'success', '10:00:04Z', '10:00:04Z'),
+            self::step(2, 'failure', '10:00:04Z', '10:00:07Z'),
+        ]], $log);
 
-        self::assertCount(20, $excerpt->lines ?? []);
+        self::assertSame(['Error: boom', ...array_map(static fn (int $n): string => 'trace '.$n, range(1, 19))], $excerpt?->lines);
+    }
+
+    public function testAWholeSecondStartWithAZeroOffsetSharesItsSecondAsItsUtcForm(): void
+    {
+        $lines = [
+            '10:00:04.1000000Z ##[group]Run prepare',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.2000000Z Error: from the step before',
+            '10:00:04.3000000Z ##[group]Run tests',
+            '10:00:04.3100000Z ##[endgroup]',
+            '10:00:05.0000000Z Expected 2, got 1',
+        ];
+        $before = [self::step(1, 'success', '2026-12-01T10:00:03+00:00', '2026-12-01T10:00:04+00:00')];
+
+        $excerpt = $this->excerptAfter($before, ['2026-12-01T10:00:04+00:00', '2026-12-01T10:00:07+00:00'], $lines);
+
+        self::assertSame($this->excerptAfter([self::step(1, 'success', '10:00:03Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], $lines)?->lines, $excerpt?->lines);
+        self::assertSame(['Expected 2, got 1'], $excerpt?->lines);
+    }
+
+    public function testALineOfColourCodeOpeningsWithoutALetterLeavesTheFailureAfterIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.0000000Z '.str_repeat("\e[", 100000),
+            '10:00:05.1000000Z Expected 2, got 1',
+        ]);
+
+        self::assertSame('Expected 2, got 1', $excerpt?->lines[0] ?? null);
     }
 
     public function testALongStepWithoutAFailureLineIsReadWithinBoundedMemory(): void

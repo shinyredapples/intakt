@@ -137,14 +137,16 @@ final readonly class CiLogExcerpt
     private function startSecondOf(array $steps, int $failed, LogMoment $start): StartSecond
     {
         // Looks only at steps before, because only a step that completed in or after the start second can have printed there.
-        $earlier = array_filter($steps, fn (array $step): bool => $step['number'] < $failed && !$this->wasSkipped($step['step']));
-        $overlapping = array_filter($earlier, fn (array $step): bool => false === $this->optionalMoment($step['step'], 'completed_at')?->isBeforeTheSecondOf($start));
-        // Read for every earlier step, because a start GitHub would not send is an answer this forge cannot read.
+        $earlier = array_filter($steps, static fn (array $step): bool => $step['number'] < $failed);
+        $shared = false;
+        // Reads both moments of every earlier step, skipped ones too, because a moment GitHub would not send is an answer this forge cannot read.
         foreach ($earlier as $step) {
             $this->optionalMoment($step['step'], 'started_at');
+            $completed = $this->optionalMoment($step['step'], 'completed_at');
+            $shared = $shared || (!$this->wasSkipped($step['step']) && false === $completed?->isBeforeTheSecondOf($start));
         }
 
-        return [] === $overlapping ? StartSecond::Own : StartSecond::Shared;
+        return $shared ? StartSecond::Shared : StartSecond::Own;
     }
 
     // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.

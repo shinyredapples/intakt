@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Keeps no more than the excerpt and the last lines, because a step's log can be far longer than its excerpt.
@@ -20,7 +21,8 @@ final class StepLineSelection
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
     // Taken out before a line is classified, because a colour code in front of a word hides the word and a marker from the patterns.
-    private const string ANSI_ESCAPE = '/\e\[[^A-Za-z]*[A-Za-z]/';
+    // Stops at the next `ESC`, so a line of `ESC [` pairs without a letter is scanned in linear time.
+    private const string ANSI_ESCAPE = '/\e\[[^A-Za-z\e]*[A-Za-z]/';
 
     /** @var list<string> */
     private array $last = [];
@@ -41,9 +43,12 @@ final class StepLineSelection
             && (StartSecond::Own === $this->startSecond || !$this->inTheStartSecond);
     }
 
+    /**
+     * @throws ForgeReadFailed
+     */
     public function take(LogMoment $moment, string $text): void
     {
-        $visible = (string) preg_replace(self::ANSI_ESCAPE, '', $text);
+        $visible = preg_replace(self::ANSI_ESCAPE, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its colour codes from.');
         $echo = str_starts_with($visible, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
