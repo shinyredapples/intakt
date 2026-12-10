@@ -34,7 +34,7 @@ final class FencedTextTest extends TestCase
     {
         $fenced = new FencedText(UntrustedSource::Diff, 'a');
 
-        self::assertSame($fenced->rendered()."\n\nIntakt cut this text: 1 of 3 bytes are shown and the rest is left out. The whole text is in the file intakt-diff-0.diff at the root of the checkout; read what you need of it with your tools; an approval of a review with a cut text is refused.", $fenced->cutWithCopyIn(1, 3, 'intakt-diff-0.diff')->rendered());
+        self::assertSame($fenced->rendered()."\n\nIntakt cut this text: 1 of 3 bytes are shown and the rest is left out. The whole text is in the file intakt-diff-0.diff at the root of the checkout, inside the same fence; read what you need of it with your tools; an approval of a review with a cut text is refused.", $fenced->cutWithCopyIn(1, 3, 'intakt-diff-0.diff')->rendered());
     }
 
     public function testAnOmittedFencedTextRendersANoteWithoutPointingToTools(): void

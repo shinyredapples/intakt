@@ -151,7 +151,7 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
 
 For a `claude_code` reviewer whose lane diff is over `PromptCut::CEILING_BYTES` (`ReviewerPrompt::cutsTheDiffOf()`), `ReviewerInJob::review()` calls `HeadClones::placeTheDiffIn()` after the clone is made and inside the `try` whose `finally` removes it.
 
-That method creates `intakt-diff-<32 random hex digits>.diff` at the clone's root with `fopen(..., 'x')`, so it never opens a file that exists. It writes the whole diff, and throws `IOException` when the file cannot be created or the write is short; the review then fails as a failed clone does.
+That method creates `intakt-diff-<32 random hex digits>.diff` at the clone's root with `fopen(..., 'x')`, so it never opens a file that exists. It writes the whole diff inside the same untrusted-diff fence the prompt uses (`ReviewerPrompt::fencedWholeDiffOf()`), so the CLI's `Read` gets it as data, and throws `IOException` when the file cannot be created or the write is short; the review then fails as a failed clone does.
 
 The prompt is built after that, through `ReviewerPrompt::withTheDiffIn()`: its diff message goes through `PromptCut::fencedWithCopyIn()`, whose note (`FencedText::cutWithCopyIn()`) follows the closing marker and names the file. The name reaches the script as its seventh argument (`ReviewJobRequest::$diffFile`, `ReviewJob::lastArgumentsOf()`), after the login slot, which is empty when there is no login.
 

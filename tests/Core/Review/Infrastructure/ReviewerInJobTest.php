@@ -37,6 +37,7 @@ use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
@@ -206,8 +207,8 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
-        self::assertSame($diff, $this->seen['diffFile']);
-        self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout;', $this->seen['prompt']);
+        self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
+        self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout, inside the same fence;', $this->seen['prompt']);
         self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root'], $this->seen['command']);
     }
 
@@ -218,7 +219,7 @@ final class ReviewerInJobTest extends TestCase
         $this->jobVerdictOf($this->approving(), 'technical-writer', $this->requestIn(ReviewLane::Docs, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $diff), [], 1)));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertSame($diff, $this->seen['diffFile']);
+        self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'], $this->seen['prompt']);
     }
 

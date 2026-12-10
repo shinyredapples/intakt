@@ -248,8 +248,7 @@ require_a_diff_file_name() {
     fi
 }
 
-# Listed by git with no ignore rule at all, so a path the head holds (git lists none of those as other files) and one a .gitignore hides are told apart;
-# a link is refused before git sees it, because git lists a link as an untracked file too.
+# Listing with no ignore rule tells a diff copy a .gitignore hides from a path the head holds.
 require_the_diff_file() {
     if [ -L "$checkout/$diff_file" ] || [ ! -f "$checkout/$diff_file" ]; then
         refuse 'the diff file is not a regular file'

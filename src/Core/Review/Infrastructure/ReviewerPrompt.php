@@ -147,6 +147,12 @@ final readonly class ReviewerPrompt
         return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
     }
 
+    // The whole diff in the same fence the prompt wraps its excerpt in, because the file reaches the model through its Read tool as data too.
+    public function fencedWholeDiffOf(ReviewBrief $brief): string
+    {
+        return $this->fence->wrap(UntrustedSource::Diff, $brief->change->diff)->rendered();
+    }
+
     public function cutsInputOf(ReviewBrief $brief): bool
     {
         return $this->cut->cuts($brief->change->task) || $this->cutsTheDiffOf($brief);

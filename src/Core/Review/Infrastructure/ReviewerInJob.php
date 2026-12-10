@@ -94,7 +94,7 @@ final readonly class ReviewerInJob implements JobReviewer
             return null;
         }
 
-        return $this->clones->placeTheDiffIn($clone, $request->brief->change->diff);
+        return $this->clones->placeTheDiffIn($clone, $this->prompt->fencedWholeDiffOf($request->brief));
     }
 
     private function promptNaming(?string $diffFile): ReviewerPrompt
