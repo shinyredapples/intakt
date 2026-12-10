@@ -14,6 +14,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundOpening;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\FirstStatementOfATransaction;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -54,11 +55,12 @@ final class RoundOpeningOnSqliteTest extends KernelTestCase
         }
 
         $opener = SecondProcess::forked(function (SecondProcess $opener): string {
-            $entities = $this->entitiesOfAnotherWorker(null);
             $opener->waitFor(self::RECORDER_HOLDS_THE_LOCK);
-            $opener->mark(self::OPENING);
+            $firstStatement = new FirstStatementOfATransaction(static fn () => $opener->mark(self::OPENING));
+            $entities = $this->entitiesOfAnotherWorker($firstStatement);
+            $round = $this->fixture->startByAnotherWorker($entities, self::OPENED);
 
-            return $this->fixture->startByAnotherWorker($entities, self::OPENED);
+            return $round.'|'.$firstStatement->first();
         });
         $holdTheLock = static function () use ($opener): void {
             $opener->mark(self::RECORDER_HOLDS_THE_LOCK);
@@ -67,9 +69,10 @@ final class RoundOpeningOnSqliteTest extends KernelTestCase
         };
 
         $this->fixture->worker($this->entitiesOfAnotherWorker(new AfterTheChangeIsLocked($holdTheLock)), new VerdictPerRole(), new InMemoryLedger())($message);
-        $opened = $opener->outcome();
+        [$opened, $firstStatement] = [...explode('|', $opener->outcome(), 2), ''];
 
-        self::assertTrue(Uuid::isValid($opened), $opened);
+        self::assertTrue(Uuid::isValid($opened), $opened.' '.$firstStatement);
+        self::assertStringStartsWith('UPDATE change_findings SET rounds = rounds WHERE 1 = 0', $firstStatement);
         self::assertSame([RoundState::Complete, $earlierRounds + 1], [$this->fixture->round($recorded->id()->toRfc4122())->state(), $this->fixture->round($opened)->number()]);
     }
 

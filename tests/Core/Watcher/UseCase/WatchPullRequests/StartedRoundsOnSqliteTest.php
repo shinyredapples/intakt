@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Logging\Middleware;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -15,6 +18,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Support\FirstStatementOfATransaction;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -49,12 +53,15 @@ final class StartedRoundsOnSqliteTest extends KernelTestCase
             return 'committed';
         });
         $worker->waitFor(self::WORKER_HOLDS_THE_LOCK);
-        $worker->mark(self::STARTING);
+        $firstStatement = new FirstStatementOfATransaction(static fn () => $worker->mark(self::STARTING));
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([new Middleware($firstStatement)]);
+        $entities = new EntityManager(DriverManager::getConnection($params, $configuration), $this->entities->getConfiguration());
 
-        new StartedRounds($this->entities, new PendingHeads($this->entities, new MockClock('2026-11-02T10:00:00+00:00')), new DiscardedRounds(new RecordingCommandBus(), new RecordingLogger()))
+        new StartedRounds($entities, new PendingHeads($entities, new MockClock('2026-11-02T10:00:00+00:00')), new DiscardedRounds(new RecordingCommandBus(), new RecordingLogger()))
             ->startOnce('alpha', RecordedForge::change('7', 'b', '2026-11-02T09:00:00Z'), static fn (): QueuedRound => RecordingCommandBus::queued(1));
 
-        self::assertSame(['committed', 1], [$worker->outcome(), $this->entities->getRepository(StartedRound::class)->count([])]);
+        self::assertSame(['committed', 1, 'UPDATE watcher_started_round SET stale = stale WHERE 1 = 0'], [$worker->outcome(), $this->entities->getRepository(StartedRound::class)->count([]), $firstStatement->first()]);
     }
 
     protected function setUp(): void
