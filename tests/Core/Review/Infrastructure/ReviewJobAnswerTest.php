@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\ClaudeCodeWholeFileResults;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -19,6 +20,7 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
+#[CoversClass(ClaudeCodeWholeFileResults::class)]
 #[CoversClass(ReportedUsage::class)]
 #[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
@@ -246,7 +248,7 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'a whole result in a message of several results' => [[
             self::read('toolu_1', self::CART),
             self::read('toolu_2', self::CART),
-            ['type' => 'user', 'message' => ['content' => [...self::readResult('toolu_1', false)['message']['content'], ...self::readResult('toolu_2', false)['message']['content']]], 'tool_use_result' => ['type' => 'text', 'file' => self::file()]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'is_error' => false], ['type' => 'tool_result', 'tool_use_id' => 'toolu_2', 'is_error' => false]]], 'tool_use_result' => ['type' => 'text', 'file' => self::file()]],
         ]];
         yield 'a call answered twice' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', false)]];
         yield 'several parts that add up to the whole file' => [[
@@ -478,17 +480,6 @@ final class ReviewJobAnswerTest extends TestCase
         return ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => $id, 'content' => $error ? 'File does not exist.' : "1\t<?php", 'is_error' => $error]]]];
     }
 
-    // The shape the pinned CLI writes beside a Read's tool_result, as `tool_use_result` of the same user event.
-    /**
-     * @param array<string, mixed> $file
-     *
-     * @return array<string, mixed>
-     */
-    private static function wholeReadResult(string $id, array $file): array
-    {
-        return [...self::readResult($id, false), 'tool_use_result' => ['type' => 'text', 'file' => $file]];
-    }
-
     /**
      * @param array<string, mixed> $overrides
      *
@@ -497,6 +488,17 @@ final class ReviewJobAnswerTest extends TestCase
     private static function file(array $overrides = []): array
     {
         return [...['filePath' => self::CART, 'content' => "<?php\n", 'numLines' => 40, 'startLine' => 1, 'totalLines' => 40], ...$overrides];
+    }
+
+    // As the pinned CLI writes it, because its `tool_use_result` sits on the user event beside the call's tool_result, not inside it.
+    /**
+     * @param array<mixed> $file
+     *
+     * @return array<string, mixed>
+     */
+    private static function wholeReadResult(string $id, array $file): array
+    {
+        return [...self::readResult($id, false), 'tool_use_result' => ['type' => 'text', 'file' => $file]];
     }
 
     /**

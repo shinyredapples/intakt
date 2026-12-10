@@ -43,35 +43,19 @@ final readonly class ClaudeCodeJobEvents
      */
     public function readFiles(): array
     {
-        $answered = array_map(static fn (array $block): mixed => $block['tool_use_id'] ?? null, array_filter($this->blocksOf('user'), $this->succeeded(...)));
-        $files = [];
-        foreach ($this->blocksOf('assistant') as $block) {
-            $file = $this->fileReadBy($block);
-            if (null !== $file && is_string($block['id'] ?? null) && in_array($block['id'], $answered, true)) {
-                $files[] = $file;
-            }
-        }
-
-        return $files;
+        return array_column($this->answeredReads(), 1);
     }
 
-    // A Read call of a file of the checkout whose one successful result the CLI itself describes as that file from its first line through its last, uncut, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all.
+    // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all.
     /**
      * @return list<string>
      */
     public function completelyReadFiles(): array
     {
-        $whole = $this->wholeFileResults();
-        $files = [];
-        foreach ($this->blocksOf('assistant') as $block) {
-            $file = $this->fileReadBy($block);
-            $id = $block['id'] ?? null;
-            if (null !== $file && is_string($id) && ($whole[$id] ?? null) === ReviewJob::CHECKOUT.'/'.$file) {
-                $files[] = $file;
-            }
-        }
+        $whole = new ClaudeCodeWholeFileResults($this->events)->byCall();
+        $complete = array_filter($this->answeredReads(), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
 
-        return $files;
+        return array_column($complete, 1);
     }
 
     // The usage of the final result, read by the same extractor as for the CLI in the app's own process, because that result covers every turn of the run; without one, or with one that counted nothing, the usage of each assistant message, because a CLI killed by its time or memory limit never writes its result and an error result may count nothing of what the messages spent.
@@ -86,44 +70,6 @@ final readonly class ClaudeCodeJobEvents
         $counted = array_any($total, static fn (TokenUsageInterface $usage): bool => 0 < (int) $usage->getPromptTokens() + (int) $usage->getCompletionTokens() + (int) $usage->getCachedTokens());
 
         return $counted || [] === $messages ? $total : $messages;
-    }
-
-    // The path each call's whole-file result names, by call id; only a call answered once, by a user event that holds its result alone, because the CLI writes `tool_use_result` once per event and could not say which of several results it describes.
-    /**
-     * @return array<array-key, string>
-     */
-    private function wholeFileResults(): array
-    {
-        $answers = [];
-        $whole = [];
-        foreach ($this->events as $event) {
-            $results = array_values(array_filter($this->contentOf('user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
-            foreach ($results as $result) {
-                $answers[] = $result['tool_use_id'] ?? null;
-            }
-            $only = 1 === count($results) && $this->succeeded($results[0]) ? $results[0]['tool_use_id'] ?? null : null;
-            $path = $this->wholeFileIn($event['tool_use_result'] ?? null);
-            if (is_string($only) && null !== $path) {
-                $whole[$only] = $path;
-            }
-        }
-        $answers = array_count_values(array_filter($answers, is_string(...)));
-
-        return array_filter($whole, static fn (int|string $id): bool => 1 === $answers[$id], ARRAY_FILTER_USE_KEY);
-    }
-
-    // The pinned CLI's own description of a text read (`startLine`, `numLines`, `totalLines`, `truncatedByTokenCap`), never the content shown to the model; anything missing or of another type proves nothing.
-    private function wholeFileIn(mixed $result): ?string
-    {
-        $file = is_array($result) && 'text' === ($result[self::TYPE] ?? null) ? $result['file'] ?? null : null;
-
-        if (!is_array($file) || !is_string($file['filePath'] ?? null) || !is_string($file['content'] ?? null) || 1 !== ($file['startLine'] ?? null)) {
-            return null;
-        }
-
-        $uncut = !array_key_exists('truncatedByTokenCap', $file) || false === $file['truncatedByTokenCap'];
-
-        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] === ($file['totalLines'] ?? null) ? $file['filePath'] : null;
     }
 
     /**
@@ -159,6 +105,24 @@ final readonly class ClaudeCodeJobEvents
     private function lastResult(): ?array
     {
         return array_last(array_filter($this->events, static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null)));
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
+    private function answeredReads(): array
+    {
+        $answered = array_map(static fn (array $block): mixed => $block['tool_use_id'] ?? null, array_filter($this->blocksOf('user'), $this->succeeded(...)));
+        $reads = [];
+        foreach ($this->blocksOf('assistant') as $block) {
+            $file = $this->fileReadBy($block);
+            $id = $block['id'] ?? null;
+            if (null !== $file && is_string($id) && in_array($id, $answered, true)) {
+                $reads[] = [$id, $file];
+            }
+        }
+
+        return $reads;
     }
 
     /**
