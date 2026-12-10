@@ -71,7 +71,7 @@ That verdict is the decision, except that an `approve` whose act list holds a P1
 
 `LoopReviewComment` writes the comment in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 hex of the head>)`, a blank line, under an approval the `Follow-ups:` line, one `[P1|P2|P3] file:line: text` line per finding of the verdict step's act list (the same list `intakt:review` prints), a blank line when there are findings, then a fenced `json` block.
 
-The block holds `{"verdict":"approve"|"changes","head":"<40 hex>","summary":"<a> of <n> reviewers approve; findings to act on: <k>."}` (builder's choice for the summary). For a finding line, builder's choice: a finding without a line is `file: text`, one without a file `(no file): text`, and every run of whitespace in the place and text becomes one space, so a model's line break can open neither a fence nor a finding line.
+The block holds `{"verdict":"approve"|"changes","head":"<40 hex>","summary":"<a> of <n> reviewers approve; findings to act on: <k>."}`. A finding without a line is written `file: text`, one without a file `(no file): text`, and every run of whitespace in the place and text becomes one space, so a model's line break can open neither a fence nor a finding line.
 
 Then the whole finding line, and only it, is run through the shared `Redaction` with no job credentials, because a header can start in the place and end in the text. A redaction that finds no end, such as an unclosed `Authorization: [`, takes the rest of its text, which must not be the verdict block.
 
@@ -79,7 +79,7 @@ After the redaction every `<!--` in the finding line becomes `&lt;!--` (#1415), 
 
 The handler calls `ForgeWrites::publishVerdict(project, ChangeId of the round's change, verdict)`. `GitHubForge::publishVerdict()` runs only through `Plugin/GitHubForge/Infrastructure/GitHubAppSetting::whenConfigured()` (issue #2162, D1): while `GITHUB_APP_ID` is empty or only spaces (the demo), it returns before any scan, lock, token or request, so the message succeeds and nothing is retried.
 
-A Messenger worker's start (`GitHubAppSetting::onWorkerStarted()`, an `#[AsEventListener]` on `WorkerStartedEvent`) or, in a process without a worker, the first such call logs one info record that verdicts are not published to GitHub. The service keeps a marker, never reset between messages, so one line per start; the review page and MCP show the verdict.
+A Messenger worker's start (`GitHubAppSetting::onWorkerStarted()`, an `#[AsEventListener]` on `WorkerStartedEvent`) or, in a process without a worker, the first such call logs one info record that verdicts are not published to GitHub. The service keeps a marker, never reset between messages, that limits the log to one line per process. The review page and MCP show the verdict.
 
 The listener also runs in a worker of a `live` project like the demo's, whose handler never reaches the forge for the loop's own pull requests; a pull request handed to Intakt gets its review published in any mode (see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
