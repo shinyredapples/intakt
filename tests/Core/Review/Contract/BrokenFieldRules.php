@@ -34,6 +34,7 @@ final readonly class BrokenFieldRules
         yield 'enum: severity is not P1 to P3' => [$design->withFinding('severity', 'P4')->json(), '"P1", "P2", "P3"'];
         yield 'enum: fixable_by is neither developer nor owner' => [$design->withFinding('fixable_by', 'reviewer')->json(), '"developer", "owner"'];
         yield 'enum: kind is not one of the kinds' => [$design->withFinding('kind', 'style')->json(), '"security", "logic", "missing test", "tidy-up", "other"'];
+        yield 'enum: search target kind is not name, file or test' => [$design->withFinding('search_target', ['kind' => 'class', 'value' => 'Cart'])->json(), '"name", "file", "test"'];
         yield 'enum: kind differs in case' => [$design->withFinding('kind', 'Logic')->json(), '"security", "logic", "missing test", "tidy-up", "other"'];
     }
 
@@ -114,6 +115,7 @@ final readonly class BrokenFieldRules
         // Constraints, not required keys, because a stored finding from before titles and kinds reads without them; the answer must still name both.
         yield 'constraint: title is blank' => [$design->withFinding('title', '')->json(), 'findings[0].title: This value should not be blank.'];
         yield 'constraint: title is missing' => [$design->withoutFinding('title')->json(), 'findings[0].title: This value should not be null.'];
+        yield 'constraint: search target value is blank' => [$design->withFinding('search_target', ['kind' => 'name', 'value' => ''])->json(), 'findings[0].search_target.value: This value should not be blank.'];
         yield 'constraint: kind is missing' => [$design->withoutFinding('kind')->json(), 'findings[0].kind: This value should not be null.'];
         yield 'constraint: kind is null' => [$design->withFinding('kind', null)->json(), 'findings[0].kind: This value should not be null.'];
     }

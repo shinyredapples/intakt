@@ -131,6 +131,16 @@ On SQLite the claim holds the write lock by then, so a hold committed after the 
 
 On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
 
+### A deploy owns its drain
+
+Built in issue #4740 (part 1 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.
+
+It opens the file with mode `ce` (close-on-exec) and calls `flock()` itself, not Symfony Lock's `FlockStore`, so a command the owner execs does not inherit the lock. The lock is released when the handle closes or the owner dies, `kill -9` included: recovery needs no cleanup.
+
+Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place. Taking the lock while deploying (`intakt:drain --wait`) is planned.
+
+`DeployDrainTest` runs separate processes on one SQLite file and one share directory: a test owner (`Fixtures/deploy-owner.php`, the container's own `DeployOwnership`) reports its claim before the test runs `bin/console intakt:undrain`; the killed-owner cases kill it with `SIGKILL` first, one while its exec'd child still runs; two cases make the lock directory a file or put it under one.
+
 ### A long drain is an owner notice
 
 Built in issue #4632 (part 4 of #351, plan T69). Lanes reads nothing new for it: the Budget module's `OwnerNotices` reads the same two hold tables `sharedInEffect()` reads and adds a `DrainNotice` once the drains in effect, joined with the earlier drains that overlapped them without a gap, began more than two hours before its clock.

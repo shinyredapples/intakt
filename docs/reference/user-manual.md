@@ -26,6 +26,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   - A queued workflow run that never started, or a queued check suite with no check run yet, is ignored once a newer run of the same workflow or check for the same event and pull request exists on the head.
   - A check suite of a workflow run is the same check as another only when their runs have the same workflow, event and pull request, and only a newer check suite replaces it, never a workflow run, not even its own.
   - A check suite of no workflow run is never replaced, but one still queued with no check run more than 30 minutes after GitHub created it is ignored, because an app that started nothing by then would otherwise keep every head waiting.
+  - A check suite of no workflow run that is still queued with no check run is also ignored before those 30 minutes, as soon as every other run on the head has finished, because a suite that never starts is not CI; such suites alone on a head keep it waiting until the 30 minutes pass
   - A queued pull request run whose pull request GitHub does not name, as from a fork, and its check suite keep the head waiting. A queued check suite that already has check runs or shows no count keeps the head waiting, and any running run (a requested rerun included) keeps the head waiting.
   - A cancelled run a newer one of the same workflow, event and pull request replaced is ignored as before, started or not.
   - Before a cancelled run makes a head red, the pull requests are listed again; a head that a push moved on or whose pull request closed since the first listing waits instead, because that push cancelled the run. The review lane does the same before it sends a queued cancelled head back, so such a push never costs that head a send-back.
@@ -2017,6 +2018,10 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails with `A deploy is running`, and the drain stays. The deploy command that takes this lock is planned (`intakt:drain --wait`).
+
+Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
+
 ### Overriding a ceiling
 
 Record a ceiling for one window of one account until a time you choose. Replace `<until>` with a future UTC time, such as `2030-01-31T18:00:00Z`:
@@ -2207,6 +2212,8 @@ Intakt keeps a list of the findings of a change across its review rounds. Each n
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 
 A field added later reads back with its default: a finding stored before the `gate_gap` field existed reads back with `gate_gap` false, meaning the reviewer did not mark it as a gap in a check, and one stored before the `title` and `kind` fields existed reads back with both `null`, because they are not filled in afterwards.
+
+A finding stored before the `search_target` field existed reads back with `search_target` `null`: that field holds what the reviewer searched for (a `kind` of `name`, `file` or `test`, and the exact `value`) when the finding says something is missing or not implemented.
 
 A finding stored with `fixable_by` `builder` reads back as fixable by the developer, the same as one stored with `developer`. New findings are stored as `developer` or `owner`, so `owner` is kept as before, and old rows need no migration. A version that reads both values (the one that added the reading) loads the new rows; an earlier version does not, so going back past it leaves the new rows unreadable.
 
