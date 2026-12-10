@@ -8,6 +8,9 @@ use Symfony\AI\Platform\Bridge\ClaudeCode\TokenUsageExtractor;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
 // The stream-json events of the job's Claude Code, because only its own events, never the model's text, show what it read and spent.
+/**
+ * @phpstan-type ToolResult array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}
+ */
 final readonly class ClaudeCodeJobEvents
 {
     private const string TYPE = 'type';
@@ -18,7 +21,7 @@ final readonly class ClaudeCodeJobEvents
     private const array REFUSED_SEGMENTS = ['..', '.', '.git'];
 
     /**
-     * @var list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}>
+     * @var list<ToolResult>
      */
     private array $results;
 
@@ -128,7 +131,7 @@ final readonly class ClaudeCodeJobEvents
 
     // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof, the text the model was given) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
     /**
-     * @return list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}>
+     * @return list<ToolResult>
      */
     private function toolResults(): array
     {
@@ -150,7 +153,7 @@ final readonly class ClaudeCodeJobEvents
     }
 
     /**
-     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}> $results
+     * @param list<ToolResult> $results
      *
      * @return list<array{string, string}>
      */

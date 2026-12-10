@@ -414,8 +414,19 @@ final class ReviewerInJobTest extends TestCase
         $this->jobVerdictOf($this->approving(), request: $this->requestOfALargeDiff());
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertStringContainsString('read that whole file in one read, without an offset or a limit. '.FencedText::NUMBERED_FENCE, $this->seen['prompt']);
+        self::assertStringContainsString('because without a limit your Read tool shows only its first lines. '.FencedText::NUMBERED_FENCE, $this->seen['prompt']);
         self::assertStringContainsString('A fence opens with a line "<<<UNTRUSTED <source> <boundary>>>>" and closes only at a line "<<<END <boundary>>>>"', $this->seen['prompt']);
+    }
+
+    // Without a limit the CLI's Read shows only its first 2000 lines, so the note must give a limit that covers every line of the file the job got (#4796).
+    public function testALargeDiffsCutNoticeAsksForAReadWithALimitOfEveryLineOfTheFileOfItsRest(): void
+    {
+        $this->jobVerdictOf($this->approving(), request: $this->requestOfALargeDiff());
+
+        $lines = count(explode("\n", $this->seen['restBytes']));
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertGreaterThan(2_000, $lines);
+        self::assertStringContainsString(sprintf('read that whole file in one read, without an offset and with a limit of %d, the number of lines it has,', $lines), $this->seen['prompt']);
     }
 
     // A head may already hold the name the diff gives, as a file or a folder; the job must still run on the head's own bytes.
@@ -1001,12 +1012,13 @@ final class ReviewerInJobTest extends TestCase
         return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->largeDiff()), [], 1));
     }
 
-    // After the small change to src/Cart.php, so a Codex citation of its added line still matches the diff.
+    // After the small change to src/Cart.php, so a Codex citation of its added line still matches the diff; ending in short lines, so its rest has more lines than the CLI's Read shows without a limit.
     private function largeDiff(): string
     {
         $lines = 8_000;
+        $shortLines = 3_000;
 
-        return self::DIFF."diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,".$lines." @@\n".str_repeat("+filler line\n", $lines);
+        return self::DIFF."diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,".($lines + $shortLines)." @@\n".str_repeat("+filler line\n", $lines).str_repeat("+\n", $shortLines);
     }
 
     /**

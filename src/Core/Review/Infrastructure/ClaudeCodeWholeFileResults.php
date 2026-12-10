@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 // The Read results the job's Claude Code itself describes as a whole file, uncut, and whose text handed to the model shows those same lines, because only its own `tool_use_result` says which lines a call returned, and only the result's content is what the model saw.
+/**
+ * @phpstan-import-type ToolResult from ClaudeCodeJobEvents
+ */
 final readonly class ClaudeCodeWholeFileResults
 {
     private const string TYPE = 'type';
 
     /**
-     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}> $results
+     * @param list<ToolResult> $results
      */
     public function __construct(
         private array $results,
