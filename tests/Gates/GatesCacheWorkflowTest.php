@@ -101,15 +101,15 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     // Because a surviving container could write into the folder while it is archived.
-    #[TestWith(['c1', 0, 1, 0])]
-    #[TestWith(['c1', 1, 1, 0])]
-    #[TestWith(['c1', 1, 0, 1])]
-    #[TestWith(['', 1, 0, 0])]
-    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(string $cid, int $removal, int $inspection, int $exitCode): void
+    #[TestWith(['removed', 0])]
+    #[TestWith(['gone', 0])]
+    #[TestWith(['unstarted', 0])]
+    #[TestWith(['stuck', 1])]
+    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(string $state, int $exitCode): void
     {
-        $fakes = 'cat() { [ -n "$CID" ] && echo "$CID"; }; docker() { [ "$1" = rm ] && return '.$removal.'; return '.$inspection.'; }; ';
+        $fakes = 'cat() { [ "$S" != unstarted ] && echo c1; }; docker() { [ "$1:$S" = rm:removed ] || [ "$1:$S" = container:stuck ]; }; ';
 
-        self::assertSame($exitCode, new Process(['bash', '-e', '-c', $fakes.($this->step('Stop the gates container')['run'] ?? '')], null, ['CID' => $cid])->run());
+        self::assertSame($exitCode, new Process(['bash', '-e', '-c', $fakes.($this->step('Stop the gates container')['run'] ?? '')], null, ['S' => $state])->run());
     }
 
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
@@ -120,11 +120,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
+     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
      */
     private function checkJob(): array
     {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         return $workflow['jobs']['check'];
