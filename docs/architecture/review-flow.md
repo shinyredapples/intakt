@@ -156,6 +156,8 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
+The class and test names in this section are the ones in the code: #4458 and #4625 renamed the verdict step's types to `Contract\DecidedFindings`, `Contract\VerdictStepDone`, `Infrastructure\VerdictStepAgent` and `UseCase\DecideRound\DecideRoundHandler` (with `DecidedRounds` and `DecideRoundTest`). Stored values such as `judge_done` keep their names.
+
 `StoredFindings::actListOf()` turns them into the act list with `Domain\OnePerPlace` (the rule of `Finding::$merged`, see [Review verdicts](review-verdicts.md)), so `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and `RoundActListTool` (the MCP tool) all hold the same list. An act list entry can carry one optional note of the verdict step (`Finding::judgeNote()`, null by default, set with `withJudgeNote()`), its reason for a rejected or deferred P1 or P2.
 
 `actListOf()` takes the round's `judge_done` record (`RoundLedgerReading::judgeDoneOf()`, null before the verdict step has answered, which gives an empty act list) and sets each reported finding's `verdict_note` from it (`VerdictStepDoneFinding::$verdictNote`, already redacted when it was recorded) before `OnePerPlace` groups them, so a P1 or P2 the verdict step rejected or deferred stays on the act list with its note and one without a verdict step answer has none.

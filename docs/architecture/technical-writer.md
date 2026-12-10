@@ -25,6 +25,8 @@ Its verdict has the reviewers' shape and parser. `Contract\ChangeDecision` count
 
 A finding whose requirement starts with `Proposal:` is made a P3 that only the owner can fix (`Domain\OwnerProposals`, applied in `ReviewerAgent` before the approval guards and in the handler before the verdict is stored). `Contract\DecidedFindings` never puts such a finding (`Finding::proposesToOwner()`) on the act list: marked act or defer by the Code reviewers' verdict step it is a follow-up, marked reject it is rejected.
 
+`Contract\DecidedFindings` and `DecidedFindingsTest` are the names in the code since #4458 renamed the verdict step's contract types.
+
 A repeat of an open finding that `proposesToOwner()` is accepted, with or without the `Proposal:` marker, and is recorded with that finding's severity, `fixable_by` and requirement (`Finding::withRoutingOf()`, after the goalpost rule). This applies in every lane, because Code reviewers are shown the writer's open proposals too, so dropping the marker or naming the builder never puts an owner's proposal on the act list.
 
 A writer's repeat that names a proposal for any other open finding is refused as unreadable, because the goalpost rule would give it the open finding's blocking severity. Filing proposals as tasks waits for the follow-up inbox.
