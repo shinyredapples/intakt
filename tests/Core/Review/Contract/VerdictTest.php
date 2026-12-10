@@ -265,7 +265,7 @@ final class VerdictTest extends TestCase
 
     private function missingName(Severity $severity, ?SearchTargetKind $kind): Finding
     {
-        $target = null === $kind ? null : new SearchTarget($kind, 'VerdictStepDone');
+        $target = $kind instanceof SearchTargetKind ? new SearchTarget($kind, 'VerdictStepDone') : null;
 
         return new Finding('A', $severity, null, null, null, 'VerdictStepDone is missing.', FixableBy::Builder, false, null, null, search_target: $target);
     }

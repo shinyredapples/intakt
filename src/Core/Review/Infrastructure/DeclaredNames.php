@@ -21,7 +21,7 @@ final readonly class DeclaredNames
     {
         $sought = SoughtName::of($value);
         $checkout = $this->checkoutAt($checkoutRoot);
-        $names = null === $checkout ? null : CheckoutFileNames::in($checkout->root());
+        $names = $checkout instanceof Checkout ? CheckoutFileNames::in($checkout->root()) : null;
 
         if (!$sought instanceof SoughtName || !$checkout instanceof Checkout || !$names instanceof CheckoutFileNames) {
             return null;

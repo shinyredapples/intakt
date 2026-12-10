@@ -90,7 +90,7 @@ final readonly class PhpDeclarations
      */
     private function declared(string $namespace, ?string $owner, ?PhpToken $name): array
     {
-        return null === $name ? [] : [['namespace' => $namespace, 'owner' => $owner, 'name' => $name->text, 'line' => $name->line]];
+        return $name instanceof PhpToken ? [['namespace' => $namespace, 'owner' => $owner, 'name' => $name->text, 'line' => $name->line]] : [];
     }
 
     // An import of a function or a constant follows `use`, so it declares nothing.
@@ -124,7 +124,7 @@ final readonly class PhpDeclarations
     {
         $name = ($tokens[$at + 1] ?? null)?->is('&') ? $this->nameAfter($tokens, $at + 1) : $this->nameAfter($tokens, $at);
 
-        return null === $name ? [] : [$name];
+        return $name instanceof PhpToken ? [$name] : [];
     }
 
     // Every name directly before an equals sign up to the semicolon, because a typed constant names its type first and one statement may declare several.
@@ -156,6 +156,6 @@ final readonly class PhpDeclarations
     {
         $name = $this->nameAfter($tokens, $at);
 
-        return null !== $name && ($tokens[$at + 2] ?? null)?->is([';', '=']) ? [$name] : [];
+        return $name instanceof PhpToken && ($tokens[$at + 2] ?? null)?->is([';', '=']) ? [$name] : [];
     }
 }

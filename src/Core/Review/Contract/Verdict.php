@@ -155,12 +155,7 @@ final readonly class Verdict
         $recorded = $this->asRecorded();
 
         return Decision::Approve === $recorded->verdict
-            || (Decision::Changes === $recorded->verdict && [] !== $recorded->findings && !$recorded->isFailedReview() && array_all($recorded->findings, self::maySetAside(...)));
-    }
-
-    private static function maySetAside(Finding $finding): bool
-    {
-        return Severity::P3 === $finding->severity || SearchTargetKind::Name === $finding->search_target?->kind;
+            || (Decision::Changes === $recorded->verdict && [] !== $recorded->findings && !$recorded->isFailedReview() && array_all($recorded->findings, $this->maySetAside(...)));
     }
 
     // A verdict that withholds approval names at least one finding, so a changes or blocked verdict that names none is not a valid verdict.
@@ -289,6 +284,11 @@ final readonly class Verdict
         );
 
         return self::raisedByIntakt($finding);
+    }
+
+    private function maySetAside(Finding $finding): bool
+    {
+        return Severity::P3 === $finding->severity || SearchTargetKind::Name === $finding->search_target?->kind;
     }
 
     private static function raisedByIntakt(Finding $finding): self

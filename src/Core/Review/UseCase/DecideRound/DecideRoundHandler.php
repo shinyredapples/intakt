@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
+use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -110,7 +111,7 @@ final readonly class DecideRoundHandler
     {
         $target = $finding->search_target;
 
-        if (!$this->claimsAMissingName($finding) || null === $target) {
+        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget) {
             return null;
         }
 
