@@ -125,7 +125,9 @@ A run of another pull request on the same head thus neither hides nor adds a fai
 
 It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
 
-For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only). It counts the jobs with such a conclusion in a cancelled run, and in any other run those and not the jobs `cancelled`, which a failing sibling stopped. An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
+For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
+
+It counts the jobs with such a conclusion in a cancelled run. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped. An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
 
 These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
