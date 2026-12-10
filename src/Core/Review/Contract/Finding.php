@@ -58,6 +58,10 @@ final readonly class Finding
         // Empty by default, because a finding stored before reviewers tagged risks has none.
         #[Schema(description: 'Every risk the problem carries: "security", "data loss" or "concurrency"; empty when it carries none.')]
         public array $tags = [],
+        // Null by default, because a finding stored before reviewers recorded their search has none, and an ordinary finding claims nothing is missing.
+        #[Valid]
+        #[Schema(description: 'Only when the finding claims a name, file or test is missing or not implemented: what you searched for. null otherwise.')]
+        public ?SearchTarget $search_target = null,
         // Ignored, so the schema never asks a reviewer for it and an answer naming it is refused; only plain code merges findings, and StoredFindingNormalizer keeps it in stored JSON.
         #[Ignore]
         public FindingIds $merged = new FindingIds(),

@@ -172,6 +172,7 @@ final class FindingLedger
             $tracked->latest->title,
             $tracked->latest->kind,
             $tracked->latest->tags,
+            $tracked->latest->search_target,
         );
     }
 

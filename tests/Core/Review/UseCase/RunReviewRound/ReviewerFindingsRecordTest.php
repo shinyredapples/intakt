@@ -10,6 +10,8 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\FindingLedger;
@@ -44,6 +46,19 @@ final class ReviewerFindingsRecordTest extends KernelTestCase
 
         self::assertSame(['role-1' => ['F1', 'F2'], 'role-2' => ['F3']], $this->recordedOf($round));
         self::assertSame(['F1', 'F2', 'F3'], array_map(static fn (Finding $finding): string => $finding->id, $this->fixture->findingStore()->reportedIn($this->fixture->round($round))));
+    }
+
+    public function testTheSearchTargetOfAScriptedAnswerIsReadBackFromTheDatabaseUnderTheLedgerId(): void
+    {
+        $target = new SearchTarget(SearchTargetKind::Name, 'CartTotal::discount');
+        $searched = new Finding('a', Severity::P2, 'src/A.php', 3, null, 'The discount is not implemented.', FixableBy::Builder, false, null, null, search_target: $target);
+        $round = $this->round([self::FIRST => $this->changes($searched), self::SECOND => $this->changes($this->finding('b'))]);
+
+        $this->fixture->entities->clear();
+        $reported = $this->fixture->findingStore()->reportedIn($this->fixture->round($round));
+
+        self::assertEquals([$target, null], array_map(static fn (Finding $finding): ?SearchTarget => $finding->search_target, $reported));
+        self::assertSame(['F1', 'F2'], array_map(static fn (Finding $finding): string => $finding->id, $reported));
     }
 
     public function testTwoReviewersThatReportTheSameOwnIdAreRecordedUnderDifferentLedgerIds(): void

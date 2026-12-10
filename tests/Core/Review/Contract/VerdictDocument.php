@@ -29,6 +29,7 @@ final readonly class VerdictDocument
                 'title' => 'A cart loses its discount',
                 'kind' => 'logic',
                 'tags' => [],
+                'search_target' => null,
             ],
         );
     }
