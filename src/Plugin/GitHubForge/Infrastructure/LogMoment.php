@@ -31,6 +31,11 @@ final readonly class LogMoment
         return $start->wholeSecond && $this->second === $start->second;
     }
 
+    public function isExact(): bool
+    {
+        return !$this->wholeSecond;
+    }
+
     public function isBeforeTheSecondOf(self $other): bool
     {
         return $this->second < $other->second;

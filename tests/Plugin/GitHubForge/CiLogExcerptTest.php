@@ -276,6 +276,28 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['##[error]Process completed with exit code 1.'], $excerpt?->lines);
     }
 
+    public function testAnEarlierStepsExactCompletionInASharedStartSecondWithoutAnEchoDropsTheLinesUpToIt(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:03Z', '10:00:04.2000000Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z warning: retrying after error',
+            '10:00:04.2000000Z Error: the last line of the step before',
+            '10:00:04.2000001Z Expected 2, got 1',
+            '10:00:05.0000000Z ##[error]Process completed with exit code 1.',
+        ]);
+
+        self::assertSame(['Expected 2, got 1', '##[error]Process completed with exit code 1.'], $excerpt?->lines);
+    }
+
+    public function testASkippedEarlierStepsExactCompletionDropsNoLine(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'skipped', '10:00:04Z', '10:00:04.2000000Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z Expected 2, got 1',
+            '10:00:05.0000000Z ##[error]Process completed with exit code 1.',
+        ]);
+
+        self::assertSame(['Expected 2, got 1', '##[error]Process completed with exit code 1.'], $excerpt?->lines);
+    }
+
     public function testANamedStepAfterAnEarlierCompositeStepOfItsStartSecondStartsAtItsOwnEcho(): void
     {
         $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
