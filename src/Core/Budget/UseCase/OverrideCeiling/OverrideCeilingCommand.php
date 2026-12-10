@@ -63,25 +63,6 @@ final readonly class OverrideCeilingCommand
         return Command::SUCCESS;
     }
 
-    // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees.
-    private function recordRelievingBudgetBackOff(CeilingOverrideRecord $override): int
-    {
-        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $override->provider->value, $override->account));
-        $lock->acquire(true);
-        try {
-            $heldUpTo = $this->overrides->latestHoldPosition();
-            if ($this->guard->relievedBy($override)) {
-                return $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
-            }
-
-            $this->overrides->record($override);
-
-            return 0;
-        } finally {
-            $lock->release();
-        }
-    }
-
     private function account(string $key): Account
     {
         [$provider, $name] = explode('.', $key, 2) + ['', ''];
@@ -135,5 +116,24 @@ final readonly class OverrideCeilingCommand
         }
 
         return $expiry;
+    }
+
+    // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees.
+    private function recordRelievingBudgetBackOff(CeilingOverrideRecord $override): int
+    {
+        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $override->provider->value, $override->account));
+        $lock->acquire(true);
+        try {
+            $heldUpTo = $this->overrides->latestHoldPosition();
+            if ($this->guard->relievedBy($override)) {
+                return $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
+            }
+
+            $this->overrides->record($override);
+
+            return 0;
+        } finally {
+            $lock->release();
+        }
     }
 }
