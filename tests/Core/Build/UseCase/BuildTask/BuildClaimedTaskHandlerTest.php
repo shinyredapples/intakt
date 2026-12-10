@@ -313,7 +313,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertContains('warning', array_column($this->log->cleanLogs(), 0));
     }
 
-    // Forced order, because only a removal that starts after the last step shows the mark is written first (GPT's FinishedBeforeCleanupTest probe on PR 4578).
+    // Forced order, because only a removal that starts after the last step shows the mark is written first.
     public function testTheFinishedMarkIsWrittenBeforeTheCloneIsRemoved(): void
     {
         $this->files = new class($this->finishedClaims) extends Filesystem {
@@ -342,7 +342,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertEquals(1, $files->marksAtRemoval);
     }
 
-    // Forced order, because only an issue that changed after its claim check shows the build takes no other revision (GPT's ClaimedRevisionRaceTest probe on PR 4578).
+    // Forced order, because only an issue that changed after its claim check shows the build takes no other revision.
     public function testAnIssueChangedAfterItsClaimCheckIsNotBuiltAndComesBack(): void
     {
         $this->standings = [new DateTimeImmutable('2026-11-09T10:00:00Z')];
@@ -469,7 +469,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['Slot {slot} no longer holds this claim of issue {issue} of project "{project}", so its queued build is not started.'], array_column($this->log->cleanLogs(), 1));
     }
 
-    // Forced order, because only a release after the first check, while the request is set up, shows the check under the lock (GPT's check_claim_race.php probe on PR 4578).
+    // Forced order, because only a release after the first check, while the request is set up, shows the check under the lock.
     public function testAClaimReleasedWhileItsBuildIsSetUpBuildsNothing(): void
     {
         $this->standings = [null, ClaimStanding::Released];
@@ -536,7 +536,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertCount(1, $this->clonedInto);
     }
 
-    // Forced order, because only a first delivery that fails in admission before any step shows that the retry still builds (GPT's check_claim_failure_retry.php probe on PR 4578).
+    // Forced order, because only a first delivery that fails in admission before any step shows that the retry still builds.
     public function testABuildThatFailedBeforeItsFirstStepIsBuiltByTheRetry(): void
     {
         $this->firstReadFails = true;
@@ -592,7 +592,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $ledger->payloads());
     }
 
-    // Forced order: the ledger refuses the first append, so no step is recorded and the retry, with the ledger back, builds the task (GPT 7 on PR 4578).
+    // Forced order: the ledger refuses the first append, so no step is recorded and the retry, with the ledger back, builds the task.
     public function testAFirstStepTheLedgerDidNotRecordIsBuiltByTheRetryAndFreesTheTasksLock(): void
     {
         $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
@@ -612,7 +612,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame(['build_job'], array_values(array_filter(array_column($ledger->payloads(), 'step'), static fn (mixed $step): bool => 'build_job' === $step)));
     }
 
-    // A refused write of the finished mark (GPT 5 on PR 4578) fails for good, so the queue never hands the ran build out again.
+    // A refused write of the finished mark fails for good, so the queue never hands the ran build out again.
     public function testABuildWhoseFinishedMarkIsNotWrittenFailsForGood(): void
     {
         $this->finishedClaims->executeStatement(sprintf("CREATE TRIGGER refuse_mark BEFORE INSERT ON %s BEGIN SELECT RAISE(FAIL, 'disk full'); END", FinishedBuildClaim::TABLE));

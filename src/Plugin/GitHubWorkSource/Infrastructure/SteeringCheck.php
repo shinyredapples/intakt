@@ -29,7 +29,7 @@ final readonly class SteeringCheck
         return $this->isStillSteered($project, $issue) ? $issue->updatedAt() : false;
     }
 
-    // Asked again before each pick, because access may have been withdrawn since the item was vouched. The history must still be of the planned item, because an edit in the second of the listing keeps the update time and may add a wait or change a label the plan does not hold. Its labels are vouched again too, because a label removed and applied again in that second by an account without write access leaves the label set as planned.
+    // Asked again before each pick, because access may have been withdrawn since vouching. The history and labels must still be the planned item's, because an edit or a relabel by an account without write access in the listing's second keeps the update time.
     public function isStillSteered(string $project, QueuedIssue $issue): bool
     {
         $steers = $this->accessAskedOncePerAccount($project);

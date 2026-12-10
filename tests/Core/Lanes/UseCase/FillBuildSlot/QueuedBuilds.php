@@ -13,7 +13,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// Keeps the builds a fill queues and whether a transaction was open when each was sent, so a test sees them without a worker building anything. A test can make the next sends of a build fail, and sees the releases a failed send queues and the fills a release queues.
+// Keeps the builds a fill queues and whether a transaction was open at each send, without a worker; a test can make sends fail and sees the releases and fills that follow.
 final class QueuedBuilds implements MessageBusInterface
 {
     /** @var list<BuildClaimedTask> */
