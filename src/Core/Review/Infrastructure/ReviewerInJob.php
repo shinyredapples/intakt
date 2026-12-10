@@ -22,6 +22,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
 use Symfony\AI\Platform\Exception\ValidationException;
+use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -30,6 +31,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 // The job's answer is read and checked here like an answer in the app's own process, because the job's CLI, which reads a read-only clone of the exact head and reaches only its vendor, is model output like any other.
 final readonly class ReviewerInJob implements JobReviewer
 {
+    private const string REST_OF_DIFF_PREFIX = 'intakt-rest-of-diff-';
+
     private VerdictInText $text;
 
     public function __construct(
@@ -60,12 +63,13 @@ final readonly class ReviewerInJob implements JobReviewer
             Provider::Codex => $this->logins->codex(),
             default => null,
         };
-        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds);
+            $rest = $this->restOfTheDiffIn($clone, $request, $model);
+            $prompt = $this->jobPrompt->textOf($this->messagesOf($request, $rest), $this->formOf($model));
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $rest);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (UnreadableJobAnswer $unreadable) {
@@ -79,8 +83,35 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         $parsed = $this->answerOrRefusal($run, $answer);
+        $restReadWhole = $this->restReadWhole($rest, $answer);
 
-        return new JobVerdict($this->verdictOrRefusal($request, $parsed), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $restReadWhole), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+    }
+
+    // Only for Claude Code, because only its CLI's own events can prove a whole read of the file (Codex follows in #4797); named after the diff, so the same diff gives the same prompt, and at the clone's top, where the head's files are.
+    private function restOfTheDiffIn(string $clone, ReviewRequest $request, ResolvedModel $model): ?string
+    {
+        $leftOut = $this->prompt->diffLeftOutOf($request->brief);
+        if (Provider::ClaudeCode !== $model->provider || '' === $leftOut) {
+            return null;
+        }
+        $name = self::REST_OF_DIFF_PREFIX.substr(hash('sha256', $request->brief->change->diff), 0, 16).'.txt';
+        $this->clones->addBesideTheHead($clone, $name, $leftOut);
+
+        return $name;
+    }
+
+    private function messagesOf(ReviewRequest $request, ?string $rest): MessageBag
+    {
+        return null === $rest
+            ? $this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout)
+            : $this->prompt->messagesInJobFor($request, ReviewJob::CHECKOUT.'/'.$rest);
+    }
+
+    // From the CLI's own record of one whole, uncut read, never from the model's text, because only that shows the reviewer was given every byte the prompt left out.
+    private function restReadWhole(?string $rest, ReviewJobAnswer $answer): ?string
+    {
+        return null !== $rest && in_array($rest, $answer->completelyReadFiles, true) ? $rest : null;
     }
 
     // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
@@ -120,7 +151,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): Verdict|VerdictUnreadable
+    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $restReadWhole): Verdict|VerdictUnreadable
     {
         if ($answer instanceof VerdictUnreadable) {
             return $answer;
@@ -129,7 +160,7 @@ final readonly class ReviewerInJob implements JobReviewer
         $plain = $answer instanceof CitingVerdict ? $answer->withoutCitations() : $answer;
 
         try {
-            return $this->checked($request, $plain->toVerdict());
+            return $this->checked($request, $plain->toVerdict(), $restReadWhole);
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
@@ -168,19 +199,26 @@ final readonly class ReviewerInJob implements JobReviewer
     /**
      * @throws VerdictUnreadable
      */
-    private function checked(ReviewRequest $request, Verdict $verdict): Verdict
+    private function checked(ReviewRequest $request, Verdict $verdict, ?string $restReadWhole): Verdict
     {
         $this->ids->refuseClaimedFailureIds($verdict);
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
+        $cutLeftUnread = $this->leavesACutUnread($request, $restReadWhole);
 
         // Refused in plain code, as in the app's own process, because the note that a text was cut is only prompt text.
-        if ($counted->mayCountAsApproval() && $this->prompt->cutsInputOf($request->brief)) {
+        if ($counted->mayCountAsApproval() && $cutLeftUnread) {
             return Verdict::cutApproval();
         }
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);
 
-        return $checked->mayConverge() && $this->prompt->cutsInputOf($request->brief) ? $checked->withInputCut() : $checked;
+        return $checked->mayConverge() && $cutLeftUnread ? $checked->withInputCut() : $checked;
+    }
+
+    // A cut task stays unread whatever the job read, because no file holds its rest; a cut diff is covered only by the whole read of the file that holds its rest.
+    private function leavesACutUnread(ReviewRequest $request, ?string $restReadWhole): bool
+    {
+        return $this->prompt->cutsTaskOf($request->brief) || ($this->prompt->cutsInputOf($request->brief) && null === $restReadWhole);
     }
 
     // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.

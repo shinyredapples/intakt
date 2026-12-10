@@ -81,6 +81,15 @@ final readonly class HeadClones
         return [] !== array_intersect($paths, $regular);
     }
 
+    // At the clone's top, written like a file git checks out, so the job's CLI reads it like the head's files; the job's script refuses the checkout when the head holds a file of that name.
+    /**
+     * @throws IOException
+     */
+    public function addBesideTheHead(string $clone, string $name, string $content): void
+    {
+        $this->filesystem->dumpFile($clone.'/'.$name, $content);
+    }
+
     public function remove(string $clone): void
     {
         $this->filesystem->remove($clone);

@@ -24,6 +24,8 @@ final readonly class JobPrompt
 
     private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
 
+    private const string CUT_APPROVAL_UNLESS_READ = 'Intakt refuses an approval of a review in which a text was cut, unless the note names a file that holds the rest and you read that whole file in one read, so report every finding you have.';
+
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
     ) {
@@ -44,14 +46,14 @@ final readonly class JobPrompt
         return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm($form)]);
     }
 
-    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one, also not for a text that was cut: it is told to judge and cite the diff it was given.
+    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one, also not for a text that was cut: it is told to judge and cite the diff it was given. The plain form's CLI can read the file that holds a cut diff's rest, after which its approval counts.
     /**
      * @param class-string<Verdict|CitingVerdict> $form
      */
     private function toolsOf(string $instructions, string $form): string
     {
         if (CitingVerdict::class !== $form) {
-            return $instructions;
+            return str_replace(ReviewerPrompt::CUT_APPROVAL_REFUSED, self::CUT_APPROVAL_UNLESS_READ, $instructions);
         }
 
         $withoutReadTools = (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);

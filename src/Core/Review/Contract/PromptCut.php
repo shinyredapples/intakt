@@ -22,9 +22,23 @@ final readonly class PromptCut
         return $this->cuts($text) ? $fenced->cut(strlen($this->head($text)), strlen($text)) : $fenced;
     }
 
+    // For a reader that can read a whole file, so the note names the file that holds the rest instead of leaving it out.
+    public function fencedWithRestIn(UntrustedSource $source, string $text, string $file): FencedText
+    {
+        $fenced = $this->fence->wrap($source, $this->head($text));
+
+        return $this->cuts($text) ? $fenced->restIn(strlen($this->head($text)), strlen($text), $file) : $fenced;
+    }
+
     public function cuts(string $text): bool
     {
         return strlen($text) > self::CEILING_BYTES;
+    }
+
+    // The exact bytes after the cut point, so the head the prompt shows and this rest together are the whole text; empty for a text that is not cut.
+    public function rest(string $text): string
+    {
+        return substr($text, strlen($this->head($text)));
     }
 
     // Cutting by bytes at a character boundary, so a multibyte character is never split.

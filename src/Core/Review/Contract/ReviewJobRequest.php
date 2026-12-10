@@ -30,6 +30,8 @@ final readonly class ReviewJobRequest
         public ?AccountLogin $login = null,
         // Set by the vendor from the time left in the reviewer's hold, because a verdict after the hold is discarded as late.
         public int $seconds = JobReview::LONGEST_SECONDS,
+        // The name of the file at the checkout's top that holds the bytes the prompt left out of a cut diff, so the job's script allows that one untracked file; null when nothing was cut.
+        public ?string $restOfDiff = null,
     ) {
         // Refused here, because the job script hands a login to Claude Code or Codex alone, and a login of another provider would reach the wrong vendor or be ignored.
         if ($login instanceof AccountLogin && (!in_array($model->provider, [Provider::ClaudeCode, Provider::Codex], true) || $login->account->provider !== $model->provider)) {

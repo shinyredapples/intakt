@@ -9,12 +9,14 @@ use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
@@ -38,7 +40,8 @@ final readonly class ReviewerPrompt
     // Public, because a review job without a file tool cannot read what was cut and replaces this advice.
     public const string READ_WHAT_WAS_CUT = 'read what you need with your tools';
 
-    private const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
+    // Public, because a Claude Code review job can have its approval of a cut diff counted and replaces this sentence.
+    public const string CUT_APPROVAL_REFUSED ='Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
@@ -109,11 +112,57 @@ final readonly class ReviewerPrompt
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
     public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief, Checkout $checkout): MessageBag
     {
+        return $this->messagesWith(new ReviewRequest($checkout, $brief, $conversation), $this->cut->fenced(UntrustedSource::Diff, $brief->change->diff));
+    }
+
+    // A Claude Code review job finds the bytes left out of a cut diff in a file of its checkout, so the note after the diff names that file.
+    public function messagesInJobFor(ReviewRequest $request, string $restOfDiff): MessageBag
+    {
+        return $this->messagesWith($request, $this->cut->fencedWithRestIn(UntrustedSource::Diff, $request->brief->change->diff, $restOfDiff));
+    }
+
+    public function cutsInputOf(ReviewBrief $brief): bool
+    {
+        return $this->cutsTaskOf($brief) || $this->cut->cuts($brief->change->diff);
+    }
+
+    // Apart from the diff, because no file holds the rest of a cut task, so no read can cover its cut.
+    public function cutsTaskOf(ReviewBrief $brief): bool
+    {
+        return $this->cut->cuts($brief->change->task);
+    }
+
+    public function diffLeftOutOf(ReviewBrief $brief): string
+    {
+        return $this->cut->rest($brief->change->diff);
+    }
+
+    // The tool answers are prompt input too, so they reach the model through the same fence as the task.
+    public function fenced(ToolboxInterface $toolbox): FencedToolbox
+    {
+        return new FencedToolbox($toolbox, $this->cut, $this->fence, $this->assembly);
+    }
+
+    // The instructions ask for a verdict, so an answer that is not one is refused here as unreadable.
+    public function verdictIn(ExecutionInterface $execution): Verdict
+    {
+        return $this->parser->parseWith(static function () use ($execution): Verdict {
+            $result = $execution->getResult();
+            $answer = $result instanceof MultiPartResult ? self::verdictPartOf($result) : $result->getContent();
+
+            // The contract class in the refusal, because its message reaches VerdictUnreadable and must stay the same.
+            return $answer instanceof ReviewerAnswer ? $answer->toVerdict() : throw new UnexpectedResultTypeException(Verdict::class, get_debug_type($answer));
+        });
+    }
+
+    private function messagesWith(ReviewRequest $request, FencedText $diff): MessageBag
+    {
+        [$conversation, $brief, $checkout] = [$request->conversation, $request->brief, $request->checkout];
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [
             $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
-            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->cut->fenced(UntrustedSource::Diff, $brief->change->diff)),
+            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $diff),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
@@ -139,29 +188,6 @@ final readonly class ReviewerPrompt
         }
 
         return MessageBag::forId($conversation->id, ...$messages);
-    }
-
-    public function cutsInputOf(ReviewBrief $brief): bool
-    {
-        return $this->cut->cuts($brief->change->task) || $this->cut->cuts($brief->change->diff);
-    }
-
-    // The tool answers are prompt input too, so they reach the model through the same fence as the task.
-    public function fenced(ToolboxInterface $toolbox): FencedToolbox
-    {
-        return new FencedToolbox($toolbox, $this->cut, $this->fence, $this->assembly);
-    }
-
-    // The instructions ask for a verdict, so an answer that is not one is refused here as unreadable.
-    public function verdictIn(ExecutionInterface $execution): Verdict
-    {
-        return $this->parser->parseWith(static function () use ($execution): Verdict {
-            $result = $execution->getResult();
-            $answer = $result instanceof MultiPartResult ? self::verdictPartOf($result) : $result->getContent();
-
-            // The contract class in the refusal, because its message reaches VerdictUnreadable and must stay the same.
-            return $answer instanceof ReviewerAnswer ? $answer->toVerdict() : throw new UnexpectedResultTypeException(Verdict::class, get_debug_type($answer));
-        });
     }
 
     /**

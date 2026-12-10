@@ -79,6 +79,35 @@ final class PromptCutTest extends TestCase
         self::assertSame(PromptCut::CEILING_BYTES / 2, mb_substr_count($fenced, 'é'));
     }
 
+    public function testTheRestOfACutTextIsEveryByteAfterTheCutPointAlsoWithinAMultibyteText(): void
+    {
+        $text = 'a'.str_repeat('é', PromptCut::CEILING_BYTES);
+
+        $rest = $this->cut()->rest($text);
+
+        self::assertSame($text, mb_strcut($text, 0, PromptCut::CEILING_BYTES, 'UTF-8').$rest);
+        // One byte short of the ceiling, because the next character would end past it.
+        self::assertSame(PromptCut::CEILING_BYTES - 1, strlen($text) - strlen($rest));
+        self::assertTrue(mb_check_encoding($rest, 'UTF-8'));
+    }
+
+    public function testATextAtTheCeilingHasNoRest(): void
+    {
+        self::assertSame('', $this->cut()->rest(str_repeat('a', PromptCut::CEILING_BYTES)));
+    }
+
+    public function testACutTextWithItsRestInAFileNamesThatFileAfterTheClosingMarker(): void
+    {
+        $fenced = $this->cut()->fencedWithRestIn(UntrustedSource::Diff, str_repeat('a', PromptCut::CEILING_BYTES + 7), '/input/checkout/rest.txt')->rendered();
+
+        self::assertMatchesRegularExpression('/<<<END fence-[0-9a-f]{16}>>>\n\nIntakt cut this text: 100000 of 100007 bytes are shown\. The rest of this text is in the file \/input\/checkout\/rest\.txt, outside the change: read that whole file in one read/', $fenced);
+    }
+
+    public function testATextUnderTheCeilingWithARestFileIsJustItsFence(): void
+    {
+        self::assertEquals(new Fence()->wrap(UntrustedSource::Diff, 'diff'), $this->cut()->fencedWithRestIn(UntrustedSource::Diff, 'diff', '/input/checkout/rest.txt'));
+    }
+
     private function cut(): PromptCut
     {
         return new PromptCut(new Fence());

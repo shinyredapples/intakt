@@ -13,6 +13,8 @@ final readonly class FencedText
 
     private const string OMITTED_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown and the rest is left out.";
 
+    private const string REST_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown. The rest of this text is in the file %s, outside the change: read that whole file in one read, without an offset or a limit. An approval of a review with a cut text is refused unless the job's own record shows that whole read, and always when another text was cut.";
+
     private string $fence;
 
     private string $note;
@@ -28,6 +30,12 @@ final readonly class FencedText
     public function cut(int $shownBytes, int $allBytes): self
     {
         return clone ($this, ['note' => sprintf(self::CUT_NOTE, $shownBytes, $allBytes)]);
+    }
+
+    // For a reader whose own tool record can prove that it read the file holding the rest whole, so an approval can count after that read.
+    public function restIn(int $shownBytes, int $allBytes, string $file): self
+    {
+        return clone ($this, ['note' => sprintf(self::REST_NOTE, $shownBytes, $allBytes, $file)]);
     }
 
     // For a reader with no tools, which cannot be told to read the rest itself.

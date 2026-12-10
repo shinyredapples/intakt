@@ -132,7 +132,11 @@ final class ReviewerInJobTest extends TestCase
 
     private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
 
-    private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
+    private const string REST = '@rest-of-diff@';
+
+    private const string REST_OPTION = '--rest-of-diff';
+
+    private const string CODEX_LOGIN ='{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
     private string $folder = '';
 
@@ -383,6 +387,73 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->approving());
 
         self::assertEquals(Verdict::unreadApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
+    }
+
+    // The bytes the prompt left out of a large diff wait in a file of the job's checkout, and the note after the diff's fence names it (#4796).
+    public function testALargeDiffsCutNoticeNamesTheFileOfTheCheckoutThatHoldsTheBytesLeftOut(): void
+    {
+        $this->jobVerdictOf($this->approving(), request: $this->requestOfALargeDiff());
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertMatchesRegularExpression('/\Aintakt-rest-of-diff-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
+        self::assertSame(substr(self::largeDiff(), PromptCut::CEILING_BYTES), $this->seen['restBytes']);
+        self::assertStringContainsString('The rest of this text is in the file '.ReviewJob::CHECKOUT.'/'.$this->seen['rest'].', outside the change', $this->seen['prompt']);
+    }
+
+    public function testAClaudeCodeJobsInstructionsSayAWholeReadOfTheRestLetsAnApprovalOfACutDiffCount(): void
+    {
+        $this->jobVerdictOf($this->approving());
+
+        self::assertStringContainsString('Intakt refuses an approval of a review in which a text was cut, unless the note names a file that holds the rest and you read that whole file in one read', $this->seen['prompt']);
+        self::assertStringNotContainsString(ReviewerPrompt::CUT_APPROVAL_REFUSED, $this->seen['prompt']);
+    }
+
+    public function testALargeDiffsApprovalCountsOnceTheJobReadTheWholeFileOfItsRest(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving([...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php'), ...self::readOfTheRest()]), request: $this->requestOfALargeDiff());
+
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
+    }
+
+    /**
+     * @return iterable<string, array{list<array<string, mixed>>}>
+     */
+    public static function readsThatShowNoWholeRest(): iterable
+    {
+        yield 'no read of the rest' => [[]];
+        yield 'a read of the first lines of the rest' => [self::readOfTheRest(['numLines' => 1])];
+        yield 'a read of the rest the CLI cut at its token cap' => [self::readOfTheRest(['truncatedByTokenCap' => true])];
+        yield 'a whole read of another file' => [self::readOfTheRest(['filePath' => ReviewJob::CHECKOUT.'/src/Cart.php'])];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $restRead
+     */
+    #[DataProvider('readsThatShowNoWholeRest')]
+    public function testALargeDiffsApprovalWithoutAWholeReadOfItsRestIsACutApproval(array $restRead): void
+    {
+        $answer = $this->jobVerdictOf($this->approving([...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php'), ...$restRead]), request: $this->requestOfALargeDiff());
+
+        self::assertTrue($answer->readTheCheckout);
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testAWholeReadOfALargeDiffsRestLeavesAnApprovalOfACutTaskACutApproval(): void
+    {
+        $request = $this->requestOfALargeDiff(str_repeat('a', PromptCut::CEILING_BYTES + 1));
+
+        $answer = $this->jobVerdictOf($this->approving([...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php'), ...self::readOfTheRest()]), request: $request);
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    // Codex gets no file of the rest until it can prove a whole read of one, so its approval of a large diff stays refused.
+    public function testACodexJobsCitingApprovalOfALargeDiffIsACutApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"), $this->requestOfALargeDiff());
+
+        self::assertSame('', $this->seen['rest']);
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
     }
 
     public function testACodexAnswerWithoutItsCitedListIsUnreadable(): void
@@ -754,8 +825,11 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['command'] = implode("\n", array_slice([...$spec->command], 3));
             $this->seen['config'] = (string) file_get_contents($clone.'/.git/config');
             $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
+            $this->seen['rest'] = $this->restOfDiffNamedIn($spec);
+            $this->seen['restBytes'] = '' === $this->seen['rest'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['rest']);
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            file_put_contents($this->folder.'/answer.txt', implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n");
+            $stream = implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n";
+            file_put_contents($this->folder.'/answer.txt', str_replace(self::REST, $this->seen['rest'], $stream));
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
             $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
             $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; cat "$RECORD/answer.txt"');
@@ -769,6 +843,14 @@ final class ReviewerInJobTest extends TestCase
         });
 
         return $runner;
+    }
+
+    private function restOfDiffNamedIn(JobSpec $spec): string
+    {
+        $command = [...$spec->command];
+        $at = array_search(self::REST_OPTION, $command, true);
+
+        return false === $at ? '' : $command[$at + 1];
     }
 
     // Without the script, because only what the job's CLI answered matters.
@@ -836,6 +918,35 @@ final class ReviewerInJobTest extends TestCase
         ];
     }
 
+    // A Read of the file that holds the rest of a cut diff, with the CLI's own description of what it returned; the job's name of the file replaces REST when the job runs.
+    /**
+     * @param array<string, mixed> $file
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readOfTheRest(array $file = []): array
+    {
+        $path = ReviewJob::CHECKOUT.'/'.self::REST;
+
+        return [
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_2', 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_2', 'content' => "1\t+filler line\n"]]], 'tool_use_result' => ['type' => 'text', 'file' => [...['filePath' => $path, 'content' => "+filler line\n", 'numLines' => 2, 'startLine' => 1, 'totalLines' => 2], ...$file]]],
+        ];
+    }
+
+    // A second file whose added lines take the diff past the prompt's ceiling, after the small change to src/Cart.php.
+    private static function largeDiff(): string
+    {
+        $lines = 8_000;
+
+        return self::DIFF."diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,".$lines." @@\n".str_repeat("+filler line\n", $lines);
+    }
+
+    private function requestOfALargeDiff(string $task = 'Add a cart.'): ReviewRequest
+    {
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, self::largeDiff()), [], 1));
+    }
+
     /**
      * @param list<array<string, mixed>> $before
      * @param array<string, int>         $usage
@@ -891,11 +1002,12 @@ final class ReviewerInJobTest extends TestCase
         chmod($this->folder.'/bin/'.$name, 0o755);
     }
 
-    // With the provider and model of the job's own command, so each provider's CLI runs as the job would run it.
+    // With the arguments of the job's own command, its container paths replaced by the host's, so each provider's CLI runs as the job would run it.
     private function runTheScript(JobSpec $spec): Process
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
-        [, , , , , , , $provider, $model] = [...$spec->command];
+        $hostPaths = [ReviewJob::CHECKOUT => $checkout, ReviewJob::PROMPT => $this->folder.'/prompt.md', ReviewJob::LOGIN => $login];
+        $arguments = array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, array_slice([...$spec->command], 4));
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',
@@ -914,7 +1026,7 @@ final class ReviewerInJobTest extends TestCase
             'RECORD' => $this->folder,
         ];
         new Filesystem()->copy($prompt, $this->folder.'/prompt.md');
-        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', $provider, $model, $login], null, $environment, timeout: 20);
+        $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', ...$arguments], null, $environment, timeout: 20);
         $run->run();
 
         return $run;

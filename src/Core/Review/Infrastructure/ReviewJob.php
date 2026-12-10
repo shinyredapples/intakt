@@ -54,6 +54,8 @@ final readonly class ReviewJob
 
     public const string LOG = 'review.log';
 
+    private const string REST_OF_DIFF = '--rest-of-diff';
+
     // A shell reports an end by a signal as more than this, so such a code is never the script's own.
     private const int LAST_OWN_EXIT_CODE = 128;
 
@@ -202,7 +204,11 @@ final readonly class ReviewJob
 
     private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...($request->login instanceof AccountLogin ? [self::LOGIN] : []));
+        // Before the positional arguments, so the script reads its usual ones unchanged when nothing was cut.
+        $rest = null === $request->restOfDiff ? [] : [self::REST_OF_DIFF, $request->restOfDiff];
+        $arguments = [self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...($request->login instanceof AccountLogin ? [self::LOGIN] : [])];
+
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', ...$rest, ...$arguments);
     }
 
     private function ranJob(JobSpec $spec): ?JobResult
