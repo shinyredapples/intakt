@@ -74,10 +74,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
         $this->fetchIfMissing($id, $head);
-        $this->bringBaseCurrent($id, $head);
+        $verified = $this->bringBaseCurrent($id, $head);
 
-        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read.
-        $tip = $this->baseOf($id);
+        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
+        $tip = $verified ?? $this->baseOf($id);
         $commits = new CommitRange($this->mergeBase($head, $tip), $head);
 
         return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
@@ -245,10 +245,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     }
 
     // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current is a wait like a head not fetched, so the head is tried again, counts no failure and is never reviewed against an old base.
-    private function bringBaseCurrent(ChangeId $id, CommitId $head): void
+    private function bringBaseCurrent(ChangeId $id, CommitId $head): ?string
     {
         try {
-            $this->fetch?->fetchBase($this->repository, $id);
+            return $this->fetch?->fetchBase($this->repository, $id);
         } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface|BaseNotCurrent $fetchFailure) {
             throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
         }

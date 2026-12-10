@@ -27,6 +27,9 @@ final readonly class PullRequestHeadFetch
 
     private const int CONFIG_TIMEOUT_SECONDS = 10;
 
+    // One attempt of this length, because these calls run inside the watcher's tick, which tries a waiting head again a minute later; NetworkGit's retries (600 seconds, three attempts) would let one hanging origin hold every pull request of the tick for half an hour.
+    private const int NETWORK_TIMEOUT_SECONDS = 60;
+
     public function __construct(
         private NetworkGit $network,
         private HardenedGit $hardened = new HardenedGit(),
@@ -55,22 +58,25 @@ final readonly class PullRequestHeadFetch
         return null === $this->numberOf($change) ? null : sprintf('refs/remotes/%s/%s', self::REMOTE, $repository->baseBranch);
     }
 
-    // Into the remote-tracking ref and never into the local branch, because the clone may have that branch checked out or hold the owner's own commits on it.
+    // Into the remote-tracking ref and never into the local branch, because the clone may have that branch checked out or hold the owner's own commits on it. Returns the commit it confirmed, so the caller diffs against that commit and never rereads a ref that a concurrent fetch may have moved since; null when it fetched nothing.
     /**
      * @throws NetworkGitFailed
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      * @throws BaseNotCurrent
      */
-    public function fetchBase(LocalRepository $repository, ChangeId $change): void
+    public function fetchBase(LocalRepository $repository, ChangeId $change): ?string
     {
         $tracking = $this->baseRefOf($repository, $change);
 
-        if (null !== $tracking && $this->fetchesFrom($repository)) {
-            $branch = 'refs/heads/'.$repository->baseBranch;
-            $this->fetchRefspec($repository, sprintf('+%s:%s', $branch, $tracking));
-            $this->confirmCurrent($repository, $branch, $tracking);
+        if (null === $tracking || !$this->fetchesFrom($repository)) {
+            return null;
         }
+
+        $branch = 'refs/heads/'.$repository->baseBranch;
+        $this->fetchRefspec($repository, sprintf('+%s:%s', $branch, $tracking));
+
+        return $this->confirmCurrent($repository, $branch, $tracking);
     }
 
     // Checked after the fetch, because git exits 0 when it rejects a ref update (a shallow origin's "shallow update not allowed") and leaves the tracking ref at the old commit; asked over the same transport as the fetch, and never fixed by deepening, because the watched clone must not turn shallow. A base that moves between the fetch and the check differs too, which is a wait that the next try clears.
@@ -80,7 +86,7 @@ final readonly class PullRequestHeadFetch
      * @throws RuntimeException
      * @throws BaseNotCurrent
      */
-    private function confirmCurrent(LocalRepository $repository, string $branch, string $tracking): void
+    private function confirmCurrent(LocalRepository $repository, string $branch, string $tracking): string
     {
         $advertised = $this->advertisedTipOf($repository, $branch);
         $tracked = $this->trackedTipOf($repository, $tracking);
@@ -88,6 +94,8 @@ final readonly class PullRequestHeadFetch
         if ('' === $advertised || $advertised !== $tracked) {
             throw BaseNotCurrent::of($tracking, $tracked, $advertised);
         }
+
+        return $tracked;
     }
 
     /**
@@ -97,7 +105,7 @@ final readonly class PullRequestHeadFetch
      */
     private function advertisedTipOf(LocalRepository $repository, string $branch): string
     {
-        $listing = $this->network->run($this->hardened->call($repository->path, 'ls-remote', '--', self::REMOTE, $branch));
+        $listing = $this->network->runOnce($this->hardened->call($repository->path, 'ls-remote', '--', self::REMOTE, $branch), self::NETWORK_TIMEOUT_SECONDS);
 
         return 1 === preg_match('/^([0-9a-f]{40,64})\t'.preg_quote($branch, '/').'$/m', $listing, $match) ? $match[1] : '';
     }
@@ -135,8 +143,12 @@ final readonly class PullRequestHeadFetch
     }
 
     // No submodule recursion, so the fetch contacts only origin and only for the requested ref.
+    /**
+     * @throws NetworkGitFailed
+     * @throws RepositoryAttributesRefused
+     */
     private function fetchRefspec(LocalRepository $repository, string $refspec): void
     {
-        $this->network->run($this->hardened->call($repository->path, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', self::REMOTE, $refspec));
+        $this->network->runOnce($this->hardened->call($repository->path, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', self::REMOTE, $refspec), self::NETWORK_TIMEOUT_SECONDS);
     }
 }

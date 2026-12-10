@@ -37,11 +37,13 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\IdentityAtHeadHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
+use Intakt\Tests\Core\Git\RecordingClock;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -317,11 +319,43 @@ final class PullRequestHeadFetchTest extends TestCase
     {
         $head = $this->pushPullRequestHead();
         new Filesystem()->remove($this->remote);
+        $clock = new RecordingClock();
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class)))($this->startAt($head)));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class), $clock))($this->startAt($head)));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
         self::assertInstanceOf(NetworkGitFailed::class, $failure->getPrevious()->getPrevious());
+        // One attempt and no retry inside the tick, because the watcher tries the head again a minute later and a hanging origin must not hold the other pull requests.
+        self::assertSame([], $clock->sleeps);
+        self::assertStringContainsString('after 1 attempt:', $failure->getPrevious()->getPrevious()->getMessage());
+    }
+
+    public function testTheDiffUsesTheBaseTheFetchConfirmedWhenTheTrackingRefMovesRightAfterTheCheck(): void
+    {
+        $stale = $this->git($this->clone, 'rev-parse', 'HEAD');
+        $this->author->commitFile('src/OnMain.php', "<?php\n");
+        $current = $this->push('refs/heads/main');
+        $head = $this->pushPullRequestHead();
+        $real = $this->git(sys_get_temp_dir(), '--exec-path').'/git';
+        $wrapper = sys_get_temp_dir().'/intakt-git-wrapper-'.bin2hex(random_bytes(6));
+        mkdir($wrapper);
+        // Forces the order: right after the check reads the tracking ref, a concurrent update moves it back to the stale commit, so any later read of the ref sees the stale base.
+        file_put_contents($wrapper.'/git', sprintf("#!/bin/sh\ncase \"\$*\" in\n  *'rev-parse --verify --quiet --end-of-options refs/remotes/origin/main^{commit}') %1\$s \"\$@\"; s=\$?; %1\$s update-ref refs/remotes/origin/main %2\$s; exit \$s;;\nesac\nexec %1\$s \"\$@\"\n", escapeshellarg($real), $stale));
+        chmod($wrapper.'/git', 0o700);
+        $path = (string) getenv('PATH');
+        putenv('PATH='.$wrapper.':'.$path);
+        $forge = new LocalGitForge(LocalRepository::existingAt($this->clone, 'main'), new NameStatusParser(), fetch: new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger())));
+
+        try {
+            $change = $forge->changeAt(new ChangeId(self::PULL_REQUEST), new CommitId($head));
+        } finally {
+            putenv('PATH='.$path);
+            new Filesystem()->remove($wrapper);
+        }
+
+        self::assertSame($stale, $this->git($this->clone, 'rev-parse', 'refs/remotes/origin/main'), 'The wrapper must have moved the ref.');
+        self::assertSame($current, $change->baseTip?->hash);
+        self::assertStringNotContainsString('src/OnMain.php', $change->diff->patch);
     }
 
     public function testALocalBranchIsNeverFetched(): void
@@ -361,14 +395,14 @@ final class PullRequestHeadFetchTest extends TestCase
         return $this->push('refs/pull/7/head');
     }
 
-    private function review(ChangeReviews $reviews): LocalChangeReview
+    private function review(ChangeReviews $reviews, ?ClockInterface $clock = null): LocalChangeReview
     {
         $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
 
         // A mock clock, so the retries of a failing fetch do not sleep.
-        return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger())));
+        return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit($clock ?? new MockClock(), new NullLogger())));
     }
 
     private function startAt(string $head): StartReviewAtHead
