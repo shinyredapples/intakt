@@ -121,6 +121,27 @@ final class GitHubJobLogsTest extends TestCase
         }
     }
 
+    public function testAFailureAfterTheDownloadAnsweredLeavesTheResponseOutOfTheTrace(): void
+    {
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        $this->downloadAnswer = new MockResponse(["one\n", str_repeat('x', GitHubJobLogs::MOST_BYTES)]);
+
+        try {
+            iterator_to_array($this->linesOfJob(42));
+            self::fail('The log is larger than the cap.');
+        } catch (ForgeReadFailed $failed) {
+            $own = array_filter($failed->getTrace(), static fn (array $frame): bool => GitHubJobLogs::class === ($frame['class'] ?? null));
+            self::assertNotSame([], $own);
+            foreach ($own as $frame) {
+                foreach ($frame['args'] ?? [] as $argument) {
+                    self::assertNotInstanceOf(ResponseInterface::class, $argument);
+                }
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
+    }
+
     public function testALogOfExactlyTheByteCapIsReadWhole(): void
     {
         $this->downloadAnswer = new MockResponse([str_repeat('x', GitHubJobLogs::MOST_BYTES - 1), "\n"]);

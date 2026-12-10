@@ -167,7 +167,7 @@ final readonly class GitHubJobLogs
      *
      * @throws ForgeReadFailed
      */
-    private function chunks(ResponseInterface $response): Generator
+    private function chunks(#[SensitiveParameter] ResponseInterface $response): Generator
     {
         $received = 0;
 
