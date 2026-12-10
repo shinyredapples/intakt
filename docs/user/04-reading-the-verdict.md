@@ -12,9 +12,9 @@ Under an approval, a line says how Intakt knows the reviewer read the change: "r
 
 A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
 
-A very large change is cut short in what the reviewer is shown, and an approval then counts as "blocked" (`cut-approval`). A Claude Code reviewer in a review job gets the part left out as a file and can lift that block: its approval counts once Intakt sees that it read the whole file in one go.
+A very large change is cut short for the reviewer, and an approval then counts as "blocked" (`cut-approval`). A Claude Code reviewer in a review job gets the cut part as a file: its approval counts once Intakt sees it read the whole file at once.
 
-The note tells that reviewer how many lines to ask for, because its file tool otherwise shows only the first part of a long file.
+The note says how many lines to ask for, since its file tool otherwise shows only the start of a long file.
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
