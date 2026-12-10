@@ -632,8 +632,7 @@
       "aad82ca03f376c60": 91,
       "d82cd4f6f3ac01d2": 90,
       "edbcce6fda62eb05": 494,
-      "f1efd75f6f70ca10": 88,
-      "f8cb2f85587dd9a1": 1464
+      "f1efd75f6f70ca10": 88
     },
     "docs/architecture/reviewer-agent.md": {
       "165fbd5574bca58f": 298,
@@ -647,7 +646,6 @@
     "docs/architecture/reviewer-repository-tools.md": {
       "0c337b83972adb06": 98,
       "696883398bd39536": 151,
-      "73d6433924bb595a": 131,
       "94d38111e00aa97f": 251
     },
     "docs/architecture/round-cost.md": {
@@ -1650,7 +1648,6 @@
       "15276c4c80f0cdf0": 103,
       "15bf8059d0047f7c": 148,
       "16283b7be3ec1919": 285,
-      "16ab4e9934900557": 258,
       "19aa76121259e054": 337,
       "19b25a638e18b0ce": 310,
       "19c82a343a1b3554": 142,
