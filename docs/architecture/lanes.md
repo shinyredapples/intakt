@@ -420,7 +420,7 @@ Nothing removes a queued head whose pull request closed yet, and with no look ru
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
-The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go, as the watcher makes that head red; a queued or unfinished run is `Pending`; anything else is `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
+The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go, as the watcher makes it red; a queued or unfinished run is `Pending`; else `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
 
 It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty) and `run_seen_look`. No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
 
