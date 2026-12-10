@@ -39,6 +39,10 @@ final class CiLogExcerptTest extends TestCase
         yield 'a failed step without its completion' => [['steps' => [self::step(1, 'failure', '10:00:04Z')]]];
         yield 'a moment in no form GitHub sends' => [['steps' => [self::step(1, 'failure', '10:00:04Z', 'yesterday')]]];
         yield 'a moment with second 99' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:99Z')]]];
+        yield 'a start with an offset of 24 hours' => [['steps' => [self::step(1, 'failure', '10:00:04+24:00', '10:00:07Z')]]];
+        yield 'a start with an offset of minute 60' => [['steps' => [self::step(1, 'failure', '10:00:04+05:60', '10:00:07Z')]]];
+        yield 'a step before with a completion offset of 24 hours' => [['steps' => [self::step(1, 'success', '10:00:02Z', '10:00:03+24:00'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
+        yield 'a step before with a completion offset of minute 60' => [['steps' => [self::step(1, 'success', '10:00:02Z', '10:00:03+05:60'), self::step(2, 'failure', '10:00:04Z', '10:00:07Z')]]];
         yield 'a fraction of ten digits' => [['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07.1234567891Z')]]];
         yield 'a completion before its start' => [['steps' => [self::step(1, 'failure', '10:00:07.750Z', '10:00:07.500Z')]]];
         yield 'a whole-second completion before the second of its start' => [['steps' => [self::step(1, 'failure', '10:00:07.250Z', '10:00:06Z')]]];

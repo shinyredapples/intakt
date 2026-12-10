@@ -9,7 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/';
+    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/';
     // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
     private const string WHOLE_SECOND_FRACTION = '000';
     private const string BOM = "\u{FEFF}";
