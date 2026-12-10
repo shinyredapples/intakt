@@ -64,6 +64,8 @@ use RuntimeException;
 #[UsesClass(RepositoryAttributesRefused::class)]
 final class LocalGitForgeTest extends TestCase
 {
+    use BuildsLockedDeepTrees;
+
     // The start of a real PNG, because it holds both a NUL byte and bytes that are not UTF-8.
     private const string PNG = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0";
 
@@ -819,21 +821,19 @@ final class LocalGitForgeTest extends TestCase
     {
         $commit = $this->repository->commitFile('fixture.txt', "committed bytes\n");
         $exported = '';
-        $build = 'for ((i=0;i<17;i++)); do mkdir "$1" && cd -P "$1" || exit 1; done; printf result > result.txt; chmod 0000 .';
 
         try {
-            $result = $this->forge()->withExportOf(new CommitId($commit), static function (string $export) use (&$exported, $build): int {
+            $result = $this->forge()->withExportOf(new CommitId($commit), static function (string $export) use (&$exported): string {
                 $exported = $export;
-                $process = proc_open(['/bin/bash', '-c', $build, 'bash', str_repeat('d', 250)], [], $pipes, $export);
 
-                return is_resource($process) ? proc_close($process) : -1;
+                return self::lockedDeepTreeIn($export);
             });
 
-            self::assertSame(0, $result);
+            self::assertSame('completed', $result);
             self::assertNotSame('', $exported);
             self::assertDirectoryDoesNotExist($exported);
         } finally {
-            $this->removeDeepTree($exported);
+            self::removeDeepTree($exported);
         }
     }
 
@@ -849,22 +849,6 @@ final class LocalGitForgeTest extends TestCase
     {
         $_ENV = $this->environment;
         $this->repository->remove();
-    }
-
-    // Walked by the system's tools, because a tree the removal under test left behind is beyond the path limit for PHP and for the temp folder's own cleanup too.
-    private function removeDeepTree(string $directory): void
-    {
-        if ('' === $directory || !is_dir($directory)) {
-            return;
-        }
-
-        foreach ([['/bin/chmod', '-R', 'u+rwx', '--', $directory], ['/bin/rm', '-rf', '--', $directory]] as $command) {
-            $cleanup = proc_open($command, [], $pipes);
-
-            if (is_resource($cleanup)) {
-                proc_close($cleanup);
-            }
-        }
     }
 
     private function forge(string $baseBranch = 'main'): LocalGitForge

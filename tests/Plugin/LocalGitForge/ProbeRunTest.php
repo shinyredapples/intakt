@@ -67,6 +67,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(WorkerDescriptors::class)]
 final class ProbeRunTest extends TestCase
 {
+    use BuildsLockedDeepTrees;
     use SkipsWithoutProbeSandbox;
 
     // A stand-in that keeps the contract of bin/probe (output, then the exit code line), so a test needs no namespaces and can tell main's bin/probe from the head's.
@@ -945,6 +946,29 @@ final class ProbeRunTest extends TestCase
         self::assertSame('completed', $result);
         self::assertNotSame('', $home);
         self::assertDirectoryDoesNotExist($home);
+    }
+
+    // Removed by walking folder by folder, because the work can build a locked tree through relative paths whose absolute path exceeds the filesystem's limit.
+    public function testAScratchHomeWithALockedTreeBeyondThePathLimitIsRemovedAndKeepsTheResult(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $snapshots = new CommitSnapshots();
+        $exported = '';
+
+        try {
+            $result = $snapshots->withExportOf($snapshots->forgeFor(new ChangeSource($this->repository->path, 'main')), new CommitId($head), static function (string $export) use (&$exported): string {
+                $exported = $export;
+                return self::lockedDeepTreeIn($export.'-home');
+            });
+
+            self::assertSame('completed', $result);
+            self::assertNotSame('', $exported);
+            self::assertDirectoryDoesNotExist($exported.'-home');
+            self::assertDirectoryDoesNotExist($exported);
+        } finally {
+            self::removeDeepTree($exported.'-home');
+            self::removeDeepTree($exported);
+        }
     }
 
     public function testTheQueryHandlerRunsTheProbe(): void
