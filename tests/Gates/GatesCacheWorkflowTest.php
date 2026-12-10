@@ -113,7 +113,7 @@ final class GatesCacheWorkflowTest extends TestCase
     // Because a step timeout signals only the docker client, the analysers must be stopped before the cache is archived.
     public function testAFailedGatesStepStopsItsNamedContainerBeforeTheCacheIsSaved(): void
     {
-        $names = array_map(static fn (array $step): string => $step['name'] ?? '', $this->checkJob()['steps']);
+        $names = array_map(static fn (array $step): string => is_string($step['name'] ?? null) ? $step['name'] : '', $this->checkJob()['steps']);
         $stop = $this->step('Stop the gates container');
         $container = '"intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"';
 
