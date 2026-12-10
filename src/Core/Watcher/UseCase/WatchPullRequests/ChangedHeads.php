@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -23,6 +24,7 @@ final readonly class ChangedHeads
         private Connection $connection,
         private ChangesHandedToIntakt $handedToIntakt,
         private ReviewLaneQueue $reviewLane,
+        private ClosedChangeCleanup $closedHeads,
     ) {
     }
 
@@ -52,7 +54,7 @@ final readonly class ChangedHeads
         $this->pending->enqueue($project, $changed);
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
-        $this->reviewLane->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
+        $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.

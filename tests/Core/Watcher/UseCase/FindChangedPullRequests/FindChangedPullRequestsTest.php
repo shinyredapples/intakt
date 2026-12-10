@@ -9,7 +9,6 @@ use DateTimeZone;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Domain\PushedHead;
-use Intakt\Core\Lanes\Infrastructure\ClosedChangeHeads;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
@@ -39,7 +38,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ListingValidator::class)]
 #[CoversClass(ListingInProgress::class)]
 #[UsesClass(QueuePushedHead::class)]
-#[UsesClass(ClosedChangeHeads::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(OpenChangeListing::class)]
@@ -249,8 +247,8 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $older = new SeenListings($this->entities, $this->locks);
         $newer = new SeenListings($newerEntities, $this->locks);
         $clock = new MockClock('2026-11-01 10:00:00');
-        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log, new ClosedChangeHeads($this->entities));
-        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log, new ClosedChangeHeads($newerEntities));
+        $olderLane = new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $this->log);
+        $newerLane = new QueuePushedHead(new ReviewLaneHeads($newerEntities), $clock, $this->log);
         $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
         $b = RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z');
         $this->recordWith($older, $a);

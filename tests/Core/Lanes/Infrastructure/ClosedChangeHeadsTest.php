@@ -58,6 +58,17 @@ final class ClosedChangeHeadsTest extends KernelTestCase
         self::assertSame([['alpha', '8']], $this->entries());
     }
 
+    public function testAListingLongerThanOneDeleteBatchStillForgetsEveryClosedEntry(): void
+    {
+        foreach (range(1, 1100) as $change) {
+            $this->queue('alpha', (string) $change);
+        }
+
+        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('1100')]);
+
+        self::assertSame([['alpha', '1100']], $this->entries());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());

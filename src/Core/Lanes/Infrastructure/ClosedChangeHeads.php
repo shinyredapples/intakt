@@ -12,6 +12,9 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 // Every entry of a closed pull request goes, handed over or not, because a closed pull request gets no review and an entry marked finished would hold the review cap for good.
 final readonly class ClosedChangeHeads
 {
+    // Far below the parameter limit of any driver, so a long listing never makes the delete fail.
+    private const int BATCH = 500;
+
     public function __construct(
         private EntityManagerInterface $manager,
     ) {
@@ -22,12 +25,13 @@ final readonly class ClosedChangeHeads
      */
     public function forget(string $project, array $open): void
     {
-        $stillOpen = array_map(static fn (ChangeId $change): string => $change->value, $open);
-        // An empty NOT IN list is no valid SQL, so a listing with no open pull request removes the project's every entry.
-        [$closed, $parameters, $types] = [] === $stillOpen
-            ? ['', [$project], [Types::STRING]]
-            : [' AND change_id NOT IN (?)', [$project, $stillOpen], [Types::STRING, ArrayParameterType::STRING]];
+        $connection = $this->manager->getConnection();
+        $stillOpen = array_flip(array_map(static fn (ChangeId $change): string => $change->value, $open));
+        $queued = $connection->fetchFirstColumn('SELECT change_id FROM review_lane_head WHERE project = ?', [$project]);
+        $closed = array_values(array_filter(array_map(strval(...), $queued), static fn (string $change): bool => !isset($stillOpen[$change])));
 
-        $this->manager->getConnection()->executeStatement('DELETE FROM review_lane_head WHERE project = ?'.$closed, $parameters, $types);
+        foreach (array_chunk($closed, self::BATCH) as $batch) {
+            $connection->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id IN (?)', [$project, $batch], [Types::STRING, ArrayParameterType::STRING]);
+        }
     }
 }

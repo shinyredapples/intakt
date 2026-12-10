@@ -23,6 +23,7 @@ use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\JobImages;
+use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -39,6 +40,7 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
+use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -211,6 +213,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(UtcDateTimeImmutableType::class)]
 #[UsesClass(QueuePushedHead::class)]
 #[UsesClass(ClosedChangeHeads::class)]
+#[UsesClass(ForgetClosedHeads::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
@@ -259,6 +262,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private array $unreadableRounds = [];
 
     private ?ReviewLaneQueue $reviewLane = null;
+    private ?ClosedChangeCleanup $closedHeads = null;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -342,7 +346,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
-        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new ClosedChangeHeads($this->entities));
+        $lane = new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger);
         $queue = self::createStub(ReviewLaneQueue::class);
         $queue->method('queue')->willReturnCallback(static function (string $project, ChangeId $change, CommitId $head) use ($lane): void {
             $lane->queue($project, $change, $head);
@@ -1613,7 +1617,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAClosedPullRequestsHeadLeavesTheReviewLane(): void
     {
-        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger, new ClosedChangeHeads($this->entities))->queue('beta', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('beta', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
         $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
         $this->tick();
         $this->lookAtTheReviewLaneWhileItsLockIsHeld();
@@ -1629,6 +1633,31 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             'beta' => $this->entities->getConnection()->fetchFirstColumn("SELECT change_id FROM review_lane_head WHERE project = 'beta'"),
         ]);
         self::assertTrue(new ReviewCap(1)->admitsABuildBeside($this->reviewLaneHeads()->waits()), 'The closure frees the cap.');
+    }
+
+    public function testAFailedRemovalOfClosedEntriesBringsTheListingBackAndTheNextTickRemovesThemAgain(): void
+    {
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('alpha', new ChangeId('1'), new CommitId(str_repeat(self::PENDING, 40)));
+        $failing = self::createStub(ClosedChangeCleanup::class);
+        $failing->method('forgetClosed')->willThrowException(new Error('the lane cannot delete'));
+        $this->closedHeads = $failing;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('2', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        try {
+            $this->tick();
+            self::fail('The failed removal must reach the caller.');
+        } catch (Error) {
+            // Expected: the listing's record rolls back with it.
+        }
+
+        $afterFailure = [$this->entities->getRepository(PendingHead::class)->count([]), $this->reviewLaneHeads()->queued('alpha', new ChangeId('1')) instanceof ReviewLaneHead];
+        $this->closedHeads = null;
+        $this->handler = $this->handler();
+
+        $this->tick();
+
+        self::assertSame([[0, true], false], [$afterFailure, $this->reviewLaneHeads()->queued('alpha', new ChangeId('1')) instanceof ReviewLaneHead]);
     }
 
     public function testAFailedHeadWhosePullRequestClosesIsForgottenInTheLedger(): void
@@ -2365,7 +2394,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new ClosedChangeHeads($this->entities))), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
