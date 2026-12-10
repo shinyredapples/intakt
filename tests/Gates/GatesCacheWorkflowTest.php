@@ -117,7 +117,7 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     // Because the runner's user owns the folder and every restored file: a recursive chmod by uid 1000 exits 1 on them (#4786).
-    public function testOnlyUid1000sOwnFilesAreMadeReadable(): void
+    public function testTheReadableStepPinsTheFindCommandThatChangesOnlyUid1000sOwnEntries(): void
     {
         self::assertStringEndsWith('"$CI_IMAGE" find /gates-cache -user 1000 ! -type l -exec chmod a+rX {} +', trim($this->step('Make the gates cache readable')['run'] ?? ''));
     }
