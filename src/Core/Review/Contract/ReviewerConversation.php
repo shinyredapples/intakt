@@ -29,4 +29,20 @@ final readonly class ReviewerConversation
         public bool $askedToReadFirst = false,
     ) {
     }
+
+    // The retry's conversation under a new id, because the store refuses a second start under the first one; what the first try was told is not carried over.
+    public function askedAgainAs(AbstractUid&TimeBasedUidInterface $id): self
+    {
+        return clone($this, ['id' => $id, 'askedAgain' => true, 'askedToNameFindings' => false, 'askedToReadFirst' => false]);
+    }
+
+    public function toldToNameFindings(): self
+    {
+        return clone($this, ['askedToNameFindings' => true]);
+    }
+
+    public function toldToReadFirst(): self
+    {
+        return clone($this, ['askedToReadFirst' => true]);
+    }
 }
