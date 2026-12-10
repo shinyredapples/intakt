@@ -70,12 +70,14 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     private function mainStatesOnThrowawayRunners(string $project, CommitId $head): array
     {
         $mirror = $this->checkouts->mirrorOf($project);
-        if ($this->scan->of($this->workflows->of($mirror, $head->hash))->isRisky()) {
+        // Resolved once for the scan and the history, because a refresh that moves main between them would let the history accept a base on a main nobody scanned.
+        $main = $this->workflows->mainOf($mirror);
+        if ($this->scan->of($this->workflows->of($mirror, $head->hash, $main))->isRisky()) {
             return [];
         }
 
-        // After the scan, so its main is one the history covers: a run may have merged the head with an earlier main, whose workflows must match.
-        return $this->history->statesHeldStillSince($mirror, $head->hash);
+        // The scanned main's earlier states, because a run may have merged the head with an earlier main, whose workflows must match.
+        return $this->history->statesHeldStillSince($mirror, $main, $head->hash);
     }
 
     /**

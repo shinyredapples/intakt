@@ -105,7 +105,7 @@ final readonly class GitHubJobLogs
     private function download(string $address): ResponseInterface
     {
         try {
-            return $this->calls->download($address, ['max_redirects' => 0, 'timeout' => self::SECONDS, 'max_duration' => self::SECONDS]);
+            return $this->calls->download($address, ['max_redirects' => 0, 'timeout' => self::SECONDS, 'max_duration' => self::SECONDS, 'buffer' => false]);
         } catch (ExceptionInterface $failure) {
             throw $this->unreachable($failure::class);
         }

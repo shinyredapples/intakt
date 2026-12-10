@@ -32,14 +32,26 @@ final readonly class MirrorWorkflows
     ) {
     }
 
+    // Main resolved by the caller, so a later read of main's history sees the same commit the scan read.
     /**
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function of(string $repository, string $head): CiWorkflows
+    public function mainOf(string $repository): string
     {
         $repository = $this->absolute($repository);
-        $main = $this->commit($repository, $this->mainBranch($repository));
+
+        return $this->commit($repository, $this->mainBranch($repository));
+    }
+
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function of(string $repository, string $head, ?string $main = null): CiWorkflows
+    {
+        $repository = $this->absolute($repository);
+        $main = $this->commit($repository, $main ?? $this->mainBranch($repository));
         $head = $this->commit($repository, $head);
         $merged = $this->merged($repository, $main, $head);
 

@@ -155,6 +155,8 @@ final class GitHubCiFailureExcerptsTest extends TestCase
 
     private int $downloadStatus = 200;
 
+    private mixed $downloadBuffer = null;
+
     // Null for main as the mirror holds it, the base a run merged with when nothing moved since.
     private ?string $runBase = null;
 
@@ -179,6 +181,13 @@ final class GitHubCiFailureExcerptsTest extends TestCase
     {
         self::assertNotNull($this->excerpt());
         self::assertSame([self::RUNS, self::JOBS, 'GET /repos/acme/widget/actions/jobs/9001/logs'], $this->tokenSentTo);
+    }
+
+    // Streamed and dropped, so the downloaded log is not also kept in the client's temporary buffer.
+    public function testTheLogDownloadIsNotBufferedByTheClient(): void
+    {
+        self::assertNotNull($this->excerpt());
+        self::assertFalse($this->downloadBuffer);
     }
 
     public function testARiskyWorkflowOnTheHeadGivesNoExcerptAndAsksGitHubNothing(): void
@@ -419,6 +428,10 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         $headers = $options['normalized_headers'] ?? [];
         if (is_array($headers) && isset($headers['authorization'])) {
             $this->tokenSentTo[] = $request;
+        }
+
+        if (str_starts_with($url, self::STORAGE)) {
+            $this->downloadBuffer = $options['buffer'] ?? null;
         }
 
         return match (true) {

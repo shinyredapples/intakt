@@ -166,6 +166,19 @@ final class MirrorWorkflowsTest extends TestCase
         self::assertSame([], $this->readAgainst('head')->changedPaths);
     }
 
+    // The caller pins main once, so the scan reads that commit even after the branch has moved on.
+    public function testAPinnedMainIsReadInsteadOfWhereTheBranchNowPoints(): void
+    {
+        $this->repository->checkout('main');
+        $pinned = new MirrorWorkflows(new HardenedGit())->mainOf($this->repository->path.'/.git');
+        $this->repository->commitFile('.github/workflows/deploy.yml', "main's later deploy\n");
+
+        $workflows = new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', 'head', $pinned);
+
+        self::assertSame($this->repository->objectAt('main~1'), $pinned);
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n"], $this->texts($workflows->main));
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();

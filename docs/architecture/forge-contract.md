@@ -103,7 +103,7 @@ Null stands for every case where no excerpt may go back, a failed read included,
 
 `Plugin/GitHubForge/Infrastructure/GitHubCiFailureExcerpts` implements it in this order:
 
-1. **The workflow gate.** It reads the head's, main's and the merged workflows from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`.
+1. **The workflow gate.** It resolves main once to a commit (`MirrorWorkflows::mainOf()`), reads the head's, main's and the merged workflows at that commit from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. The history check below gets the same commit, so a mirror refresh that moves main in between cannot let it accept a base nobody scanned. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`.
 
    A workflow that cannot be read (a link, a merge that conflicts, or a form the strict reader refuses, such as a key a clean merge put in a file twice) is a finding too. The caller must have fetched main and the head into the mirror first: a head missing there throws `CommitNotRead`, which gives null.
 

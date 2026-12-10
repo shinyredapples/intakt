@@ -14,7 +14,6 @@ use Symfony\Component\Process\Process;
 // GitHub names no revision a run's workflows came from: a pull request run merges the head with main as main stood when the run began, so only a main whose workflows never changed since the head's merge base pins them.
 final readonly class MainWorkflowHistory
 {
-    private const string MAIN = 'HEAD';
     private const string MISSING = ' missing';
     // Because merge-base exits with 1 when the two commits share no history, which is an answer, not a failure.
     private const int NO_COMMON_HISTORY = 1;
@@ -27,23 +26,23 @@ final readonly class MainWorkflowHistory
     ) {
     }
 
-    // Each main state on its own, not main's diff since the base, because a workflow added and removed again leaves no diff while a run in between used it; returned so a run is held to them.
+    // Each state of the main commit the scan read (never the branch, which a refresh can move to a history nobody scanned), not main's diff since the base, because a workflow added and removed again leaves no diff while a run in between used it; returned so a run is held to them.
     /**
      * @return list<string>
      *
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function statesHeldStillSince(string $repository, string $head): array
+    public function statesHeldStillSince(string $repository, string $main, string $head): array
     {
         $repository = $this->absolute($repository);
-        $bases = $this->mergeBases($repository, $head);
+        $bases = $this->mergeBases($repository, $main, $head);
         // Two bases (a criss-cross merge) leave the merged workflows to how git picks between them, so they are not pinned.
         if (1 !== count($bases)) {
             return [];
         }
 
-        $states = [...$this->lines($this->read($repository, ['rev-list', '--first-parent', '--end-of-options', self::MAIN, '^'.$bases[0]])), $bases[0]];
+        $states = [...$this->lines($this->read($repository, ['rev-list', '--first-parent', '--end-of-options', $main, '^'.$bases[0]])), $bases[0]];
 
         return 1 === count(array_unique($this->workflowFoldersOf($repository, $states))) ? $states : [];
     }
@@ -68,9 +67,9 @@ final readonly class MainWorkflowHistory
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    private function mergeBases(string $repository, string $head): array
+    private function mergeBases(string $repository, string $main, string $head): array
     {
-        $process = $this->run($repository, ['merge-base', '--all', '--end-of-options', self::MAIN, $head]);
+        $process = $this->run($repository, ['merge-base', '--all', '--end-of-options', $main, $head]);
         if (self::NO_COMMON_HISTORY === $process->getExitCode() && '' === trim($process->getOutput())) {
             return [];
         }
