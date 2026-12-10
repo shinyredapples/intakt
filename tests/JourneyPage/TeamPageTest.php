@@ -102,11 +102,14 @@ final class TeamPageTest extends TestCase
         }
     }
 
-    /** @return array<string, string> the body of each `## ` section of docs/plan.md by its heading */
+    // The body of each `## ` section of docs/plan.md, by its heading.
+    /** @return array<string, string> */
     private function planSections(): array
     {
         $sections = [];
-        foreach (preg_split('/^## /m', (string) file_get_contents(__DIR__.'/../../docs/plan.md')) ?: [] as $section) {
+        $parts = preg_split('/^## /m', (string) file_get_contents(__DIR__.'/../../docs/plan.md'));
+        self::assertIsArray($parts);
+        foreach ($parts as $section) {
             [$heading, $body] = explode("\n", $section, 2) + [1 => ''];
             $sections[trim($heading)] = $body;
         }
