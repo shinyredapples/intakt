@@ -30,6 +30,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
+        private GitHubCiRuns $origins,
     ) {
     }
 
@@ -40,7 +41,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $number = $this->numberIn($repository, $change);
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
-        $failedRuns = array_filter($this->decidingRunOfEachWorkflowAndEvent($head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
+        $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
     }
@@ -92,17 +93,26 @@ final readonly class GitHubFailedJobs implements FailedJobs
     /**
      * @param list<array<mixed>> $runs
      *
-     * @return array<string, array<mixed>>
+     * @return list<array<mixed>>
      */
-    private function decidingRunOfEachWorkflowAndEvent(CommitId $head, array $runs): array
+    private function decidingRunOfEachOrigin(RepositoryAddress $repository, CommitId $head, array $runs): array
     {
+        // By the watcher's origin, pull request included, because a newer run that GitHub lists first for another pull request on the same head does not replace this pull request's run in the watcher's CI state either.
         $groups = [];
         foreach ($runs as $run) {
-            // The workflow's ID is an integer, so the first colon ends it and no event name can make two keys meet.
-            $groups[$this->positive($run, 'workflow_id').':'.$this->text($run, 'event')][] = $run;
+            $origin = $this->origins->workflowOriginOf($repository, $run);
+            $groups[] = ['origin' => $origin, 'run' => $run];
         }
 
-        return array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups);
+        $deciding = [];
+        foreach ($groups as $entry) {
+            $group = array_values(array_filter($groups, static fn (array $other): bool => $other['origin']->isSameAs($entry['origin'])));
+            if ($group[0] === $entry) {
+                $deciding[] = $this->decidingRunOf($head, $group);
+            }
+        }
+
+        return $deciding;
     }
 
     /**
@@ -218,22 +228,22 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     /**
-     * @param list<array<mixed>> $group
+     * @param non-empty-list<array{origin: CiRunOrigin, run: array<mixed>}> $group
      *
      * @return array<mixed>
      */
     private function decidingRunOf(CommitId $head, array $group): array
     {
-        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))];
+        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))]['run'];
     }
 
-    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold; the number orders two runs of one second, because GitHub gives creation times in whole seconds.
+    // The number orders two runs of one second, because GitHub gives creation times in whole seconds.
     /**
-     * @param array<mixed> $run
+     * @param array{origin: CiRunOrigin, run: array<mixed>} $entry
      */
-    private function ciRunOf(array $run): CiRun
+    private function ciRunOf(array $entry): CiRun
     {
-        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
+        return new CiRun($entry['origin'], $this->stateOf($entry['run']), $this->createdAt($entry['run']), $this->positive($entry['run'], 'run_number'));
     }
 
     // Queued and running are one state here, because only a completed run can be counted.

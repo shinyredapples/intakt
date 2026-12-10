@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -26,16 +27,15 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OpenChangeListing;
-use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
@@ -44,12 +44,14 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
+use Throwable;
 
 #[Group('persistence')]
 #[CoversClass(SendBackRedCi::class)]
@@ -86,6 +88,7 @@ final class RedCiSendBackTest extends KernelTestCase
     private FailedJobs $jobs;
     private ?ChangeRequests $requestsSeen = null;
     private ?string $listedHead = '1';
+    private ?Throwable $headReadFailure = null;
     /** @var list<string> */
     private array $reads = [];
 
@@ -122,6 +125,25 @@ final class RedCiSendBackTest extends KernelTestCase
 
         self::assertSame([[], $this->head('1')], [$this->admit(self::CANCELLED, 1), $this->queued()?->head]);
         self::assertSame([], $this->sendBacks());
+    }
+
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failedConfirmations(): iterable
+    {
+        yield 'read failed' => [new ForgeReadFailed('GitHub answered 502 to a read.')];
+        yield 'rate limited' => [new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'))];
+    }
+
+    #[DataProvider('failedConfirmations')]
+    public function testACancelledHeadWhosePullRequestCannotBeReadIsUnreadStaysQueuedAndIsNotSentBack(Throwable $failure): void
+    {
+        $this->push('1');
+        $this->headReadFailure = $failure;
+
+        self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
+        self::assertSame([[], ['ci', 'listing']], [$this->sendBacks(), $this->reads]);
     }
 
     public function testARedHeadThatFailedIsSentBackWithoutAListing(): void
@@ -316,14 +338,17 @@ final class RedCiSendBackTest extends KernelTestCase
         return $forge;
     }
 
-    // Records its read next to the CI read's, so a test can show the listing comes after the CI it confirms.
-    private function listing(): OpenChanges
+    // Records its read next to the CI read's, so a test can show the confirming read comes after the CI it confirms.
+    private function listing(): ChangeHeads
     {
-        $changes = self::createStub(OpenChanges::class);
-        $changes->method('listOpen')->willReturnCallback(function (): OpenChangeListing {
+        $changes = self::createStub(ChangeHeads::class);
+        $changes->method('isHeadOf')->willReturnCallback(function (string $project, ChangeId $change, CommitId $head): bool {
             $this->reads[] = 'listing';
+            if ($this->headReadFailure instanceof Throwable) {
+                throw $this->headReadFailure;
+            }
 
-            return OpenChangeListing::listed(null === $this->listedHead ? [] : [new OpenChange(new ChangeId(self::CHANGE), new CommitId($this->head($this->listedHead)), $this->clock->now())], null);
+            return null !== $this->listedHead && self::CHANGE === $change->value && $head->equals(new CommitId($this->head($this->listedHead)));
         });
 
         return $changes;

@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
@@ -93,11 +94,30 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame(HeadAdmission::Pending, $decision->admission);
     }
 
+    public function testACancelledHeadIsDecidedWhileTheListingsAreHeldBackBecauseItsConfirmationListsNothing(): void
+    {
+        $this->listing->limitedUntil = new DateTimeImmutable('2026-11-02T11:00:00+00:00');
+
+        $decision = ($this->admit)('demo', $this->change('4', 'd'));
+
+        self::assertSame([HeadAdmission::CiCancelled, ['4']], [$decision->admission, $this->listing->headReads]);
+    }
+
+    // Thrown on, because HeadDecisions runs each admission in HeadBackOff::tryAlone(), which keeps a head whose read was refused for a later tick instead of recording it.
+    public function testACancelledHeadWhoseConfirmationIsRateLimitedIsNotDecided(): void
+    {
+        $this->listing->headReadFailure = new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+
+        $this->expectException(ForgeRateLimited::class);
+
+        ($this->admit)('demo', $this->change('4', 'd'));
+    }
+
     public function testAFailedHeadIsDecidedWithoutReadingTheListingAgain(): void
     {
         ($this->admit)('demo', $this->change('3', 'c'));
 
-        self::assertSame(0, $this->listing->fullReads);
+        self::assertSame([0, []], [$this->listing->fullReads, $this->listing->headReads]);
     }
 
     public function testACancelledRunReplacedByARerunOnTheSameHeadIsIgnored(): void

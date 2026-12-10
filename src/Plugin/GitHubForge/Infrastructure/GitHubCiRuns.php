@@ -243,7 +243,8 @@ final readonly class GitHubCiRuns
     /**
      * @param array<mixed> $run
      */
-    private function workflowOriginOf(RepositoryAddress $repository, array $run): CiRunOrigin
+    // Public, because GitHubFailedJobs picks the run it counts by the same origins as the watcher's CI state, and a second copy of the mapping could let the two disagree about which run replaced which.
+    public function workflowOriginOf(RepositoryAddress $repository, array $run): CiRunOrigin
     {
         // Named by the workflow's ID, because two workflows may share a display name and must not replace each other's runs.
         return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->changeOf($repository, $run));

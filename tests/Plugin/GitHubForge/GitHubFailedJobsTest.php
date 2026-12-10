@@ -16,6 +16,7 @@ use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
@@ -54,6 +55,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(CiState::class)]
 #[UsesClass(CiRun::class)]
 #[UsesClass(CiRunOrigin::class)]
+#[UsesClass(GitHubCiRuns::class)]
 final class GitHubFailedJobsTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widget/pull/7';
@@ -210,6 +212,16 @@ final class GitHubFailedJobsTest extends TestCase
         ];
 
         self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerRunThatGitHubListsFirstForAnotherPullRequestDoesNotReplaceThisPullRequestsCancelledRun(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'cancelled')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
     }
 
     public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsZeroJobsInsteadOfFailingTheRead(): void
@@ -385,7 +397,7 @@ final class GitHubFailedJobsTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
 
-        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments());
+        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
     }
 
     private function answer(string $method, string $url): ResponseInterface

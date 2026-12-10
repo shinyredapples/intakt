@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -26,12 +27,17 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * @phpstan-type Pull array{number: int, head: array{sha: string}, updated_at: string, author_trusted?: bool}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
  */
-final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust
+final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust, ChangeHeads
 {
     public function __construct(
         #[Autowire('%env(WATCHER_RECORDING)%')]
         private string $recording,
     ) {
+    }
+
+    public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
+    {
+        return array_any($this->read()['pulls'], static fn (array $pull): bool => (string) $pull['number'] === $change->value && $pull['head']['sha'] === $head->hash);
     }
 
     public function listOpen(string $project, ?string $validator): OpenChangeListing

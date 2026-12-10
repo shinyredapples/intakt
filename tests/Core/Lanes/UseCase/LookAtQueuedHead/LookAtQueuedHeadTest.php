@@ -23,6 +23,7 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -31,9 +32,6 @@ use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OpenChangeListing;
-use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
@@ -369,10 +367,10 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), $this->listingTheHead());
     }
 
-    private function listingTheHead(): OpenChanges
+    private function listingTheHead(): ChangeHeads
     {
-        $changes = self::createStub(OpenChanges::class);
-        $changes->method('listOpen')->willReturn(OpenChangeListing::listed([new OpenChange(new ChangeId('7'), new CommitId(self::HEAD), $this->clock->now())], null));
+        $changes = self::createStub(ChangeHeads::class);
+        $changes->method('isHeadOf')->willReturnCallback(static fn (string $project, ChangeId $change, CommitId $head): bool => '7' === $change->value && $head->equals(new CommitId(self::HEAD)));
 
         return $changes;
     }

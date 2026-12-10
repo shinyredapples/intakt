@@ -9,15 +9,15 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
-use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -31,7 +31,7 @@ final readonly class LookAtQueuedHead
         private LoggerInterface $logger,
         private HandleMissedCiStart $missedStart,
         private SendBackRedCi $sendBack,
-        private OpenChanges $changes,
+        private ChangeHeads $changes,
     ) {
     }
 
@@ -78,24 +78,22 @@ final readonly class LookAtQueuedHead
         return false;
     }
 
-    // A push after the head was queued cancels its run and starts the replacement on the new head, out of the CI read's sight, so the cancellation sends back only a head that a listing read after the CI read still names; any other answer counts as no read, and the next listing queues the new head.
+    // A push after the head was queued cancels its run and starts the replacement on the new head, out of the CI read's sight, so the cancellation sends back only a head that a read of its pull request after the CI read still names; any other answer counts as no read, and the next listing queues the new head.
     private function isStillTheHeadOf(ReviewLaneHead $queued): bool
     {
         try {
-            $open = $this->changes->listOpen($queued->project, null)->changes();
-        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('Could not list the pull requests to confirm a cancelled queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
+            $still = $this->changes->isHeadOf($queued->project, new ChangeId($queued->change), $queued->commitId());
+        } catch (ForgeReadFailed|ForgeRateLimited|ChangeIdEmpty $failure) {
+            $this->logger->warning('Could not read the pull request to confirm a cancelled queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
 
             return false;
         }
 
-        if (array_any($open, static fn (OpenChange $change): bool => ChangeAddress::sameChange($change->id->value, $queued->change) && $change->head->equals($queued->commitId()))) {
-            return true;
+        if (!$still) {
+            $this->logger->info('A cancelled queued head is no longer its pull request\'s head, so it is not sent back.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head]);
         }
 
-        $this->logger->info('A cancelled queued head is no longer its pull request\'s head, so it is not sent back.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head]);
-
-        return false;
+        return $still;
     }
 
     // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.

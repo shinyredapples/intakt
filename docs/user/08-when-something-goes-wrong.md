@@ -52,6 +52,12 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 A watched head stays at `error` after a fix: push a new commit (`git commit --allow-empty` does).
 
+## A pull request's CI run was cancelled
+
+- **What you see:** the pull request gets no review, and the ledger (`php bin/console intakt:ledger:events`) has a `head_red` line for its head with the cause `ci_cancelled` and the reason "The CI run was cancelled and no newer run replaced it."
+- **Why:** a CI run that was cancelled and never replaced, by a job timeout or by hand, now counts as red, so the head waits for you instead of staying pending forever. A run that a newer run of the same workflow replaced still counts for nothing.
+- **What to do:** rerun the CI run on the forge, or push a new commit. The new run decides the head as usual.
+
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -15,7 +16,7 @@ use Intakt\Plugin\Forge\Contract\OpenChanges;
 use LogicException;
 
 // Answers like GitHub's conditional listing so the tests can count full reads against conditional answers.
-final class RecordedForge implements OpenChanges
+final class RecordedForge implements OpenChanges, ChangeHeads
 {
     /** @var array<string, list<OpenChange>> */
     private array $open = [];
@@ -50,6 +51,21 @@ final class RecordedForge implements OpenChanges
         ++$this->fullReads;
 
         return OpenChangeListing::listed($this->open[$project] ?? [], $current);
+    }
+
+    /** @var list<string> */
+    public array $headReads = [];
+    public ?ForgeRateLimited $headReadFailure = null;
+
+    // Not held back by $limitedUntil, because a forge paces only its listings and this read lists nothing.
+    public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
+    {
+        $this->headReads[] = $change->value;
+        if ($this->headReadFailure instanceof ForgeRateLimited) {
+            throw $this->headReadFailure;
+        }
+
+        return array_any($this->open[$project] ?? [], static fn (OpenChange $open): bool => $open->id->value === $change->value && $open->head->equals($head));
     }
 
     public static function change(string $id, string $head, string $updatedAt): OpenChange

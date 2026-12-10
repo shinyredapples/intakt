@@ -8,11 +8,11 @@ use DateTimeImmutable;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -22,7 +22,7 @@ final readonly class AdmitHeads
 
     public function __construct(
         private HeadChecks $forge,
-        private OpenChanges $changes,
+        private ChangeHeads $changes,
         private AdmissionDecision $decision,
         private ClockInterface $clock,
         private LoggerInterface $logger,
@@ -60,7 +60,7 @@ final readonly class AdmitHeads
      */
     private function isStillTheHeadOf(string $project, OpenChange $change): bool
     {
-        return array_any($this->changes->listOpen($project, null)->changes(), static fn (OpenChange $open): bool => $open->id->value === $change->id->value && $open->head->equals($change->head));
+        return $this->changes->isHeadOf($project, $change->id, $change->head);
     }
 
     private function readAgainAt(): DateTimeImmutable
