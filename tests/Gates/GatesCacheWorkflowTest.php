@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -112,26 +113,53 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame($order, array_values(array_intersect(array_column($this->checkJob()['steps'], 'name'), $order)));
         self::assertSame($this->step($order[2])['if'] ?? null, $readable['if'] ?? null);
         self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
-        self::assertStringContainsString('docker run --rm --user 1000:1000 --volume "$gates_cache:/gates-cache" "$CI_IMAGE" chmod -R a+rX /gates-cache', $run);
+        self::assertStringContainsString('docker run --rm --user 1000:1000 --volume "$gates_cache:/gates-cache" "$CI_IMAGE" find /gates-cache -user 1000 ! -type l -exec chmod a+rX {} +', $run);
     }
 
-    #[TestWith(['present', 'docker run --rm --user 1000:1000 --volume /t/gates-cache:/gates-cache img chmod -R a+rX /gates-cache'])]
-    #[TestWith(['absent', ''])]
-    public function testMakingTheGatesCacheReadableSkipsAMissingDirectory(string $directory, string $call): void
+    // Because the runner's user owns the folder and every restored file: a recursive chmod by uid 1000 exits 1 on them (#4786).
+    public function testOnlyUid1000sOwnFilesAreMadeReadable(): void
+    {
+        self::assertStringEndsWith('"$CI_IMAGE" find /gates-cache -user 1000 ! -type l -exec chmod a+rX {} +', trim($this->step('Make the gates cache readable')['run'] ?? ''));
+    }
+
+    // The test runs as one user, so the fake maps uid 1000 to it; the run with a runner-owned folder is in #4786's evidence.
+    #[TestWith(['present'])]
+    #[TestWith(['absent'])]
+    public function testMakingTheGatesCacheReadableOpensOwnerOnlyFilesAndSkipsAMissingDirectory(string $directory): void
     {
         $temp = sys_get_temp_dir().'/gates-readable-'.bin2hex(random_bytes(4));
-        mkdir($temp);
+        $cache = $temp.'/gates-cache';
+        new Filesystem()->mkdir($temp);
+        new Filesystem()->dumpFile($temp.'/outside', 'x');
+        chmod($temp.'/outside', 0o600);
         if ('present' === $directory) {
-            mkdir($temp.'/gates-cache');
+            new Filesystem()->dumpFile($cache.'/phpstan/result', 'y');
+            chmod($cache.'/phpstan/result', 0o600);
+            chmod($cache.'/phpstan', 0o700);
+            symlink($temp.'/outside', $cache.'/link');
         }
+        // Rejects any other docker call, then runs the container's command on the host with its paths and uid mapped.
+        $fake = <<<'BASH'
+            docker() {
+              if [ "$*" != "run --rm --user 1000:1000 --volume $RUNNER_TEMP/gates-cache:/gates-cache $CI_IMAGE ${*:8}" ]; then echo "unexpected: $*"; return 97; fi
+              shift 7
+              echo called
+              local arg args=()
+              for arg in "$@"; do case $arg in /gates-cache) arg=$RUNNER_TEMP/gates-cache ;; 1000) arg=$(id -u) ;; esac; args+=("$arg"); done
+              "${args[@]}"
+            }
+            BASH;
 
         try {
-            $process = new Process(['bash', '-e', '-c', 'docker() { echo "docker $*" | sed "s#$RUNNER_TEMP#/t#g"; }; '.($this->step('Make the gates cache readable')['run'] ?? '')], null, ['RUNNER_TEMP' => $temp, 'CI_IMAGE' => 'img']);
+            $process = new Process(['bash', '-e', '-c', $fake."\n".($this->step('Make the gates cache readable')['run'] ?? '')], null, ['RUNNER_TEMP' => $temp, 'CI_IMAGE' => 'img']);
 
-            self::assertSame([0, $call], [$process->run(), trim($process->getOutput())]);
+            self::assertSame([0, 'present' === $directory ? 'called' : ''], [$process->run(), trim($process->getOutput().$process->getErrorOutput())]);
+            self::assertSame(0o600, fileperms($temp.'/outside') & 0o777);
+            if ('present' === $directory) {
+                self::assertSame([0o755, 0o644], [fileperms($cache.'/phpstan') & 0o777, fileperms($cache.'/phpstan/result') & 0o777]);
+            }
         } finally {
-            @rmdir($temp.'/gates-cache');
-            rmdir($temp);
+            new Filesystem()->remove($temp);
         }
     }
 
