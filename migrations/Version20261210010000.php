@@ -19,7 +19,7 @@ final class Version20261210010000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $column = Column::editor()->setUnquotedName('waiting_since')->setTypeName(Types::STRING)->setLength(26)->setNotNull(false)->create();
+        $column = Column::editor()->setUnquotedName('waiting_since')->setTypeName(Types::STRING)->setLength(26)->setDefaultValue('')->create();
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($schema->getTable('watcher_pending_head'), addedColumns: [$column])) as $sql) {
             $this->addSql($sql);

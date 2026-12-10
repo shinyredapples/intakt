@@ -36,9 +36,9 @@ final class PendingHead
     #[ORM\Column(options: ['default' => 0])]
     private int $failures;
 
-    // The first of an unbroken run of waits for this head's commit to reach the clone, so the warning counts the wait and not the pull request's last update (#4724).
-    #[ORM\Column(name: 'waiting_since', length: 26, nullable: true)]
-    private ?string $waitingSince = null;
+    // The first of an unbroken run of waits for this head's commit to reach the clone, so the warning counts the wait and not the pull request's last update (#4724); empty while it does not wait.
+    #[ORM\Column(name: 'waiting_since', length: 26, options: ['default' => ''])]
+    private string $waitingSince;
 
     public function __construct(
         #[ORM\Id]
@@ -58,12 +58,12 @@ final class PendingHead
         $this->readAgainAt = self::momentOf($readAgainAt);
         // Counted anew, because a head the listing names again has moved or been touched since it last failed.
         $this->failures = 0;
-        $this->waitingSince = null;
+        $this->waitingSince = '';
     }
 
     public function waitingSinceOf(OpenChange $head): ?DateTimeImmutable
     {
-        return $head->head->hash === $this->head && null !== $this->waitingSince ? $this->parse($this->waitingSince) : null;
+        return $head->head->hash === $this->head && '' !== $this->waitingSince ? $this->parse($this->waitingSince) : null;
     }
 
     public function failuresOf(OpenChange $head): int

@@ -349,7 +349,8 @@ final class PullRequestHeadFetchTest extends TestCase
         $arguments = ['-c', 'user.name=Tester', '-c', 'user.email=test@localhost', 'commit-tree', $tree, '-m', $date];
 
         foreach ($parents as $parent) {
-            array_push($arguments, '-p', $parent);
+            $arguments[] = '-p';
+            $arguments[] = $parent;
         }
 
         $process = new Process(['git', ...$arguments], $this->clone, ['GIT_AUTHOR_DATE' => $date, 'GIT_COMMITTER_DATE' => $date, 'GIT_DIR' => false, 'GIT_WORK_TREE' => false, 'GIT_INDEX_FILE' => false]);

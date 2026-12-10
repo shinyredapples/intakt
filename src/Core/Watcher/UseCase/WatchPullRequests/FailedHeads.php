@@ -104,7 +104,7 @@ final readonly class FailedHeads
         });
         $since = $this->pending->waitingSince($project, $head);
         // With the exception, because a fetch that keeps failing (a remote without credentials) shows only here; a warning once this head has waited longer than a failing head ever would, counted from its first wait, so a wait that never ends is not lost among info lines.
-        $overdue = null !== $since && $this->clock->now()->getTimestamp() - $since->getTimestamp() > self::LONGEST_WAIT_SECONDS;
+        $overdue = $since instanceof DateTimeImmutable && $this->clock->now()->getTimestamp() - $since->getTimestamp() > self::LONGEST_WAIT_SECONDS;
         $this->logger->log($overdue ? LogLevel::WARNING : LogLevel::INFO, 'A head waits until the clone can fetch it.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'waitingSince' => $since?->format(DATE_ATOM), 'exception' => $missing]);
     }
 
