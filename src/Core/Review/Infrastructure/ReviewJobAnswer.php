@@ -22,12 +22,15 @@ final readonly class ReviewJobAnswer
 
     /**
      * @param list<string>              $readFiles
+     * @param list<string>              $completelyReadFiles
      * @param list<TokenUsageInterface> $usage
      */
     private function __construct(
         public string $text,
         // The checkout's paths the CLI's own events show as read, never the model's text; whether the head holds them as regular files is checked against the head, because a read follows a committed link.
         public array $readFiles,
+        // Those of the reads whose own result shows the whole file, uncut, in one call; a successful read alone may show only a part.
+        public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
     ) {
@@ -56,7 +59,11 @@ final readonly class ReviewJobAnswer
         }
 
         // No read counts for Codex, because the job's Codex has its shell and every other tool off, so its events can show no file it read.
-        return new self($text, Provider::ClaudeCode === $provider ? $claudeCode->readFiles() : [], $usage);
+        if (Provider::ClaudeCode !== $provider) {
+            return new self($text, [], [], $usage);
+        }
+
+        return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage);
     }
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.

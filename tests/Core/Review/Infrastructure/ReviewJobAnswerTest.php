@@ -24,6 +24,8 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 #[UsesClass(ReviewJob::class)]
 final class ReviewJobAnswerTest extends TestCase
 {
+    private const string CART = ReviewJob::CHECKOUT.'/src/Cart.php';
+
     public function testClaudeCodesResultIsTheAnswer(): void
     {
         $answer = ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","subtype":"success","is_error":false,"result":"looks fine","usage":{}}', strval(...));
@@ -208,6 +210,104 @@ final class ReviewJobAnswerTest extends TestCase
         self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(...$events), strval(...))->readFiles);
     }
 
+    public function testAClaudeCodeReadWhoseResultShowsTheWholeFileUncutIsACompleteRead(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file())), strval(...));
+
+        self::assertSame(['src/Cart.php'], $answer->readFiles);
+        self::assertSame(['src/Cart.php'], $answer->completelyReadFiles);
+    }
+
+    public function testAWholeReadOfAnEmptyFileIsACompleteRead(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file(['content' => '', 'numLines' => 0, 'totalLines' => 0]))), strval(...));
+
+        self::assertSame(['src/Cart.php'], $answer->completelyReadFiles);
+    }
+
+    /**
+     * @return iterable<string, array{list<array<string, mixed>>}>
+     */
+    public static function streamsWithAPartialRead(): iterable
+    {
+        $partial = static fn (array $file): array => [self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $file)];
+
+        yield 'a read that skips the start' => [$partial(self::file(['startLine' => 5, 'numLines' => 36]))];
+        yield 'a read that stops before the end' => [$partial(self::file(['numLines' => 39]))];
+        yield 'a read the CLI cut at its token cap' => [$partial(self::file(['truncatedByTokenCap' => true]))];
+        yield 'a read whose cut flag is no boolean' => [$partial(self::file(['truncatedByTokenCap' => 'false']))];
+        yield 'a read whose line counts are text' => [$partial(self::file(['numLines' => '40', 'totalLines' => '40']))];
+        yield 'a read whose start line is missing' => [$partial(array_diff_key(self::file(), ['startLine' => true]))];
+        yield 'a read without its content' => [$partial(array_diff_key(self::file(), ['content' => true]))];
+        yield 'a read of another file' => [$partial(self::file(['filePath' => ReviewJob::CHECKOUT.'/src/Other.php']))];
+        yield 'a read of an image' => [[self::read('toolu_1', self::CART), [...self::readResult('toolu_1', false), 'tool_use_result' => ['type' => 'image', 'file' => self::file()]]]];
+        yield 'a read without its structured result' => [[self::read('toolu_1', self::CART), self::readResult('toolu_1', false)]];
+        yield 'a read whose structured result holds no file' => [[self::read('toolu_1', self::CART), [...self::readResult('toolu_1', false), 'tool_use_result' => ['type' => 'text']]]];
+        yield 'a whole result in a message of several results' => [[
+            self::read('toolu_1', self::CART),
+            self::read('toolu_2', self::CART),
+            ['type' => 'user', 'message' => ['content' => [...self::readResult('toolu_1', false)['message']['content'], ...self::readResult('toolu_2', false)['message']['content']]], 'tool_use_result' => ['type' => 'text', 'file' => self::file()]],
+        ]];
+        yield 'a call answered twice' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', false)]];
+        yield 'several parts that add up to the whole file' => [[
+            self::read('toolu_1', self::CART),
+            self::wholeReadResult('toolu_1', self::file(['numLines' => 20])),
+            self::read('toolu_2', self::CART),
+            self::wholeReadResult('toolu_2', self::file(['startLine' => 21, 'numLines' => 20])),
+        ]];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $events
+     */
+    #[DataProvider('streamsWithAPartialRead')]
+    public function testAClaudeCodeReadThatShowsNoWholeUncutFileIsOnlyAnOrdinaryRead(array $events): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(...$events), strval(...));
+
+        self::assertContains('src/Cart.php', $answer->readFiles);
+        self::assertSame([], $answer->completelyReadFiles);
+    }
+
+    /**
+     * @return iterable<string, array{list<array<string, mixed>>}>
+     */
+    public static function streamsWithoutACompleteRead(): iterable
+    {
+        $whole = ['tool_use_result' => ['type' => 'text', 'file' => self::file()]];
+
+        yield 'a read that failed' => [[self::read('toolu_1', self::CART), [...self::readResult('toolu_1', true), ...$whole]]];
+        yield 'a read without a result' => [[self::read('toolu_1', self::CART)]];
+        yield 'a whole result for another call' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_2', self::file())]];
+        yield 'a whole result whose error flag is no boolean' => [[self::read('toolu_1', self::CART), ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'is_error' => 'false']]], ...$whole]]];
+        yield 'a whole result of a read outside the checkout' => [[self::read('toolu_1', '/etc/hostname'), self::wholeReadResult('toolu_1', self::file(['filePath' => '/etc/hostname']))]];
+        yield 'a whole result of a read of git\'s metadata' => [[self::read('toolu_1', ReviewJob::CHECKOUT.'/.git/config'), self::wholeReadResult('toolu_1', self::file(['filePath' => ReviewJob::CHECKOUT.'/.git/config']))]];
+        yield 'a whole result for a search' => [[
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Grep', 'input' => ['pattern' => 'Cart', 'path' => self::CART]]]]],
+            self::wholeReadResult('toolu_1', self::file()),
+        ]];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $events
+     */
+    #[DataProvider('streamsWithoutACompleteRead')]
+    public function testAClaudeCodeStreamWithoutASuccessfulReadShowsNoCompleteRead(array $events): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(...$events), strval(...));
+
+        self::assertSame([], $answer->readFiles);
+        self::assertSame([], $answer->completelyReadFiles);
+    }
+
+    public function testTheModelsTextClaimingAWholeReadShowsNoCompleteRead(): void
+    {
+        $claim = (string) json_encode(self::wholeReadResult('toolu_1', self::file()));
+        $output = $this->claudeStream(self::read('toolu_1', self::CART), self::readResult('toolu_1', false), ['type' => 'assistant', 'message' => ['content' => [['type' => 'text', 'text' => $claim]]]]);
+
+        self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...))->completelyReadFiles);
+    }
+
     public function testTheModelsTextClaimingAReadShowsNoRead(): void
     {
         $output = (string) json_encode(['type' => 'result', 'is_error' => false, 'result' => 'I used Read on '.ReviewJob::CHECKOUT.'/src/Cart.php and it looks fine']);
@@ -359,6 +459,7 @@ final class ReviewJobAnswerTest extends TestCase
 
         self::assertSame([[1200, 50, 800], [1300, 60, 0]], array_map(static fn ($usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $answer->usage));
         self::assertSame([], $answer->readFiles);
+        self::assertSame([], $answer->completelyReadFiles);
     }
 
     /**
@@ -375,6 +476,27 @@ final class ReviewJobAnswerTest extends TestCase
     private static function readResult(string $id, bool $error): array
     {
         return ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => $id, 'content' => $error ? 'File does not exist.' : "1\t<?php", 'is_error' => $error]]]];
+    }
+
+    // The shape the pinned CLI writes beside a Read's tool_result, as `tool_use_result` of the same user event.
+    /**
+     * @param array<string, mixed> $file
+     *
+     * @return array<string, mixed>
+     */
+    private static function wholeReadResult(string $id, array $file): array
+    {
+        return [...self::readResult($id, false), 'tool_use_result' => ['type' => 'text', 'file' => $file]];
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     *
+     * @return array<string, mixed>
+     */
+    private static function file(array $overrides = []): array
+    {
+        return [...['filePath' => self::CART, 'content' => "<?php\n", 'numLines' => 40, 'startLine' => 1, 'totalLines' => 40], ...$overrides];
     }
 
     /**
