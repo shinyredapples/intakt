@@ -33,20 +33,9 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $this->selectionFor($steps, $step)));
-    }
+        $selection = $this->selectionFor($steps, $step);
 
-    /**
-     * @param list<array{number: int, step: array<mixed>}>                       $steps
-     * @param array{number: int, name: string, start: LogMoment, end: LogMoment} $step
-     *
-     * @throws ForgeReadFailed
-     */
-    private function selectionFor(array $steps, array $step): StepLineSelection
-    {
-        [$startSecond, $earlierEnd] = $this->startSecondOf($steps, $step['number'], $step['start']);
-
-        return new StepLineSelection($step['start'], $startSecond, $earlierEnd);
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $selection));
     }
 
     /**
@@ -139,6 +128,19 @@ final readonly class CiLogExcerpt
             (int) str_pad($fraction, 9, '0'),
             '' === $fraction || self::WHOLE_SECOND_FRACTION === $fraction,
         );
+    }
+
+    /**
+     * @param list<array{number: int, step: array<mixed>}>                       $steps
+     * @param array{number: int, name: string, start: LogMoment, end: LogMoment} $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function selectionFor(array $steps, array $step): StepLineSelection
+    {
+        [$startSecond, $earlierEnd] = $this->startSecondOf($steps, $step['number'], $step['start']);
+
+        return new StepLineSelection($step['start'], $startSecond, $earlierEnd);
     }
 
     /**
