@@ -190,13 +190,9 @@ A copy handed out while the build still runs finds it held and throws `ClaimedBu
 
 A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, kept across cache clears) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so its returning copy builds once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; an unreadable ledger counts as started, and the failure names its read error.
 
-Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the work source still lists the task by the pick's rule, write access included; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
+Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the task is still eligible by the pick's rule; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
 
-Tests: `tests/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandlerTest.php` covers the same eight passed step rows as a run of the command, the remote, branch, folder and image, two claims of one task built in two new folders, and a folder removed after a run and after a stopped one.
-
-They also cover a copy handed out while the build runs (comes back later), after the run (builds nothing) and after a worker died (builds once), a released claim, a release during the setup, a task no longer listed, a short listing, a copy after a new handler, a failure before the first step retried, a refused first step retried and a finished mark that cannot be written.
-
-They also cover another project's lock on the same issue number, a missing repository, and a missing image.
+Tests: `BuildClaimedTaskHandlerTest` covers each case above.
 
 ## The door
 

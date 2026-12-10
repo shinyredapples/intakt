@@ -127,7 +127,7 @@ The walk reads the holds again before each project's lookup, and before a new pi
 
 The claim reads the holds again inside its transaction, right after the claim and beside the review cap, whose refusal it goes before (`BuildHolds::refusal()`). A hold found there is `Claim::OnHold`: the transaction rolls back (no slot, no task move, no mark, no `build_start` row) and the next walk reads the hold, logs it and ends the fill.
 
-On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task, also after its build.
+On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
 
 On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain.
 
@@ -213,9 +213,9 @@ A send that throws after the commit dispatches `ReleaseBuildSlot` with the reaso
 
 Before it builds, the handler asks `Lanes\Contract\HeldClaims::standingOf()` about its claim. A slot that no longer holds the claim taken at `claimedAt` (released, for example by `intakt:lanes:release`, or the task claimed again since) builds nothing and logs why.
 
-The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, and the author and last editor still with write access (`SteeringCheck`). A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back.
+The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, steered (`SteeringCheck`), no open pull request, not failed for good. A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back.
 
-A short listing or a write-access check that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
+A short listing or a read that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
 
 **Redelivery.** The transport hands a message out again once it was out longer than its `redeliver_timeout`, which a long build passes.
 
@@ -231,15 +231,7 @@ A failure before the build recorded its first step (`NewestBuildStep` unchanged)
 
 A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
 
-Tests: `FillBuildSlotHandlerTest` covers a taken claim queuing exactly one build of that task in that slot with no transaction open, a rework that queues none, a lost claim, a claim lost on a held branch, an outranked claim, a fill outranked in every walk and a slot another worker took, which queue no build.
-
-It also covers a send that fails after the commit, which gives the slot back and parks the task (on SQLite). `testTheClaimAFillTookIsHeldUntilItsSlotIsReleased` shows the claim check on SQLite.
-
-`BuildClaimedTaskHandlerTest` forces the redelivery orders: a copy while the build runs comes back later, a copy after the run builds nothing, a copy after a worker died builds once.
-
-It also shows that a released claim builds nothing, a release during the setup builds nothing, a task no longer listed builds nothing, a copy after a new handler builds nothing, a failure before the first step and a refused first step are built by the retry, and a mark that cannot be written fails for good.
-
-`testAnOldBuildMessageDoesNotHoldTheSameTaskClaimedAgainInItsSlot`, `testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease` and `testAClaimReleasedDuringTheEligibilityReadIsNotHeld` show the claim time, the eligibility recheck and the second slot read on SQLite.
+Tests: `FillBuildSlotHandlerTest` (the queuing, the failed send, and the claim check on SQLite) and `BuildClaimedTaskHandlerTest` (the redelivery orders, the claim and eligibility checks, and the retries) force each case above.
 
 ## Weekly shares and the build-start ledger
 
