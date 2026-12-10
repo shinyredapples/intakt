@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\NativeClock;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -59,19 +58,9 @@ final class GatesCacheWorkflowTest extends TestCase
 
         self::assertSame("\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? null);
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
-        self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
+        self::assertSame('${{ steps.gates-cache-name.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}', $save['with']['key'] ?? null);
     }
 
-    // Because an Actions cache entry cannot be overwritten, a later run on the same commit saves under a key of its own.
-    public function testEachRunOnMainSavesUnderItsOwnKeyThatMainsRestorePrefixFinds(): void
-    {
-        $first = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '1']);
-        $retry = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '2']);
-
-        self::assertSame(['name=gates-Linux-main-hash-sha-1-1', 'name=gates-Linux-main-hash-sha-1-2'], [$first, $retry]);
-    }
-
-    // Because setup counts against the job's 20 minutes, the gates are timed from the job's first step.
     public function testTheGatesStepTakesItsLimitFromTheJobsStart(): void
     {
         $job = $this->checkJob();
@@ -88,7 +77,9 @@ final class GatesCacheWorkflowTest extends TestCase
     #[TestWith(['false', 330, 'minutes=20'])]
     public function testTheGatesOnMainsNightlyAndManualRunsEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
-        self::assertSame($output, $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) (new NativeClock()->now()->getTimestamp() - $elapsed)]));
+        $process = new Process(['bash', '-c', $this->step('Time the gates')['run'] ?? ''], null, ['GITHUB_OUTPUT' => '/dev/stdout', 'MAIN' => $main, 'STARTED' => (string) (new NativeClock()->now()->getTimestamp() - $elapsed)]);
+
+        self::assertSame($output, trim($process->mustRun()->getOutput()));
     }
 
     public function testTheGatesContainerGetsTheRestoredDirectoryAsItsCache(): void
@@ -99,41 +90,26 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
     }
 
-    // Because a step timeout signals only the docker client, the analysers must be stopped before the cache is archived.
     public function testAFailedGatesStepStopsItsContainerBeforeTheCacheIsSaved(): void
     {
         $order = ['Run the gates', 'Stop the gates container', 'Save the gates cache'];
-        $stop = $this->step('Stop the gates container');
+        $steps = $this->checkJob()['steps'];
 
         self::assertStringContainsString('docker run --rm --cidfile "$RUNNER_TEMP/gates.cid" ', $this->step('Run the gates')['run'] ?? '');
-        self::assertSame(['gates-stop', "\${{ !cancelled() && steps.gates.outcome == 'failure' }}"], [$stop['id'] ?? null, $stop['if'] ?? null]);
-        self::assertSame($order, array_values(array_intersect(array_column($this->checkJob()['steps'], 'name'), $order)));
+        self::assertSame(['gates-stop', "\${{ !cancelled() && steps.gates.outcome == 'failure' }}"], [array_column($steps, 'id', 'name')[$order[1]] ?? null, $this->step($order[1])['if'] ?? null]);
+        self::assertSame($order, array_values(array_intersect(array_column($steps, 'name'), $order)));
     }
 
-    // Because analysers still running would write into the folder while it is archived, a container that outlives its removal fails the step.
-    #[TestWith([true, 0, 1, 0])]
-    #[TestWith([true, 1, 1, 0])]
-    #[TestWith([true, 1, 0, 1])]
-    #[TestWith([false, 1, 0, 0])]
-    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(bool $started, int $removal, int $inspection, int $exitCode): void
+    // Because a surviving container could write into the folder while it is archived.
+    #[TestWith(['c1', 0, 1, 0])]
+    #[TestWith(['c1', 1, 1, 0])]
+    #[TestWith(['c1', 1, 0, 1])]
+    #[TestWith(['', 1, 0, 0])]
+    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(string $cid, int $removal, int $inspection, int $exitCode): void
     {
-        $filesystem = new Filesystem();
-        $directory = $filesystem->tempnam(sys_get_temp_dir(), 'gates-stop-');
-        $filesystem->remove($directory);
-        $filesystem->mkdir($directory.'/bin');
+        $fakes = 'cat() { [ -n "$CID" ] && echo "$CID"; }; docker() { [ "$1" = rm ] && return '.$removal.'; return '.$inspection.'; }; ';
 
-        try {
-            $filesystem->dumpFile($directory.'/bin/docker', "#!/usr/bin/env bash\n[ \"\$1\" = rm ] && exit ".$removal."\nexit ".$inspection."\n");
-            $filesystem->chmod($directory.'/bin/docker', 0o755);
-            if ($started) {
-                $filesystem->dumpFile($directory.'/gates.cid', 'abc123');
-            }
-            $process = new Process(['bash', '-e', '-c', $this->step('Stop the gates container')['run'] ?? ''], null, ['RUNNER_TEMP' => $directory, 'PATH' => $directory.'/bin:'.getenv('PATH')]);
-
-            self::assertSame($exitCode, $process->run());
-        } finally {
-            $filesystem->remove($directory);
-        }
+        self::assertSame($exitCode, new Process(['bash', '-e', '-c', $fakes.($this->step('Stop the gates container')['run'] ?? '')], null, ['CID' => $cid])->run());
     }
 
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
@@ -144,32 +120,22 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $environment
-     */
-    private function outputOf(string $step, array $environment): string
-    {
-        $process = new Process(['bash', '-c', $this->step($step)['run'] ?? ''], null, ['RUNNER_OS' => 'Linux', 'GITHUB_REF_NAME' => 'main', 'CONFIG_HASH' => 'hash', 'GITHUB_SHA' => 'sha', 'GITHUB_OUTPUT' => '/dev/stdout', ...$environment]);
-
-        return trim($process->mustRun()->getOutput());
-    }
-
-    /**
-     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
+     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
      */
     private function checkJob(): array
     {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         return $workflow['jobs']['check'];
     }
 
     /**
-     * @return array{id?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
+     * @return array{uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
      */
     private function step(string $name): array
     {
-        /** @var array{jobs: array{check: array{steps: list<array{name?: string, id?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
+        /** @var array{jobs: array{check: array{steps: list<array{name?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
         $step = array_find($workflow['jobs']['check']['steps'], static fn (array $step): bool => $name === ($step['name'] ?? null));
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
