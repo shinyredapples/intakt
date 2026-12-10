@@ -20,7 +20,7 @@ final readonly class HeadClones
 {
     private const int GIT_SECONDS = 300;
 
-    // docker/job/review.sh allows only this form: the prefix, 32 lowercase hex digits and the suffix.
+    // Kept to this form (the prefix, 32 lowercase hex digits, the suffix), because docker/job/review.sh refuses any other name.
     private const string DIFF_FILE_PREFIX = 'intakt-diff-';
 
     private const string DIFF_FILE_SUFFIX = '.diff';

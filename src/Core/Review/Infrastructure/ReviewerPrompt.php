@@ -106,7 +106,7 @@ final readonly class ReviewerPrompt
         private ?ReviewerMemory $memory = null,
         // Defaulted because the assembly has no state or settings to wire, so every place that builds the prompt gets the same one.
         private PromptAssembly $assembly = new PromptAssembly(),
-        // Set only through withTheDiffIn(), for a review job whose checkout holds the whole diff in a file of this name.
+        // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
         private ?string $diffFile = null,
     ) {
     }

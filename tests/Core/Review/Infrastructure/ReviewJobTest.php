@@ -222,7 +222,8 @@ final class ReviewJobTest extends TestCase
 
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
 
-        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', ReviewJob::LOGIN, 'intakt-diff-0.diff'], array_slice([...($this->ran?->command ?? [])], 6));
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', ReviewJob::LOGIN, 'intakt-diff-0.diff'], array_slice([...$this->ran->command], 6));
     }
 
     public function testADiffFileNameWithoutALoginKeepsAnEmptyLoginSlotOnTheCommand(): void
@@ -231,8 +232,9 @@ final class ReviewJobTest extends TestCase
 
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
 
-        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', '', 'intakt-diff-0.diff'], array_slice([...($this->ran?->command ?? [])], 6));
-        self::assertCount(2, $this->ran?->inputs ?? []);
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', '', 'intakt-diff-0.diff'], array_slice([...$this->ran->command], 6));
+        self::assertCount(2, $this->ran->inputs);
     }
 
     public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
