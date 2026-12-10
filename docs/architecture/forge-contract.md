@@ -125,11 +125,15 @@ A run of another pull request on the same head thus neither hides nor adds a fai
 
 It groups the kept runs by `workflow_id` and `event`; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer passed run that lists only 83 leaves it.
 
+When the newest run of a group is `cancelled`, the group's runs are folded with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, so an older failure followed by a newer cancelled run counts the failure's jobs, as the watcher made the head red for it.
+
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 
-It counts the jobs with such a conclusion in a cancelled run. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped. An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
+In a cancelled run it counts the jobs with such a conclusion, and at least 1: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final, and the lane sends the head back by this count. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
-These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
+An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
+
+These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
 
@@ -223,7 +227,13 @@ So a queued run, or a queued suite with zero check runs, is dropped once a newer
 
 A cancelled linked suite is replaced the same way by a linked suite created in a later second, also when both runs omit the pull request, as long as their runs share the workflow and event (the same second needs a run number on both, which a `pull_request*` run with an empty `pull_requests` does not carry).
 
-Then a failed run decides, else a remaining (unreplaced) cancelled run, both also while others still run, because both are final; else a queued, then an unfinished, then a succeeded run; no run left decides nothing (`null`). There is no grace period: a run that replaces a cancelled one on the same head is created before the cancel it causes, and a push moves the pull request to a new head.
+Then a failed run decides, else a remaining (unreplaced) cancelled run, both also while others still run, because both are final; else a queued, then an unfinished, then a succeeded run; no run left decides nothing (`null`).
+
+There is no grace period. For a same-origin cancel-in-progress the replacing run is created before the cancel it causes, and a push moves the pull request to a new head. Known limits, where the head still turns red and the behavior stays as is:
+
+- a fork run pair created in the same second with no pull request on the runs, which no tie orders;
+- a concurrency group shared across origins or workflows, because only a newer run of the same origin replaces;
+- a "Re-run jobs" of the cancelled run after a watcher tick, because it keeps the run id (a new push gives a new head).
 
 `Core/Watcher/Domain/AdmissionDecision::admissionOf()` maps that state to one `HeadAdmission`: `Red` for a failed run (so red CI is never reviewed), `CiCancelled` for a cancelled one (red CI that the ledger names as cancelled, because a job that hit its time limit or a cancel nobody reran is not a failed test), `Pending` for no run or a queued or unfinished one, `Green` for a succeeded one.
 

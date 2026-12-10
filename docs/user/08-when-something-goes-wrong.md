@@ -99,6 +99,12 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** the server is busy, or GitHub answers slowly: about once a minute, loading the board checks the GitHub App connection and can wait up to 15 seconds, even when the server's figures look fine.
 - **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. Inside the container, `php bin/console intakt:server:status` shows the server's figures; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
+## A version goes back with cancelled CI
+
+- **What you see:** a version goes back to the builder before any review, although no test failed.
+- **Why:** its CI run was cancelled and no newer run replaced it: a job ran out of time, or someone stopped the run and did not start it again. Intakt treats that like failing checks. `php bin/console intakt:ledger:events` shows it: the `head_red` row has the cause `ci_cancelled`, and the `red_ci_sent_back` row has `ci_cancelled` set.
+- **What to do:** make the checks finish in time, then push a new commit. Running the cancelled checks again on the same commit is not read again.
+
 ## A check before a push stops with one error line
 
 - **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
