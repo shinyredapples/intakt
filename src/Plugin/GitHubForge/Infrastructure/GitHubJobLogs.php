@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Generator;
-use SensitiveParameter;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -13,6 +12,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
+use SensitiveParameter;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -109,25 +109,6 @@ final readonly class GitHubJobLogs
         return $address->toRawString();
     }
 
-    // Through the unscoped client with options of its own, because the signed address is the download's only credential.
-    /**
-     * @throws ForgeReadFailed
-     */
-    private function download(#[SensitiveParameter] string $address): ResponseInterface
-    {
-        try {
-            return $this->downloads->request('GET', $address, ['max_redirects' => 0, 'buffer' => false, 'timeout' => self::IDLE_SECONDS, 'max_duration' => self::MOST_SECONDS]);
-        } catch (ExceptionInterface $failure) {
-            throw $this->broken($failure::class);
-        }
-    }
-
-    // Not chained to the client's exception and without its message, because both name the signed address.
-    private function broken(string $failure): ForgeReadFailed
-    {
-        return new ForgeReadFailed(sprintf('The job log download broke off (%s).', $failure));
-    }
-
     /**
      * @return Generator<int, string>
      *
@@ -160,6 +141,25 @@ final readonly class GitHubJobLogs
         } finally {
             $response->cancel();
         }
+    }
+
+    // Through the unscoped client with options of its own, because the signed address is the download's only credential.
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function download(#[SensitiveParameter] string $address): ResponseInterface
+    {
+        try {
+            return $this->downloads->request('GET', $address, ['max_redirects' => 0, 'buffer' => false, 'timeout' => self::IDLE_SECONDS, 'max_duration' => self::MOST_SECONDS]);
+        } catch (ExceptionInterface $failure) {
+            throw $this->broken($failure::class);
+        }
+    }
+
+    // Not chained to the client's exception and without its message, because both name the signed address.
+    private function broken(string $failure): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('The job log download broke off (%s).', $failure));
     }
 
     /**
