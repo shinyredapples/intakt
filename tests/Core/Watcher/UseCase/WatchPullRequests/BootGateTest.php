@@ -394,7 +394,7 @@ final class BootGateTest extends KernelTestCase
     {
         $this->gate()->admit($this->project(), $this->green());
 
-        self::assertSame([['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => self::toolFingerprint()]], $this->linesOf(LedgerEventKind::MainCanaryPassed));
+        self::assertSame([['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => $this->toolFingerprint()]], $this->linesOf(LedgerEventKind::MainCanaryPassed));
     }
 
     public function testMainsFailedCanaryOfAnotherToolFingerprintRaisesNoAlertForAHead(): void
@@ -445,7 +445,7 @@ final class BootGateTest extends KernelTestCase
 
         $this->gate()->admit($this->project(), $this->green());
 
-        self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => self::toolFingerprint(), 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
+        self::assertContains(['project' => 'alpha', 'main' => str_repeat('f', 40), 'tool_fingerprint' => $this->toolFingerprint(), 'reason' => 'bin/probe passed its time limit of 240 seconds.'], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
     public function testTheHeadsCanaryRunsWithinAFreshBudgetForItsReview(): void
@@ -529,8 +529,7 @@ final class BootGateTest extends KernelTestCase
         $this->headCanary = $this->mainCanary;
     }
 
-    // The key main's result and canary are stored under, for the default job image.
-    private static function toolFingerprint(): string
+    private function toolFingerprint(): string
     {
         return BootGate::BOOT_TOOLS.' '.hash('sha256', self::IMAGE_ID);
     }

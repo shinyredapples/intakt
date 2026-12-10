@@ -128,14 +128,14 @@ final readonly class BootGate implements HeadGate
         return $this->jobImages->idOf('' === $image ? $this->bootImage : $image);
     }
 
-    private function mainBoots(WatchedProject $project, BootKey $key, string $image): bool
-    {
-        return BootState::Booted === $this->results->ofMain($key, $project->source, $image, fn () => $this->canaries->afterMainBoot($key, $project->source, $image))->state;
-    }
-
     // Hashed, because the key's column is shorter than an id with its tool name.
     private function toolFingerprintOf(string $image): string
     {
         return self::BOOT_TOOLS.' '.hash('sha256', $image);
+    }
+
+    private function mainBoots(WatchedProject $project, BootKey $key, string $image): bool
+    {
+        return BootState::Booted === $this->results->ofMain($key, $project->source, $image, fn () => $this->canaries->afterMainBoot($key, $project->source, $image))->state;
     }
 }
