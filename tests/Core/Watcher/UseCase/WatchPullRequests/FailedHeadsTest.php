@@ -157,9 +157,10 @@ final class FailedHeadsTest extends KernelTestCase
         self::assertSame([], $this->pending->dueFor('alpha'));
     }
 
-    public function testAHeadWaitingForItsHeadLongerThanHalfAnHourIsLoggedAsAWarningAndStillCountsNoFailure(): void
+    public function testAHeadWhoseFetchFailedIsLoggedAsAWarningAndOneTheRemoteLacksAsInfoBothCountingNoFailure(): void
     {
         $fresh = RecordedForge::change('7', 'a', '2026-11-04T09:45:00Z');
+        // Listed an hour ago, so a warning by the listing's age would show here as well.
         $overdue = RecordedForge::change('8', 'b', '2026-11-04T09:00:00Z');
         $this->pending->enqueue('alpha', [$fresh, $overdue]);
         $logger = new class extends AbstractLogger {
@@ -173,10 +174,11 @@ final class FailedHeadsTest extends KernelTestCase
         };
         $failedHeads = $this->failedHeadsWith(new DashboardLedger(), self::createStub(InstallWideFailures::class), $logger);
 
-        $failedHeads->backOff('alpha', $fresh, new ForgeReadFailed('missing', 0, new HeadNotFetched($fresh->head)));
         $failedHeads->backOff('alpha', $overdue, new ForgeReadFailed('missing', 0, new HeadNotFetched($overdue->head)));
+        $failedHeads->backOff('alpha', $fresh, new ForgeReadFailed('missing', 0, new HeadNotFetched($fresh->head, new RuntimeException('could not read from remote'))));
 
         self::assertSame([LogLevel::INFO, LogLevel::WARNING], $logger->levels);
+        self::assertSame(0, $this->pending->failuresOf('alpha', $fresh));
         self::assertSame(0, $this->pending->failuresOf('alpha', $overdue));
     }
 

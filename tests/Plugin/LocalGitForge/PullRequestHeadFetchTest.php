@@ -172,6 +172,35 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->removeSnapshot($queued->checkoutRoot);
     }
 
+    public function testARelativeLocalOriginIsFetched(): void
+    {
+        $this->git($this->clone, 'remote', 'set-url', 'origin', '../'.basename($this->remote));
+        $head = $this->pushPullRequestHead();
+        $reviews = $this->createMock(ChangeReviews::class);
+        $reviews->expects(self::once())->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+
+        self::assertSame($head, $this->git($this->clone, 'rev-parse', 'refs/intakt/pull/7'));
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
+    public function testATrustedHeadTheFetchCannotBringInIsAWaitAndNoCrashedBoot(): void
+    {
+        $this->author->commitFile('bin/instance', "#!/bin/sh\n");
+        $main = $this->push('refs/heads/main');
+        $this->git($this->clone, 'pull', '--quiet', '--ff-only');
+        $this->author->checkoutNewBranch('feature');
+        $this->author->commitFile('src/Feature.php', "<?php\n");
+        // On a branch the fetch never reads, so the head stays missing after it.
+        $head = $this->push('refs/heads/feature');
+        $boot = new InstanceBoot(RecordingBootJobs::booted('{"status":"ready"}'), new Filesystem(), dirname(__DIR__, 3).'/docker/job/boot.sh', sys_get_temp_dir(), fetch: new PullRequestHeadFetch(new NetworkGit(new MockClock(), new NullLogger())));
+
+        $failure = $this->failureOf(fn () => $boot->of(new BootAt('alpha', new ChangeSource($this->clone, 'main'), new CommitId($head), 'sha256:'.str_repeat('1', 64), new ChangeId(self::PULL_REQUEST)), new CommitId($main)));
+
+        self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
+    }
+
     public function testATrackedBranchNamedPullDoesNotBlockTheFetchOfThePullRequestsHead(): void
     {
         $this->push('refs/heads/pull');

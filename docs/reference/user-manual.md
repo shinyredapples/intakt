@@ -1389,7 +1389,7 @@ Intakt fetches only from an `origin` that is an `https` address or a local path.
 
 A head still missing after the fetch (the fetch failed, or the commit is no longer on GitHub) is waiting for its head, not failing: the ledger records `head_pending` with the cause `head_not_fetched` and the next try, `intakt:status` lists it under `guard_decisions` as `waiting_for_head`, it gets no failure card and no failure in a row, and it is tried again a minute later.
 
-The board shows it as a quiet banner, "waits for its head", with the time it started waiting. Once a head has waited more than 30 minutes, each further try is logged as a warning with the fetch error.
+The board shows it as a quiet banner, "waits for its head", with the time it started waiting. A try whose fetch itself failed, because the remote refused it or could not be reached, is logged as a warning with the fetch error. A head the remote does not hold yet is logged as info.
 
 Before each round reads a pull request's diff, Intakt also fetches the watch's `base` branch from `origin` into `refs/remotes/origin/<base>` and diffs the head against that, so the diff holds only the pull request's own commits however far the clone's local base branch has fallen behind. The local branch itself is never moved, so a clone with it checked out or with your own commits on it is safe.
 

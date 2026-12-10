@@ -14,4 +14,16 @@ final class HeadNotFetched extends RuntimeException
     {
         parent::__construct(sprintf('The head %s is not in the local repository yet.', $head->hash), 0, $fetchFailure);
     }
+
+    // Along the whole chain, because the query bus wraps a handler's failure in its own exception.
+    public static function isCauseOf(Throwable $failure): bool
+    {
+        for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if ($cause instanceof self) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

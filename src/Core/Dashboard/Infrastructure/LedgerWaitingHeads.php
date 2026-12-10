@@ -51,6 +51,8 @@ final readonly class LedgerWaitingHeads
     {
         /** @var array<string, array{project: string, change: string, waiting_since: DateTimeImmutable, read_again_at: ?string}> $runs */
         $runs = [];
+        /** @var array<string, ?string> $heads */
+        $heads = [];
 
         foreach ($events as $recorded) {
             $payload = PayloadFields::of($recorded);
@@ -62,9 +64,10 @@ final readonly class LedgerWaitingHeads
                 $runs = $this->notFetched($recorded->event->kind, $payload->text('cause')) ? [...$runs, $key => [
                     'project' => $project,
                     'change' => $change,
-                    'waiting_since' => $runs[$key]['waiting_since'] ?? $recorded->recordedAt,
+                    'waiting_since' => $this->runStart($heads[$key] ?? null, $payload->text('head'), $runs[$key]['waiting_since'] ?? null) ?? $recorded->recordedAt,
                     'read_again_at' => $this->momentOf($payload->text('read_again_at')),
                 ]] : array_diff_key($runs, [$key => true]);
+                $heads[$key] = $payload->text('head');
             }
         }
 
@@ -74,6 +77,12 @@ final readonly class LedgerWaitingHeads
     private function notFetched(LedgerEventKind $kind, ?string $cause): bool
     {
         return LedgerEventKind::HeadPending === $kind && HeadPendingCause::HeadNotFetched->value === $cause;
+    }
+
+    // Carried on only for the same commit, because a new head of the pull request starts a wait of its own.
+    private function runStart(?string $previousHead, ?string $head, ?DateTimeImmutable $since): ?DateTimeImmutable
+    {
+        return null !== $head && $previousHead === $head ? $since : null;
     }
 
     /**

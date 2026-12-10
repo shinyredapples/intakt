@@ -22,8 +22,8 @@ final readonly class PullRequestHeadFetch
     // The clone's own remote, because the watch names only the local path and the clone was made from the repository its `github` key names.
     private const string REMOTE = 'origin';
 
-    // Only the two transports NetworkGit allows; an SSH origin is fetched by nothing here, so a watch that works on such a clone today keeps working with its outside fetch job.
-    private const string FETCHABLE_URL = '#^(?:https://|file://|/)#i';
+    // Only the two transports NetworkGit allows: https, and a local path, absolute or relative (a relative one holds no colon, which every SSH form holds); an SSH origin is fetched by nothing here, so a watch that works on such a clone today keeps working with its outside fetch job.
+    private const string FETCHABLE_URL = '#^(?:https://|file://|/|[^:]+$)#i';
 
     private const int CONFIG_TIMEOUT_SECONDS = 10;
 

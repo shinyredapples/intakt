@@ -19,6 +19,8 @@ use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
@@ -61,7 +63,10 @@ final readonly class InstanceBoot
     ) {
     }
 
-    // Every failure of the step itself is a crash outcome, because a boot step that throws would stop the review it only gates.
+    // Every failure of the step itself is a crash outcome, because a boot step that throws would stop the review it only gates; only a head the clone cannot fetch yet is thrown, as the wait for it.
+    /**
+     * @throws ForgeReadFailed
+     */
     public function of(BootAt $target, CommitId $harness): BootOutcome
     {
         try {
@@ -69,7 +74,7 @@ final readonly class InstanceBoot
             $forge = $this->forgeFor($target->source);
             $instance = $forge->fileAt($harness, self::HARNESS);
 
-            // Before the snapshot, so a trusted head the clone does not hold yet boots after the fetch; one still missing crashes here, and its review start then waits for the head, so no round starts unbooted on it.
+            // Before the snapshot, so a trusted head the clone does not hold yet boots after the fetch.
             if ($target->change instanceof ChangeId) {
                 $forge->bringHeadIn($target->change, $target->commit);
             }
@@ -83,8 +88,12 @@ final readonly class InstanceBoot
                 $target->commit,
                 fn (string $snapshot): BootOutcome => $this->bootIn($image, $snapshot, $instance->content),
             );
-            // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it.
+            // Boundary: turns any crash of the boot into a crashed outcome, so the caller records it instead of failing with it; a head still missing goes up as the wait for it, because a crash lets the gate start the round, and a later fetch would then review a trusted head unbooted.
         } catch (Throwable $crash) {
+            if ($crash instanceof ForgeReadFailed && $crash->getPrevious() instanceof HeadNotFetched) {
+                throw $crash;
+            }
+
             return BootOutcome::crashed($crash->getMessage());
         }
     }
