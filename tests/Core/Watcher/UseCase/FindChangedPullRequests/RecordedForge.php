@@ -26,6 +26,9 @@ final class RecordedForge implements OpenChanges, ChangeHeads
     /** @var list<string|null> */
     public array $received = [];
     public ?DateTimeImmutable $limitedUntil = null;
+    /** @var list<string> */
+    public array $headReads = [];
+    public ?ForgeRateLimited $headReadFailure = null;
 
     public function opens(string $project, OpenChange ...$changes): void
     {
@@ -52,10 +55,6 @@ final class RecordedForge implements OpenChanges, ChangeHeads
 
         return OpenChangeListing::listed($this->open[$project] ?? [], $current);
     }
-
-    /** @var list<string> */
-    public array $headReads = [];
-    public ?ForgeRateLimited $headReadFailure = null;
 
     // Not held back by $limitedUntil, because a forge paces only its listings and this read lists nothing.
     public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool

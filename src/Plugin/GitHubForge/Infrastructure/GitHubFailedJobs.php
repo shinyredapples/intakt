@@ -101,18 +101,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $groups = [];
         foreach ($runs as $run) {
             $origin = $this->origins->workflowOriginOf($repository, $run);
-            $groups[] = ['origin' => $origin, 'run' => $run];
+            $groups[json_encode([$origin->name, $origin->event, $origin->change?->value], JSON_THROW_ON_ERROR)][] = ['origin' => $origin, 'run' => $run];
         }
 
-        $deciding = [];
-        foreach ($groups as $entry) {
-            $group = array_values(array_filter($groups, static fn (array $other): bool => $other['origin']->isSameAs($entry['origin'])));
-            if ($group[0] === $entry) {
-                $deciding[] = $this->decidingRunOf($head, $group);
-            }
-        }
-
-        return $deciding;
+        return array_values(array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups));
     }
 
     /**
@@ -150,22 +142,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
         // Cancelled jobs count here because the cancellation made the head red; no floor of 1, because the lane sends a head back with a count of 0 and the send-back's cause says the run was cancelled.
         return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED)));
-    }
-
-    /**
-     * @param list<array<mixed>> $jobs
-     */
-    private function checkJobsOfTheAttempt(int $id, int $attempt, array $jobs): void
-    {
-        foreach ($jobs as $job) {
-            if ($id !== $this->positive($job, 'run_id')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
-            }
-            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
-            if ($attempt !== $this->positive($job, 'run_attempt')) {
-                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
-            }
-        }
     }
 
     /**
@@ -225,6 +201,22 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param list<array<mixed>> $jobs
+     */
+    private function checkJobsOfTheAttempt(int $id, int $attempt, array $jobs): void
+    {
+        foreach ($jobs as $job) {
+            if ($id !== $this->positive($job, 'run_id')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
+            }
+            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
+            if ($attempt !== $this->positive($job, 'run_attempt')) {
+                throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
+            }
+        }
     }
 
     /**

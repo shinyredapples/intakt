@@ -52,6 +52,16 @@ final readonly class GitHubCiRuns
         return [...$runs, ...$this->without($built, $abandonedKeys)];
     }
 
+    // Public, because GitHubFailedJobs picks the run it counts by the same origins as the watcher's CI state, and a second copy of the mapping could let the two disagree about which run replaced which.
+    /**
+     * @param array<mixed> $run
+     */
+    public function workflowOriginOf(RepositoryAddress $repository, array $run): CiRunOrigin
+    {
+        // Named by the workflow's ID, because two workflows may share a display name and must not replace each other's runs.
+        return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->changeOf($repository, $run));
+    }
+
     /**
      * @param array<mixed> $answer
      *
@@ -238,16 +248,6 @@ final readonly class GitHubCiRuns
     private function createdAt(array $entry): DateTimeImmutable
     {
         return $this->moments->parse($this->text($entry, 'created_at'));
-    }
-
-    /**
-     * @param array<mixed> $run
-     */
-    // Public, because GitHubFailedJobs picks the run it counts by the same origins as the watcher's CI state, and a second copy of the mapping could let the two disagree about which run replaced which.
-    public function workflowOriginOf(RepositoryAddress $repository, array $run): CiRunOrigin
-    {
-        // Named by the workflow's ID, because two workflows may share a display name and must not replace each other's runs.
-        return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $this->changeOf($repository, $run));
     }
 
     /**

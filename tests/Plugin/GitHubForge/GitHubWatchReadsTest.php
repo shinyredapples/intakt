@@ -133,7 +133,7 @@ final class GitHubWatchReadsTest extends TestCase
 
         $still = $reads->isHeadOf('alpha', new ChangeId('https://github.com/acme/widgets/pull/7'), new CommitId(self::HEAD));
 
-        self::assertSame([true, 'GET '.self::API.'/pulls/7'], [$still, $this->requested[array_key_last($this->requested)]]);
+        self::assertSame([true, 'GET '.self::API.'/pulls/7'], [$still, array_last($this->requested)]);
     }
 
     public function testAPullRequestOnAnotherHeadOrClosedNoLongerHoldsTheHead(): void
@@ -918,7 +918,7 @@ final class GitHubWatchReadsTest extends TestCase
         }
 
         return match (true) {
-            1 === preg_match('#/pulls/(\d+)#', $url, $pull) => new MockResponse((string) json_encode(['number' => (int) $pull[1], 'state' => $this->pullState, 'head' => ['sha' => $this->pullHead]]), ['response_headers' => $this->budget()]),
+            1 === preg_match('#/pulls/(\d+)#', $url, $pull) => new MockResponse((string) json_encode(['number' => (int) $pull[1], 'state' => $this->pullState, 'head' => ['sha' => $this->pullHead]])),
             str_contains($url, '/pulls') => $this->listingPage($url),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->runs), ['response_headers' => $this->budget()]),
             default => new MockResponse($this->fixture($this->suites), ['response_headers' => $this->budget()]),
