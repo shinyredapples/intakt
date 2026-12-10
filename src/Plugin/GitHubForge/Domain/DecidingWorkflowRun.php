@@ -15,7 +15,7 @@ final readonly class DecidingWorkflowRun
     // The newest run decides, unless it was cancelled and the fold still finds a failure: then the newest failed run does.
     public static function indexIn(CiState $group): int
     {
-        $runs = array_values($group->runs);
+        $runs = $group->runs;
         $newest = self::newestOf($runs, array_keys($runs));
         if (CiRunState::Cancelled !== $runs[$newest]->state || CiRunState::Failed !== $group->decidingState()) {
             return $newest;

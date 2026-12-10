@@ -106,38 +106,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     /**
-     * @param list<array<mixed>> $group
-     *
-     * @return array<mixed>
-     */
-    private function decidingRunOf(CommitId $head, array $group): array
-    {
-        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))];
-    }
-
-    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold; the number orders two runs of one second, because GitHub gives creation times in whole seconds.
-    /**
-     * @param array<mixed> $run
-     */
-    private function ciRunOf(array $run): CiRun
-    {
-        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
-    }
-
-    // Queued and running are one state here, because only a completed run can be counted.
-    /**
-     * @param array<mixed> $run
-     */
-    private function stateOf(array $run): CiRunState
-    {
-        if (!$this->failed($run, self::PASSED)) {
-            return 'completed' === $this->text($run, 'status') ? CiRunState::Succeeded : CiRunState::Unfinished;
-        }
-
-        return self::CANCELLED === $this->text($run, 'conclusion') ? CiRunState::Cancelled : CiRunState::Failed;
-    }
-
-    /**
      * @param array<mixed> $entry
      * @param list<string> $passed
      */
@@ -164,7 +132,21 @@ final readonly class GitHubFailedJobs implements FailedJobs
         if ([] === $jobs) {
             return $cancelled ? 1 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
-        $attempt = $this->positive($run, 'run_attempt');
+        $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
+
+        if (!$cancelled) {
+            return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
+        }
+
+        // At least one, because the review lane sends a cancelled head back by this count and a run cancelled between its jobs left none of them failed.
+        return max(1, count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED))));
+    }
+
+    /**
+     * @param list<array<mixed>> $jobs
+     */
+    private function checkJobsOfTheAttempt(int $id, int $attempt, array $jobs): void
+    {
         foreach ($jobs as $job) {
             if ($id !== $this->positive($job, 'run_id')) {
                 throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
@@ -174,13 +156,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
                 throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
             }
         }
-
-        if (!$cancelled) {
-            return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
-        }
-
-        // At least one, because the review lane sends a cancelled head back by this count and a run cancelled between its jobs left none of them failed.
-        return max(1, count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED))));
     }
 
     /**
@@ -240,6 +215,38 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param list<array<mixed>> $group
+     *
+     * @return array<mixed>
+     */
+    private function decidingRunOf(CommitId $head, array $group): array
+    {
+        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))];
+    }
+
+    // Every run of the group shares one workflow and event, so only its state, time and number matter to the fold; the number orders two runs of one second, because GitHub gives creation times in whole seconds.
+    /**
+     * @param array<mixed> $run
+     */
+    private function ciRunOf(array $run): CiRun
+    {
+        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
+    }
+
+    // Queued and running are one state here, because only a completed run can be counted.
+    /**
+     * @param array<mixed> $run
+     */
+    private function stateOf(array $run): CiRunState
+    {
+        if (!$this->failed($run, self::PASSED)) {
+            return 'completed' === $this->text($run, 'status') ? CiRunState::Succeeded : CiRunState::Unfinished;
+        }
+
+        return self::CANCELLED === $this->text($run, 'conclusion') ? CiRunState::Cancelled : CiRunState::Failed;
     }
 
     /**
