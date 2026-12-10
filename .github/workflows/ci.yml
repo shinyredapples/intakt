@@ -142,6 +142,10 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     steps:
+      # Setup counts against the job's 20 minutes, so the gates on main's nightly and manual runs are timed from here.
+      - name: Note the job's start
+        id: job-start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -169,15 +173,16 @@ jobs:
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
       # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
-      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit; every run restores main's latest.
-      # A run on main whose gates failed or hit their step timeout (15 minutes on the nightly and manual runs, inside the
-      # job's 20) still saves what the analysers finished, so a cold cache fills up across runs. That is safe because each
-      # analyser's cache folder is named after its own code, config and lock (#4656). A cancelled run saves nothing.
+      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit and run, since an entry cannot be
+      # overwritten; every run restores main's newest. A run on main whose gates failed or hit their step timeout (on the
+      # nightly and manual runs at most 15 minutes, ending 16 minutes into the job) still saves what the analysers
+      # finished, so a cold cache fills up across runs. That is safe because each analyser's cache folder is named after
+      # its own code, config and lock (#4656). A cancelled run saves nothing.
       - name: Name the gates cache
         id: gates-cache-name
         env:
           CONFIG_HASH: ${{ hashFiles('composer.lock', 'config/gates/**') }}
-        run: echo "name=gates-$RUNNER_OS-$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        run: echo "name=gates-$RUNNER_OS-$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Restore the gates cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -191,9 +196,20 @@ jobs:
       # CI_DISPOSABLE_RUNNER), whose hosts have AppArmor.
       # On a pull request the change is read against the target branch, and GitHub's synthetic test merge commit is
       # exempt from the commit-subject gate.
+      - name: Time the gates
+        id: gates-time
+        env:
+          MAIN: ${{ needs.ref.outputs.main }}
+          STARTED: ${{ steps.job-start.outputs.at }}
+        run: |
+          minutes=20
+          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); fi
+          if [ "$MAIN" = true ] && [ "$minutes" -gt 15 ]; then minutes=15; fi
+          if [ "$minutes" -lt 1 ]; then minutes=1; fi
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
       - name: Run the gates
         id: gates
-        timeout-minutes: ${{ needs.ref.outputs.main == 'true' && 15 || 20 }}
+        timeout-minutes: ${{ fromJSON(steps.gates-time.outputs.minutes) }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
