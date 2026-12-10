@@ -99,8 +99,8 @@ final readonly class SymfonyAiVendor implements Vendor
 
             return match (true) {
                 $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
-                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->inNewConversation($request, static fn (ReviewerConversation $asked): ReviewerConversation => $asked->toldToNameFindings())),
-                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inNewConversation($request, static fn (ReviewerConversation $asked): ReviewerConversation => $asked->toldToReadFirst())),
+                $failure instanceof ChangesWithoutFindings => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToNameFindings())),
+                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToReadFirst())),
                 $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
                 $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
                 default => throw $failure,
@@ -219,15 +219,20 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->withMaxOutput(self::RETRY_ROOM * ($answering->maxOutput ?? $tier->defaultMaxOutput()));
     }
 
-    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it; a retry after a refused answer is told what that answer lacked, so the same reviewer does not repeat it.
-    /**
-     * @param ?Closure(ReviewerConversation): ReviewerConversation $told
-     */
-    private function inNewConversation(ReviewRequest $request, ?Closure $told = null): ReviewRequest
+    private function inNewConversation(ReviewRequest $request): ReviewRequest
     {
-        $conversation = $request->conversation->askedAgainAs(new UuidV7(UuidV7::generate($this->clock->now())));
+        return $this->inConversation($request, $this->askedAgain($request));
+    }
 
-        return new ReviewRequest($request->checkout, $request->brief, $told instanceof Closure ? $told($conversation) : $conversation, $request->agentSession?->anew(), $request->job);
+    // A new conversation, because the stopped one is stored under its id and the store refuses a second start under it.
+    private function askedAgain(ReviewRequest $request): ReviewerConversation
+    {
+        return $request->conversation->askedAgainAs(new UuidV7(UuidV7::generate($this->clock->now())));
+    }
+
+    private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
+    {
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
