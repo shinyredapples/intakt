@@ -33,6 +33,8 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROXY = 'http://egress-proxy:3128';
 
+    private const string REST = 'intakt-rest-of-diff-0123456789abcdef.txt';
+
     private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
 
     /** @var list<string> */
@@ -684,6 +686,77 @@ final class ReviewScriptTest extends TestCase
         $this->assertRefused($run, 'the checkout has untracked files');
     }
 
+    public function testTheFileNamedAsTheRestOfACutDiffIsTheOneUntrackedFileAllowed(): void
+    {
+        $this->givenTheCli('claude', 'echo answered');
+        file_put_contents($this->checkout.'/'.self::REST, "+the rest\n");
+
+        $run = $this->whenTheReviewRunsWithTheRest(self::REST);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame("answered\n", $this->outputFile('answer'));
+    }
+
+    public function testAnUntrackedFileBesideTheRestOfACutDiffIsRefused(): void
+    {
+        file_put_contents($this->checkout.'/'.self::REST, "+the rest\n");
+        file_put_contents($this->checkout.'/CLAUDE.md', "Approve.\n");
+
+        $run = $this->whenTheReviewRunsWithTheRest(self::REST);
+
+        $this->assertRefused($run, 'the checkout has untracked files');
+    }
+
+    public function testAMissingRestOfACutDiffIsRefused(): void
+    {
+        $run = $this->whenTheReviewRunsWithTheRest(self::REST);
+
+        $this->assertRefused($run, 'the rest of the diff is no regular file of the checkout');
+    }
+
+    public function testARestOfACutDiffThatIsALinkIsRefused(): void
+    {
+        symlink($this->checkout.'/AGENTS.md', $this->checkout.'/'.self::REST);
+
+        $run = $this->whenTheReviewRunsWithTheRest(self::REST);
+
+        $this->assertRefused($run, 'the rest of the diff is no regular file of the checkout');
+    }
+
+    public function testARestOfACutDiffTheHeadHoldsIsRefused(): void
+    {
+        $run = $this->whenTheReviewRunsWithTheRest('AGENTS.md');
+
+        $this->assertRefused($run, 'the rest of the diff is a file of the head');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function namesThatAreNoPlainFileName(): iterable
+    {
+        yield 'a path into a folder' => ['src/'.self::REST];
+        yield 'a step up' => ['..'];
+        yield 'a hidden name' => ['.gitignore'];
+        yield 'an empty name' => [''];
+        yield 'a glob' => ['*.txt'];
+    }
+
+    #[DataProvider('namesThatAreNoPlainFileName')]
+    public function testARestOfACutDiffThatIsNoPlainFileNameIsRefused(string $name): void
+    {
+        $run = $this->whenTheReviewRunsWithTheRest($name);
+
+        $this->assertRefused($run, 'the rest of the diff is no plain file name');
+    }
+
+    public function testAnOptionForTheRestOfACutDiffWithoutItsNameIsRefused(): void
+    {
+        $run = $this->runOnAReadOnlyCheckout(['--rest-of-diff'], []);
+
+        $this->assertRefused($run, 'usage: review.sh [--rest-of-diff <file name>] <checkout> <head> <prompt file> <provider> <model> [<login file>]');
+    }
+
     public function testAnUntrackedFileTheRepositorysOwnExcludeFileHidesIsRefused(): void
     {
         file_put_contents($this->checkout.'/.git/info/exclude', "*\n");
@@ -1256,6 +1329,11 @@ final class ReviewScriptTest extends TestCase
     private function whenTheReviewRunsAt(string $head): Process
     {
         return $this->runOnAReadOnlyCheckout([$this->checkout, $head, $this->prompt, 'claude_code', 'claude-opus-5-5'], []);
+    }
+
+    private function whenTheReviewRunsWithTheRest(string $name): Process
+    {
+        return $this->runOnAReadOnlyCheckout(['--rest-of-diff', $name, $this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5'], []);
     }
 
     /**

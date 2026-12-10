@@ -1,8 +1,9 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
-# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
+# Usage: review.sh [--rest-of-diff <file name>] <checkout> <head> <prompt file> <provider> <model> [<login file>]
 # Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
+# --rest-of-diff names the one untracked file the checkout may hold: Intakt's copy of the bytes the prompt left out of a cut diff, a regular file at the checkout's top that the head does not hold.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -58,8 +59,22 @@ refuse() {
     exit 1
 }
 
+usage='usage: review.sh [--rest-of-diff <file name>] <checkout> <head> <prompt file> <provider> <model> [<login file>]'
+rest=''
+if [ "${1:-}" = --rest-of-diff ]; then
+    # Checked before the shift, because a shift past the arguments ends a POSIX shell without a reason.
+    if [ "$#" -lt 2 ]; then
+        refuse "$usage"
+    fi
+    rest="$2"
+    shift 2
+    # A plain name of letters, digits, dots, dashes and underscores that does not start with a dot, so it names one file at the checkout's top and no git pathspec magic or glob.
+    case "$rest" in
+        '' | .* | *[!A-Za-z0-9._-]*) refuse 'the rest of the diff is no plain file name' ;;
+    esac
+fi
 if [ "$#" -ne 5 ] && [ "$#" -ne 6 ]; then
-    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]'
+    refuse "$usage"
 fi
 
 checkout="$1"
@@ -208,9 +223,10 @@ require_no_change() {
         refuse 'the checkout differs from the head'
     fi
     untracked="$(checkout_git ls-files --others --exclude-per-directory=.gitignore 2>> "$log")" || refuse 'the untracked files cannot be listed'
-    if [ -n "$untracked" ]; then
+    if [ -n "$untracked" ] && [ "$untracked" != "$rest" ]; then
         refuse 'the checkout has untracked files'
     fi
+    require_the_rest_of_the_diff
     ignored="$(checkout_git ls-files --others --ignored --directory --exclude-per-directory=.gitignore 2>> "$log")" || refuse 'the ignored files cannot be listed'
     printf '%s\n' "$ignored" | grep -Eq '(^|/)\.gitignore"?$'
     case "$?" in
@@ -219,6 +235,21 @@ require_no_change() {
         *) refuse 'the ignored files cannot be searched' ;;
     esac
     rm -f -- "$index"
+}
+
+# A regular file, never a link, which could lead the reviewer's read anywhere, and none the head holds, because a read of a file of the head must not stand in for a read of the rest.
+# The read-only check above covers it like every other entry of the checkout.
+require_the_rest_of_the_diff() {
+    if [ -z "$rest" ]; then
+        return
+    fi
+    if [ ! -f "$checkout/$rest" ] || [ -L "$checkout/$rest" ]; then
+        refuse 'the rest of the diff is no regular file of the checkout'
+    fi
+    held="$(checkout_git ls-files -- "$rest" 2>> "$log")" || refuse 'the head cannot be read'
+    if [ -n "$held" ]; then
+        refuse 'the rest of the diff is a file of the head'
+    fi
 }
 
 # Read before the CLI starts, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
