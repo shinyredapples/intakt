@@ -20,13 +20,13 @@ final readonly class PhpDeclarations
     private const string CASE_KIND = 'case';
     private const array CLASS_LIKE = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
     private const array OPENING_BRACES = ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES];
-    // A statement after which the rest of the file may never run, so a declaration below it is not certain.
+    // Statements after which the rest of the file may never run, so a declaration below one is not certain.
     private const array LEAVING = [T_RETURN, T_EXIT, T_THROW, T_HALT_COMPILER];
-    // The end of a block written with a colon, which has no braces to tell which declarations sit inside it.
+    // Ends of blocks written with a colon, because such a block has no braces to tell which declarations sit inside it.
     private const array ALTERNATIVE_ENDS = [T_ENDIF, T_ENDWHILE, T_ENDFOR, T_ENDFOREACH, T_ENDSWITCH, T_ENDDECLARE];
     // An owner no sought name can carry, so a member of an anonymous class is never found.
     private const string ANONYMOUS = '';
-    // The brace of a braced namespace, which is no class-like and makes nothing inside it conditional; no class can carry this name.
+    // Marks a braced namespace's brace, because it opens no class-like and makes nothing inside it conditional; a backslash, because no class can carry it as its name.
     private const string NAMESPACE_BLOCK = '\\';
 
     // Each declaration says whether it is conditional: inside a function, a branch or a loop, below a statement that may leave the file, or in a file with colon blocks, because the file may run without declaring it.
@@ -113,6 +113,24 @@ final readonly class PhpDeclarations
         return ['owners' => [...$scope['owners'], $scope['pending']], 'pending' => null] + $scope;
     }
 
+    // Any open brace other than a namespace's, because a declaration inside a function, a branch or a loop may never run.
+    /**
+     * @param list<?string> $owners
+     */
+    private function isConditional(array $owners): bool
+    {
+        return [] !== array_filter($owners, static fn (?string $owner): bool => self::NAMESPACE_BLOCK !== $owner);
+    }
+
+    /**
+     * @param list<PhpToken>              $tokens
+     * @param int|string|list<int|string> $kind
+     */
+    private function isAt(array $tokens, int $at, int|string|array $kind): bool
+    {
+        return isset($tokens[$at]) && $tokens[$at]->is($kind);
+    }
+
     /**
      * @param list<PhpToken> $tokens
      * @param Scope          $scope
@@ -147,30 +165,12 @@ final readonly class PhpDeclarations
         return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($kind, $place, $name), $names));
     }
 
-    // Any open brace other than a namespace's, because a declaration inside a function, a branch or a loop may never run.
-    /**
-     * @param list<?string> $owners
-     */
-    private function isConditional(array $owners): bool
-    {
-        return [] !== array_filter($owners, static fn (?string $owner): bool => self::NAMESPACE_BLOCK !== $owner);
-    }
-
     /**
      * @param list<PhpToken> $tokens
      */
     private function nameAfter(array $tokens, int $at): ?PhpToken
     {
         return $this->isAt($tokens, $at + 1, T_STRING) ? $tokens[$at + 1] : null;
-    }
-
-    /**
-     * @param list<PhpToken>              $tokens
-     * @param int|string|list<int|string> $kind
-     */
-    private function isAt(array $tokens, int $at, int|string|array $kind): bool
-    {
-        return isset($tokens[$at]) && $tokens[$at]->is($kind);
     }
 
     // The place is one array, because the namespace, the class-like and whether it may not run together say where a name is declared, null as owner outside a class-like.
@@ -215,16 +215,17 @@ final readonly class PhpDeclarations
     private function functionNameAfter(array $tokens, int $at): array
     {
         $name = $this->isAt($tokens, $at + 1, '&') ? $this->nameAfter($tokens, $at + 1) : $this->nameAfter($tokens, $at);
-        $body = $this->bodyAfter($tokens, $at);
+        $end = $this->signatureEndAfter($tokens, $at);
+        $doesSomething = $this->isAt($tokens, $end, '{') && !$this->isAt($tokens, $end + 1, ['}', T_THROW]);
 
-        return $name instanceof PhpToken && null !== $body && !$this->isAt($tokens, $body + 1, ['}', T_THROW]) ? [$name] : [];
+        return $name instanceof PhpToken && $doesSomething ? [$name] : [];
     }
 
-    // The first brace or semicolon outside the parameter list, because a parameter's default may hold a closure with a body of its own; null for a signature without a body.
+    // The first brace or semicolon outside the parameter list, because a parameter's default may hold a closure with a body of its own; past the last token when there is none.
     /**
      * @param list<PhpToken> $tokens
      */
-    private function bodyAfter(array $tokens, int $at): ?int
+    private function signatureEndAfter(array $tokens, int $at): int
     {
         $depth = 0;
 
@@ -236,11 +237,11 @@ final readonly class PhpDeclarations
             };
 
             if (0 === $depth && $tokens[$next]->is(['{', ';'])) {
-                return $tokens[$next]->is('{') ? $next : null;
+                return $next;
             }
         }
 
-        return null;
+        return count($tokens);
     }
 
     // Every name directly before an equals sign up to the semicolon, because a typed constant names its type first and one statement may declare several.
