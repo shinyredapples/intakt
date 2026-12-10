@@ -58,6 +58,10 @@ If a whole job still runs out of memory, you see one comment on the task naming 
 
 On some machines (some desktop container setups), a command can't get a limit of its own. Setup tells you once; there, a runaway command ends the whole job, and the rest works the same.
 
+## When Intakt restarts
+
+This part is built. A restart, an update or a reboot can stop Intakt while jobs run, before it throws their boxes away. So when you set `INTAKT_CONTAINER_ENGINE=docker`, every start first clears out the boxes, the internet gatekeepers and the private networks of jobs that ended this way, before any new work starts. A job another running Intakt still owns is left alone.
+
 ## Services your tests need
 
 Most projects need more than themselves to test: a database, a cache, sometimes another backend such as an auth service. Each one can be provided in one of three ways:

@@ -14,6 +14,8 @@ The dashboard's **Add a project** (on the Projects page, or "add" in the search)
 
 The release image ships `claude`, not `codex`; job containers need folders [at the same path](../reference/user-manual.md#running-intakt-in-docker-with-job-containers).
 
+With `INTAKT_CONTAINER_ENGINE=docker`, every start first removes the job containers a restart, an update or a reboot left behind. If Docker can't be reached, the start stops and says why ([details](../reference/user-manual.md#job-containers)).
+
 This chapter's commands run on an install from a clone with PHP, not in the demo container, which sees only its data volume, not your repository.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
