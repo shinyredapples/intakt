@@ -258,16 +258,16 @@ final class VerdictTest extends TestCase
         return new Verdict(Decision::Changes, array_map(static fn (Severity $severity): Finding => new Finding('A', $severity, null, null, null, 'Text.', FixableBy::Builder, false, null, null), array_values($severities)), [], []);
     }
 
-    private function changesWith(Finding ...$findings): Verdict
-    {
-        return new Verdict(Decision::Changes, array_values($findings), [], []);
-    }
-
     private function missingName(Severity $severity, ?SearchTargetKind $kind): Finding
     {
         $target = $kind instanceof SearchTargetKind ? new SearchTarget($kind, 'VerdictStepDone') : null;
 
         return new Finding('A', $severity, null, null, null, 'VerdictStepDone is missing.', FixableBy::Builder, false, null, null, search_target: $target);
+    }
+
+    private function changesWith(Finding ...$findings): Verdict
+    {
+        return new Verdict(Decision::Changes, array_values($findings), [], []);
     }
 
     private function finding(): Finding

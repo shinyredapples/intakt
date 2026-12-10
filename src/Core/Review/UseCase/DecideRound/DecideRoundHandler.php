@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
-use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -14,6 +13,7 @@ use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
+use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;

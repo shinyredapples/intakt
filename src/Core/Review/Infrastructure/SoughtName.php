@@ -37,7 +37,7 @@ final readonly class SoughtName
         return null;
     }
 
-    // A plain name is found in any scope, a qualified one only at the top of its namespace, and a member only in its class, interface, trait or enum.
+    // A plain name in any scope, a qualified one only at the top of its namespace, and a member only in its class, interface, trait or enum, because a finding that names a scope claims only that declaration is missing.
     /**
      * @param array{namespace: string, owner: ?string, name: string, line: int} $declaration
      */

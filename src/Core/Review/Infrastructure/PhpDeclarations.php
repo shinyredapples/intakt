@@ -21,30 +21,12 @@ final readonly class PhpDeclarations
     public function in(string $code): array
     {
         $tokens = $this->significantTokensOf($code);
-        $namespace = '';
-        $owners = [];
-        $pendingOwner = null;
+        $scope = ['namespace' => '', 'owners' => [], 'pending' => null];
         $found = [];
 
-        foreach ($tokens as $at => $token) {
-            if ($token->is(T_NAMESPACE)) {
-                $namespace = $this->namespaceAfter($tokens, $at);
-            } elseif ($token->is(self::OPENING_BRACES)) {
-                $owners[] = $token->is('{') ? $pendingOwner : null;
-                $pendingOwner = $token->is('{') ? null : $pendingOwner;
-            } elseif ($token->is('}')) {
-                array_pop($owners);
-            } elseif ($token->is(self::CLASS_LIKE)) {
-                $name = $this->nameAfter($tokens, $at);
-                $pendingOwner = $name?->text ?? self::ANONYMOUS;
-                $found = [...$found, ...$this->declared($namespace, null, $name)];
-            } else {
-                $owner = array_last(array_filter($owners, static fn (?string $owner): bool => null !== $owner));
-
-                foreach ($this->memberNamesAt($tokens, $at, $owner) as $name) {
-                    $found = [...$found, ...$this->declared($namespace, $owner, $name)];
-                }
-            }
+        foreach (array_keys($tokens) as $at) {
+            [$scope, $declared] = $this->readAt($tokens, $at, $scope);
+            $found = [...$found, ...$declared];
         }
 
         return $found;
@@ -65,14 +47,74 @@ final readonly class PhpDeclarations
         return array_values(array_filter($tokens, static fn (PhpToken $token): bool => !$token->isIgnorable()));
     }
 
+    // The owners stack holds one entry per open brace, so a closing brace of a method or a string's interpolation never ends the class around it.
+    /**
+     * @param list<PhpToken>                                                    $tokens
+     * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
+     *
+     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, line: int}>}
+     */
+    private function readAt(array $tokens, int $at, array $scope): array
+    {
+        $token = $tokens[$at];
+
+        return match (true) {
+            $token->is(T_NAMESPACE) => [['namespace' => $this->namespaceAfter($tokens, $at)] + $scope, []],
+            $token->is(self::OPENING_BRACES) => [$this->opened($scope, $token), []],
+            $token->is('}') => [['owners' => array_slice($scope['owners'], 0, -1)] + $scope, []],
+            $token->is(self::CLASS_LIKE) => $this->classLikeAt($tokens, $at, $scope),
+            default => [$scope, $this->membersAt($tokens, $at, $scope)],
+        };
+    }
+
     /**
      * @param list<PhpToken> $tokens
      */
     private function namespaceAfter(array $tokens, int $at): string
     {
-        $next = $tokens[$at + 1] ?? null;
+        return $this->isAt($tokens, $at + 1, [T_STRING, T_NAME_QUALIFIED]) ? $tokens[$at + 1]->text : '';
+    }
 
-        return null !== $next && $next->is([T_STRING, T_NAME_QUALIFIED]) ? $next->text : '';
+    // Only the brace that opens a class-like body names an owner, because a method's body or a string's interpolation belongs to the class around it.
+    /**
+     * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
+     *
+     * @return array{namespace: string, owners: list<?string>, pending: ?string}
+     */
+    private function opened(array $scope, PhpToken $brace): array
+    {
+        if (!$brace->is('{')) {
+            return ['owners' => [...$scope['owners'], null]] + $scope;
+        }
+
+        return ['namespace' => $scope['namespace'], 'owners' => [...$scope['owners'], $scope['pending']], 'pending' => null];
+    }
+
+    /**
+     * @param list<PhpToken>                                                    $tokens
+     * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
+     *
+     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, line: int}>}
+     */
+    private function classLikeAt(array $tokens, int $at, array $scope): array
+    {
+        $name = $this->nameAfter($tokens, $at);
+        $pending = $name instanceof PhpToken ? $name->text : self::ANONYMOUS;
+
+        return [['pending' => $pending] + $scope, $this->declared($scope['namespace'], null, $name)];
+    }
+
+    /**
+     * @param list<PhpToken>                                                    $tokens
+     * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
+     *
+     * @return list<array{namespace: string, owner: ?string, name: string, line: int}>
+     */
+    private function membersAt(array $tokens, int $at, array $scope): array
+    {
+        $owner = array_last(array_filter($scope['owners'], static fn (?string $owner): bool => null !== $owner));
+
+        return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($scope['namespace'], $owner, $name), $this->memberNamesAt($tokens, $at, $owner)));
     }
 
     /**
@@ -80,9 +122,16 @@ final readonly class PhpDeclarations
      */
     private function nameAfter(array $tokens, int $at): ?PhpToken
     {
-        $next = $tokens[$at + 1] ?? null;
+        return $this->isAt($tokens, $at + 1, T_STRING) ? $tokens[$at + 1] : null;
+    }
 
-        return null !== $next && $next->is(T_STRING) ? $next : null;
+    /**
+     * @param list<PhpToken>              $tokens
+     * @param int|string|list<int|string> $kind
+     */
+    private function isAt(array $tokens, int $at, int|string|array $kind): bool
+    {
+        return isset($tokens[$at]) && $tokens[$at]->is($kind);
     }
 
     /**
@@ -103,7 +152,7 @@ final readonly class PhpDeclarations
     {
         $token = $tokens[$at];
 
-        if (($tokens[$at - 1] ?? null)?->is(T_USE)) {
+        if ($this->isAt($tokens, $at - 1, T_USE)) {
             return [];
         }
 
@@ -122,7 +171,7 @@ final readonly class PhpDeclarations
      */
     private function functionNameAfter(array $tokens, int $at): array
     {
-        $name = ($tokens[$at + 1] ?? null)?->is('&') ? $this->nameAfter($tokens, $at + 1) : $this->nameAfter($tokens, $at);
+        $name = $this->isAt($tokens, $at + 1, '&') ? $this->nameAfter($tokens, $at + 1) : $this->nameAfter($tokens, $at);
 
         return $name instanceof PhpToken ? [$name] : [];
     }
@@ -146,7 +195,7 @@ final readonly class PhpDeclarations
         return $names;
     }
 
-    // A case of a switch ends with a colon, an enum case with a semicolon or its value.
+    // Only a case followed by a semicolon or its value, because a case of a switch ends with a colon and declares nothing.
     /**
      * @param list<PhpToken> $tokens
      *
@@ -156,6 +205,6 @@ final readonly class PhpDeclarations
     {
         $name = $this->nameAfter($tokens, $at);
 
-        return $name instanceof PhpToken && ($tokens[$at + 2] ?? null)?->is([';', '=']) ? [$name] : [];
+        return $name instanceof PhpToken && $this->isAt($tokens, $at + 2, [';', '=']) ? [$name] : [];
     }
 }
