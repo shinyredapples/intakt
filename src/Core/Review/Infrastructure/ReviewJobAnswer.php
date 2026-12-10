@@ -29,7 +29,7 @@ final readonly class ReviewJobAnswer
         public string $text,
         // The checkout's paths the CLI's own events show as read, never the model's text; whether the head holds them as regular files is checked against the head, because a read follows a committed link.
         public array $readFiles,
-        // Those of the reads whose own result shows the whole file, uncut, in one call; a successful read alone may show only a part.
+        // Those of the reads whose own result shows the whole file, uncut, in one call, because a successful read alone may show only a part.
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
