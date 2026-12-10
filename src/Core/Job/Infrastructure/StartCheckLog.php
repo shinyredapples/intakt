@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Intakt\Core\Job\Contract\StartCheck;
+
 // Only the lines with the run's mark up to the first mode line count, because the script logs them before it runs the job with exec and drops the mark first, so the job can neither change them nor forge one, even after log rotation dropped them.
 final readonly class StartCheckLog
 {

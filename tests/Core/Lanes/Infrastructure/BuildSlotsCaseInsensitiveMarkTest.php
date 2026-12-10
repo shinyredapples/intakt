@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildStart;
 use Intakt\Core\Lanes\Domain\LaneTask;
@@ -97,7 +99,7 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
     {
         new LaneTasks($this->manager())->record($project, $task);
         $this->slots()->open(1);
-        self::assertTrue($this->slots()->claim(1, Branch::of($project, $task, null), $task));
+        self::assertTrue($this->slots()->claim(Branch::of($project, $task, null), new SlotClaim($project, $task, 1, new DateTimeImmutable('2026-12-09T10:00:00Z'))));
         $this->slots()->holdABuildPastTheReviewCap(1, new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now(), 1));
     }
 
@@ -106,7 +108,7 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
     {
         new LaneTasks($this->manager())->record($project, $task);
         $this->slots()->open($slot);
-        self::assertTrue($this->slots()->claim($slot, Branch::of($project, $task, null), $task));
+        self::assertTrue($this->slots()->claim(Branch::of($project, $task, null), new SlotClaim($project, $task, $slot, new DateTimeImmutable('2026-12-09T10:00:00Z'))));
         new BuildStarts($this->manager())->record($project, new MockClock(self::NOW)->now());
     }
 

@@ -60,6 +60,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\SteeringCheck;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -81,6 +82,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(GitHubWorkSource::class)]
+#[UsesClass(SteeringCheck::class)]
 #[CoversClass(PullRequestsOfTasks::class)]
 #[UsesClass(TaskBranchName::class)]
 #[UsesClass(BranchPullRequest::class)]
@@ -184,6 +186,69 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         self::assertSame(NothingPicked::ListingIncomplete, $pick->nothing);
         self::assertSame([], $this->closes->closed);
+    }
+
+    // By the rule the listing uses: a held task is still listed, a task without the label is not, and a short listing cannot say.
+    public function testTheWorkSourceStillListsAReadyOrHeldTaskButNotOneWithoutItsLabel(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt'], ['body' => 'Waits for #7']), Issues::task(9, [])]);
+        $source = $this->source();
+
+        // The update time of the listed revision, so the build reads no later one.
+        $listed = new DateTimeImmutable('2026-11-10T10:00:00Z');
+        self::assertEquals([$listed, $listed, false], [$source->stillLists('alpha', 7), $source->stillLists('alpha', 8), $source->stillLists('alpha', 9)]);
+
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+        $this->reads->lists([Issues::task(10)]);
+
+        self::assertNull($source->stillLists('alpha', 10));
+    }
+
+    public function testATaskWithAPullRequestOpenedAfterItsPickIsNoLongerListedForAFreshBuild(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+        $source = $this->source();
+        self::assertNull($source->nextWork('alpha', WorkerState::Free)->task?->reworkOf);
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, 'Closes #7')], 'W/"issues-2"');
+
+        self::assertSame(12, $source->nextWork('alpha', WorkerState::Free)->task?->reworkOf);
+        self::assertFalse($source->stillLists('alpha', 7));
+    }
+
+    public function testATaskFailedForGoodAfterItsPickIsNoLongerListed(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+        $source = $this->source();
+        self::assertSame(7, $source->nextWork('alpha', WorkerState::Free)->task?->number);
+        $source->failedForGood('alpha', 7, 'failed after the claim');
+        $this->reads->listsUnchanged();
+
+        self::assertFalse($source->stillLists('alpha', 7));
+    }
+
+    // The pick's write-access check too, so a queued build of a task the pick now refuses starts nothing.
+    public function testATaskWhoseLastEditorLostWriteAccessIsNoLongerListedForItsQueuedBuild(): void
+    {
+        $this->reads->lists([Issues::task(5, ['intakt'], ['author' => 'bea'])]);
+        $source = $this->source();
+        self::assertInstanceOf(DateTimeImmutable::class, $source->stillLists('alpha', 5));
+        $this->writers = ['bea'];
+        $this->reads->listsUnchanged();
+
+        self::assertFalse($source->stillLists('alpha', 5));
+    }
+
+    public function testALabelANonWriterPutBackWhileTheBuildWaitedIsReadAgainByTheNextListing(): void
+    {
+        $this->reads->lists([Issues::task(5)]);
+        $source = $this->source();
+        self::assertInstanceOf(DateTimeImmutable::class, $source->stillLists('alpha', 5));
+        $this->appliersOf = [5 => ['intakt' => 'triager']];
+        $this->reads->listsUnchanged();
+        self::assertNull($source->stillLists('alpha', 5));
+        $this->reads->lists([Issues::task(5)]);
+
+        self::assertFalse($source->stillLists('alpha', 5));
     }
 
     public function testTheTaskThatSortsFirstIsPickedAndIsAReworkWhenATrustedPullRequestClosesIt(): void
@@ -1462,7 +1527,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences());
         $openWork = new OpenWorkOfPlan($histories, $accounts, new IssueReferences(), self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), $this->kinds ?? ChangesOfRecordedBranches::kindsOf());
+        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, new IssueReferences()), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), $this->kinds ?? ChangesOfRecordedBranches::kindsOf());
     }
 
     private function finishedSplit(int $umbrella, int ...$parts): void

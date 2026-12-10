@@ -12,6 +12,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
   - the plan's ready and held tasks as `OpenTask`s: the priority, the trusted waits resolved to tasks (each a `TaskNumber`) through every open pull request of each task as `PullRequestsOfTasks::allOf()` reads them now, and the address of the lowest of them (a `TaskChange`);
   - every open `Milestone` with its number, title, due date and open tasks (each a `TaskNumber`).
 - `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (every one, whoever opened it; drafts are not counted), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
+- `WorkSource::stillLists(project, number)` runs the pick's rule (eligible: listed, steered by `SteeringCheck`, no open pull request, not failed for good) and answers the checked revision's update time (to the second) when it passes, `false` when not, or null when a read could not answer; a lane build checks it before it starts ([The build of a taken claim](lanes.md#the-build-of-a-taken-claim)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 
 ## The `eligibility_label` key
@@ -115,7 +116,7 @@ A claim outranked by another slot's start begins a new walk, which can ask every
 
   It re-orders the ready tasks with them through `Domain\QueueOrder::of()` and walks them in that order: a task with an open pull request, by closing keyword or by branch, first, then priority. Work on an open pull request then goes by kind, by the open tasks waiting on it and by number, with no milestone order; a task not started yet by milestone due date and number. `IntakeRules::planOf()` sorts with the same class, knowing only the closing keywords and no kinds.
 
-  For each (`GitHubWorkSource::isStillSteered()`) it asks again whether the author has write access (`SteeringAccounts::steers()`), because access may have been withdrawn since the row was vouched, then reads the history from `IssueHistories::of()` for the update time the task was listed with. Each account is asked once per task (the author, the last editor and those who applied the labels are often the same).
+  For each (`SteeringCheck::isStillSteered()`) it asks again whether the author has write access (`SteeringAccounts::steers()`), because access may have been withdrawn since the row was vouched, then reads the history from `IssueHistories::of()` for the update time the task was listed with. Each account is asked once per task (the author, the last editor and those who applied the labels are often the same).
 
   Because `updated_at` has whole seconds, an edit in the second of the listing keeps it, so the pick compares that history with the plan in two steps. First `QueuedIssue::isListedAs(history, references)`: the current labels as a set and the numbers the body names (`Waits for`, unreadable `Waits for` lines, closing keywords), each compared as a set, so the same references in another order pass; a change to the wording alone passes.
 

@@ -505,7 +505,7 @@ A project whose rounds are a recording played back is flagged as a replay (issue
 
 The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
-The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
+The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
 ## A published verdict
 
@@ -516,6 +516,10 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is judged, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the same test `areAskedOn()` applies.
+
+Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
+
+`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit ([The review cycle limit](lanes.md#the-review-cycle-limit), issue #4590); the rework run limit still counts its own runs.
 

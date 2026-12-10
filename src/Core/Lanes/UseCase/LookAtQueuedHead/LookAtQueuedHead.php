@@ -24,6 +24,7 @@ final readonly class LookAtQueuedHead
         private ClockInterface $clock,
         private LoggerInterface $logger,
         private HandleMissedCiStart $missedStart,
+        private SendBackRedCi $sendBack,
     ) {
     }
 
@@ -76,9 +77,16 @@ final readonly class LookAtQueuedHead
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-            HeadLook::Failed => $this->heads->recordFailed($queued, $number),
+            HeadLook::Failed => $this->sendBackRed($queued, $number),
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
             HeadLook::Unread => null,
         };
+    }
+
+    // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.
+    private function sendBackRed(ReviewLaneHead $queued, int $number): void
+    {
+        $this->heads->recordFailed($queued, $number);
+        ($this->sendBack)($queued, $number);
     }
 }

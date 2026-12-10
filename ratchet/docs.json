@@ -2,8 +2,7 @@
   "cleanup": "#4053",
   "paragraphs": {
     "README.md": {
-      "14b2a816f801eb36": 98,
-      "9645701a79ecf1c1": 81
+      "14b2a816f801eb36": 98
     },
     "docs/architecture/ai-providers.md": {
       "04adec915e7b1f98": 1438,
@@ -74,7 +73,6 @@
       "a26e8d34f060b4c4": 195,
       "a8119f49eb8f4098": 537,
       "e4e4aee543ce04b4": 437,
-      "e69d841600f1e266": 386,
       "f03494e2f5a4467c": 92,
       "fe38cabcf23186b0": 878
     },
@@ -282,7 +280,6 @@
     "docs/architecture/differences-from-the-earlier-loop.md": {
       "1853c04664427499": 96,
       "27afcd2444deffed": 106,
-      "883d850862af852c": 86,
       "f3df73a54e0e7ebe": 111
     },
     "docs/architecture/disk-floors.md": {
@@ -418,7 +415,6 @@
       "aa79ba12de3beab7": 103,
       "b3594cd8f5dd11ef": 81,
       "b6b329ef004e5492": 271,
-      "ddfc00ebb26b8d21": 133,
       "e508b9f4849efb16": 189
     },
     "docs/architecture/journey-check.md": {
@@ -650,7 +646,6 @@
       "3a05bbd605d8a652": 637,
       "48a27f7e9e4dd270": 310,
       "73d6abf2392a0c92": 307,
-      "a9192779b396f712": 151,
       "bcc9d6947998e1f0": 470,
       "cd93d23866fb0f43": 107,
       "ee19ec91102274cc": 426
@@ -670,7 +665,6 @@
       "f8016d1d33a0c270": 115
     },
     "docs/architecture/sample-repository.md": {
-      "047bd68cc32678a9": 113,
       "2feba564a2fac98d": 91,
       "3dd537c5ed8d0e2b": 135,
       "4e637f757055a7d7": 88,
@@ -680,7 +674,6 @@
       "79ed48dd09e2e1c2": 82,
       "8af1b13367129e5b": 135,
       "8c927fc013241562": 138,
-      "aed62b129462cdf5": 150,
       "d0cee4851023ec69": 130
     },
     "docs/architecture/server-status.md": {
@@ -1173,7 +1166,6 @@
       "2e2e168390ee9579": 90,
       "2ec58b50610a6b28": 146,
       "2f3ea2a15b14451b": 284,
-      "2f8b57e710f084b0": 252,
       "348451b020a09a01": 1001,
       "383f6000fce87c95": 128,
       "3a9a20b33c4b1e11": 84,
@@ -1190,7 +1182,6 @@
       "5e11801820a5baa1": 136,
       "61f22f8c42abb81f": 134,
       "670b5f5376ab8cf0": 111,
-      "6c480f87bab36535": 228,
       "737e112e599aeb60": 406,
       "755567a549b790d8": 111,
       "873715a1f0596a66": 107,
@@ -1198,7 +1189,6 @@
       "8aa8fe34d0c7676c": 139,
       "8ac7ce6db0439979": 117,
       "91cd0c276fba8cc8": 671,
-      "91d1106d43a8c6c1": 448,
       "92c767472661fbdf": 167,
       "9af4706e4eb63bfe": 514,
       "9b8addbb5424d2fa": 866,
@@ -1223,7 +1213,6 @@
       "dca9512af2b67297": 127,
       "dfe2e40007c91b58": 158,
       "e18f620a5840716c": 184,
-      "e239b732661da2d2": 189,
       "e2e2875ae3dd192d": 86,
       "e576a6c922195e8f": 301,
       "e64dbe2a88680c05": 316,
@@ -1347,8 +1336,7 @@
     "docs/guide/containers-and-services.md": {
       "3205ec80580f3a4d": 107,
       "382879aa8e70feca": 113,
-      "4f99ed009080f06e": 98,
-      "e4990b0018fdd2f6": 94
+      "4f99ed009080f06e": 98
     },
     "docs/guide/demo-walkthrough.md": {
       "0b2e38a15d59f619": 205,
@@ -1643,7 +1631,6 @@
       "3f063c32e95693d7": 93,
       "5758ce8add6897cd": 81,
       "76201e564df901f8": 89,
-      "a06658bc6404ab66": 87,
       "d77de3a71bfb92f0": 86,
       "def74f7f19df3f67": 192
     },
@@ -1667,7 +1654,6 @@
       "1297a10611218a8b": 933,
       "13a41c169ef09884": 198,
       "13e6c1f2f1ca1aaf": 117,
-      "1473f10de0b60762": 419,
       "15276c4c80f0cdf0": 103,
       "15bf8059d0047f7c": 148,
       "16283b7be3ec1919": 285,
@@ -1757,7 +1743,6 @@
       "63cfbd8d9eab7765": 176,
       "657ae37dcd6d710e": 142,
       "6621c3ca3c18e1d6": 105,
-      "668221d7da24654f": 88,
       "66a38e1c18d2b45c": 272,
       "683728272ad6eef6": 154,
       "68a1698cafe234e8": 208,
@@ -1956,14 +1941,14 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2369,
     "docs/guide/symfony-in-intakt.md": 2648,
-    "docs/guide/the-engine-room.md": 6127,
+    "docs/guide/the-engine-room.md": 6125,
     "docs/guide/the-journey-of-a-task.md": 5347,
     "docs/guide/why-isnt-anything-happening.md": 2940,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1663,
-    "docs/user/08-when-something-goes-wrong.md": 2667,
-    "docs/user/README.md": 2455
+    "docs/user/08-when-something-goes-wrong.md": 2659,
+    "docs/user/README.md": 2454
   }
 }

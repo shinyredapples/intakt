@@ -8,9 +8,19 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingCommand;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingInput;
@@ -31,7 +41,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(OverrideCeilingCommand::class)]
 #[CoversClass(OverrideCeilingInput::class)]
 #[CoversClass(OverrideNotUnderstood::class)]
+#[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(DoctrineCeilingOverrides::class)]
+#[UsesClass(ActiveCeilingOverrides::class)]
+#[UsesClass(MeasuredRoomRanking::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(CeilingOverrideAccountTooLong::class)]
 #[UsesClass(Account::class)]
@@ -41,13 +54,14 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     private const string NOW = '2026-12-08T10:00:00Z';
 
     private EntityManagerInterface $entities;
+    private PinnableClock $clock;
 
     public function testTheCommandRecordsTheCeilingOfTheAccountsWindowUntilItsUtcExpiry(): void
     {
         $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-09T08:00:00Z');
 
         $override->assertCommandIsSuccessful();
-        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC', $this->flat($override));
+        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.', $this->flat($override));
         self::assertSame([[
             'provider' => 'claude_code',
             'account' => 'main',
@@ -62,7 +76,39 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     {
         $this->override('codex.spare', 'weekly', '92.5', '2026-12-08T10:00:01Z')->assertCommandIsSuccessful();
 
-        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::Codex, 'spare'), new DateTimeImmutable('2026-12-08T10:00:00Z')));
+        $at = new DateTimeImmutable('2026-12-08T10:00:00Z');
+
+        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::Codex, 'spare'), $at)->under([], $at));
+    }
+
+    public function testTheContainersStartGuardAdmitsUnderTheStoredRaisedCeilingAndRefusesFromItsExpiry(): void
+    {
+        $this->readMainAt(92.0);
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+        $guard = self::getContainer()->get(CeilingStartGuard::class);
+        self::assertInstanceOf(CeilingStartGuard::class, $guard);
+
+        $admitted = $guard->decide($this->main(), 0);
+        $this->clock->pinAt('2026-12-08T10:19:59Z');
+        $beforeExpiry = $guard->decide($this->main(), 0);
+        $this->clock->pinAt('2026-12-08T10:20:00Z');
+
+        self::assertSame([StartDecision::Start, StartDecision::Start, StartDecision::AtCeiling], [$admitted, $beforeExpiry, $guard->decide($this->main(), 0)]);
+    }
+
+    public function testTheContainersRankingKeepsTheAccountUnderTheStoredRaisedCeilingAndLeavesItOutFromItsExpiry(): void
+    {
+        $this->readMainAt(92.0);
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z')->assertCommandIsSuccessful();
+        $ranking = self::getContainer()->get(AccountRanking::class);
+        self::assertInstanceOf(AccountRanking::class, $ranking);
+
+        $before = $ranking->rank([$this->main()]);
+        $this->clock->pinAt('2026-12-08T10:20:00Z');
+        $after = $ranking->rank([$this->main()]);
+
+        self::assertEquals([[$this->main()], []], [$before->inOrder, $before->leftOut]);
+        self::assertEquals([[], [new LeftOutAccount($this->main(), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable('2026-12-08T12:00:00Z'))]], [$after->inOrder, $after->leftOut]);
     }
 
     #[TestWith(['main'], 'no provider')]
@@ -164,6 +210,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $clock = self::getContainer()->get(ClockInterface::class);
         self::assertInstanceOf(PinnableClock::class, $clock);
         $clock->pinAt(self::NOW);
+        $this->clock = $clock;
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
@@ -179,6 +226,20 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $tester->execute(array_combine(['account', 'window', 'ceiling', 'until'], $arguments));
 
         return $tester;
+    }
+
+    // Between the configured five-hour ceiling of 90 and the override of 95, so only the override decides, and the week stays far below its pace.
+    private function readMainAt(float $fiveHour): void
+    {
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
+        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+    }
+
+    private function main(): Account
+    {
+        return new Account(Provider::ClaudeCode, 'main');
     }
 
     private function assertRefused(CommandTester $override, string $reason): void
