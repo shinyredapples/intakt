@@ -34,7 +34,7 @@ final readonly class CommitSnapshots
         return new LocalGitForge(LocalRepository::existingAt($source->repository, $source->base), new NameStatusParser());
     }
 
-    // One empty home beside an export of the commit, which has no .git, removed with it, so what Composer or the commit's code writes there (an auth.json, a config) reaches neither the install's home nor the next run, and the step has no way back into the repository.
+    // One empty home beside an export of the commit, which has no .git, removed with it, so what Composer or the commit's code writes there (an auth.json, a config) reaches neither the install's home nor the next run, and the step has no way back into the repository. It is removed the way the export is, because the step may leave a folder there its owner cannot list, and that must neither replace the step's result nor leave the home behind.
     /**
      * @template T
      *
@@ -51,7 +51,7 @@ final readonly class CommitSnapshots
             try {
                 return $work($export);
             } finally {
-                new Filesystem()->remove($home);
+                new ExportRemoval()->of($home);
             }
         });
     }

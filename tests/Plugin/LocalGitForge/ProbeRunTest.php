@@ -925,6 +925,28 @@ final class ProbeRunTest extends TestCase
         self::assertSame([], $left);
     }
 
+    // Made searchable before the removal like the export, so a folder the step left without permissions in the scratch home neither replaces the step's result nor leaves the home behind.
+    public function testAScratchHomeWithAFolderTheWorkLockedIsRemovedAndKeepsTheResult(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $snapshots = new CommitSnapshots();
+        $home = '';
+
+        $result = $snapshots->withExportOf($snapshots->forgeFor(new ChangeSource($this->repository->path, 'main')), new CommitId($head), static function (string $export) use (&$home): string {
+            $home = $export.'-home';
+            mkdir($home.'/private-output/nested', 0o700, true);
+            file_put_contents($home.'/private-output/nested/result.txt', "result\n");
+            chmod($home.'/private-output/nested', 0o000);
+            chmod($home.'/private-output', 0o000);
+
+            return 'completed';
+        });
+
+        self::assertSame('completed', $result);
+        self::assertNotSame('', $home);
+        self::assertDirectoryDoesNotExist($home);
+    }
+
     public function testTheQueryHandlerRunsTheProbe(): void
     {
         $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
