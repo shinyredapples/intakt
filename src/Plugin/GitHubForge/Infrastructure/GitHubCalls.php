@@ -10,6 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
+use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 // Every call with the installation's token passes here, so none skips the installation's pause or leaves its budget unrecorded.
 final readonly class GitHubCalls
@@ -56,6 +57,22 @@ final readonly class GitHubCalls
     public function asApp(string $url, #[SensitiveParameter] array $options): ResponseInterface
     {
         return $this->http->request('GET', $url, $options);
+    }
+
+    // Outside the installation's pause, because the address GitHub sends a download to is signed for it alone, carries no token and spends no API budget.
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @throws ExceptionInterface
+     */
+    public function download(string $url, array $options): ResponseInterface
+    {
+        return $this->http->request('GET', $url, $options);
+    }
+
+    public function chunksOf(ResponseInterface $response): ResponseStreamInterface
+    {
+        return $this->http->stream($response);
     }
 
     // Sends the call itself and takes no closure, because a trace prints a closure's captured variables, and the options hold the token.

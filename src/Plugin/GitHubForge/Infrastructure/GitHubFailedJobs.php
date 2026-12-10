@@ -29,13 +29,25 @@ final readonly class GitHubFailedJobs implements FailedJobs
     #[Override]
     public function countOf(string $project, ChangeId $change, CommitId $head): int
     {
+        return count($this->failedJobsOf($project, $change, $head));
+    }
+
+    // The jobs as GitHub listed them, steps included, so the excerpt reads the same jobs the count counts.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function failedJobsOf(string $project, ChangeId $change, CommitId $head): array
+    {
         $repository = $this->repositories->addressOf($project);
         $number = $this->numberIn($repository, $change);
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
+        return array_merge([], ...array_values(array_map(fn (array $run): array => $this->failedJobsIn($repository, $run), $failedRuns)));
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -116,8 +128,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
     /**
      * @param array<mixed> $run
+     *
+     * @return list<array<mixed>>
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run): int
+    private function failedJobsIn(RepositoryAddress $repository, array $run): array
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
@@ -137,7 +151,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             }
         }
 
-        return count(array_filter($jobs, $this->failed(...)));
+        return array_values(array_filter($jobs, $this->failed(...)));
     }
 
     /**

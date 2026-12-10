@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\BuildCheckoutFailed;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiFailureExcerpt;
+use Intakt\Plugin\Forge\Contract\CiFailureExcerpts;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\CiScan;
+use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
+use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
+use Override;
+use Psr\Log\LoggerInterface;
+
+// The workflow scan comes before any log is asked for, so a head whose runners are not cleared never has its log read at all.
+final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
+{
+    // A few failed jobs at most, because the excerpt is to name the failure, not to replay the run.
+    public const int MAX_JOBS = 3;
+
+    public function __construct(
+        private BuildCheckout $checkouts,
+        private MirrorWorkflows $workflows,
+        private CiScan $scan,
+        private GitHubFailedJobs $failedJobs,
+        private GitHubJobLogs $logs,
+        private CiLogExcerpt $excerpts,
+        private Redaction $redaction,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    #[Override]
+    public function excerptOf(string $project, ChangeId $change, CommitId $head): ?CiFailureExcerpt
+    {
+        try {
+            return $this->runsOnThrowawayRunners($project, $head) ? $this->excerptRead($project, $change, $head) : null;
+        } catch (BuildCheckoutFailed|CommitNotRead|RepositoryAttributesRefused|ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->info('No CI log excerpt for a red head, so its send-back carries the count of failed jobs.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+    }
+
+    // Risky at all, not only a risky CI change, because a risky workflow the head left unchanged still ran on its push.
+    /**
+     * @throws BuildCheckoutFailed
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function runsOnThrowawayRunners(string $project, CommitId $head): bool
+    {
+        $workflows = $this->workflows->of($this->checkouts->mirrorOf($project), $head->hash);
+
+        return !$this->scan->of($workflows)->isRisky();
+    }
+
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function excerptRead(string $project, ChangeId $change, CommitId $head): ?CiFailureExcerpt
+    {
+        $shown = [];
+        foreach (array_slice($this->failedJobs->failedJobsOf($project, $change, $head), 0, self::MAX_JOBS) as $job) {
+            $excerpt = $this->excerpts->of($job, $this->logs->linesOf($project, $this->idOf($job)));
+            if (null !== $excerpt) {
+                $shown[] = $this->shown($excerpt);
+            }
+        }
+
+        // Redacted as one text, because a key block or a header can run over several lines.
+        return [] === $shown ? null : new CiFailureExcerpt($this->redaction->redact(implode("\n\n", $shown)));
+    }
+
+    /**
+     * @param array<mixed> $job
+     *
+     * @throws ForgeReadFailed
+     */
+    private function idOf(array $job): int
+    {
+        $id = $job['id'] ?? null;
+
+        return is_int($id) && $id > 0 ? $id : throw new ForgeReadFailed('GitHub listed a failed job without a positive "id".');
+    }
+
+    private function shown(FailedStepExcerpt $excerpt): string
+    {
+        return implode("\n", ['Failed step: '.$excerpt->step, ...$excerpt->lines]);
+    }
+}
