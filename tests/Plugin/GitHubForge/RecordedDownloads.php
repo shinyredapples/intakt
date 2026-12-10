@@ -33,7 +33,7 @@ final class RecordedDownloads implements HttpClientInterface
     }
 
     /**
-     * @param ResponseInterface|iterable<ResponseInterface> $responses
+     * @param ResponseInterface|iterable<array-key, ResponseInterface> $responses
      */
     public function stream(ResponseInterface|iterable $responses, ?float $timeout = null): ResponseStreamInterface
     {

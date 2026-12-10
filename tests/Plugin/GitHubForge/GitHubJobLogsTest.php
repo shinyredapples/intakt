@@ -37,7 +37,7 @@ final class GitHubJobLogsTest extends TestCase
 {
     private const string TOKEN = 'installation-secret';
     private const string LOGS = 'https://api.github.com/repos/acme/widget/actions/jobs/42/logs';
-    // Shaped like GitHub's answer, a signed address of its log storage; host and signature are made up.
+    // Made up in the shape of GitHub's signed storage address, because a real one would be a credential.
     private const string SIGNED = 'https://logs.example.com/actions-results/job-42/logs.txt?sv=2025-01-05&se=2026-12-10T10%3A01%3A00Z&sig=signed-part';
 
     /** @var list<array{string, string, array<string, mixed>}> */
@@ -57,7 +57,9 @@ final class GitHubJobLogsTest extends TestCase
         iterator_to_array($this->linesOfJob(42));
 
         self::assertSame(['GET', self::LOGS], array_slice($this->apiRequests[0], 0, 2));
-        self::assertSame(['Authorization: Bearer '.self::TOKEN], $this->apiRequests[0][2]['normalized_headers']['authorization'] ?? null);
+        $headers = $this->apiRequests[0][2]['normalized_headers'];
+        self::assertIsArray($headers);
+        self::assertSame(['Authorization: Bearer '.self::TOKEN], $headers['authorization'] ?? null);
         self::assertSame(0, $this->apiRequests[0][2]['max_redirects']);
     }
 
@@ -67,7 +69,9 @@ final class GitHubJobLogsTest extends TestCase
 
         [$method, $url, $options] = $this->downloadRequests[0];
         self::assertSame(['GET', self::SIGNED], [$method, $url]);
-        self::assertArrayNotHasKey('authorization', $options['normalized_headers']);
+        $headers = $options['normalized_headers'];
+        self::assertIsArray($headers);
+        self::assertArrayNotHasKey('authorization', $headers);
         self::assertStringNotContainsString(self::TOKEN, serialize($options));
         self::assertSame([false, 0, 10.0, 60.0], [$options['buffer'], $options['max_redirects'], $options['timeout'], $options['max_duration']]);
     }
@@ -251,6 +255,14 @@ final class GitHubJobLogsTest extends TestCase
         return new GitHubJobLogs(new GitHubCalls($api, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), $this->downloads)->linesOf(new RepositoryAddress('acme', 'widget'), $job);
     }
 
+    /**
+     * @param list<string> $locations
+     */
+    private function redirectTo(array $locations): MockResponse
+    {
+        return new MockResponse('', ['http_code' => 302, 'response_headers' => array_map(static fn (string $location): string => 'Location: '.$location, $locations)]);
+    }
+
     private function assertReadFails(int $job, string $because): void
     {
         try {
@@ -259,14 +271,6 @@ final class GitHubJobLogsTest extends TestCase
         } catch (ForgeReadFailed $failed) {
             self::assertStringContainsString($because, $failed->getMessage());
         }
-    }
-
-    /**
-     * @param list<string> $locations
-     */
-    private function redirectTo(array $locations): MockResponse
-    {
-        return new MockResponse('', ['http_code' => 302, 'response_headers' => array_map(static fn (string $location): string => 'Location: '.$location, $locations)]);
     }
 
     /**
