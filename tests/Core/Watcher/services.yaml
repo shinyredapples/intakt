@@ -8,3 +8,8 @@ services:
     Intakt\Plugin\Forge\Contract\OpenChanges: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
     Intakt\Plugin\Forge\Contract\HeadChecks: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
     Intakt\Plugin\Forge\Contract\AuthorTrust: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
+    # Only the watcher's reader, because the rework evidence binds the shared one to its own recording.
+    Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects:
+        autowire: true
+        arguments:
+            $texts: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'

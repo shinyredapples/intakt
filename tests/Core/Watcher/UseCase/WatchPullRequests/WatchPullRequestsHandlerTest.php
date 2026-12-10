@@ -113,6 +113,8 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
@@ -245,6 +247,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Labels $steering;
+    private string $title = 'feat: add the thing';
     // Read from its own ledger, because the in-memory one reads nothing back.
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
@@ -666,9 +669,39 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        $start = new StartReview('alpha', 'Review it.', new RequestedRound('7', null, new ChangeSource('repo', 'main')));
+        $start = new StartReview('alpha', "feat: add the thing\n\nReview it.", new RequestedRound('7', null, new ChangeSource('repo', 'main')));
         self::assertEquals([new StartReviewAtHead($start, new CommitId(str_repeat(self::GREEN, 40)))], $this->commands->started);
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAWatchedStartGivesThePullRequestTitleFollowedByTheConfiguredInstructionAsItsTask(): void
+    {
+        $this->title = 'fix: stop the leak';
+
+        $this->startRoundOnGreenHead();
+
+        self::assertSame("fix: stop the leak\n\nReview it.", $this->commands->started[0]->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheSameTaskTheRoundStartedWithWhileTheTitleAndInstructionStayTheSame(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame($this->commands->started[0]->start->task, $this->queries->identitiesAsked[0]->round->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheEditedTitleOnceAPersonChangedIt(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->title = 'feat: add the thing and its docs';
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame("feat: add the thing and its docs\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
     }
 
     public function testTheSteeringLabelsOfThePullRequestReachTheRoundItStarts(): void
@@ -2322,7 +2355,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => new ChangeText($this->title, 'The body.'));
+        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $texts);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 

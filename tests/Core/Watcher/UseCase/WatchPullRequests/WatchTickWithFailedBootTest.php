@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\JobImages;
@@ -27,6 +28,7 @@ use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
@@ -37,6 +39,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -47,6 +50,7 @@ use Symfony\Component\Filesystem\Filesystem;
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
+#[CoversClass(WatchedProject::class)]
 #[UsesClass(BootResults::class)]
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
@@ -119,6 +123,18 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
+    // Evidence E1 of #4762 over the recorded forge, because a build has no forge access: plain SQL, so only what reached the database counts.
+    public function testATickStoresThePullRequestTitleFollowedByTheConfiguredInstructionAsTheRoundsTask(): void
+    {
+        $this->recordPullRequest(trusted: false);
+
+        $this->tick();
+
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        self::assertSame(["fix: keep the kernel booting\n\nReview the change against its title."], $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round'));
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -154,7 +170,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private function scriptTheEngine(): void
     {
         $container = self::getContainer();
-        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'none']]));
+        $recorded = $container->get(RecordedPullRequests::class);
+        self::assertInstanceOf(RecordedPullRequests::class, $recorded);
+        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review the change against its title.']], $recorded));
         $container->set(JobRunner::class, $this->jobs);
         $images = self::createStub(JobImages::class);
         $images->method('idOf')->willReturn(self::IMAGE);
@@ -170,7 +188,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     {
         $at = '2026-11-01T00:00:00+00:00';
         new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted]],
+            'pulls' => [['number' => 12, 'title' => 'fix: keep the kernel booting', 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR));
     }

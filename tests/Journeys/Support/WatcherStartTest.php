@@ -15,6 +15,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Intakt\Tests\Core\Watcher\RecordedTitle;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
@@ -70,6 +71,7 @@ final class WatcherStartTest extends TestCase
 
         self::assertCount(1, $recording['pulls']);
         self::assertSame($this->head, $recording['pulls'][0]['head']['sha']);
+        self::assertSame('feat: add the sample feature', $recording['pulls'][0]['title']);
         self::assertCount(1, $recording['workflow_runs']);
         self::assertSame(['head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'success'], array_intersect_key($recording['workflow_runs'][0], array_flip(['head_sha', 'status', 'conclusion'])));
     }
@@ -273,7 +275,7 @@ final class WatcherStartTest extends TestCase
             $events->addSubscriber(new StopWorkerOnMessageLimitListener($limit));
         }
 
-        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]]));
+        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]], new RecordedTitle()));
         new Worker(['scheduler_watcher' => new SchedulerTransport(new MessageGenerator($schedule, 'watcher', $clock))], $bus, $events, clock: $clock)
             ->run(['time_limit' => $this->optionOf($arguments, '--time-limit=')]);
 
@@ -291,11 +293,11 @@ final class WatcherStartTest extends TestCase
     }
 
     /**
-     * @return array{pulls: list<array{number: int, head: array{sha: string}, updated_at: string}>, workflow_runs: list<array<string, string|null>>}
+     * @return array{pulls: list<array{number: int, title: string, head: array{sha: string}, updated_at: string}>, workflow_runs: list<array<string, string|null>>}
      */
     private function recording(): array
     {
-        /** @var array{pulls: list<array{number: int, head: array{sha: string}, updated_at: string}>, workflow_runs: list<array<string, string|null>>} $recording */
+        /** @var array{pulls: list<array{number: int, title: string, head: array{sha: string}, updated_at: string}>, workflow_runs: list<array<string, string|null>>} $recording */
         $recording = json_decode((string) file_get_contents($this->recordingFile()), true, flags: JSON_THROW_ON_ERROR);
 
         return $recording;
