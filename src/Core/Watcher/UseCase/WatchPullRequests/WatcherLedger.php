@@ -182,24 +182,8 @@ final readonly class WatcherLedger
 
         $subject = $this->subjectOf($project, $decision->change->id->value);
         $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
-        if (!$red instanceof RecordedEvent || !$this->isRedCiOn($red, $decision->change)) {
-            return false;
-        }
 
-        foreach (self::STATE_LINES as $kind) {
-            $newer = LedgerEventKind::HeadRed === $kind ? null : $this->ledger->newestOfKindAbout($kind, $subject);
-            if ($newer instanceof RecordedEvent && $newer->recordedAt >= $red->recordedAt) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // Length-prefixed, so no project name can run into a change id.
-    private function subjectOf(string $project, string $change): string
-    {
-        return 'watch:'.strlen($project).':'.$project.':'.$change;
+        return $red instanceof RecordedEvent && $this->isRedCiOn($red, $decision->change) && !$this->anyStateLineSince($red, $subject);
     }
 
     private function isRedCiOn(RecordedEvent $line, OpenChange $change): bool
@@ -207,6 +191,18 @@ final readonly class WatcherLedger
         $fields = PayloadFields::of($line);
 
         return LedgerEventKind::HeadRed === $line->event->kind && $change->head->hash === $fields->text('head') && $fields->lacks('cause');
+    }
+
+    private function anyStateLineSince(RecordedEvent $red, string $subject): bool
+    {
+        return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
+    }
+
+    private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
+    {
+        $newest = $this->ledger->newestOfKindAbout($kind, $subject);
+
+        return $newest instanceof RecordedEvent && $newest->recordedAt >= $red->recordedAt;
     }
 
     /**
@@ -239,6 +235,12 @@ final readonly class WatcherLedger
     private function bootFailureOf(HeadDecision $decision): array
     {
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
+    }
+
+    // Length-prefixed, so no project name can run into a change id.
+    private function subjectOf(string $project, string $change): string
+    {
+        return 'watch:'.strlen($project).':'.$project.':'.$change;
     }
 
     private function outageNamedBy(?RecordedEvent $ended): ?string
