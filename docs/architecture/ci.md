@@ -157,6 +157,10 @@ The concurrency group `install-check` runs one check at a time and never cancels
   That backstop is the nightly full run on main (the next bullet): it, like a direct push or release commit, runs the skipped engines and gate tests, but its upgrade check starts from its own first parent, so the upgrade across the skipped change is checked only while main still points at that commit (see the upgrade check above). The `main` job runs `gh`, so a self-hosted runner needs it (GitHub's runners have it).
 
   On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved by full push runs on main and by the nightly and manual runs on exactly `refs/heads/main` (each run under its own key, so a nightly run on an unchanged commit adds a newer entry), so pull requests restore the newest such entry.
+
+  Such a run also saves when `Run the gates` (id `gates`) failed or hit its step timeout, which ends it as `failure`; a cancelled run saves nothing. This is safe because each analyser's cache is named after its own code, config and lock (the gates cache bullet below). The key's `<commit>` is followed by `-<run id>-<run attempt>`, as an entry cannot be overwritten.
+
+  The `check` job's first step notes its start, and `Time the gates` gives the gates step on nightly and manual runs the whole minutes until 16 minutes into the job (at most 15, at least 1; 20 elsewhere). A timeout stops only the `docker run` client, so `Stop the gates container` removes the container (`--cidfile`) before the save.
 - **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the five check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
 
   Each decision step takes the path of a direct push to main: the `main` job is skipped (it runs on `push` only), so `full` is unset and `check`, `journeys`, `changes`, `persistence` and `image` all run, with the engines, the journeys, the app image and the upgrade check against `HEAD~1`.
@@ -186,16 +190,6 @@ The concurrency group `install-check` runs one check at a time and never cancels
   The `cs` gate also names its cache file after a hash of those fixers, PHPStan its folder after a hash of `config/gates/src/PhpStan/*.php`, and Rector its folder after a hash of `config/gates/rector.php` and `composer.lock`, because Rector does not notice changed dependencies (see [Quality gates](quality-gates.md)).
 
   Only full push, nightly and manual runs on exactly `refs/heads/main` save it (`actions/cache/save`, under their commit's key); a push the `main` job skips saves none, so until the next nightly run the analysers recheck what changed since an older commit; a pull request run writes the directory in its container but never saves it. PHPStan's result cache is PHP that a later run includes, so a pull request must not reach main's key.
-
-  Such a run on main also saves when its `Run the gates` step (id `gates`) failed, not only when it passed: the save step's condition is `!cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure')` and the main-only condition above.
-
-  A step timeout ends that step as `failure`, so a cold run that does not finish still saves what the analysers finished, with time left in the job, and the next run starts warmer. A run cancelled by a newer one saves nothing. Saving a partial run is safe because each analyser's cache folder or file is named after its own code, config and lock (above).
-
-  A timeout signals only the `docker run` client, not the container, so the analysers could still write while the cache is archived. The gates container is therefore named after the run, and after a failed step `Stop the gates container` removes it before the save.
-
-  An Actions cache entry cannot be overwritten, so the key's `<commit>` is followed by `-<run id>-<run attempt>`: a later run on the same commit saves what it added under a key of its own, and every run restores through the fallback.
-
-  Setup counts against the job's 20 minutes, so the job's first step notes its start, and `Time the gates` sets the gates step's `timeout-minutes`: on the nightly and manual runs (`needs.ref.outputs.main == 'true'`) the whole minutes left until 16 minutes after that start (at most 15, at least 1), leaving about 4 for the save; 20 on every other run. `tests/Gates/GatesCacheWorkflowTest.php` pins these steps and runs their scripts.
 
   The cache holds no secret and no token. The `persistence` and `journeys` jobs run no analyser and do not restore it.
 - **Composer's cache in the persistence engines:** the `persistence` job restores the same Actions cache entry as `check` (the same key and fallback, so main's `check` run serves it) and never saves; its own save would only duplicate that entry. `.github/ci/persistence-engines.sh` makes the restored directory readable by uid 1000 and mounts it into all three engine containers read-only with `COMPOSER_CACHE_READ_ONLY=1`, so the engines read one copy and none writes to it; Composer downloads what it lacks. The script fails before any engine starts when `COMPOSER_CACHE` does not name the directory. A self-hosted runner uses the same Actions cache.
