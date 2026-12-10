@@ -88,13 +88,13 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
     }
 
-    public function testAnUnreplacedCancelledRunIsPending(): void
+    public function testAnUnreplacedCancelledRunFailsTheHeadAsTheWatcherMakesItRed(): void
     {
         $this->queue();
 
         $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
 
-        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Failed, null], [$look, $this->queued()->pendingSince]);
     }
 
     public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void

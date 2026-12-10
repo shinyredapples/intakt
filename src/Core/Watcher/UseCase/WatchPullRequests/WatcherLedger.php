@@ -32,6 +32,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
+    private const string CI_CANCELLED_REASON = 'The CI run was cancelled and no newer run replaced it.';
 
     public function __construct(
         private Ledger $ledger,
@@ -45,12 +46,12 @@ final readonly class WatcherLedger
     {
         $kind = match ($decision->admission) {
             HeadAdmission::Pending => LedgerEventKind::HeadPending,
-            HeadAdmission::Red, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
+            HeadAdmission::Red, HeadAdmission::CiCancelled, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
             HeadAdmission::Green => null,
         };
 
         if (null !== $kind) {
-            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision));
+            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision));
         }
     }
 
@@ -193,6 +194,14 @@ final readonly class WatcherLedger
     private function bootFailureOf(HeadDecision $decision): array
     {
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
+    }
+
+    /**
+     * @return array{cause?: string, reason?: string}
+     */
+    private function cancellationOf(HeadDecision $decision): array
+    {
+        return HeadAdmission::CiCancelled === $decision->admission ? ['cause' => HeadAdmission::CiCancelled->value, 'reason' => self::CI_CANCELLED_REASON] : [];
     }
 
     private function outageNamedBy(?RecordedEvent $ended): ?string

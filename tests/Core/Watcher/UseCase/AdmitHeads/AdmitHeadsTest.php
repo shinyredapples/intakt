@@ -64,12 +64,11 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame(str_repeat('c', 40), $this->log->logged[0][1]['head']);
     }
 
-    public function testACancelledRunOnTheHeadIsWaitedOnNotRecordedAsRed(): void
+    public function testACancelledRunNothingReplacedOnTheHeadIsDecidedAsCancelledWithoutAReadAgainMoment(): void
     {
         $decision = ($this->admit)('demo', $this->change('4', 'd'));
 
-        self::assertSame(HeadAdmission::Pending, $decision->admission);
-        self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
+        self::assertSame([HeadAdmission::CiCancelled, null, 'ci_cancelled'], [$decision->admission, $decision->readAgainAt, $this->log->logged[0][1]['admission']]);
     }
 
     public function testACancelledRunReplacedByARerunOnTheSameHeadIsIgnored(): void
@@ -79,11 +78,11 @@ final class AdmitHeadsTest extends TestCase
         self::assertTrue($decision->startsRound());
     }
 
-    public function testACancelledRunNewerThanTheSucceededOneOnTheHeadIsWaitedOn(): void
+    public function testACancelledRunNewerThanTheSucceededOneOnTheHeadIsDecidedAsCancelled(): void
     {
         $decision = ($this->admit)('demo', $this->change('6', 'f'));
 
-        self::assertSame(HeadAdmission::Pending, $decision->admission);
+        self::assertSame(HeadAdmission::CiCancelled, $decision->admission);
         self::assertFalse($decision->startsRound());
     }
 

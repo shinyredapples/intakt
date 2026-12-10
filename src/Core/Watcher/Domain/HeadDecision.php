@@ -29,9 +29,9 @@ final readonly class HeadDecision
         return HeadAdmission::Green === $this->admission;
     }
 
-    // Red CI and a failed boot alike, because only a new head or a new listing of the pull request can change either answer.
+    // Red CI, cancelled CI and a failed boot alike, because only a new head or a new listing of the pull request can change any of these answers.
     public function goesBack(): bool
     {
-        return HeadAdmission::Red === $this->admission || HeadAdmission::FailedBoot === $this->admission;
+        return in_array($this->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled, HeadAdmission::FailedBoot], true);
     }
 }

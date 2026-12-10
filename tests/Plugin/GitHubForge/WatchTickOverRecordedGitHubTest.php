@@ -275,6 +275,20 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ round_queued \{[^}]*pull\\\\\/7/', $events));
     }
 
+    public function testATickRecordsAHeadWhoseOnlyRunWasCancelledAndNeverReplacedAsRedWithTheCancelledReason(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+        $commands = new RecordingCommandBus();
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $events = $this->recordedEvents();
+        self::assertSame(0, preg_match_all('/ head_pending /', $events));
+        self::assertSame(1, preg_match_all('/ head_red \{[^}]*pull\\\\\/7[^}]*"cause":"ci_cancelled","reason":"The CI run was cancelled and no newer run replaced it\."/', $events));
+        self::assertCount(1, $commands->started);
+        self::assertSame(self::GREEN, $commands->started[0]->head->hash);
+    }
+
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
     public function testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated(): void
     {

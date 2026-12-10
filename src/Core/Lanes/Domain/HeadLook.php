@@ -17,16 +17,14 @@ enum HeadLook: string
     case NoRuns = 'no_runs';
     case Unread = 'unread';
 
-    // A failed run fails the head even while others still run, because a failure is final; an unreplaced cancelled run waits like the watcher's admission does, for the run that replaces it.
+    // An unreplaced cancelled run fails the head like a failed one, because the watcher's admission makes the same head red for it.
     public static function of(CiState $ci): self
     {
-        $ci = $ci->withoutReplacedRuns();
-
-        return match (true) {
-            $ci->isEmpty() => self::NoRuns,
-            $ci->has(CiRunState::Failed) => self::Failed,
-            $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => self::Pending,
-            default => self::Finished,
+        return match ($ci->decidingState()) {
+            null => self::NoRuns,
+            CiRunState::Failed, CiRunState::Cancelled => self::Failed,
+            CiRunState::Queued, CiRunState::Unfinished => self::Pending,
+            CiRunState::Succeeded => self::Finished,
         };
     }
 }

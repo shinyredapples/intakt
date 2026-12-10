@@ -318,11 +318,11 @@ final class GitHubWatchReadsTest extends TestCase
         self::assertTrue($green->isNewerRunOf($queued));
     }
 
-    public function testACancelledAndAGreenPullRequestRunFromTheSameSecondWithoutTheirPullRequestLeaveTheHeadPending(): void
+    public function testACancelledAndAGreenPullRequestRunFromTheSameSecondWithoutTheirPullRequestLeaveTheCancellationDeciding(): void
     {
         $this->runs = 'runs_cancelled_and_green_in_the_same_second_without_their_pull_request.json';
 
-        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::CiCancelled, new AdmissionDecision()->admissionOf($this->state()));
     }
 
     public function testAQueuedPullRequestRunWhosePullRequestGitHubLeftOutIsUnfinished(): void
@@ -593,7 +593,7 @@ final class GitHubWatchReadsTest extends TestCase
     {
         $this->runs = 'runs_none.json';
 
-        self::assertTrue($this->state()->isEmpty());
+        self::assertSame([], $this->state()->runs);
     }
 
     public function testARefusedListingRaisesAReadFailureCausedByRefusedCredentials(): void
