@@ -27,6 +27,14 @@ final readonly class CiState
         return array_find(self::PRECEDENCE, static fn (CiRunState $state): bool => array_any($runs, static fn (CiRun $run): bool => $run->state === $state));
     }
 
+    // Every run left after the replaced ones has finished, and one is left, because a superseded queued run is not CI still to come.
+    public function hasSettled(): bool
+    {
+        $runs = $this->withoutReplacedRuns()->runs;
+
+        return [] !== $runs && !array_any($runs, static fn (CiRun $run): bool => in_array($run->state, [CiRunState::Queued, CiRunState::Unfinished], true));
+    }
+
     // Dropped because a newer run of the same origin on the same head replaced it, see docs/design/05-architecture/08-merge.md.
     private function withoutReplacedRuns(): self
     {

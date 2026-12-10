@@ -159,10 +159,7 @@ final readonly class GitHubCiRuns
      */
     private function settled(CommitId $head, array $others): bool
     {
-        // Without the runs a newer one replaced, because a superseded queued run is not CI still to come.
-        $current = new CiState($head, $others)->withoutReplacedRuns();
-
-        return !$current->isEmpty() && !$current->has(CiRunState::Queued) && !$current->has(CiRunState::Unfinished);
+        return new CiState($head, $others)->hasSettled();
     }
 
     /**

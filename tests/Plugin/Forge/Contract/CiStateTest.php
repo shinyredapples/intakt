@@ -43,6 +43,24 @@ final class CiStateTest extends TestCase
         self::assertSame(CiRunState::Failed, $this->stateOf($this->ciRun(CiRunState::Cancelled, 60), $this->ciRun(CiRunState::Failed, 60))->decidingState());
     }
 
+    public function testAHeadWithoutRunsHasNotSettled(): void
+    {
+        self::assertFalse($this->stateOf()->hasSettled());
+    }
+
+    public function testAQueuedRunANewerRunOfTheSameOriginReplacedDoesNotKeepTheHeadUnsettled(): void
+    {
+        self::assertTrue($this->stateOf($this->ciRun(CiRunState::Queued, 60), $this->ciRun(CiRunState::Succeeded, 65))->hasSettled());
+    }
+
+    public function testARunStillGoingOrQueuedAndNotReplacedKeepsTheHeadUnsettled(): void
+    {
+        self::assertSame([false, false], [
+            $this->stateOf($this->ciRun(CiRunState::Failed, 60), $this->ciRun(CiRunState::Unfinished, 55))->hasSettled(),
+            $this->stateOf($this->ciRun(CiRunState::Queued, 60))->hasSettled(),
+        ]);
+    }
+
     private function stateOf(CiRun ...$runs): CiState
     {
         return new CiState(new CommitId(str_repeat('a', 40)), array_values($runs));

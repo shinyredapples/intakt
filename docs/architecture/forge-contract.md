@@ -249,7 +249,7 @@ It turns a `CiCancelled` admission into `Pending` when a fresh `OpenChanges::lis
 
 A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on, or whose pull request closed, after the listing waits; a failed head reads no listing).
 
-`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the runs `CiState::withoutReplacedRuns()` drops) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
+`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as `CiState::hasSettled()` holds for the head's other runs (workflow runs and other suites, without the runs a newer one replaced: at least one is left and none of them is `Queued` or `Unfinished`), because a suite that never starts is not CI.
 
 An outside app that adds its first check run only after that is not waited for. The suite is still read in full first. Such suites alone on a head keep it pending until the 30 minutes pass. Tests: `GitHubWatchReadsTest`.
 
