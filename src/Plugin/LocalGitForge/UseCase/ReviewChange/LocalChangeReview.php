@@ -90,7 +90,12 @@ final readonly class LocalChangeReview
 
     private function forgeFor(ReviewChangeInput $input): LocalGitForge
     {
-        return new LocalGitForge(LocalRepository::existingAt($input->repository, $input->base), new NameStatusParser(), fetch: $this->fetch, keptDirectory: $this->keptDirectory);
+        return new LocalGitForge(
+            LocalRepository::existingAt($input->repository, $input->base),
+            new NameStatusParser(),
+            fetch: $this->fetch,
+            keptDirectory: $this->keptDirectory,
+        );
     }
 
     // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged, DiscardQueuedRoundHandler when the caller's transaction rolls the round back, and this call when the round cannot be queued.

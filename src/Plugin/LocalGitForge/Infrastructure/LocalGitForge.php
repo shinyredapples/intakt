@@ -64,7 +64,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private HardenedGit $hardened = new HardenedGit(),
         private BinaryFiles $binaryFiles = new BinaryFiles(),
         private ?PullRequestHeadFetch $fetch = null,
-        // Where kept snapshots go; system temp when null. A folder that survives a restart for a round that outlives the process.
+        // Because a round that outlives the process needs its checkout in a folder that survives a restart; system temp when null.
         private ?string $keptDirectory = null,
     ) {
     }
