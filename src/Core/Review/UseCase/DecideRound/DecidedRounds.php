@@ -48,9 +48,9 @@ final readonly class DecidedRounds
     ) {
     }
 
-    public function declarationOf(ReviewRound $round, string $name): ?string
+    public function declarationOf(ReviewRound $round, string $name, ?string $citedFile): ?string
     {
-        return $this->declaredNames->declarationOf($round->checkoutRoot(), $name);
+        return $this->declaredNames->declarationOf($round->checkoutRoot(), $name, $citedFile);
     }
 
     /**

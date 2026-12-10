@@ -9,6 +9,7 @@ use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\CheckoutFileNames;
 use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\PhpDeclarations;
+use Intakt\Core\Review\Infrastructure\PhpNameScope;
 use Intakt\Core\Review\Infrastructure\SoughtName;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,6 +19,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DeclaredNames::class)]
 #[CoversClass(PhpDeclarations::class)]
+#[CoversClass(PhpNameScope::class)]
 #[CoversClass(SoughtName::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(CheckoutFileNames::class)]
@@ -77,97 +79,176 @@ final class DeclaredNamesTest extends TestCase
         function helper(): void
         {
         }
+
+        abstract class Base
+        {
+            abstract public function run(int $limit = 3): void;
+
+            public function guarded(\Closure $check = static function (): bool { return true; }): void
+            {
+            }
+        }
+        PHP;
+
+    private const string CHECKOUT = <<<'PHP'
+        <?php
+
+        namespace Shop\Checkout;
+
+        use Shop\Cart\Cart;
+        use Shop\Cart\{Status, Priced as Pricing};
+        use function Shop\Cart\Base as Bottom;
+
+        final class Till
+        {
+            use \Shop\Cart\Base;
+        }
+        PHP;
+
+    private const string FIXTURE = <<<'PHP'
+        <?php
+
+        namespace Tests\Fixtures;
+
+        final class Cart
+        {
+            public function total(): int
+            {
+                return 0;
+            }
+        }
         PHP;
 
     private string $root;
 
     /**
-     * @return iterable<string, array{string, int}>
+     * @return iterable<string, array{string, ?string, int}>
      */
     public static function declaredNames(): iterable
     {
-        yield 'a class by its short name' => ['Cart', 12];
-        yield 'a class by its qualified name' => ['Shop\Cart\Cart', 12];
-        yield 'a class by its fully qualified name' => ['\Shop\Cart\Cart', 12];
-        yield 'a method by its plain name' => ['total', 16];
-        yield 'a method as a call' => ['total()', 16];
-        yield 'a method of its class' => ['Cart::total', 16];
-        yield 'a method of its qualified class' => ['Shop\Cart\Cart::total()', 16];
-        yield 'a method named by a keyword' => ['Cart::list', 28];
-        yield 'a typed constant' => ['Cart::CURRENCY', 14];
-        yield 'the second constant of one statement' => ['Cart::REGION', 14];
-        yield 'an enum' => ['Status', 39];
-        yield 'an enum case' => ['Status::Closed', 42];
-        yield 'an interface' => ['Priced', 45];
-        yield 'a method returning a reference' => ['Priced::priceOf', 47];
-        yield 'a function' => ['Shop\Cart\helper', 50];
-        yield 'a method of an anonymous class by its plain name' => ['hidden', 20];
+        yield 'a class the cited file imports' => ['Cart', 'src/Checkout.php', 12];
+        yield 'a class under its alias in a group import' => ['Pricing', 'src/Checkout.php', 45];
+        yield 'an alias in another letter case' => ['cart', 'src/Checkout.php', 12];
+        yield 'a class in the cited file\'s own namespace' => ['Status', 'src/Cart.php', 39];
+        yield 'a class by its qualified name without a cited file' => ['Shop\Cart\Cart', null, 12];
+        yield 'a class by its fully qualified name' => ['\Shop\Cart\Cart', null, 12];
+        yield 'a method of its class' => ['Cart::total', 'src/Checkout.php', 16];
+        yield 'a method as a call' => ['Cart::total()', 'src/Checkout.php', 16];
+        yield 'a method of its qualified class' => ['Shop\Cart\Cart::total()', null, 16];
+        yield 'a method named by a keyword' => ['Cart::list', 'src/Cart.php', 28];
+        yield 'a typed constant' => ['Cart::CURRENCY', 'src/Cart.php', 14];
+        yield 'the second constant of one statement' => ['Cart::REGION', 'src/Cart.php', 14];
+        yield 'an enum case' => ['Status::Closed', 'src/Cart.php', 42];
+        yield 'a method whose default holds a closure' => ['Base::guarded', 'src/Cart.php', 58];
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{string, ?string}>
      */
     public static function namesWithoutADeclaration(): iterable
     {
-        yield 'an imported class' => ['Discount'];
-        yield 'an imported function' => ['roundDown'];
-        yield 'an imported constant' => ['LIMIT'];
-        yield 'a name in a comment' => ['GhostInComment'];
-        yield 'a name in a string' => ['GhostInString'];
-        yield 'a switch case' => ['SWITCHED'];
-        yield 'a method under another class' => ['Status::total'];
-        yield 'a class under another namespace' => ['Shop\Pricing\Cart'];
-        yield 'a method of an anonymous class under the enclosing class' => ['Cart::hidden'];
-        yield 'a method as a qualified top-level name' => ['Shop\Cart\total'];
-        yield 'a name of another letter case' => ['cart'];
-        yield 'a sentence' => ['the Cart class'];
-        yield 'a variable' => ['$label'];
-        yield 'a path' => ['src/Cart.php'];
+        yield 'a bare class without a cited file' => ['Cart', null];
+        yield 'a bare class cited from a file that is not PHP' => ['Cart', 'README.md'];
+        yield 'a bare class cited from a file the head lacks' => ['Cart', 'src/Gone.php'];
+        yield 'a class the cited file imports from elsewhere' => ['Discount', 'src/Cart.php'];
+        yield 'a trait use inside a class, which imports nothing' => ['Base', 'src/Checkout.php'];
+        yield 'a function import, which imports no class' => ['Bottom::guarded', 'src/Checkout.php'];
+        yield 'a function by its qualified name' => ['Shop\Cart\helper', null];
+        yield 'a bare function call' => ['helper()', 'src/Cart.php'];
+        yield 'a method by its plain name' => ['total', 'src/Cart.php'];
+        yield 'an interface method without a body' => ['Priced::priceOf', 'src/Cart.php'];
+        yield 'an abstract method' => ['Base::run', 'src/Cart.php'];
+        yield 'a constant claimed as a call' => ['Cart::CURRENCY()', 'src/Cart.php'];
+        yield 'a method under another class' => ['Status::total', 'src/Cart.php'];
+        yield 'a method of an anonymous class under the enclosing class' => ['Cart::hidden', 'src/Cart.php'];
+        yield 'a switch case' => ['Cart::SWITCHED', 'src/Cart.php'];
+        yield 'a name in a comment' => ['GhostInComment', 'src/Cart.php'];
+        yield 'a name in a string' => ['GhostInString', 'src/Cart.php'];
+        yield 'a class under another namespace' => ['Shop\Pricing\Cart', null];
+        yield 'a sentence' => ['the Cart class', 'src/Cart.php'];
+        yield 'a variable' => ['$label', 'src/Cart.php'];
+        yield 'a path' => ['src/Cart.php', 'src/Cart.php'];
     }
 
     #[DataProvider('declaredNames')]
-    public function testADeclarationInTheCheckoutIsFoundWithItsPathAndLine(string $name, int $line): void
+    public function testADeclarationOfTheResolvedNameIsFoundWithItsPathAndLine(string $name, ?string $citedFile, int $line): void
     {
         $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('src/Checkout.php', self::CHECKOUT);
 
-        self::assertSame('src/Cart.php:'.$line, new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name));
+        self::assertSame('src/Cart.php:'.$line, $this->declarationOf($name, $citedFile));
     }
 
     #[DataProvider('namesWithoutADeclaration')]
-    public function testANameTheCheckoutOnlyReferencesOrNeverDeclaresHasNoDeclaration(string $name): void
+    public function testANameTheCheckoutOnlyReferencesNeverDeclaresOrCannotResolveHasNoDeclaration(string $name, ?string $citedFile): void
     {
         $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('src/Checkout.php', self::CHECKOUT);
+        $this->checkOut('README.md', self::CART);
 
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name));
+        self::assertNull($this->declarationOf($name, $citedFile));
     }
 
-    public function testTheFirstDeclarationInPathOrderIsNamed(): void
+    public function testAFixtureDeclaringTheSameShortNameInAnotherNamespaceDoesNotRefuteADeletedClass(): void
     {
-        $this->checkOut('src/b/Cart.php', self::CART);
-        $this->checkOut('src/a/Cart.php', self::CART);
+        $this->checkOut('src/Checkout.php', self::CHECKOUT);
+        $this->checkOut('tests/Fixtures/Cart.php', self::FIXTURE);
 
-        self::assertSame('src/a/Cart.php:12', new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, 'Cart'));
+        self::assertNull($this->declarationOf('Cart', 'src/Checkout.php'));
+        self::assertNull($this->declarationOf('Cart::total', 'src/Checkout.php'));
+    }
+
+    public function testTwoDeclarationsOfTheResolvedNameLeaveTheClaimUnrefuted(): void
+    {
+        $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('tests/Fixtures/Cart.php', self::CART);
+
+        self::assertNull($this->declarationOf('Shop\Cart\Cart', null));
+    }
+
+    public function testABareNameCitedFromAFileWithTwoNamespacesIsNotResolved(): void
+    {
+        $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('src/Two.php', "<?php\nnamespace Shop\\Cart;\nfinal class One {}\nnamespace Shop\\Other;\nfinal class Two {}\n");
+
+        self::assertNull($this->declarationOf('Cart', 'src/Two.php'));
+    }
+
+    public function testABareNameCitedFromABracedNamespaceResolvesThroughItsImports(): void
+    {
+        $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('src/Braced.php', "<?php\nnamespace Shop\\Other {\n    use Shop\\Cart\\Cart as Basket;\n    final class Holder {}\n}\n");
+
+        self::assertSame('src/Cart.php:12', $this->declarationOf('Basket', 'src/Braced.php'));
     }
 
     public function testADeclarationInAFileThatIsNotPhpIsNotFound(): void
     {
         $this->checkOut('src/Cart.txt', self::CART);
 
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, 'Cart'));
+        self::assertNull($this->declarationOf('Shop\Cart\Cart', null));
     }
 
     public function testADeclarationInAFileThatDoesNotParseIsNotFound(): void
     {
         $this->checkOut('src/Cart.php', self::CART."\n/* unterminated");
 
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, 'Cart'));
+        self::assertNull($this->declarationOf('Shop\Cart\Cart', null));
+    }
+
+    public function testABareNameCitedFromAFileThatDoesNotParseIsNotResolved(): void
+    {
+        $this->checkOut('src/Cart.php', self::CART);
+        $this->checkOut('src/Broken.php', self::CHECKOUT."\n/* unterminated");
+
+        self::assertNull($this->declarationOf('Cart', 'src/Broken.php'));
     }
 
     public function testADeclarationInTheGitDirectoryIsNotFound(): void
     {
         $this->checkOut('.git/Cart.php', self::CART);
 
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, 'Cart'));
+        self::assertNull($this->declarationOf('Shop\Cart\Cart', null));
     }
 
     public function testADeclarationBehindASymbolicLinkIsNotFound(): void
@@ -178,7 +259,7 @@ final class DeclaredNamesTest extends TestCase
         symlink($outside.'/Cart.php', $this->root.'/Cart.php');
 
         try {
-            self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, 'Cart'));
+            self::assertNull($this->declarationOf('Shop\Cart\Cart', null));
         } finally {
             new Filesystem()->remove($outside);
         }
@@ -186,7 +267,7 @@ final class DeclaredNamesTest extends TestCase
 
     public function testACheckoutThatIsGoneHasNoDeclaration(): void
     {
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', 'Cart'));
+        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', 'Shop\Cart\Cart', null));
     }
 
     protected function setUp(): void
@@ -197,6 +278,11 @@ final class DeclaredNamesTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->root);
+    }
+
+    private function declarationOf(string $name, ?string $citedFile): ?string
+    {
+        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile);
     }
 
     private function checkOut(string $path, string $code): void

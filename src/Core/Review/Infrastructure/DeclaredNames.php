@@ -16,26 +16,25 @@ final readonly class DeclaredNames
     {
     }
 
-    // The first declaration as "path:line" in path order, or null without proof: a checkout that is gone or cannot be listed, a value no declaration can carry, or no regular PHP file of the head that declares it.
-    public function declarationOf(string $checkoutRoot, string $value): ?string
+    // The declaration as "path:line" only when the head holds exactly one of the resolved name, because two of them leave open which one the finding means; null without proof: a checkout that is gone or cannot be listed, a target that is not certain, or no regular PHP file of the head that declares it.
+    public function declarationOf(string $checkoutRoot, string $value, ?string $citedFile): ?string
     {
-        $sought = SoughtName::of($value);
         $checkout = $this->checkoutAt($checkoutRoot);
         $names = $checkout instanceof Checkout ? CheckoutFileNames::in($checkout->root()) : null;
 
-        if (!$sought instanceof SoughtName || !$checkout instanceof Checkout || !$names instanceof CheckoutFileNames) {
+        if (!$checkout instanceof Checkout || !$names instanceof CheckoutFileNames) {
             return null;
         }
 
-        foreach ($this->phpFilesOf($names) as $path) {
-            $line = $this->lineDeclaring($checkout, $path, $sought);
+        $sought = SoughtName::of($value, $this->scopeOf($checkout, $citedFile));
 
-            if (null !== $line) {
-                return $path.':'.$line;
-            }
+        if (!$sought instanceof SoughtName) {
+            return null;
         }
 
-        return null;
+        $found = array_merge([], ...array_map(fn (string $path): array => $this->declarationsIn($checkout, $path, $sought), $this->phpFilesOf($names)));
+
+        return 1 === count($found) ? $found[0] : null;
     }
 
     private function checkoutAt(string $root): ?Checkout
@@ -45,6 +44,14 @@ final readonly class DeclaredNames
         } catch (CheckoutNotADirectory) {
             return null;
         }
+    }
+
+    // Only a PHP file of the head, read behind no link, because a bare name resolves only in PHP's own scope.
+    private function scopeOf(Checkout $checkout, ?string $citedFile): ?PhpNameScope
+    {
+        $code = null !== $citedFile && str_ends_with($citedFile, self::PHP_FILE) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $citedFile) : null;
+
+        return null === $code ? null : PhpNameScope::of($code);
     }
 
     /**
@@ -60,14 +67,20 @@ final readonly class DeclaredNames
     }
 
     // Read behind no link, so a link to a file outside the head never proves anything; tokenized only when the text holds the name at all, because most files do not.
-    private function lineDeclaring(Checkout $checkout, string $path, SoughtName $sought): ?int
+    /**
+     * @return list<string>
+     */
+    private function declarationsIn(Checkout $checkout, string $path, SoughtName $sought): array
     {
         $code = CheckedOutFile::contentBehindNoLinkOf($checkout, $path);
 
         if (null === $code || !str_contains($code, $sought->name)) {
-            return null;
+            return [];
         }
 
-        return array_find($this->declarations->in($code), $sought->isDeclaredBy(...))['line'] ?? null;
+        return array_values(array_map(
+            static fn (array $declaration): string => $path.':'.$declaration['line'],
+            array_filter($this->declarations->in($code), $sought->isDeclaredBy(...)),
+        ));
     }
 }

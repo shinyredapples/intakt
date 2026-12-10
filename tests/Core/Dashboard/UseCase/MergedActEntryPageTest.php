@@ -79,6 +79,9 @@ final class MergedActEntryPageTest extends WebTestCase
 
     private const string SOURCE_CHECKOUT = __DIR__.'/../../../../src';
 
+    // A file of the checkout that imports the class the finding names, so the bare name resolves the way PHP resolves it there.
+    private const string CITED_FILE = 'Core/Review/UseCase/RunReviewRound/RoundLedger.php';
+
     private KernelBrowser $browser;
 
     private string $checkoutRoot = __DIR__;
@@ -197,7 +200,7 @@ final class MergedActEntryPageTest extends WebTestCase
     {
         $text = 'The verdict step records a `'.$name.'` class that is not declared.';
 
-        return new Finding('A', Severity::P2, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
+        return new Finding('A', Severity::P2, self::CITED_FILE, 1, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
     }
 
     private function findingAt(string $id, Severity $severity): Finding

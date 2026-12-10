@@ -10,13 +10,17 @@ use PhpToken;
 // The names a PHP file declares, read from PHP's own tokens and never by loading the code, so a call, an import, a comment or a string never counts as a declaration.
 final readonly class PhpDeclarations
 {
+    public const string CLASS_LIKE_KIND = 'class-like';
+    public const string FUNCTION_KIND = 'function';
+    private const string CONSTANT_KIND = 'constant';
+    private const string CASE_KIND = 'case';
     private const array CLASS_LIKE = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
     private const array OPENING_BRACES = ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES];
-    // An owner no sought name can carry, so a member of an anonymous class is found only by its plain name.
+    // An owner no sought name can carry, so a member of an anonymous class is never found.
     private const string ANONYMOUS = '';
 
     /**
-     * @return list<array{namespace: string, owner: ?string, name: string, line: int}>
+     * @return list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>
      */
     public function in(string $code): array
     {
@@ -52,7 +56,7 @@ final readonly class PhpDeclarations
      * @param list<PhpToken>                                                    $tokens
      * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
      *
-     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, line: int}>}
+     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>}
      */
     private function readAt(array $tokens, int $at, array $scope): array
     {
@@ -94,27 +98,29 @@ final readonly class PhpDeclarations
      * @param list<PhpToken>                                                    $tokens
      * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
      *
-     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, line: int}>}
+     * @return array{array{namespace: string, owners: list<?string>, pending: ?string}, list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>}
      */
     private function classLikeAt(array $tokens, int $at, array $scope): array
     {
         $name = $this->nameAfter($tokens, $at);
         $pending = $name instanceof PhpToken ? $name->text : self::ANONYMOUS;
 
-        return [['pending' => $pending] + $scope, $this->declared($scope['namespace'], null, $name)];
+        return [['pending' => $pending] + $scope, $this->declared($scope['namespace'], null, $name, self::CLASS_LIKE_KIND)];
     }
 
     /**
      * @param list<PhpToken>                                                    $tokens
      * @param array{namespace: string, owners: list<?string>, pending: ?string} $scope
      *
-     * @return list<array{namespace: string, owner: ?string, name: string, line: int}>
+     * @return list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>
      */
     private function membersAt(array $tokens, int $at, array $scope): array
     {
         $owner = array_last(array_filter($scope['owners'], static fn (?string $owner): bool => null !== $owner));
 
-        return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($scope['namespace'], $owner, $name), $this->memberNamesAt($tokens, $at, $owner)));
+        [$kind, $names] = $this->memberNamesAt($tokens, $at, $owner);
+
+        return array_merge([], ...array_map(fn (PhpToken $name): array => $this->declared($scope['namespace'], $owner, $name, $kind), $names));
     }
 
     /**
@@ -135,35 +141,36 @@ final readonly class PhpDeclarations
     }
 
     /**
-     * @return list<array{namespace: string, owner: ?string, name: string, line: int}>
+     * @return list<array{namespace: string, owner: ?string, name: string, kind: string, line: int}>
      */
-    private function declared(string $namespace, ?string $owner, ?PhpToken $name): array
+    private function declared(string $namespace, ?string $owner, ?PhpToken $name, string $kind): array
     {
-        return $name instanceof PhpToken ? [['namespace' => $namespace, 'owner' => $owner, 'name' => $name->text, 'line' => $name->line]] : [];
+        return $name instanceof PhpToken ? [['namespace' => $namespace, 'owner' => $owner, 'name' => $name->text, 'kind' => $kind, 'line' => $name->line]] : [];
     }
 
     // An import of a function or a constant follows `use`, so it declares nothing.
     /**
      * @param list<PhpToken> $tokens
      *
-     * @return list<PhpToken>
+     * @return array{string, list<PhpToken>}
      */
     private function memberNamesAt(array $tokens, int $at, ?string $owner): array
     {
         $token = $tokens[$at];
 
         if ($this->isAt($tokens, $at - 1, T_USE)) {
-            return [];
+            return [self::CONSTANT_KIND, []];
         }
 
         return match (true) {
-            $token->is(T_FUNCTION) => $this->functionNameAfter($tokens, $at),
-            $token->is(T_CONST) => $this->constantNamesAfter($tokens, $at),
-            $token->is(T_CASE) && null !== $owner => $this->enumCaseAfter($tokens, $at),
-            default => [],
+            $token->is(T_FUNCTION) => [self::FUNCTION_KIND, $this->functionNameAfter($tokens, $at)],
+            $token->is(T_CONST) => [self::CONSTANT_KIND, $this->constantNamesAfter($tokens, $at)],
+            $token->is(T_CASE) && null !== $owner => [self::CASE_KIND, $this->enumCaseAfter($tokens, $at)],
+            default => [self::CONSTANT_KIND, []],
         };
     }
 
+    // Only a function with a body, because an interface's or an abstract method's signature does not implement it.
     /**
      * @param list<PhpToken> $tokens
      *
@@ -173,7 +180,30 @@ final readonly class PhpDeclarations
     {
         $name = $this->isAt($tokens, $at + 1, '&') ? $this->nameAfter($tokens, $at + 1) : $this->nameAfter($tokens, $at);
 
-        return $name instanceof PhpToken ? [$name] : [];
+        return $name instanceof PhpToken && $this->hasBodyAfter($tokens, $at) ? [$name] : [];
+    }
+
+    // The first brace or semicolon outside the parameter list, because a parameter's default may hold a closure with a body of its own.
+    /**
+     * @param list<PhpToken> $tokens
+     */
+    private function hasBodyAfter(array $tokens, int $at): bool
+    {
+        $depth = 0;
+
+        for ($next = $at + 1; isset($tokens[$next]); ++$next) {
+            $depth += match (true) {
+                $tokens[$next]->is('(') => 1,
+                $tokens[$next]->is(')') => -1,
+                default => 0,
+            };
+
+            if (0 === $depth && $tokens[$next]->is(['{', ';'])) {
+                return $tokens[$next]->is('{');
+            }
+        }
+
+        return false;
     }
 
     // Every name directly before an equals sign up to the semicolon, because a typed constant names its type first and one statement may declare several.

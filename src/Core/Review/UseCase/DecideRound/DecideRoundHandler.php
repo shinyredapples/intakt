@@ -106,7 +106,7 @@ final readonly class DecideRoundHandler
         return [$kept, $dropped];
     }
 
-    // Searched in the head's checkout while it still exists, which the round's announcement removes; the reason is redacted, because the searched name is the reviewer's text and the judge_done row is printed and served as it is stored.
+    // Searched in the head's checkout while it still exists, which the round's announcement removes, with a bare name resolved in the finding's own file, because only that file says which class it means; the reason is redacted, because the searched name is the reviewer's text and the judge_done row is printed and served as it is stored.
     private function refutedByTheCheckout(ReviewRound $round, Finding $finding): ?DroppedFinding
     {
         $target = $finding->search_target;
@@ -115,7 +115,7 @@ final readonly class DecideRoundHandler
             return null;
         }
 
-        $declaration = $this->rounds->declarationOf($round, $target->value);
+        $declaration = $this->rounds->declarationOf($round, $target->value, $finding->file);
 
         return null === $declaration ? null : DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the checkout declares %s at %s', $target->value, $declaration)));
     }
