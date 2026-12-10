@@ -4,21 +4,25 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\UseCase\OverrideCeiling;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
@@ -34,14 +38,20 @@ use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideNotUnderstood;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Lock\Key;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
 #[CoversClass(OverrideCeilingCommand::class)]
@@ -183,6 +193,42 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertSame([StartDecision::BudgetBackedOff, StartDecision::Start], [$afterFirst, $this->startGuard()->decide($this->main(), 0)]);
     }
 
+    public function testAnOverrideThatTheWeeklyPaceStillHoldsAtItsCeilingKeepsTheBudgetBackOff(): void
+    {
+        $this->readMainAt(92.0);
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        // A week a sixth gone at 40% is far ahead of its pace, so the five-hour window is paced to about 39% under the raised ceiling of 95 too.
+        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(40.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+
+        $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z');
+
+        $override->assertCommandIsSuccessful();
+        self::assertStringNotContainsString('a budget back-off in effect ended', $this->flat($override));
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
+    }
+
+    // The second override is tried from inside the first one's comparison, the moment two side-by-side commands would both read the old state, so only a forced order proves the lock covers it.
+    public function testASecondOverrideOfTheAccountCannotTakeItsLockWhileTheFirstComparesAndWrites(): void
+    {
+        $this->readMainAt(92.0);
+        $this->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $store = new InMemoryStore();
+        $secondGotTheLock = [];
+        $storedAtRelease = [];
+        $command = $this->commandContending($store, $secondGotTheLock, $storedAtRelease);
+
+        $tester = new CommandTester($command);
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:20:00Z']);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertNotSame([], $secondGotTheLock);
+        self::assertSame([false], array_unique($secondGotTheLock));
+        self::assertSame([1], $storedAtRelease);
+        self::assertTrue(new LockFactory($store)->createLock('intakt-budget-override-claude_code.main')->acquire(false));
+    }
+
     #[TestWith(['main'], 'no provider')]
     #[TestWith(['nobody.main'], 'an unknown provider')]
     #[TestWith(['claude_code.Main'], 'a name outside the pattern')]
@@ -307,6 +353,78 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertInstanceOf(MeasuredUse::class, $measured);
         $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
         $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+    }
+
+    /**
+     * @param list<bool> $secondGotTheLock
+     * @param list<int>  $storedAtRelease
+     */
+    private function commandContending(InMemoryStore $store, array &$secondGotTheLock, array &$storedAtRelease): Command
+    {
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        $contending = new class($measured, static function () use ($store, &$secondGotTheLock): void {
+            $secondGotTheLock[] = new LockFactory($store)->createLock('intakt-budget-override-claude_code.main')->acquire(false);
+        }) implements MeasuredUse {
+            public function __construct(private readonly MeasuredUse $inner, private readonly Closure $onRead)
+            {
+            }
+
+            #[Override]
+            public function record(WindowReading $reading): ReadingOutcome
+            {
+                return $this->inner->record($reading);
+            }
+
+            #[Override]
+            public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
+            {
+                ($this->onRead)();
+
+                return $this->inner->of($account, $window, $at);
+            }
+        };
+        $releasing = new class($store, function () use (&$storedAtRelease): void {
+            $storedAtRelease[] = count($this->storedRows());
+        }) implements PersistingStoreInterface {
+            public function __construct(private readonly InMemoryStore $inner, private readonly Closure $beforeRelease)
+            {
+            }
+
+            #[Override]
+            public function save(Key $key): void
+            {
+                $this->inner->save($key);
+            }
+
+            #[Override]
+            public function delete(Key $key): void
+            {
+                ($this->beforeRelease)();
+                $this->inner->delete($key);
+            }
+
+            #[Override]
+            public function exists(Key $key): bool
+            {
+                return $this->inner->exists($key);
+            }
+
+            #[Override]
+            public function putOffExpiration(Key $key, float $ttl): void
+            {
+                $this->inner->putOffExpiration($key, $ttl);
+            }
+        };
+        $overrides = self::getContainer()->get(DoctrineCeilingOverrides::class);
+        self::assertInstanceOf(DoctrineCeilingOverrides::class, $overrides);
+        /** @var array<string, float> $ceilings */
+        $ceilings = self::getContainer()->getParameter(BudgetServices::CEILINGS);
+        $guard = new CeilingStartGuard($contending, $this->clock, $ceilings, $overrides);
+        $application = new ConsoleApplication();
+        $application->addCommand(new OverrideCeilingCommand($overrides, $guard, $this->clock, new LockFactory($releasing)));
+
+        return $application->find('intakt:budget:override');
     }
 
     private function hold(SharedHold $hold, DateTimeImmutable $until): void
