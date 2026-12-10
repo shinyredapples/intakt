@@ -38,18 +38,6 @@ final readonly class ClaudeCodeWholeFileResults
     }
 
     /**
-     * @param list<list<array<mixed>>> $results the tool results of each event
-     *
-     * @return array<array-key, int>
-     */
-    private function countAnswersPerCall(array $results): array
-    {
-        $ids = array_column(array_merge([], ...$results), 'tool_use_id');
-
-        return array_count_values(array_filter($ids, is_string(...)));
-    }
-
-    /**
      * @param array<mixed> $event
      *
      * @return list<array<mixed>>
@@ -60,6 +48,18 @@ final readonly class ClaudeCodeWholeFileResults
         $content = is_array($message) ? $message['content'] ?? null : null;
 
         return is_array($content) ? array_values(array_filter($content, static fn (mixed $block): bool => is_array($block) && 'tool_result' === ($block[self::TYPE] ?? null))) : [];
+    }
+
+    /**
+     * @param list<list<array<mixed>>> $results
+     *
+     * @return array<array-key, int>
+     */
+    private function countAnswersPerCall(array $results): array
+    {
+        $ids = array_column(array_merge([], ...$results), 'tool_use_id');
+
+        return array_count_values(array_filter($ids, is_string(...)));
     }
 
     // Only the pinned CLI's own fields of a text read (`startLine`, `numLines`, `totalLines`, `truncatedByTokenCap`), because anything missing or of another type is no answer it gives for a whole read.
@@ -73,6 +73,6 @@ final readonly class ClaudeCodeWholeFileResults
 
         $uncut = !array_key_exists('truncatedByTokenCap', $file) || false === $file['truncatedByTokenCap'];
 
-        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] >= 0 && $file['numLines'] ===($file['totalLines'] ?? null) ? $file['filePath'] : null;
+        return $uncut && is_int($file['numLines'] ?? null) && $file['numLines'] >= 0 && $file['numLines'] === ($file['totalLines'] ?? null) ? $file['filePath'] : null;
     }
 }
