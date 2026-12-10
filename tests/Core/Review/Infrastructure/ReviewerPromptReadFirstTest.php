@@ -35,7 +35,12 @@ final class ReviewerPromptReadFirstTest extends TestCase
 {
     public function testARetryAfterAnUnreadApprovalEndsWithTheNoticeToReadFirst(): void
     {
-        $texts = $this->userTexts(new ReviewerConversation('Look at it.', new UuidV7(), askedAgain: true, askedToReadFirst: true));
+        $texts = $this->userTexts(new ReviewerConversation(
+            'Look at it.',
+            new UuidV7(),
+            askedAgain: true,
+            askedToReadFirst: true,
+        ));
 
         self::assertSame(ReviewerPrompt::READ_BEFORE_APPROVING, array_last($texts));
     }
