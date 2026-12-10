@@ -174,8 +174,9 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         $bound = array_column($ran, 'params');
         $locked = [];
 
+        // Only statements that name a change, because on SQLite the transaction first takes the write lock with an empty write that names none.
         foreach (array_column($ran, 'sql') as $index => $sql) {
-            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($bound[$index])) {
+            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($bound[$index]) && [] !== $bound[$index]) {
                 $locked[] = $bound[$index][1] ?? null;
             }
         }
