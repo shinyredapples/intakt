@@ -46,6 +46,8 @@ parameters:
     !php/const Intakt\Core\Git\Contract\GitServices::BRANCH_ARCHIVE_DIRECTORY: '%kernel.project_dir%/var/data/branch-archive'
     # The orchestrator's own private key, under var/data because that is where the image keeps its volume; it is never mounted into a job.
     !php/const Intakt\Core\Git\Contract\GitServices::SIGNING_KEY: '%kernel.project_dir%/var/data/keys/signing_key'
+    # The checkouts of rounds still open are kept here, under var/data because that is where the image keeps its volume: unlike system temp, they survive a restart or a container replacement.
+    !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/data/kept-review-snapshots'
     # The port the Caddyfile listens on when SERVER_PORT is unset, so the doctor's web server check asks where the server is.
     env(SERVER_PORT): '7781'
 
@@ -233,6 +235,9 @@ when@test:
         - { resource: '../tests/Core/Disk/services.yaml', ignore_errors: not_found }
         # The Language contract under a public test name, so a test proves the PHP plugin the container wires before a command takes it.
         - { resource: '../tests/Plugin/PhpLanguage/services.yaml', ignore_errors: not_found }
+    parameters:
+        # In the run's own share directory, so a test never writes into the install's volume.
+        !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.share_dir%/kept-review-snapshots'
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector
