@@ -9,9 +9,9 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
+use Intakt\Tests\Core\Watcher\RecordedTitle;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Intakt\Tests\Core\Watcher\RecordedTitle;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(WatcherSchedule::class)]

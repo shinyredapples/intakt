@@ -66,7 +66,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
     #[NoDiscard('an author nobody looks at may run code on the host')]
     public function isAuthorTrusted(ChangeId $change): bool
     {
-        return true === ($this->pullOf($change)['author_trusted'] ?? false);
+        return $this->pullOf($change)['author_trusted'] ?? false;
     }
 
     /**
