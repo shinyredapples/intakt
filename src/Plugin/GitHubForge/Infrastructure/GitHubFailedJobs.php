@@ -138,7 +138,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
         }
 
-        // The actual count, 0 for a run cancelled between its jobs: the review lane sends a head back with any count, and the send-back's cause, not this number, says the run was cancelled.
+        // Cancelled jobs count here because the cancellation made the head red; no floor of 1, because the lane sends a head back with a count of 0 and the send-back's cause says the run was cancelled.
         return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED)));
     }
 
