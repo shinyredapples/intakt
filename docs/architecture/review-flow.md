@@ -282,19 +282,27 @@ Before the quote check, `DecideRoundHandler` looks at each finding whose `search
 
 `DeclaredNames` lists the checkout with `CheckoutFileNames` (`.git` left out) and reads every `.php` file, unchanged ones too, through `CheckedOutFile::contentBehindNoLinkOf()`, so a symbolic link or a file outside the checkout proves nothing. Only a file whose text holds the name is tokenized.
 
-`Infrastructure\PhpDeclarations` reads a file with `PhpToken::tokenize()` and `TOKEN_PARSE`, never by loading it, so a file that does not parse proves nothing. It records each declaration with its kind: a class, interface, trait or enum, a function or method with a body, a constant (each one of a statement) or an enum case. A call, an import, `Foo::class`, a comment, a string, an interface method, an abstract method, a method whose body is empty or starts with `throw`, or a function declared inside a method proves nothing.
+`Infrastructure\PhpDeclarations` reads a file with `PhpToken::tokenize()` and `TOKEN_PARSE`, never by loading it, so a file that does not parse proves nothing. It records each declaration with its kind: a class, interface, trait or enum, a function or method with a body, a constant (each one of a statement) or an enum case.
+
+A call, an import, `Foo::class`, a comment, a string, an interface method, an abstract method, a method whose body is empty or starts with `throw`, or a function declared inside a method proves nothing.
 
 It also marks a declaration conditional when the file may run without declaring it: inside any brace other than a namespace's (a branch, a loop, a function), below a top-level `return`, `exit`, `throw` or `__halt_compiler`, or anywhere in a file with a colon block (`endif`, `endwhile`, `endfor`, `endforeach`, `endswitch`, `enddeclare`). A member of a conditional class-like is conditional too.
 
 `Infrastructure\SoughtName` resolves the value to one class-like by its fully qualified name. `Ns\Name` (a leading `\` ignored) is taken as written. A bare `Name` resolves as PHP would in the finding's cited file, through that file's namespace and class imports (`Infrastructure\PhpNameScope`); without a cited PHP file of the head that parses and holds one namespace, the target is not certain and nothing refutes it.
 
-`Name` matches only a class, interface, trait or enum at that fully qualified name. `Owner::member` matches only a member of that class-like, and `Owner::member()` only a method with a body. A bare function, a sentence, a path or a variable never refutes. The claim is refuted only when the head holds exactly one matching declaration and it is not conditional, so a fixture declaring the same short name in another namespace, a second copy of the class, or a class declared only inside a branch keeps the finding. A declaration proves that a name exists, not that it works, so `DecideRoundHandler` does not search for a finding whose text holds `implement` (in any letter case, such as "not implemented"); it goes to the verdict step.
+`Name` matches only a class, interface, trait or enum at that fully qualified name. `Owner::member` matches only a member of that class-like, and `Owner::member()` only a method with a body. A bare function, a sentence, a path or a variable never refutes.
+
+The claim is refuted only when the head holds exactly one matching declaration and it is not conditional, so a fixture declaring the same short name in another namespace, a second copy of the class, or a class declared only inside a branch keeps the finding.
+
+A declaration proves that a name exists, not that it works, so `DecideRoundHandler` does not search for a finding whose text holds `implement` (in any letter case, such as "not implemented"); it goes to the verdict step.
 
 When a declaration is found, the finding is kept as a `DroppedFinding` with `dropKind` `DropKind::DeclaredName` and the reason `the checkout declares <name> at <path>:<line>`, redacted by the platform `Redactor` before it is stored. It is neither judged nor on the act list, and `Domain\CountedVote` counts it as set aside, so a `changes` verdict whose every finding was refuted counts as approval (see the counted votes above).
 
 When none is found (no PHP file declares it, two do, the only one is conditional, the checkout is gone, the target is not certain, or the finding says the name is not implemented), the finding skips the quote check, because a claim that a name is missing quotes the very name the change lacks, and goes to the verdict step.
 
-Tests: `tests/Core/Review/Infrastructure/DeclaredNamesTest.php` (each declaration form and kind against references, imports, trait uses, bodiless, empty or throwing methods, other scopes, a fixture in another namespace, two declarations, conditional declarations against ones that always run, an uncertain cited file, unparsable or non-PHP files, `.git` and links), `DecideRoundTest` (the stored, redacted refutation; an undeclared name, or a declared one called not implemented, reaches the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
+Tests: `tests/Core/Review/Infrastructure/DeclaredNamesTest.php` (each declaration form and kind against references, imports, trait uses, bodiless, empty or throwing methods, other scopes, a fixture in another namespace, two declarations, conditional declarations against ones that always run, an uncertain cited file, unparsable or non-PHP files, `.git` and links).
+
+Also `DecideRoundTest` (the stored, redacted refutation; an undeclared name, or a declared one called not implemented, reaches the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
 
 ## Quote check
 
