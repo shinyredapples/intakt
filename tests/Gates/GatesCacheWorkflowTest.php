@@ -74,7 +74,7 @@ final class GatesCacheWorkflowTest extends TestCase
     public function testTheGatesStepTakesItsLimitFromTheJobsStart(): void
     {
         $job = $this->checkJob();
-        $gates = $this->step('Run the gates');
+        $gates = array_find($job['steps'], static fn (array $step): bool => 'Run the gates' === ($step['name'] ?? null));
 
         self::assertSame([20, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
         self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
@@ -128,11 +128,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{timeout-minutes?: int, steps: list<array<string, mixed>>}
+     * @return array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}
      */
     private function checkJob(): array
     {
-        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array<string, mixed>>}}} $workflow */
+        /** @var array{jobs: array{check: array{timeout-minutes?: int, steps: list<array{name?: string, id?: string, timeout-minutes?: string}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         return $workflow['jobs']['check'];
