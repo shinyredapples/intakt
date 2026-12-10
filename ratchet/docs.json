@@ -107,7 +107,6 @@
       "184ab8f41e54ba7a": 711,
       "6f734bc76797dde5": 114,
       "91e1902ad7c13446": 192,
-      "921c4a32f00d8348": 1465,
       "ded0f2b929baeb7a": 137,
       "ffdd859e103a3b56": 400
     },
@@ -595,17 +594,14 @@
     "docs/architecture/review-flow.md": {
       "17609cfa4bfbdc10": 163,
       "1e9cd2bd330f322f": 609,
-      "42bc389f63085106": 203,
       "51d49eb145b3bbdd": 219,
       "5c4ba22ff0e26861": 249,
       "751b30690acf1b4f": 537,
-      "7f2e4ceabfedb97b": 462,
       "8649a1c4ca4e8fd8": 239,
       "afce08a60e472c31": 1154,
       "d09d3d0c0abeeda8": 219,
       "d75a6b9ec872e272": 277,
-      "e402ea9aed1542c3": 727,
-      "f43cca3550c7ad13": 401
+      "e402ea9aed1542c3": 727
     },
     "docs/architecture/review-job.md": {
       "1bd115b07630bc4a": 111,
@@ -633,8 +629,7 @@
       "aad82ca03f376c60": 91,
       "d82cd4f6f3ac01d2": 90,
       "edbcce6fda62eb05": 494,
-      "f1efd75f6f70ca10": 88,
-      "f8cb2f85587dd9a1": 1464
+      "f1efd75f6f70ca10": 88
     },
     "docs/architecture/reviewer-agent.md": {
       "165fbd5574bca58f": 298,
@@ -648,7 +643,6 @@
     "docs/architecture/reviewer-repository-tools.md": {
       "0c337b83972adb06": 98,
       "696883398bd39536": 151,
-      "73d6433924bb595a": 131,
       "94d38111e00aa97f": 251
     },
     "docs/architecture/round-cost.md": {
@@ -1651,7 +1645,6 @@
       "15276c4c80f0cdf0": 103,
       "15bf8059d0047f7c": 148,
       "16283b7be3ec1919": 285,
-      "16ab4e9934900557": 258,
       "19aa76121259e054": 337,
       "19b25a638e18b0ce": 310,
       "19c82a343a1b3554": 142,
