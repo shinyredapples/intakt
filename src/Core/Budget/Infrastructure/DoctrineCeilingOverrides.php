@@ -32,9 +32,8 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->detach($override);
     }
 
+    // Read before the command decides whether the override frees the account. The identities are listed, not a highest position, because a sequence hands out positions before commit: a row with a lower position can still be uncommitted and invisible here, and it is a decision the command never saw.
     /**
-     * Read before the command decides whether the override frees the account. The identities are listed, not a highest position, because a sequence hands out positions before commit: a row with a lower position can still be uncommitted and invisible here, and it is a decision the command never saw.
-     *
      * @return list<int>
      */
     public function budgetBackOffsInEffect(DateTimeImmutable $at): array
@@ -45,13 +44,12 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->setParameter('at', $at, 'utc_datetime_immutable')
             ->getArrayResult();
 
-        return array_map(static fn (array $row): int => (int) $row['position'], $rows);
+        return array_map(static fn (array $row): int => $row['position'], $rows);
     }
 
+    // One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows the decision saw end, because a failure back-off has its own expiry and a later budget back-off is a new decision.
     /**
-     * One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows the decision saw end, because a failure back-off has its own expiry and a later budget back-off is a new decision.
-     *
-     * @param list<int> $decidedOn positions read by budgetBackOffsInEffect()
+     * @param list<int> $decidedOn
      */
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $decidedOn): int
     {

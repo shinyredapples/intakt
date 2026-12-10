@@ -39,29 +39,11 @@ final readonly class OverrideCeilingCommand
     public function __invoke(SymfonyStyle $io, #[MapInput] OverrideCeilingInput $input): int
     {
         try {
-            $account = $this->account($input->account);
-        } catch (OverrideNotUnderstood $refusal) {
+            [$override, $ended] = $this->placeUnderLock($input);
+        } catch (OverrideNotUnderstood|CeilingOverrideAccountTooLong $refusal) {
             $io->error($refusal->getMessage());
 
             return Command::FAILURE;
-        }
-
-        // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees. The placement instant is read once the lock is held, so a wait cannot leave an expiry behind it.
-        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $account->provider->value, $account->name));
-        $lock->acquire(true);
-        try {
-            $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
-            try {
-                $override = new CeilingOverrideRecord($account, $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
-            } catch (OverrideNotUnderstood|CeilingOverrideAccountTooLong $refusal) {
-                $io->error($refusal->getMessage());
-
-                return Command::FAILURE;
-            }
-
-            $ended = $this->recordRelievingBudgetBackOff($override);
-        } finally {
-            $lock->release();
         }
 
         $io->success(sprintf(
@@ -76,6 +58,25 @@ final readonly class OverrideCeilingCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees. The placement instant is read once the lock is held, so a wait cannot leave an expiry behind it.
+    /**
+     * @return array{CeilingOverrideRecord, int}
+     */
+    private function placeUnderLock(OverrideCeilingInput $input): array
+    {
+        $account = $this->account($input->account);
+        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $account->provider->value, $account->name));
+        $lock->acquire(true);
+        try {
+            $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
+            $override = new CeilingOverrideRecord($account, $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
+
+            return [$override, $this->recordRelievingBudgetBackOff($override)];
+        } finally {
+            $lock->release();
+        }
     }
 
     private function account(string $key): Account
