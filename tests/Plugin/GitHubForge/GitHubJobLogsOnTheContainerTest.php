@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use ReflectionProperty;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\TraceableHttpClient;
+use Symfony\Component\HttpKernel\Profiler\Profiler;
 
 // The reader as the container wires it, because the profiler's TraceableHttpClient wraps only the framework's clients and records each request's address.
 #[CoversClass(GitHubJobLogs::class)]
@@ -26,5 +27,15 @@ final class GitHubJobLogsOnTheContainerTest extends KernelTestCase
         self::assertNotInstanceOf(TraceableHttpClient::class, $downloads);
         self::assertIsObject($downloads);
         self::assertSame(HttpClient::create()::class, $downloads::class);
+    }
+
+    // The lookup's 302 carries the signed address in its response headers, and the framework's client records those for the profiler's http_client collector.
+    public function testTheLookupsRedirectHeadersReachNoProfileBecauseNoHttpCollectorIsRegistered(): void
+    {
+        self::bootKernel();
+
+        $profiler = self::getContainer()->get('profiler');
+        self::assertInstanceOf(Profiler::class, $profiler);
+        self::assertFalse($profiler->has('http_client'));
     }
 }
