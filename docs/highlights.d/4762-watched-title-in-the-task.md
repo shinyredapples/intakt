@@ -1,0 +1,2 @@
+## Symfony components
+| Scheduler tick reading a pull request's title | a round the watcher's tick starts gets the pull request's title, a blank line, then the project's `watch.task` as its task, fenced as untrusted text; the stale check builds the same task, so an unchanged title keeps the verdict identity | in progress | #4762 (part 1 of #4750), `src/Core/Watcher/UseCase/WatchPullRequests/WatchedProject.php`, `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` |
