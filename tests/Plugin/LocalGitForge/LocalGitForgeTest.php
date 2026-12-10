@@ -791,6 +791,27 @@ final class LocalGitForgeTest extends TestCase
         self::assertLessThan(4 * 1024 ** 2, memory_get_peak_usage() - $before);
     }
 
+    // Made searchable before the removal, so a folder the work left without permissions neither stops the removal nor replaces the work's result.
+    public function testAnExportWithAFolderTheWorkLockedIsRemovedAndKeepsTheResult(): void
+    {
+        $commit = $this->repository->commitFile('fixture.txt', "committed bytes\n");
+        $exported = '';
+
+        $result = $this->forge()->withExportOf(new CommitId($commit), static function (string $export) use (&$exported): string {
+            $exported = $export;
+            mkdir($export.'/private-output/nested', 0o700, true);
+            file_put_contents($export.'/private-output/nested/result.txt', "result\n");
+            chmod($export.'/private-output/nested', 0o000);
+            chmod($export.'/private-output', 0o000);
+
+            return 'completed';
+        });
+
+        self::assertSame('completed', $result);
+        self::assertNotSame('', $exported);
+        self::assertDirectoryDoesNotExist($exported);
+    }
+
     protected function setUp(): void
     {
         $this->environment = $_ENV;

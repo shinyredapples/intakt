@@ -27,6 +27,7 @@ use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
@@ -133,7 +134,35 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
             return $work((string) realpath($directory));
         } finally {
+            $this->removeExport($filesystem, $directory);
+        }
+    }
+
+    // Every folder made writable and searchable first, because what ran in the export (a probe, a Composer plugin) may have left one that its owner cannot list or empty, which would stop the removal halfway. Never throws, because it runs after the work and must not replace the work's result or failure; what still cannot be removed stays in the temp folder.
+    private function removeExport(Filesystem $filesystem, string $directory): void
+    {
+        $this->openFoldersBelow($directory);
+
+        try {
             $filesystem->remove($directory);
+            // Boundary: a leftover is the temp folder's to clear, not a failure of the work that just ended.
+        } catch (IOExceptionInterface) {
+        }
+    }
+
+    // Links are not followed, because chmod() would change the file a link points to, outside the export.
+    private function openFoldersBelow(string $folder): void
+    {
+        if (is_link($folder) || !is_dir($folder)) {
+            return;
+        }
+
+        @chmod($folder, 0o700);
+
+        foreach (@scandir($folder) ?: [] as $entry) {
+            if ('.' !== $entry && '..' !== $entry) {
+                $this->openFoldersBelow($folder.'/'.$entry);
+            }
         }
     }
 
