@@ -22,8 +22,10 @@ final readonly class ChunkedRun
 
     private const int KILL = 9;
 
-    // Between looks at a step that closed its pipes but has not ended, because proc_get_status() cannot wait for the exit, and after a failed wait for its pipes, so a wait that fails for good does not spin.
+    // Between looks at a step that closed its pipes but has not ended, because proc_get_status() cannot wait for the exit, and after a failed wait for its pipes that found nothing to read, so a wait that fails for good does not spin.
     private const int EXIT_POLL_MICROSECONDS = 10_000;
+
+    private const string OPEN_DESCRIPTORS = '/proc/self/fd';
 
     // Null when the step passed its limit, which is its own failure; its first process is then killed at once, because that ends the sandbox's PID namespace and every process the step started.
     /**
@@ -32,11 +34,7 @@ final readonly class ChunkedRun
     public function exitCodeOf(SandboxStep $step, Closure $onChunk): ?int
     {
         $deadline = hrtime(true) + $step->seconds * 1_000_000_000;
-        $process = proc_open($step->command, [0 => ['file', '/dev/null', 'r'], self::OUTPUT => ['pipe', 'w'], self::ERRORS => ['pipe', 'w']], $pipes, $step->directory, $step->environment);
-
-        if (!is_resource($process)) {
-            throw new RuntimeException(sprintf('The probe step %s could not be started.', $step->command[0]));
-        }
+        $process = $this->started($step, $pipes);
 
         $open = [self::OUTPUT => $pipes[self::OUTPUT], self::ERRORS => $pipes[self::ERRORS]];
         stream_set_blocking($open[self::OUTPUT], false);
@@ -45,13 +43,21 @@ final readonly class ChunkedRun
         try {
             while ([] !== $open) {
                 $read = array_values($open);
+                $selected = $this->selected($read, $deadline);
 
-                if (!$this->readable($read, $deadline)) {
+                if (null === $selected) {
                     return $this->killed($process, $open);
                 }
 
+                $moved = false;
+
                 foreach ($read as $pipe) {
-                    $open = $this->readFrom($pipe, $open, $onChunk);
+                    $moved = $this->readFrom($pipe, $open, $onChunk) || $moved;
+                }
+
+                // Only a pass that offered every pipe without a wait and found nothing pauses, so a failed wait does not spin while the step is quiet, and a step that keeps writing is read at full speed.
+                if (!$selected && !$moved) {
+                    usleep(min(intdiv(max(0, $deadline - hrtime(true)), 1000), self::EXIT_POLL_MICROSECONDS));
                 }
             }
             // Boundary: a listener's failure must not leave the step running past its limit, so the step is killed and the failure rethrown.
@@ -64,16 +70,63 @@ final readonly class ChunkedRun
         return $this->exitCodeAfter($process, $deadline);
     }
 
-    // A failed wait, interrupted or permanent (a descriptor at or above FD_SETSIZE), pauses briefly and then offers every open pipe, because the pipes are non-blocking: a read returns at once with what is there, and a finished pipe still reaches its end.
+    // Every descriptor the worker holds above standard error is pointed at the step's /dev/null, because proc_open() hands an inheritable descriptor (an open file, a socket, a database handle) to the child as it is, and the sandbox's mounts and missing network do not take away what an open descriptor already reaches. Read from /proc/self/fd, so none is missed; a worker that cannot list them starts nothing. proc_open() duplicates each source in the worker until the fork, so the soft descriptor limit is raised to the hard one for the start and put back after it.
+    /**
+     * @param array<int, resource>|null $pipes
+     *
+     * @return resource
+     */
+    private function started(SandboxStep $step, ?array &$pipes)
+    {
+        $descriptors = @scandir(self::OPEN_DESCRIPTORS);
+
+        if (false === $descriptors) {
+            throw new RuntimeException(sprintf('The probe step %s was not started, because the worker\'s open descriptors could not be listed.', $step->command[0]));
+        }
+
+        $spec = [0 => ['file', '/dev/null', 'r'], self::OUTPUT => ['pipe', 'w'], self::ERRORS => ['pipe', 'w']];
+
+        foreach ($descriptors as $entry) {
+            if (ctype_digit($entry) && (int) $entry > self::ERRORS) {
+                $spec[(int) $entry] = ['redirect', 0];
+            }
+        }
+
+        $limits = posix_getrlimit();
+        $soft = $this->limitValue(is_array($limits) ? $limits['soft openfiles'] : 0);
+        $hard = $this->limitValue(is_array($limits) ? $limits['hard openfiles'] : 0);
+        $raised = is_array($limits) && $soft !== $hard && posix_setrlimit(POSIX_RLIMIT_NOFILE, $hard, $hard);
+
+        try {
+            $process = proc_open($step->command, $spec, $pipes, $step->directory, $step->environment);
+        } finally {
+            if ($raised) {
+                posix_setrlimit(POSIX_RLIMIT_NOFILE, $soft, $hard);
+            }
+        }
+
+        if (!is_resource($process)) {
+            throw new RuntimeException(sprintf('The probe step %s could not be started.', $step->command[0]));
+        }
+
+        return $process;
+    }
+
+    private function limitValue(int|string $value): int
+    {
+        return 'unlimited' === $value ? POSIX_RLIMIT_INFINITY : (int) $value;
+    }
+
+    // Null once the limit has passed. False after a failed wait, interrupted or permanent (a descriptor at or above FD_SETSIZE), with every open pipe offered, because the pipes are non-blocking: a read returns at once with what is there, and a finished pipe still reaches its end.
     /**
      * @param list<resource> $read
      */
-    private function readable(array &$read, int $deadline): bool
+    private function selected(array &$read, int $deadline): ?bool
     {
         $left = intdiv(max(0, $deadline - hrtime(true)), 1000);
 
         if (0 === $left) {
-            return false;
+            return null;
         }
 
         $write = null;
@@ -82,8 +135,9 @@ final readonly class ChunkedRun
         $all = $read;
 
         if (false === @stream_select($read, $write, $except, intdiv($left, 1_000_000), $left % 1_000_000)) {
-            usleep(min($left, self::EXIT_POLL_MICROSECONDS));
             $read = $all;
+
+            return false;
         }
 
         return true;
@@ -106,27 +160,31 @@ final readonly class ChunkedRun
         return null;
     }
 
-    // One chunk at most, so a pipe that never runs dry is never read into one string; a pipe at its end is closed and dropped from the open ones.
+    // One chunk at most, so a pipe that never runs dry is never read into one string; a pipe at its end is closed and dropped from the open ones. True when it read a chunk or reached the end.
     /**
      * @param resource                   $pipe
      * @param array<int, resource>       $open
      * @param Closure(int, string): void $onChunk
-     *
-     * @return array<int, resource>
      */
-    private function readFrom($pipe, array $open, Closure $onChunk): array
+    private function readFrom($pipe, array &$open, Closure $onChunk): bool
     {
         $chunk = (string) fread($pipe, self::CHUNK_BYTES);
         $stream = (int) array_search($pipe, $open, true);
 
         if ('' !== $chunk) {
             $onChunk($stream, $chunk);
-        } elseif (feof($pipe)) {
-            fclose($pipe);
-            unset($open[$stream]);
+
+            return true;
         }
 
-        return $open;
+        if (feof($pipe)) {
+            fclose($pipe);
+            unset($open[$stream]);
+
+            return true;
+        }
+
+        return false;
     }
 
     // After the pipes closed, because a step can close them and go on running; its limit still holds.

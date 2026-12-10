@@ -45,6 +45,58 @@ final class ChunkedRunTest extends TestCase
         }
     }
 
+    // Above the select limit every pipe is offered without a wait, so a step that writes 4 MiB at once is read at full speed and ends well within its limit; a pause before every read would take it past two seconds.
+    public function testAStepThatWritesMuchAboveTheSelectLimitEndsWithinItsLimit(): void
+    {
+        $limits = posix_getrlimit();
+        self::assertIsArray($limits);
+        $soft = $this->limitOf($limits['soft openfiles']);
+        $hard = $this->limitOf($limits['hard openfiles']);
+        self::assertTrue(posix_setrlimit(POSIX_RLIMIT_NOFILE, self::DESCRIPTORS + 100, $hard));
+        $held = [];
+
+        try {
+            $held = $this->openedDescriptors(self::DESCRIPTORS);
+            $bytes = 0;
+            $exitCode = new ChunkedRun()->exitCodeOf(new SandboxStep([PHP_BINARY, '-r', 'echo str_repeat("a", 4 * 1024 * 1024);'], sys_get_temp_dir(), [], 2), static function (int $stream, string $chunk) use (&$bytes): void {
+                $bytes += ChunkedRun::OUTPUT === $stream ? strlen($chunk) : 0;
+            });
+
+            self::assertSame(0, $exitCode);
+            self::assertSame(4 * 1024 * 1024, $bytes);
+        } finally {
+            array_map(fclose(...), $held);
+            posix_setrlimit(POSIX_RLIMIT_NOFILE, $soft, $hard);
+        }
+    }
+
+    // An open file and a listening socket of the worker reach the step only as the step's /dev/null, because isolation by mounts and network does not take away an open descriptor.
+    public function testTheStepInheritsNoDescriptorOfTheWorker(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'chunked-run-held-');
+        self::assertIsString($file);
+        $held = fopen($file, 'r');
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($held);
+        self::assertIsResource($socket);
+
+        try {
+            $output = '';
+            $exitCode = new ChunkedRun()->exitCodeOf(new SandboxStep([PHP_BINARY, '-r', 'foreach (scandir("/proc/self/fd") as $e) { if (ctype_digit($e)) { echo $e, " ", (string) @readlink("/proc/self/fd/".$e), "\n"; } }'], sys_get_temp_dir(), [], 10), static function (int $stream, string $chunk) use (&$output): void {
+                $output .= ChunkedRun::OUTPUT === $stream ? $chunk : '';
+            });
+
+            self::assertSame(0, $exitCode);
+            self::assertStringContainsString("0 /dev/null\n", $output);
+            self::assertStringNotContainsString($file, $output);
+            self::assertStringNotContainsString('socket:', $output);
+        } finally {
+            fclose($held);
+            fclose($socket);
+            unlink($file);
+        }
+    }
+
     // A listener that throws ends the read, so the step must not outlive it: it is killed at once, not left running past its limit.
     public function testAThrowingListenerEndsTheStep(): void
     {
