@@ -9,6 +9,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxStep;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(ChunkedRun::class)]
 #[UsesClass(SandboxStep::class)]
@@ -42,6 +43,24 @@ final class ChunkedRunTest extends TestCase
             array_map(fclose(...), $held);
             posix_setrlimit(POSIX_RLIMIT_NOFILE, $soft, $hard);
         }
+    }
+
+    // A listener that throws ends the read, so the step must not outlive it: it is killed at once, not left running past its limit.
+    public function testAThrowingListenerEndsTheStep(): void
+    {
+        $marker = sys_get_temp_dir().'/chunked-run-'.bin2hex(random_bytes(6));
+
+        try {
+            new ChunkedRun()->exitCodeOf(new SandboxStep(['sh', '-c', 'echo first; sleep 2; touch "$1"', 'sh', $marker], sys_get_temp_dir(), [], 10), static function (): void {
+                throw new RuntimeException('listener failed');
+            });
+            self::fail('The listener\'s failure did not reach the caller.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('listener failed', $failure->getMessage());
+        }
+
+        sleep(3);
+        self::assertFileDoesNotExist($marker);
     }
 
     private function limitOf(int|string $limit): int

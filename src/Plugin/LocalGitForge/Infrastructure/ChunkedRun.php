@@ -6,6 +6,7 @@ namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
 use RuntimeException;
+use Throwable;
 
 // Runs a sandbox step and reads each of its pipes at most CHUNK_BYTES at a time, handing every chunk on at once, because Symfony's Process reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a step that writes as fast as the pipe takes it would grow the worker's memory by everything it writes.
 final readonly class ChunkedRun
@@ -41,16 +42,23 @@ final readonly class ChunkedRun
         stream_set_blocking($open[self::OUTPUT], false);
         stream_set_blocking($open[self::ERRORS], false);
 
-        while ([] !== $open) {
-            $read = array_values($open);
+        try {
+            while ([] !== $open) {
+                $read = array_values($open);
 
-            if (!$this->readable($read, $deadline)) {
-                return $this->killed($process, $open);
-            }
+                if (!$this->readable($read, $deadline)) {
+                    return $this->killed($process, $open);
+                }
 
-            foreach ($read as $pipe) {
-                $open = $this->readFrom($pipe, $open, $onChunk);
+                foreach ($read as $pipe) {
+                    $open = $this->readFrom($pipe, $open, $onChunk);
+                }
             }
+            // Boundary: a listener's failure must not leave the step running past its limit, so the step is killed and the failure rethrown.
+        } catch (Throwable $failure) {
+            $this->killed($process, $open);
+
+            throw $failure;
         }
 
         return $this->exitCodeAfter($process, $deadline);
