@@ -18,17 +18,6 @@ final readonly class CommitSnapshots
     private const array INSTALL = ['sh', '-c', 'exec "$@" >/dev/null', 'sh', 'composer', 'install', '--no-interaction', '--no-progress', '--no-scripts'];
     // The shell's codes for a command it cannot execute (126) or cannot find (127), because a missing or broken composer is the step's fault, never the commit's.
     private const array COULD_NOT_RUN = [126, 127];
-    // The most a step's pipe is read at once, because Process reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a step that writes fast would grow the worker's memory by everything it writes; finished() reads each pipe one chunk at a time instead.
-    private const int CHUNK_BYTES = 8192;
-
-    // A step's own exit code when the kernel ended it with a signal, as a shell reports it.
-    private const int SIGNALLED = 128;
-
-    private const int KILL = 9;
-
-    // How long finished() waits between looks at a step that closed its pipes but has not ended.
-    private const int EXIT_POLL_MICROSECONDS = 10_000;
-
     // An allowlist, so neither the install nor the commit's code gets a token of the booting install from its environment (COMPOSER_AUTH); HOME and COMPOSER_HOME are left out too, because Composer loads the install's auth.json from COMPOSER_HOME or from under HOME and a plugin of the commit reads those tokens through Composer's config, so both processes get a scratch home instead; COMPOSER_CACHE_DIR stays, so the package cache is shared when the install sets one (read-only in the probe sandbox).
     private const array INHERITED_VARIABLES = [
         'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR', 'COMPOSER_CACHE_DIR',
@@ -114,42 +103,13 @@ final readonly class CommitSnapshots
      */
     public function finished(SandboxStep $step, SandboxErrors $errors, ?Closure $onOutput = null): ?int
     {
-        $deadline = hrtime(true) + $step->seconds * 1_000_000_000;
-        $process = proc_open($step->command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $step->directory, $step->environment);
-
-        if (!is_resource($process)) {
-            throw new RuntimeException(sprintf('The probe step %s could not be started.', $step->command[0]));
-        }
-
-        $open = [1 => $pipes[1], 2 => $pipes[2]];
-
-        foreach ($open as $pipe) {
-            stream_set_blocking($pipe, false);
-        }
-
-        while ([] !== $open) {
-            $read = array_values($open);
-
-            if (!$this->readable($read, $deadline)) {
-                return $this->killed($process, $open);
+        return new ChunkedRun()->exitCodeOf($step, static function (int $stream, string $chunk) use ($errors, $onOutput): void {
+            if (ChunkedRun::ERRORS === $stream) {
+                $errors->add($chunk);
+            } elseif ($onOutput instanceof Closure) {
+                $onOutput($chunk);
             }
-
-            foreach ($read as $pipe) {
-                $chunk = (string) fread($pipe, self::CHUNK_BYTES);
-                $stream = array_search($pipe, $open, true);
-
-                if ('' === $chunk && feof($pipe)) {
-                    fclose($pipe);
-                    unset($open[$stream]);
-                } elseif (1 === $stream && $onOutput instanceof Closure) {
-                    $onOutput($chunk);
-                } elseif (2 === $stream && '' !== $chunk) {
-                    $errors->add($chunk);
-                }
-            }
-        }
-
-        return $this->exitCodeOf($process, $deadline);
+        });
     }
 
     // Every part of the folder's path is checked, because a link at any of them (a tests that is a link, not only a tests/Probe) would make writing a file there change a file outside the snapshot.
@@ -174,63 +134,6 @@ final readonly class CommitSnapshots
         $filesystem = new Filesystem();
         $filesystem->remove($snapshot.'/'.$path);
         $filesystem->dumpFile($snapshot.'/'.$path, $content);
-    }
-
-    // With mkdir() itself, which refuses a name that exists, a link among them, because a folder or link planted at the home's name beside the export would otherwise become the home and take Composer's writes; checked after, so only a plain folder this process made is used.
-    private function createdEmpty(string $home): void
-    {
-        if (!@mkdir($home, 0o700) || is_link($home) || !is_dir($home)) {
-            throw new RuntimeException(sprintf('The probe step\'s scratch home %s could not be created as a new folder.', $home));
-        }
-    }
-
-    /**
-     * @param list<resource> $read
-     */
-    private function readable(array &$read, int $deadline): bool
-    {
-        $left = intdiv(max(0, $deadline - hrtime(true)), 1000);
-
-        if (0 === $left) {
-            return false;
-        }
-
-        $write = null;
-        $except = null;
-
-        return false !== @stream_select($read, $write, $except, intdiv($left, 1_000_000), $left % 1_000_000) || $deadline > hrtime(true);
-    }
-
-    // After the pipes closed, because a step can close them and go on running; its limit still holds.
-    /**
-     * @param resource $process
-     */
-    private function exitCodeOf($process, int $deadline): ?int
-    {
-        while (($status = proc_get_status($process))['running']) {
-            if (hrtime(true) >= $deadline) {
-                return $this->killed($process, []);
-            }
-
-            usleep(self::EXIT_POLL_MICROSECONDS);
-        }
-
-        proc_close($process);
-
-        return $status['signaled'] ? self::SIGNALLED + $status['termsig'] : $status['exitcode'];
-    }
-
-    /**
-     * @param resource            $process
-     * @param array<int, resource> $open
-     */
-    private function killed($process, array $open): null
-    {
-        proc_terminate($process, self::KILL);
-        array_map(fclose(...), $open);
-        proc_close($process);
-
-        return null;
     }
 
     /**
@@ -271,6 +174,14 @@ final readonly class CommitSnapshots
     private function homeOf(string $snapshot): string
     {
         return $snapshot.self::SCRATCH_HOME_SUFFIX;
+    }
+
+    // With mkdir() itself, which refuses a name that exists, a link among them, because a folder or link planted at the home's name beside the export would otherwise become the home and take Composer's writes; checked after, so only a plain folder this process made is used.
+    private function createdEmpty(string $home): void
+    {
+        if (!@mkdir($home, 0o700) || is_link($home) || !is_dir($home)) {
+            throw new RuntimeException(sprintf('The probe step\'s scratch home %s could not be created as a new folder.', $home));
+        }
     }
 
     // The whole environment of the step: proc_open() passes nothing else, so no variable of this process reaches the step unless it is named here.
