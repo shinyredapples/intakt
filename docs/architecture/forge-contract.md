@@ -93,7 +93,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
 
-Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on characters and delivery to the Developer are part 4, so a red-CI rework still carries no excerpt.
+Nothing calls it yet: the log transport is built ([Reading a CI job's log](#reading-a-ci-jobs-log)), but the workflow gate, redaction, the cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt.
 
 - **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an RFC 3339 offset from `-23:59` to `+23:59`), or a failed step that completed before it could have started is `ForgeReadFailed`.
 - **Offsets:** a moment with an offset such as `+00:00` or `+02:00` is read as the same instant as its `Z` form, fraction included.
@@ -112,6 +112,19 @@ Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on 
 - **The first failure stays first:** an assertion such as `Expected 2, got 1` is kept first, and a `##[error]Cleanup failed` later in the same whole last second follows it instead of replacing it.
 
 Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
+
+### Reading a CI job's log
+
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin and nothing calls it yet: the exact-head CI result that reads through it, with redaction, is a later part.
+
+- **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
+- **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
+- **The download:** a `GET` of that signed address through the unscoped `http_client` with options of its own: no token and no other credential, `buffer` false, `max_redirects` 0, an idle `timeout` of 10 seconds and a `max_duration` of 60 seconds. Any status but 200, a second redirect included, is `ForgeReadFailed`.
+- **The cap:** the bytes received are counted chunk by chunk, before a chunk is kept, whatever `Content-Length` says; past 8 MiB (`GitHubJobLogs::MOST_BYTES`) the read is `ForgeReadFailed`.
+- **The lines:** chunks are joined into whole lines without their `\n`; a last line without a newline is given too. The download is cancelled however the reading ends, so a reader that stops at its excerpt leaves nothing running.
+- **Failures:** a transport failure or timeout is `ForgeReadFailed` naming only the exception's class, not chained, because the client's message and trace name the signed address.
+
+Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-shaped answers in `MockHttpClient` (a made-up signed address), with `tests/Plugin/GitHubForge/RecordedDownloads.php` counting the chunks the reader takes from the stream.
 
 ### Counting failed CI jobs
 
