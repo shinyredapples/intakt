@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(StepLineSelection::class)]
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(GitHubMoments::class)]
+#[UsesClass(StartSecond::class)]
 final class CiLogExcerptTest extends TestCase
 {
     /**
@@ -223,10 +225,10 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['Fatal error: boom', '##[group]Run inner cleanup', '##[endgroup]'], $excerpt?->lines);
     }
 
-    public function testASkippedStepInTheStartSecondIsNotCountedBeforeTheCompositeStepsOwnEcho(): void
+    public function testASkippedStepInTheStartSecondDoesNotShareItWithTheCompositeStep(): void
     {
         $excerpt = $this->excerptAfter([
-            self::step(1, 'success', '10:00:02Z', '10:00:04Z'),
+            self::step(1, 'success', '10:00:02Z', '10:00:03Z'),
             self::step(2, 'skipped', '10:00:04Z', '10:00:04Z'),
         ], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.1000000Z ##[group]Run ./composite-action',
@@ -255,7 +257,7 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['There was 1 failure:'], $excerpt?->lines);
     }
 
-    public function testAnEchoThatCarriesTheStepsNameAfterItsOwnNamedEchoDropsNothing(): void
+    public function testInASharedStartSecondOnlyItsLastEchoStartsTheStep(): void
     {
         $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
             '10:00:04.1000000Z ##[group]Run tests',
@@ -266,9 +268,41 @@ final class CiLogExcerptTest extends TestCase
             '10:00:04.3000000Z Fatal error: boom',
             '10:00:04.4000000Z ##[group]Run tests',
             '10:00:04.4100000Z ##[endgroup]',
+            '10:00:05.0000000Z ##[error]Process completed with exit code 1.',
         ]);
 
-        self::assertSame(['Fatal error: boom', '##[group]Run tests', '##[endgroup]'], $excerpt?->lines);
+        self::assertSame(['##[error]Process completed with exit code 1.'], $excerpt?->lines);
+    }
+
+    public function testANamedStepAfterAnEarlierCompositeStepOfItsStartSecondStartsAtItsOwnEcho(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z ##[group]Run ./prepare-action',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:04.1200000Z ##[group]Run inner setup',
+            '10:00:04.1300000Z ##[endgroup]',
+            '10:00:04.1400000Z Error: cache entry not found, the step goes on without it',
+            '10:00:04.2000000Z ##[group]Run vendor/bin/phpunit',
+            '10:00:04.2100000Z ##[endgroup]',
+            '10:00:06.0000000Z There was 1 failure:',
+        ]);
+
+        self::assertSame(['There was 1 failure:'], $excerpt?->lines);
+    }
+
+    public function testASetUpStepThatPrintsNoEchoInTheStartSecondIsLeftOut(): void
+    {
+        $excerpt = $this->excerptAfter([[...self::step(1, 'success', '10:00:04Z', '10:00:04Z'), 'name' => 'Set up job']], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.0100000Z ##[group]Operating System',
+            '10:00:04.0200000Z Ubuntu',
+            '10:00:04.0300000Z ##[endgroup]',
+            '10:00:04.0400000Z Error: a set-up warning that names a failure',
+            '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
+            '10:00:04.1100000Z ##[endgroup]',
+            '10:00:06.0000000Z There was 1 failure:',
+        ]);
+
+        self::assertSame(['There was 1 failure:'], $excerpt?->lines);
     }
 
     public function testAColouredAssertionInTheLastWholeSecondIsKeptAsItIsBeforeACleanupError(): void
@@ -322,17 +356,6 @@ final class CiLogExcerptTest extends TestCase
             $this->excerpt($start, $end, $lines)?->lines,
         );
         self::assertSame(['Error: from the failed step'], $this->excerpt($start, $end, $lines)?->lines);
-    }
-
-    public function testTooFewEchoesInTheStartSecondResetNothing(): void
-    {
-        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
-            '10:00:04.0500000Z Error: before the only echo',
-            '10:00:04.1000000Z ##[group]Run vendor/bin/phpunit',
-            '10:00:04.1100000Z ##[endgroup]',
-        ]);
-
-        self::assertSame(['Error: before the only echo', '##[group]Run vendor/bin/phpunit', '##[endgroup]'], $excerpt?->lines);
     }
 
     public function testAStepBeforeThatEndedInAnEarlierSecondResetsNothing(): void
@@ -425,7 +448,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testTheExcerptStartsAtTheFirstFailureLineOfTheFailedStep(): void
     {
-        $excerpt = $this->recorded('ci_failed_job');
+        $excerpt = $this->fixture('ci_failed_job');
 
         self::assertSame('Run tests', $excerpt?->step);
         self::assertSame([
@@ -441,7 +464,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testAnAssertionInTheLastWholeSecondIsKeptBeforeACleanupErrorOfThatSecond(): void
     {
-        $excerpt = $this->recorded('ci_failed_job_same_second');
+        $excerpt = $this->fixture('ci_failed_job_same_second');
 
         self::assertSame(['Expected 2, got 1', '##[error]Cleanup failed'], $excerpt?->lines);
     }
@@ -625,13 +648,13 @@ final class CiLogExcerptTest extends TestCase
         ];
     }
 
-    // A bare time of day is on the day every recorded line here shares, so the cases read as times.
+    // A bare time of day is on the day every constructed line here shares, so the cases read as times.
     private static function moment(string $text): string
     {
         return 1 === preg_match('/^\d{2}:/', $text) ? '2026-12-01T'.$text : $text;
     }
 
-    private function recorded(string $name): ?FailedStepExcerpt
+    private function fixture(string $name): ?FailedStepExcerpt
     {
         $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($job);

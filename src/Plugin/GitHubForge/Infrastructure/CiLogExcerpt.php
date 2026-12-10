@@ -37,9 +37,9 @@ final readonly class CiLogExcerpt
             throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
         }
 
-        $ownEcho = $this->ownEcho($steps, $step['number'], $step['start']);
+        $startSecond = $this->startSecondOf($steps, $step['number'], $step['start']);
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $ownEcho));
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $startSecond));
     }
 
     /**
@@ -134,17 +134,20 @@ final readonly class CiLogExcerpt
      *
      * @throws ForgeReadFailed
      */
-    private function ownEcho(array $steps, int $failed, LogMoment $start): ?int
+    private function startSecondOf(array $steps, int $failed, LogMoment $start): StartSecond
     {
-        // Counts only steps before, because only a step that completed in or after the start second can have printed there, and each opens with one echo.
+        // Looks only at steps before, because only a step that completed in or after the start second can have printed there.
         $earlier = array_filter($steps, fn (array $step): bool => $step['number'] < $failed && !$this->wasSkipped($step['step']));
         $overlapping = array_filter($earlier, fn (array $step): bool => false === $this->optionalMoment($step['step'], 'completed_at')?->isBeforeTheSecondOf($start));
-        $startedInTheSecond = array_filter($earlier, fn (array $step): bool => true === $this->optionalMoment($step['step'], 'started_at')?->sharesTheWholeSecondOf($start));
+        // Read for every earlier step, because a start GitHub would not send is an answer this forge cannot read.
+        foreach ($earlier as $step) {
+            $this->optionalMoment($step['step'], 'started_at');
+        }
 
-        return [] === $overlapping ? null : count($startedInTheSecond) + 1;
+        return [] === $overlapping ? StartSecond::Own : StartSecond::Shared;
     }
 
-    // Left out of both counts, because GitHub gives a skipped step moments but prints no echo and no output for it.
+    // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.
     /**
      * @param array<mixed> $step
      *
@@ -178,9 +181,9 @@ final readonly class CiLogExcerpt
      *
      * @throws ForgeReadFailed
      */
-    private function linesOfStep(iterable $log, array $step, ?int $ownEcho): array
+    private function linesOfStep(iterable $log, array $step, StartSecond $startSecond): array
     {
-        $selection = new StepLineSelection($step['start'], $ownEcho, $step['name']);
+        $selection = new StepLineSelection($step['start'], $startSecond);
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
         foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
             $selection->take($moment, $text);

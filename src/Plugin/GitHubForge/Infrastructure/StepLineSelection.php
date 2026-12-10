@@ -27,20 +27,18 @@ final class StepLineSelection
     /** @var list<string>|null */
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
-    private int $echoesInTheStartSecond = 0;
     private bool $inTheStartSecond = false;
-    private bool $namedEchoSeen = false;
 
-    // Takes the own echo's count in the start second and the step's name from the caller, because only the job's step list shows which echo opens the step.
-    public function __construct(private readonly LogMoment $start, private readonly ?int $ownEcho, private readonly string $stepName)
+    // Takes from the caller whether an earlier step can have printed in the start second, because only the job's step list shows it.
+    public function __construct(private readonly LogMoment $start, private readonly StartSecond $startSecond)
     {
     }
 
-    // Not yet while the step's own echo can still come in its start second, because that echo drops what came before it.
+    // Not yet while a later echo of a shared start second can still come, because each such echo drops what came before it.
     public function isComplete(): bool
     {
         return self::MAX_LINES === count($this->excerpt ?? [])
-            && (null === $this->ownEcho || $this->namedEchoSeen || !$this->inTheStartSecond);
+            && (StartSecond::Own === $this->startSecond || !$this->inTheStartSecond);
     }
 
     public function take(LogMoment $moment, string $text): void
@@ -49,7 +47,8 @@ final class StepLineSelection
         $echo = str_starts_with($visible, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
-        if ($echo && $this->inTheStartSecond && $this->startsTheStep($visible)) {
+        // Every echo of a shared start second starts over, because an earlier step can print no echo (`Set up job`) or several (a composite step), so only the last one can be the step's own.
+        if ($echo && $this->inTheStartSecond && StartSecond::Shared === $this->startSecond) {
             [$this->last, $this->excerpt] = [[], null];
         }
 
@@ -63,19 +62,6 @@ final class StepLineSelection
     public function lines(): array
     {
         return $this->excerpt ?? $this->last;
-    }
-
-    // A later echo with the step's name starts it instead of echo k+1, because an earlier composite step prints inner echoes too.
-    private function startsTheStep(string $visible): bool
-    {
-        ++$this->echoesInTheStartSecond;
-        if (null === $this->ownEcho || $this->namedEchoSeen || $this->echoesInTheStartSecond < $this->ownEcho) {
-            return false;
-        }
-
-        $this->namedEchoSeen = '##[group]'.$this->stepName === $visible;
-
-        return $this->namedEchoSeen || $this->echoesInTheStartSecond === $this->ownEcho;
     }
 
     /**
