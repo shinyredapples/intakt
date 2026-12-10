@@ -24,3 +24,99 @@ How `bin/probe` works:
 3. A name ending in `Test.php` runs as `vendor/bin/phpunit --no-configuration --bootstrap tests/bootstrap.php --do-not-record-test-run-history <file>`, anything else as `php <file>`. The probe sees `INTAKT_INSTANCE_URL` (the instance's base URL) and the scratch `DATABASE_URL`, cache, log and share variables.
 4. The probe's output goes straight to stdout and stderr; `bin/probe` ends with the line `exit code: N` and exits with the probe's status. It accepts exactly the two ready lines, `{"status":"ready"}` and `{"status":"ready","mode":"worker"}`, so it works in both modes of `bin/instance`. When the instance is not `ready` it prints the status line to stderr and exits non-zero, also when the probe itself would have exited 0.
 5. The instance stops and removes its scratch directory as `bin/instance` does, so no process or file is left. `tests/Application/ProbeTest.php` boots five instances, each holding every fact its run can show, because a namespaced boot costs seconds: a failing script (it prints the `404` the instance answers for a missing page and the result of connecting to `192.0.2.1`, which fails with `Network is unreachable`, as only a namespace without a route gives, since with a route it would time out, leaves a child and ends with 7, reported as `exit code: 7`), a PHPUnit test (in worker mode where `frankenphp` is on the `PATH`), a script against the built-in server (with `frankenphp` taken off the `PATH`), a probe that ends with 0 and leaves a child (after it the child is killed, `$TMPDIR` is empty and no process names the project's `public` folder), and a probe killed after its time with exit code 124. It also covers a refused path. The child a probe leaves running starts its own session (in the failing, the exit-0 and the killed probe; the child confirms that it runs by creating a marker file before the probe goes on, so a child that never started cannot pass as a killed one, and the kernel reaps every process of the PID namespace before `unshare` returns, so the check after the run is not a race). An `unshare` that fails is covered too: the probe never runs and `bin/probe` exits non-zero. `tests/Application/ProbeIsolationTest.php` loads `bin/probe` (it starts a probe only when run directly) and covers the three-way decision (`unshare`, isolated start, refusal) with a fake `/proc/net/dev` and an address that cannot be bound, so it needs no namespace privileges. The tests that need the namespaces are skipped on a host that refuses them, as the gate tests are.
+
+## How a probe runs at a commit
+
+`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left. `RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
+
+1. A budget with no run or no second left is `out_of_budget`, before any snapshot.
+2. It reads `bin/instance` and `bin/probe` at the harness commit, each of which must be a regular file there (mode `100644` or `100755`; a link, a folder, a gitlink, a missing or a binary file is `path_broken`, because the content read of a link is only the path it points to), and `composer.json` and `composer.lock` at the probed commit and at the harness commit.
+3. Unlike the [boot step](boot-step.md#how-a-commit-boots), whose worktree snapshot has a `.git` file that leads back to the repository, it exports the commit's tree (`LocalGitForge::withExportOf()`: `git archive --worktree-attributes` through `HardenedGit`, written by git to a file in a private folder beside the export and extracted from there with `tar`, so PHP never holds the archive) into a fresh temporary folder with no `.git`, beside the same kind of scratch home (`Infrastructure/CommitSnapshots::withExportOf()`).
+
+   The scratch home is made with a plain `mkdir` that fails when anything, a link included, already has its name, so a folder planted there is never used as the home (`path_broken`). It runs `composer install` there, in the sandbox below (600 seconds).
+
+   Each step runs through `Infrastructure/ChunkedRun`, which reads each pipe 8 KiB at a time and hands each chunk on at once: standard error to the kept tail, the probe's output to its listener. The install's standard output goes to `/dev/null` in the sandbox. Symfony's `Process` is not used here: it reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a fast writer would grow the worker's memory by all it writes.
+
+   The export ignores the commit's `.gitattributes`, because the hardened call's attribute source is the empty tree: no `export-ignore` leaves a file out and no `export-subst` rewrites one.
+
+   An install that fails or passes its limit is `main_lock_failed` only when `composer.json` and `composer.lock` are byte-identical at the probed commit and at the harness commit (a lock file missing at both counts as identical, since the manifests are compared too), and `head_lock_failed` in every other case.
+
+   Byte-identical means each file is missing at both commits or is a regular file (mode `100644` or `100755`) with the same blob id at both, so a link, a folder or a gitlink at either commit makes a failed install the head's own.
+
+   A `composer` or a sandbox that cannot run is `path_broken`, as is a sandbox that does not print its ready line within the install's limit. The ready line counts as a line of its own anywhere on the sandbox's error output, so a line the setup prints before it (a mount warning) does not hide it.
+
+   The reason keeps only the last 8,192 bytes of the install's error output, cut like the probe's output below, and like that output the error output is read as a tail while it arrives, so a long install log is never held whole. The install's standard output is discarded as it arrives (`finished()` never keeps standard output, it goes to a listener or is dropped), so a verbose install cannot fill the worker's memory or temp folder.
+4. A `bin`, `tests` or `tests/Probe` that is a link or a file is `path_broken`, checked before the install (whatever the lock, and no install is paid for) and again after it, since the install runs the commit's Composer plugins. Then it places main's `bin/instance` and `bin/probe` and the probe at `tests/Probe/<name>`, each removed first so writing never follows a link.
+5. It runs `php bin/probe tests/Probe/<name>` through `sh -c 'exec "$@" 2>&1'`, in the sandbox without network, within the smaller of 240 seconds (above the 60 seconds `bin/instance` gives the probe) and the seconds the budget has left. Passing it is `timed_out`, with the reason and the seconds it took, and kills every process of the run. `bin/probe` also cuts the network itself, as above.
+
+   A sandbox that has not printed its ready line by then never started the probe, so that is `path_broken` and costs the budget no seconds.
+
+   The outcome is `ran` with the exit code, the last 8,192 bytes of the output (behind `...` when cut, from the first byte of the character the cut falls in, with bytes that are no UTF-8 replaced, so the outcome always encodes as JSON) and the run's seconds, measured with `hrtime()` from the sandbox's ready line, so the budget does not pay for the setup's mounts.
+
+   The output is not kept while the probe runs: each chunk only updates the tail, so a probe that prints a lot within its limit cannot fill the worker's memory.
+
+   Every outcome's text, a reason as much as a probe's output, has its bytes that are no UTF-8 replaced (`ProbeOutcome`), so an outcome of any state encodes as JSON.
+6. The export and its home are removed afterwards, so nothing the probe writes reaches the branch or the repository. Every folder in the export is made writable and searchable first, because the probe or a Composer plugin may leave one its owner cannot list; the removal never throws, so it cannot replace the outcome, and what still cannot be removed stays in the temp folder.
+
+**The sandbox.** `Infrastructure/ProbeSandbox` runs the install and the probe under `unshare --map-root-user --mount --pid --fork --kill-child --mount-proc` (the probe with `--net` too). Before the step starts, it covers each of these folders with an empty `tmpfs`: the live repository, its Git folder (`git rev-parse --git-common-dir`), `HOME` and `COMPOSER_HOME` of the booting install, the install's own folder, and the temp folder, which holds other reviews' snapshots and exports. It then binds the export and its scratch home back.
+
+For the probe it also covers `/run`, and `/var/run` when that is a folder of its own rather than a link to `/run`, because `--net` cuts IP networking and abstract Unix sockets but not a socket bound to a path, and the runtime folders hold the sockets of the install's user and its services (a container engine, a database).
+
+The package cache (`COMPOSER_CACHE_DIR`) is bound back for the install only, read-only and with `COMPOSER_CACHE_READ_ONLY=1`, so the commit's Composer plugins cannot change packages that later installs reuse.
+
+Only an absolute `COMPOSER_CACHE_DIR` names the shared cache: a relative one names a folder inside each project, which the commit's own folder of that name would stand in for. When it is relative or the cache folder does not exist, the install does not get `COMPOSER_CACHE_DIR`, so Composer uses the scratch home's cache, which goes with the run, and the sandbox never creates the shared cache.
+
+When a covered folder lies inside the cache folder or is the cache folder itself (compared after resolving links), the install does not get the cache either, because binding the cache back would show that folder's real contents under it again. The probe gets no cache and no `COMPOSER_CACHE_DIR`: the folder is covered like the other folders.
+
+The export, its scratch home and the cache are bound back at their resolved paths, and the install gets `HOME`, `COMPOSER_HOME` and `COMPOSER_CACHE_DIR` as those paths, because a link outside the covered folders that points into one dangles once the folder is covered.
+
+Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)`: CI's seccomp profile allows that call but refuses the descriptor-based ones (`fsopen`, `open_tree`, `move_mount`) without `CAP_SYS_ADMIN`, and `mount` from util-linux 2.39 on prefers those.
+
+Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again. The `ready` line is printed from inside `setpriv`, so a drop that fails is a sandbox that did not start.
+
+Every descriptor the worker holds above standard error (an open file, a socket, a database handle) never reaches the step, because mounts and a missing network do not take away what an open descriptor reaches.
+
+`WorkerDescriptors` starts the step behind a `/bin/bash` prefix that lists its own descriptors in `/proc/self/fd`, closes each one above standard error and then runs the step in its place, so the worker opens no extra descriptor for each one it holds and a worker near an open-files limit it cannot raise still starts the step. A worker that cannot list `/proc/self/fd`, or a prefix that cannot, starts no step.
+
+Only absolute entries of the inherited `PATH` are kept, because the step starts in the export and a relative entry would run a file of the commit named like a tool; when none is left, the step gets the shell's default `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
+
+Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders; unlike the boot step, the probe step does not run in a job container. The probe runs without the proxy variables, but the install keeps them to download packages, so a proxy URL with credentials is visible to the commit's Composer plugins.
+
+Running the install in an isolated job environment, without the host's sockets and the install's credentials, is follow-up #4766.
+
+Writing is limited the same way: outside the covered folders, the commit's code can write wherever the install's user may. A Composer plugin that knows an absent cache path whose parent folder is writable can create it there, and later installs then bind it back read-only, so keep `COMPOSER_CACHE_DIR` under a covered folder (the install's home or its own folder) or under a parent the install's user cannot write.
+
+The install keeps `/run` too (name resolution on some hosts reads from it), so its Composer plugins reach the sockets there as the install's user. The probe has no IP network and no socket under the covered folders, but a socket bound to a path outside them stays reachable from it.
+
+So neither a Composer plugin of the commit nor its probe reads the install's credentials there or writes into the repository, and only the processes of the step are visible. A sandbox that does not start (no `ready` line) is `path_broken`. The kernel ends every process of the PID namespace when the timed-out step is killed.
+
+PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_SUPERUSER=1`, because the namespace maps the user to root and Composer would turn plugins off for root.
+
+**The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
+
+Nothing in the product calls it yet: the watcher's probe canary after a boot and the `probes:` line of `intakt:review` and `intakt:demo` come in the next part of #1651, and no reviewer has a probe tool yet (#4555).
+
+The image ships the sandbox's `unshare`, `mount` and `setpriv`, but not yet `composer` or `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`. The next part of #1651, which adds the callers, adds both to the image.
+
+Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
+
+- output and exit code, main's `bin/probe` over the head's, nothing written reaching the branch or the repository, a probe that finds no `.git` and whose `git` commands leave the repository's refs, hooks and config unchanged, and an export that keeps files the commit marks `export-ignore` or `export-subst`;
+- the sandbox: a probe that reaches no network and ends within its budget, one that finds `/run` covered by the sandbox's `tmpfs`, one that cannot unmount the cover over the repository, one that sees neither the live repository nor its Git folder and cannot write there, cannot read the install's home, and a sandbox that cannot start or drop its capabilities being `path_broken` (the tests that need the namespaces are skipped on a host that refuses them);
+- the sandbox's writes: no write into the package cache or into another folder of the temp folder, no `COMPOSER_CACHE_DIR` for an install whose cache folder does not exist and nothing created at that path, none for an install whose cache folder holds a covered folder (the live repository's parent), which stays covered, and an install that starts when its cache and its export are links into a covered folder;
+- the cache path's form: none for a relative cache path, and a probe that runs when the cache path does not resolve (`--` among them);
+- the sandbox's tools: a commit's own `unshare` not running through a relative `PATH` entry, a standard tool found with `PATH` unset, and a probe that does not see the install's proxy variables;
+- the lock cases (main's manifest and lock file, main's manifest without a lock file, the head's own lock file, a head's manifest without a lock file, a binary lock file of the same size, a linked manifest whose target changes, a lock file folder beside a harness without a lock file);
+- a main without `bin/probe` or whose `bin/probe` is a link, a `tests/Probe` that is a file, a `tests` or `bin` that is a link, and a linked `tests` beside a broken manifest being `path_broken`;
+- a sandbox that stalls before its ready line, for the probe (`path_broken`, no seconds charged) and for the install (`composer` could not run), a setup line before the ready line still starting the probe and the install, an install's error output with a byte that is no UTF-8 (for both lock states) or longer than the kept tail (for main's lock), and 64 MiB of install diagnostics growing PHP's peak memory by less than 1 MiB;
+- 32 MiB of install standard output, none of it kept, growing PHP's peak memory by less than 4 MiB;
+- a link planted at the scratch home's name while the commit is extracted being `path_broken`, with nothing written into the planted folder;
+- the budget's time limit ending as `timed_out` (the own limit of 240 seconds is the smaller one only in `ProbeBudgetTest`), no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
+- the kept tail, a tail that starts at a whole character, binary output, short or cut, that encodes as JSON, 64 MiB of output that reaches its listener without being kept and grows PHP's peak memory by less than 1 MiB, and the query handler.
+
+`tests/Plugin/LocalGitForge/LocalGitForgeTest.php` exports a commit with a 32 MiB file and checks that PHP's peak memory grows by less than 4 MiB, and that an export whose work left folders without permissions is removed and keeps the work's result (as root the permissions do not stop the removal, so the test then only checks the result and the removal).
+
+It also removes an export whose work left a locked tree deeper than the filesystem's path limit, which `ExportRemoval` hands to the system's `chmod -R` and `rm -rf` because PHP reaches files only by absolute paths.
+
+`tests/Plugin/LocalGitForge/Infrastructure/ChunkedRunTest.php` checks that a step whose pipes lie above `FD_SETSIZE` gives its output and exit code at once and reads 4 MiB within a 2-second limit, that a listener's failure ends the step, that the step inherits no open file or socket of the worker, and that a worker using more than half of an open-files limit it cannot raise still starts the step. `SandboxErrorsTest.php` checks that the charged seconds start with the ready line.
+
+`RunProbe` is a `QueryMessage`, so a caller sends it through `query.bus`; `tests/Plugin/LocalGitForge/ProbeQueryOnTheBusTest.php` sends one through the container's bus and gets its outcome back.

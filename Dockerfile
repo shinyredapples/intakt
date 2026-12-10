@@ -49,9 +49,9 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-scripts \
 
 FROM base
 
-# The base image has no git, which the local git forge reads a change with and the demo builds its sample repository with; Debian's is 2.45 or later (--no-lazy-fetch); ssh-keygen signs and checks the commits of a pushed branch.
+# The base image has no git, which the local git forge reads a change with and the demo builds its sample repository with; Debian's is 2.45 or later (--no-lazy-fetch); ssh-keygen signs and checks the commits of a pushed branch; mount (package mount) and setpriv (package util-linux-extra) build the review's probe sandbox, unshare comes with the base image.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client \
+    && apt-get install -y --no-install-recommends git openssh-client mount util-linux-extra \
     && rm -rf /var/lib/apt/lists/*
 
 ENV APP_ENV=prod \

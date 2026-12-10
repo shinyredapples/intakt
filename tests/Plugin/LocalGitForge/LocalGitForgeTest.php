@@ -25,6 +25,7 @@ use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\FileStatus;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ExportRemoval;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -47,6 +48,7 @@ use RuntimeException;
 #[UsesClass(CommitId::class)]
 #[UsesClass(CommitRange::class)]
 #[UsesClass(Diff::class)]
+#[UsesClass(ExportRemoval::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(DocsPages::class)]
 #[UsesClass(DocsPartOfDiff::class)]
@@ -62,6 +64,8 @@ use RuntimeException;
 #[UsesClass(RepositoryAttributesRefused::class)]
 final class LocalGitForgeTest extends TestCase
 {
+    use BuildsLockedDeepTrees;
+
     // The start of a real PNG, because it holds both a NUL byte and bytes that are not UTF-8.
     private const string PNG = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0";
 
@@ -774,6 +778,63 @@ final class LocalGitForgeTest extends TestCase
         $change = $this->forge()->change(new ChangeId('feature'));
 
         self::assertSame('feature', $change->id->value);
+    }
+
+    // Measured on PHP's peak, because the archive of a large commit held as one string would exhaust the worker that exports it.
+    public function testAnExportOfALargeCommitKeepsItsArchiveOutOfPhpMemory(): void
+    {
+        $bytes = 32 * 1024 ** 2;
+        $large = $this->repository->commitFile('large.bin', random_bytes($bytes));
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $size = $this->forge()->withExportOf(new CommitId($large), static fn (string $export): int|false => filesize($export.'/large.bin'));
+
+        self::assertSame($bytes, $size);
+        self::assertLessThan(4 * 1024 ** 2, memory_get_peak_usage() - $before);
+    }
+
+    // Made searchable before the removal, so a folder the work left without permissions neither stops the removal nor replaces the work's result.
+    public function testAnExportWithAFolderTheWorkLockedIsRemovedAndKeepsTheResult(): void
+    {
+        $commit = $this->repository->commitFile('fixture.txt', "committed bytes\n");
+        $exported = '';
+
+        $result = $this->forge()->withExportOf(new CommitId($commit), static function (string $export) use (&$exported): string {
+            $exported = $export;
+            mkdir($export.'/private-output/nested', 0o700, true);
+            file_put_contents($export.'/private-output/nested/result.txt', "result\n");
+            chmod($export.'/private-output/nested', 0o000);
+            chmod($export.'/private-output', 0o000);
+
+            return 'completed';
+        });
+
+        self::assertSame('completed', $result);
+        self::assertNotSame('', $exported);
+        self::assertDirectoryDoesNotExist($exported);
+    }
+
+    // Removed by walking folder by folder, because the work can build a locked tree through relative paths whose absolute path exceeds the filesystem's limit.
+    public function testAnExportWithALockedTreeBeyondThePathLimitIsRemoved(): void
+    {
+        $commit = $this->repository->commitFile('fixture.txt', "committed bytes\n");
+        $exported = '';
+
+        try {
+            $result = $this->forge()->withExportOf(new CommitId($commit), static function (string $export) use (&$exported): string {
+                $exported = $export;
+
+                return self::lockedDeepTreeIn($export);
+            });
+
+            self::assertSame('completed', $result);
+            self::assertNotSame('', $exported);
+            self::assertDirectoryDoesNotExist($exported);
+        } finally {
+            self::removeDeepTree($exported);
+        }
     }
 
     protected function setUp(): void
