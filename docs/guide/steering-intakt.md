@@ -87,16 +87,15 @@ When something needs you, the dashboard's "Waiting on you" column says exactly w
 |---|---|
 | merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
 | a plan, when plan approval is on | approve the plan comment on the issue |
-| a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (an ordinary image file whose contents match its format, a PNG, JPEG or GIF, appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that holds such a change and asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes builds, does not ask it yet) |
+| a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
-An approval always names one exact version. If the change itself is pushed again, Intakt asks again (planned: an early answer about a package or a protected file carries over while that part stays unchanged; likewise, once you approved a merge because the change hit a limit such as secrets, a fix hitting the same limits in the same files does not ask again).
+An approval names one exact version. If the change is pushed again, Intakt asks again (planned: an answer about a package or protected file carries over while that part is unchanged, and after a merge you approved past a limit such as secrets, a fix hitting the same limits in the same files does not ask again).
 
 For a merge, a clean update from main that leaves the change identical keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
 
 ## Pausing and priorities across projects
 
-- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` end each. [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
-- **Undrain waits for a running deploy.** While a deploy is still running, `intakt:undrain` leaves its drain alone, so nothing starts in the middle of an update. Once the deploy ends or is killed, undrain works again (the deploy command itself is planned).
+- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) keep free slots empty; a pause holds reviews, a drain merges. `intakt:resume` and `intakt:undrain` end each, but undrain keeps a running deploy's drain until it ends or is killed (deploying is planned). [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
 - A drain held over two hours is a card on [Waiting on you](a-tour-of-the-dashboard.md#waiting-on-you).
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
