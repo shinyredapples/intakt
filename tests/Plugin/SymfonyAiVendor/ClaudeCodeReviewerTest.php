@@ -466,7 +466,7 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         $verdict = $this->vendor(RecordedClaudeCodeCli::replaying('tool-use'))->review('alpha', Tier::Strong, $this->request())->verdict;
 
         self::assertSame(Decision::Blocked, $verdict->verdict);
-        self::assertStringContainsString('could not read', $verdict->findings[0]->text);
+        self::assertStringContainsString('without reading the change through the review tools', $verdict->findings[0]->text);
     }
 
     public function testACliThatExitsMidStreamEndsTheReviewerAsBlocked(): void
