@@ -149,17 +149,6 @@ final readonly class CiLogExcerpt
         return $shared ? StartSecond::Shared : StartSecond::Own;
     }
 
-    // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.
-    /**
-     * @param array<mixed> $step
-     *
-     * @throws ForgeReadFailed
-     */
-    private function wasSkipped(array $step): bool
-    {
-        return 'skipped' === $this->conclusionOf($step);
-    }
-
     /**
      * @param array<mixed> $step
      *
@@ -173,6 +162,17 @@ final readonly class CiLogExcerpt
         }
 
         return is_string($text) ? $this->moment($text) : throw new ForgeReadFailed(sprintf('GitHub answered a job step with a %s that is no text.', $key));
+    }
+
+    // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.
+    /**
+     * @param array<mixed> $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function wasSkipped(array $step): bool
+    {
+        return 'skipped' === $this->conclusionOf($step);
     }
 
     /**

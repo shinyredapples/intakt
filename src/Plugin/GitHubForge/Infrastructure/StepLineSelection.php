@@ -20,8 +20,7 @@ final class StepLineSelection
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
-    // Taken out before a line is classified, because a colour code in front of a word hides the word and a marker from the patterns.
-    // Stops at the next `ESC`, so a line of `ESC [` pairs without a letter is scanned in linear time.
+    // Taken out before a line is classified, because a colour code hides a word or a marker; it stops at the next `ESC` to scan in linear time.
     private const string ANSI_ESCAPE = '/\e\[[^A-Za-z\e]*[A-Za-z]/';
 
     /** @var list<string> */
