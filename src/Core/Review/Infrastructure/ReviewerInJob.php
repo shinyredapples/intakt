@@ -108,12 +108,6 @@ final readonly class ReviewerInJob implements JobReviewer
             : $this->prompt->messagesInJobFor($request, ReviewJob::CHECKOUT.'/'.$rest);
     }
 
-    // From the CLI's own record of one whole, uncut read, never from the model's text, because only that shows the reviewer was given every byte the prompt left out.
-    private function restReadWhole(?string $rest, ReviewJobAnswer $answer): ?string
-    {
-        return null !== $rest && in_array($rest, $answer->completelyReadFiles, true) ? $rest : null;
-    }
-
     // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
     /**
      * @return class-string<ReviewerAnswer|CitingVerdict>
@@ -149,6 +143,12 @@ final readonly class ReviewerInJob implements JobReviewer
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
+    }
+
+    // From the CLI's own record of one whole, uncut read, never from the model's text, because only that shows the reviewer was given every byte the prompt left out.
+    private function restReadWhole(?string $rest, ReviewJobAnswer $answer): ?string
+    {
+        return null !== $rest && in_array($rest, $answer->completelyReadFiles, true) ? $rest : null;
     }
 
     private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $restReadWhole): Verdict|VerdictUnreadable
@@ -215,15 +215,15 @@ final readonly class ReviewerInJob implements JobReviewer
         return $checked->mayConverge() && $cutLeftUnread ? $checked->withInputCut() : $checked;
     }
 
-    // A cut task stays unread whatever the job read, because no file holds its rest; a cut diff is covered only by the whole read of the file that holds its rest.
-    private function leavesACutUnread(ReviewRequest $request, ?string $restReadWhole): bool
-    {
-        return $this->prompt->cutsTaskOf($request->brief) || ($this->prompt->cutsInputOf($request->brief) && null === $restReadWhole);
-    }
-
     // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.
     private function proposalsLowered(ReviewRequest $request, Verdict $verdict): Verdict
     {
         return ReviewLane::Docs === $request->conversation->lane ? new OwnerProposals()->applyToVerdict($verdict) : $verdict;
+    }
+
+    // A cut task stays unread whatever the job read, because no file holds its rest; a cut diff is covered only by the whole read of the file that holds its rest.
+    private function leavesACutUnread(ReviewRequest $request, ?string $restReadWhole): bool
+    {
+        return $this->prompt->cutsTaskOf($request->brief) || ($this->prompt->cutsInputOf($request->brief) && null === $restReadWhole);
     }
 }

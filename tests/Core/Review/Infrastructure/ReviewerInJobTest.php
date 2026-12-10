@@ -389,7 +389,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(Verdict::unreadApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
     }
 
-    // The bytes the prompt left out of a large diff wait in a file of the job's checkout, and the note after the diff's fence names it (#4796).
+    // Through the real script, because only a run shows that the job's checks accept the file the note names (#4796).
     public function testALargeDiffsCutNoticeNamesTheFileOfTheCheckoutThatHoldsTheBytesLeftOut(): void
     {
         $this->jobVerdictOf($this->approving(), request: $this->requestOfALargeDiff());
@@ -918,7 +918,7 @@ final class ReviewerInJobTest extends TestCase
         ];
     }
 
-    // A Read of the file that holds the rest of a cut diff, with the CLI's own description of what it returned; the job's name of the file replaces REST when the job runs.
+    // With REST in place of the file's name, because the job names the file only when it runs.
     /**
      * @param array<string, mixed> $file
      *
@@ -934,17 +934,17 @@ final class ReviewerInJobTest extends TestCase
         ];
     }
 
-    // A second file whose added lines take the diff past the prompt's ceiling, after the small change to src/Cart.php.
+    private function requestOfALargeDiff(string $task = 'Add a cart.'): ReviewRequest
+    {
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->largeDiff()), [], 1));
+    }
+
+    // After the small change to src/Cart.php, so a Codex citation of its added line still matches the diff.
     private function largeDiff(): string
     {
         $lines = 8_000;
 
         return self::DIFF."diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,".$lines." @@\n".str_repeat("+filler line\n", $lines);
-    }
-
-    private function requestOfALargeDiff(string $task = 'Add a cart.'): ReviewRequest
-    {
-        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', $task, $this->largeDiff()), [], 1));
     }
 
     /**

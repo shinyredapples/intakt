@@ -129,15 +129,6 @@ final readonly class ClaudeCodeJobEvents
     }
 
     /**
-     * @param array<mixed> $block
-     */
-    private function succeeded(array $block): bool
-    {
-        // Only a missing or false error flag, because a flag of another type (null or the string "true") is no answer the CLI gives for a read that worked.
-        return !array_key_exists('is_error', $block) || false === $block['is_error'];
-    }
-
-    /**
      * @param list<array{id: mixed, succeeded: bool, described: mixed}> $results
      *
      * @return list<array{string, string}>
@@ -189,6 +180,15 @@ final readonly class ClaudeCodeJobEvents
         $content = is_array($message) ? $message['content'] ?? null : null;
 
         return is_array($content) ? array_values(array_filter($content, is_array(...))) : [];
+    }
+
+    /**
+     * @param array<mixed> $block
+     */
+    private function succeeded(array $block): bool
+    {
+        // Only a missing or false error flag, because a flag of another type (null or the string "true") is no answer the CLI gives for a read that worked.
+        return !array_key_exists('is_error', $block) || false === $block['is_error'];
     }
 
     // Under the mount point with no step up, no "." segment and nothing of git's own folder, because the CLI resolves a dotted path itself and could leave the checkout, and .git holds no file of the change; whether the head holds the path as a regular file is for ReviewJob's caller, which counts the read.
