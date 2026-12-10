@@ -135,7 +135,7 @@ An unfinished run is not read. A newer unfinished run of the same workflow and e
 
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
-An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
+An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`, among them an older failed run before a newer cancelled one (only the failed run's jobs are read) and a cancelled run with an empty job listing (a count of 1).
 
 ### Forge budget
 
