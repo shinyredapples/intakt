@@ -74,7 +74,9 @@ Its `mount` calls run with `LIBMOUNT_FORCE_MOUNT2=always`, so they use `mount(2)
 
 Last, `setpriv --bounding-set=-all --inh-caps=-all --no-new-privs` drops every capability before the step starts, so the namespace's root cannot unmount a cover and reach a hidden folder again. The `ready` line is printed from inside `setpriv`, so a drop that fails is a sandbox that did not start.
 
-Every descriptor the worker holds above standard error (an open file, a socket, a database handle) reaches the step only as `/dev/null`, because mounts and a missing network do not take away what an open descriptor reaches. `WorkerDescriptors` lists them in `/proc/self/fd`; a worker that cannot list them starts no step.
+Every descriptor the worker holds above standard error (an open file, a socket, a database handle) never reaches the step, because mounts and a missing network do not take away what an open descriptor reaches.
+
+`WorkerDescriptors` starts the step behind a `/bin/bash` prefix that lists its own descriptors in `/proc/self/fd`, closes each one above standard error and then runs the step in its place, so the worker opens no extra descriptor for each one it holds and a worker near an open-files limit it cannot raise still starts the step. A worker that cannot list `/proc/self/fd`, or a prefix that cannot, starts no step.
 
 `proc_open()` opens one `/dev/null` in the worker for each of them until the fork, so the soft open-files limit is raised to the hard one for the start and put back after it.
 

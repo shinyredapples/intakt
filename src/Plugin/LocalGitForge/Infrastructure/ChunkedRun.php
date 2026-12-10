@@ -34,15 +34,7 @@ final readonly class ChunkedRun
     public function exitCodeOf(SandboxStep $step, Closure $onChunk): ?int
     {
         $deadline = hrtime(true) + $step->seconds * 1_000_000_000;
-        $descriptors = new WorkerDescriptors();
-        $spec = $descriptors->closedIn(self::STANDARD);
-        $restoreLimit = $descriptors->limitRaised();
-
-        try {
-            $process = proc_open($step->command, $spec, $pipes, $step->directory, $step->environment);
-        } finally {
-            $restoreLimit();
-        }
+        $process = proc_open(new WorkerDescriptors()->closedBefore($step->command), self::STANDARD, $pipes, $step->directory, $step->environment);
 
         if (!is_resource($process)) {
             throw new RuntimeException(sprintf('The probe step %s could not be started.', $step->command[0]));

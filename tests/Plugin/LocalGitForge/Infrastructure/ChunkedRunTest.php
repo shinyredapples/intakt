@@ -8,6 +8,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\ChunkedRun;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxStep;
 use Intakt\Plugin\LocalGitForge\Infrastructure\WorkerDescriptors;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -96,6 +97,26 @@ final class ChunkedRunTest extends TestCase
             fclose($held);
             fclose($socket);
             unlink($file);
+        }
+    }
+
+    // In a process of its own, because an open-files hard limit once lowered cannot be raised again. With the soft limit at the hard one there is no room to raise, so a worker using more than half of it must still start a step: the step closes the worker's descriptors itself instead of the worker opening one more for each.
+    #[RunInSeparateProcess]
+    public function testAWorkerUsingMoreThanHalfOfAnOpenFilesLimitItCannotRaiseStillStartsAStep(): void
+    {
+        self::assertTrue(posix_setrlimit(POSIX_RLIMIT_NOFILE, 64, 64), 'The open-files limit could not be set to 64, so the fixture cannot hold more than half of it.');
+        $held = $this->openedDescriptors(40);
+
+        try {
+            $output = '';
+            $exitCode = new ChunkedRun()->exitCodeOf(new SandboxStep([PHP_BINARY, '-r', 'echo "canary";'], sys_get_temp_dir(), [], 10), static function (int $stream, string $chunk) use (&$output): void {
+                $output .= ChunkedRun::OUTPUT === $stream ? $chunk : '';
+            });
+
+            self::assertSame(0, $exitCode);
+            self::assertSame('canary', $output);
+        } finally {
+            array_map(fclose(...), $held);
         }
     }
 
