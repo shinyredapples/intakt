@@ -151,7 +151,7 @@ The Dashboard lists it on Waiting on you and counts it on Needs you and the You 
 
 Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `UseCase\FillBuildSlot\ReviewCapAdmission` reads `ReviewLaneHeads::waits()` and asks `Domain\ReviewCap` whether it admits a build. The cap is the container parameter `intakt.lanes.review_cap` (`LanesServices::REVIEW_CAP`, set in `config/services.yaml`); a value below 1 stops the fill with `ReviewCapMustBePositive`.
 
-The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
+The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red or the watcher sends that commit back, [below](#the-review-lanes-queue)) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
 Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, and nothing calls that step or the take yet (#4475).
 
@@ -410,6 +410,7 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 - A look whose forge read overlaps a later look can have its newer observation refused: look 1 takes its number, its read stalls, look 2 reads red and writes it, then look 1 sees green and is refused. The head then stays `ForCi`, outside the cap, until the next look takes a higher number and writes the mark.
 - The store accepts that limit: no order kept only inside the store can tell which forge answer is newer, a number taken after the read fails the same way in the mirror case, and the forge's own run times cannot order the reads. The cost is one head too few in the cap until the next look.
 - `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first, leaving out heads handed over (`handed_over_at` set).
+- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. It leaves `ci_mark_look` and the times, so a look that started before cannot write its older result back.
 - `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
@@ -425,6 +426,8 @@ After each successful queue `SeenListings::markQueued()` writes the head to `que
 A refused acknowledgement is logged as an error and the tick goes on with the next head: a flush would close the entity manager and fail every head after it. The head is queued again by a later tick.
 
 After every listing `ChangedHeads` queues each seen head that differs from it, so a head whose write failed, or whose worker stopped first, is queued by a later tick; the open listing and the status pass stay as they were.
+
+**Clearing the mark of a head sent back** (issue #4810, part 1 of #4751). A look marks a green head's `ci_finished_at` even when the lane lock is busy and nothing is admitted, and only a later look clears it. A head the watcher then sends back (red CI on its next read, or a green head that fails its boot) is never offered by the lane again, so its mark would hold the install-wide review cap until the next push. `HeadsWithoutRound::settled()` (in `Core/Watcher`) therefore calls `Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again. `QueuePushedHead` passes it to `ReviewLaneHeads::clearFinishedMark()`. It changes no admission rule: the queue row, its due time and its look count stay. `WatchPullRequestsHandlerTest::testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap`, `testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed` and `testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone` cover it.
 
 Nothing removes a queued head whose pull request closed yet, and with no look running its CI is never marked, so queued heads stay `ForCi` and leave the review cap as before.
 
