@@ -1707,6 +1707,8 @@ The same command also creates the tables where Intakt will keep what it read fro
 
 Intakt uses SQLite unless you set `DATABASE_URL` (in `.env.local` or the real environment) to another database; MySQL, MariaDB and PostgreSQL are tested too, for example `DATABASE_URL="postgresql://intakt@localhost:5432/intakt"`. Intakt finds out the MySQL or MariaDB server version itself on the first connection. For PostgreSQL it does not ask the server and always uses its support for PostgreSQL 12 and later, the newest it has.
 
+An SQLite database keeps the journal mode it has: Intakt does not convert it. Opening a review round, or recording a round's verdicts, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
+
 The test environment appends `_test` to the database name, so tests against `intakt` use the database `intakt_test`. In CI, a pull request runs the tests on MySQL, MariaDB and PostgreSQL only when it touches persistence (the ledger, migrations, Doctrine's configuration, the Composer files or the CI definition under `.github/workflows/` and `.github/ci/`, or adds a line naming Doctrine in `src/`).
 
 When that check fails, the CI run fails rather than skipping them, and a full push run on main runs them. A push whose commit already passed as the head of a pull request into main skips them, and the nightly full run on main (or the next direct push or release commit) catches what the filter misses. SQLite runs on every change.
@@ -1829,7 +1831,7 @@ The script a review job runs is `docker/job/review.sh`. Before it starts the rev
 
 - the checkout must be a real folder, not a link;
 - every file and folder of it must be read-only;
-- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine);
+- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine, and so is the one diff file described below);
 - and with no repository setting or local attributes file beyond what a fresh clone writes.
 
 A folder the commit holds as a submodule must be empty, as a fresh clone leaves it, so nothing can hide there or run from there; a submodule whose path has a control character, a double quote or a backslash is refused.
@@ -1841,6 +1843,12 @@ No hook in the checkout's `.git/hooks` runs during the checks, and no attributes
 The checks need git 2.40 or later in the review image: Debian 12 and Ubuntu 22.04 install an older git, so with one of them as your image's last stage every review is refused (`refused: the checkout checks need git 2.40 or later, found: git version 2.39.5`, say); Debian 13 and Ubuntu 24.04 are fine.
 
 If any check fails, the reviewer never starts, and the job's `review.log` says why, for example `refused: the checkout differs from the head`. Only when `review.log` itself cannot be opened does the job end with exit 1 and no reason.
+
+When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A Codex reviewer, or a review whose task alone is cut, gets no such file.
+
+The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+
+An `approve` of a review whose diff was cut is still `blocked` with `cut-approval`, also after the reviewer read the file.
 
 ### The review size limit
 

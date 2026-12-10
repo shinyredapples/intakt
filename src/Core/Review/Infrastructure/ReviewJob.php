@@ -202,7 +202,22 @@ final readonly class ReviewJob
 
     private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...($request->login instanceof AccountLogin ? [self::LOGIN] : []));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$this->lastArgumentsOf($request));
+    }
+
+    // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position.
+    /**
+     * @return list<string>
+     */
+    private function lastArgumentsOf(#[SensitiveParameter] ReviewJobRequest $request): array
+    {
+        $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
+
+        return match (true) {
+            null !== $request->diffFile => [$login, $request->diffFile],
+            '' !== $login => [$login],
+            default => [],
+        };
     }
 
     private function ranJob(JobSpec $spec): ?JobResult
