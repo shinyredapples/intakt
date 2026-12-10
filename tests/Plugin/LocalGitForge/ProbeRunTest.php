@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\FileContent;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ChunkedRun;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
@@ -26,6 +27,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
+use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxStep;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -41,6 +43,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[CoversClass(CommitSnapshots::class)]
 #[UsesClass(BootAt::class)]
 #[UsesClass(ChangeSource::class)]
+#[UsesClass(ChunkedRun::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(ComposerInstall::class)]
 #[UsesClass(FileContent::class)]
@@ -57,6 +60,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(RunProbe::class)]
 #[UsesClass(ProbeSandbox::class)]
 #[UsesClass(SandboxErrors::class)]
+#[UsesClass(SandboxStep::class)]
 final class ProbeRunTest extends TestCase
 {
     use SkipsWithoutProbeSandbox;
@@ -848,6 +852,15 @@ final class ProbeRunTest extends TestCase
         self::assertSame(InstallEnd::Failed, $install->end);
         self::assertSame('install failed', $install->errorOutput);
         self::assertLessThan(4 * 1024 * 1024, memory_get_peak_usage() - $baseline);
+    }
+
+    // The install's command itself sends Composer's standard output to /dev/null, so the stand-in sandbox runs the real install command and the stand-in composer fails unless its standard output is /dev/null.
+    public function testTheInstallCommandSendsComposersStandardOutputToDevNull(): void
+    {
+        $install = $this->withStandIn('composer', "#!/bin/sh\n[ \"$(readlink /proc/$$/fd/1)\" = /dev/null ] || { echo 'standard output reached the worker' >&2; exit 2; }\nhead -c 1048576 /dev/zero\necho \"composer $*\" >&2\nexit 1\n", fn (): ComposerInstall => $this->installWithStandInUnshare("#!/bin/sh\nwhile [ \"$#\" -gt 0 ] && [ \"$1\" != -- ]; do shift; done\nshift\nprintf 'intakt probe sandbox ready\\n' >&2\nexec \"$@\"\n", 30));
+
+        self::assertSame(InstallEnd::Failed, $install->end);
+        self::assertSame('composer install --no-interaction --no-progress --no-scripts', $install->errorOutput);
     }
 
     // The output reaches the caller one chunk at a time and is not kept, so a probe that prints 64 MiB as fast as the pipe takes it cannot fill the worker's memory.
