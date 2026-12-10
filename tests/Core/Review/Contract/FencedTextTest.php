@@ -30,6 +30,15 @@ final class FencedTextTest extends TestCase
         self::assertSame($fenced->rendered()."\n\nIntakt cut this text: 1 of 3 bytes are shown and the rest is left out. Read what you need with your tools; an approval of a review with a cut text is refused.", $rendered);
     }
 
+    public function testAFencedTextWithItsRestInAFileTellsHowTheReadToolShowsTheFencesMarkerLines(): void
+    {
+        $fenced = new FencedText(UntrustedSource::Diff, 'a');
+
+        $rendered = $fenced->restIn(1, 3, '/input/checkout/rest.txt')->rendered();
+
+        self::assertStringContainsString('read that whole file in one read, without an offset or a limit. Your Read tool shows each line of that file after its line number and a tab or an arrow (→); that prefix is not part of the line. So the fence opens at line 1, whose text after the prefix is the line "<<<UNTRUSTED <source> <boundary>>>>", and closes only at the last line, whose text after the prefix is the line "<<<END <boundary>>>>" with the same boundary. An approval', $rendered);
+    }
+
     public function testAnOmittedFencedTextRendersANoteWithoutPointingToTools(): void
     {
         $fenced = new FencedText(UntrustedSource::Diff, 'a');

@@ -18,11 +18,24 @@ final readonly class ClaudeCodeJobEvents
     private const array REFUSED_SEGMENTS = ['..', '.', '.git'];
 
     /**
+     * @var list<array{id: mixed, succeeded: bool, described: mixed, delivered: mixed}>
+     */
+    private array $results;
+
+    /**
+     * @var list<array{string, string}>
+     */
+    private array $reads;
+
+    // Decoded once here, because both lists of reads must come from the same tool results and the same Read calls.
+    /**
      * @param list<array<mixed>> $events
      */
     public function __construct(
         private array $events,
     ) {
+        $this->results = $this->toolResults();
+        $this->reads = $this->answeredReads($this->results);
     }
 
     // The last result event, because the stream ends on it; refused when marked as an error, because such a result (a rate limit, a refused login) is the CLI's own text, never the reviewer's answer.
@@ -43,9 +56,7 @@ final readonly class ClaudeCodeJobEvents
      */
     public function readFiles(): array
     {
-        $results = $this->toolResults();
-
-        return array_column($this->answeredReads($results), 1);
+        return array_column($this->reads, 1);
     }
 
     // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, and whose text handed to the model holds those same lines, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all; by path, with the text the model was given.
@@ -54,10 +65,9 @@ final readonly class ClaudeCodeJobEvents
      */
     public function completelyReadFiles(): array
     {
-        $results = $this->toolResults();
-        $whole = new ClaudeCodeWholeFileResults($results)->byCall();
+        $whole = new ClaudeCodeWholeFileResults($this->results)->byCall();
         $complete = [];
-        foreach ($this->answeredReads($results) as [$id, $file]) {
+        foreach ($this->reads as [$id, $file]) {
             $read = $whole[$id] ?? null;
             if (null !== $read && ReviewJob::CHECKOUT.'/'.$file === $read['path']) {
                 $complete[$file] = $read['text'];

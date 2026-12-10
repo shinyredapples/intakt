@@ -13,7 +13,10 @@ final readonly class FencedText
 
     private const string OMITTED_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown and the rest is left out.";
 
-    private const string REST_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown. The rest of this text is in the file %s, fenced like this text and outside the change: read that whole file in one read, without an offset or a limit. An approval of a review with a cut text is refused unless the job's own record shows that whole read, and always when another text was cut.";
+    // The job's Read tool puts its line number and a tab or an arrow before every line it shows, the fence's markers included, so the note says where the marker lines of the instructions' fence syntax are in such a result.
+    public const string NUMBERED_FENCE = 'Your Read tool shows each line of that file after its line number and a tab or an arrow (→); that prefix is not part of the line. So the fence opens at line 1, whose text after the prefix is the line "<<<UNTRUSTED <source> <boundary>>>>", and closes only at the last line, whose text after the prefix is the line "<<<END <boundary>>>>" with the same boundary.';
+
+    private const string REST_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown. The rest of this text is in the file %s, fenced like this text and outside the change: read that whole file in one read, without an offset or a limit. ".self::NUMBERED_FENCE." An approval of a review with a cut text is refused unless the job's own record shows that whole read, and always when another text was cut.";
 
     private string $fence;
 
