@@ -149,7 +149,9 @@ Every run calls it before it starts its own container, so the next job cleans up
 
 A restart, an update or a host reboot ends the workers before they can remove their jobs, and the next job of each id would only clean up when it runs. So `docker/entrypoint.sh` runs `intakt:job:sweep --no-interaction` once, in the foreground, after the migration and the container rebuild and before the web server and any consumer start, when `INTAKT_CONTAINER_ENGINE` (read as `bin/console` sees it, `.env` files included) is `docker` ([Container image](container-image.md)).
 
-A failed sweep ends the start with its reason; any other value skips the sweep. One Docker Engine serves one install: the sweep takes every resource labeled `intakt.job` and protects a job only by the lock directory of the install that runs the sweep, so two installs on one engine would remove each other's live jobs (and their `intakt-job-<id>` names would collide anyway). The lock check above still applies, so a job another live process holds keeps its container, proxy and network. `tests/Core/Job/SweepJobContainersOnSqliteTest.php` shows an orphaned container, proxy and network removed and a held job's kept, with the removals in the install's SQLite ledger.
+A failed sweep ends the start with its reason; any other value skips the sweep. One Docker Engine serves one install: the sweep takes every resource labeled `intakt.job` and protects a job only by the lock directory of the install that runs the sweep, so two installs on one engine would remove each other's live jobs (and their `intakt-job-<id>` names would collide anyway).
+
+The lock check above still applies, so a job another live process holds keeps its container, proxy and network. `tests/Core/Job/SweepJobContainersOnSqliteTest.php` shows an orphaned container, proxy and network removed and a held job's kept, with the removals in the install's SQLite ledger.
 
 ## The engine client
 
