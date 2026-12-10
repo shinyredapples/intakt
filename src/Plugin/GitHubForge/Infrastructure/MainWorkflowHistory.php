@@ -73,26 +73,6 @@ final readonly class MainWorkflowHistory
     }
 
     /**
-     * @param list<string> $states
-     *
-     * @return list<string>
-     *
-     * @throws CommitNotRead
-     * @throws RepositoryAttributesRefused
-     */
-    private function workflowFoldersOf(string $repository, array $states): array
-    {
-        $input = implode('', array_map(static fn (string $state): string => $state.':'.MirrorWorkflows::WORKFLOWS."\n", $states));
-        $folders = $this->lines($this->read($repository, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], $input));
-        if (count($folders) !== count($states)) {
-            throw CommitNotRead::because('git cat-file did not answer for every state of main');
-        }
-
-        // A missing folder names its commit in the answer, so it is made one value for every state that has none.
-        return array_map(static fn (string $folder): string => str_ends_with($folder, self::MISSING) ? self::MISSING : $folder, $folders);
-    }
-
-    /**
      * @param list<string> $arguments
      *
      * @throws CommitNotRead
@@ -111,6 +91,26 @@ final readonly class MainWorkflowHistory
     private function lines(string $output): array
     {
         return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== $line));
+    }
+
+    /**
+     * @param list<string> $states
+     *
+     * @return list<string>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function workflowFoldersOf(string $repository, array $states): array
+    {
+        $input = implode('', array_map(static fn (string $state): string => $state.':'.MirrorWorkflows::WORKFLOWS."\n", $states));
+        $folders = $this->lines($this->read($repository, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], $input));
+        if (count($folders) !== count($states)) {
+            throw CommitNotRead::because('git cat-file did not answer for every state of main');
+        }
+
+        // A missing folder names its commit in the answer, so it is made one value for every state that has none.
+        return array_map(static fn (string $folder): string => str_ends_with($folder, self::MISSING) ? self::MISSING : $folder, $folders);
     }
 
     /**

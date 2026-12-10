@@ -53,7 +53,6 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     }
 
     // Risky at all, not only a risky CI change, because a risky workflow the head left unchanged still ran on its push.
-    // After the scan, so the main it read is one of the states the history covers.
     /**
      * @throws BuildCheckoutFailed
      * @throws CommitNotRead
@@ -66,7 +65,7 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
             return false;
         }
 
-        // A run of the head may have merged it with an earlier main, so the scanned sides are the workflows it ran only when main's never changed since.
+        // After the scan, so its main is one the history covers: a run may have merged the head with an earlier main, whose workflows must match.
         return $this->history->heldStillSince($mirror, $head->hash);
     }
 
