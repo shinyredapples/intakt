@@ -481,6 +481,24 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertSame([], $this->clonedInto);
     }
 
+    // Forced order: the slot is released inside the first ledger read (GPT's probe on 8b4a5be4c).
+    public function testAClaimReleasedDuringTheFirstLedgerReadBuildsNothing(): void
+    {
+        $ledger = new InMemoryLedger();
+        $stepsRead = self::createStub(Ledger::class);
+        $stepsRead->method('readOfKindsMentioning')->willReturnCallback(function (Mentions $texts, LedgerEventKind ...$kinds) use ($ledger): RecordedEvents {
+            $this->standings = [ClaimStanding::Released];
+
+            return $ledger->readOfKindsMentioning($texts, ...$kinds);
+        });
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+
+        $this->handler($ledger, $stepsRead)($claimed);
+
+        self::assertSame([], $ledger->payloads());
+        self::assertFalse(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+    }
+
     public function testATaskTheWorkSourceNoLongerListsBuildsNothing(): void
     {
         $this->standings = [ClaimStanding::NoLongerEligible];

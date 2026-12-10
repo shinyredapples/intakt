@@ -45,7 +45,7 @@ final readonly class BuildClaimedTaskHandler
     ) {
     }
 
-    // The queue hands a message out again once it was out longer than the transport's redeliver_timeout, which a long build can pass, and acknowledging that copy would delete the row the running worker needs if it dies. So the task's lock is held for the whole run, and a copy that finds it held comes back later (ClaimedBuildStillRunning). A run that ended is marked before the lock is freed, so a copy handed out after it builds nothing; a worker that died marks nothing, so the copy then builds the task once. The claim is checked again under the lock, right before the build, so a release or a removed label during the setup stops it. The outcome is not read here, because every step it names is already in the ledger.
+    // A long build can outlast the transport's redeliver_timeout, and acknowledging the copy handed out then would delete the row the running worker needs if it dies. So the task's lock is held for the whole run, and a copy that finds it held comes back later.
     public function __invoke(BuildClaimedTask $claimed): void
     {
         if (!$this->stillToBuild($claimed) instanceof DateTimeImmutable) {
@@ -63,12 +63,14 @@ final readonly class BuildClaimedTaskHandler
         }
 
         try {
+            // Read before the check, so none of this handler's reads sits between the check and the build.
+            $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
             $revision = $this->stillToBuild($claimed);
             if (!$revision instanceof DateTimeImmutable) {
                 return;
             }
 
-            $this->run($claimed, $this->requestFor($claimed, $revision));
+            $this->run($claimed, $this->requestFor($claimed, $revision), $newestBefore);
         } finally {
             $lock->release();
         }
@@ -133,10 +135,8 @@ final readonly class BuildClaimedTaskHandler
     }
 
     // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, an issue changed since the claim check, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
-    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
+    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request, ?string $newestBefore): void
     {
-        $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
-
         try {
             (void) $this->buildTask->run($request);
         } catch (PushRemoteRefused $refused) {

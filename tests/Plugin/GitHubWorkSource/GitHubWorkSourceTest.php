@@ -204,6 +204,30 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertNull($source->stillLists('alpha', 10));
     }
 
+    // Forced order: a trusted pull request opens after the fresh pick (GPT's probe on 8b4a5be4c).
+    public function testATaskWithAPullRequestOpenedAfterItsPickIsNoLongerListedForAFreshBuild(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+        $source = $this->source();
+        self::assertNull($source->nextWork('alpha', WorkerState::Free)->task?->reworkOf);
+        $this->reads->lists([Issues::task(7), Issues::pullRequest(12, 'Closes #7')], 'W/"issues-2"');
+
+        self::assertSame(12, $source->nextWork('alpha', WorkerState::Free)->task?->reworkOf);
+        self::assertFalse($source->stillLists('alpha', 7));
+    }
+
+    // Forced order: the task fails for good after its pick (GPT's probe on 8b4a5be4c).
+    public function testATaskFailedForGoodAfterItsPickIsNoLongerListed(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+        $source = $this->source();
+        self::assertSame(7, $source->nextWork('alpha', WorkerState::Free)->task?->number);
+        $source->failedForGood('alpha', 7, 'failed after the claim');
+        $this->reads->listsUnchanged();
+
+        self::assertFalse($source->stillLists('alpha', 7));
+    }
+
     // The pick's write-access check too, so a queued build of a task the pick now refuses starts nothing.
     public function testATaskWhoseLastEditorLostWriteAccessIsNoLongerListedForItsQueuedBuild(): void
     {

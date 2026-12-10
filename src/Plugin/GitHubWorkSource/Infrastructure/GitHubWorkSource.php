@@ -139,7 +139,7 @@ final readonly class GitHubWorkSource implements WorkSource
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
     }
 
-    // The pick's own write-access check too, because a task whose author or last editor lost write access since it was listed is not picked either. A check that could not answer is a short listing.
+    // The pick's own rule: listed, steered, no open pull request, not failed for good, in the pick's order. A check that could not answer is a short listing.
     public function stillLists(string $project, int $number): DateTimeImmutable|false|null
     {
         $plan = $this->listing->planOf($project);
@@ -153,7 +153,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         try {
-            return $this->steering->steeredRevisionOf($project, $issue);
+            $revision = $this->steering->steeredRevisionOf($project, $issue);
         } catch (ItemNotAsPlanned $changed) {
             // Forgotten as the pick does, because the stored vouching would otherwise answer every retry with the same planned item.
             $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so its queued build waits and the next listing reads it again: {reason}', ['number' => $number, 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);
@@ -165,6 +165,23 @@ final readonly class GitHubWorkSource implements WorkSource
 
             return null;
         }
+
+        if (false === $revision) {
+            return false;
+        }
+
+        $reworks = $this->reworksOrNone($project, $plan, [$issue]);
+        if ([] !== $reworks) {
+            return null === $reworks ? null : false;
+        }
+
+        $pick = $this->pickUnlessFailed($project, $this->taskOf($issue, []), $plan);
+
+        return match (true) {
+            !$pick instanceof WorkPick => false,
+            $pick->task instanceof Task => $revision,
+            default => null,
+        };
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
