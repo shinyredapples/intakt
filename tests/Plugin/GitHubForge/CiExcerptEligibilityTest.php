@@ -137,8 +137,39 @@ final class CiExcerptEligibilityTest extends TestCase
         $head = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# head\n");
         $this->repository->checkout('main');
         $main = $this->repository->commitFile('.github/workflows/ci.yml', $this->fixture('contained.yml')."# main\n");
+        $this->repository->checkoutDetached($main);
+        // The forge writes no merge for a conflict; one resolved by hand still leaves the merge with main unread.
+        $runMerge = $this->repository->craftMerge($head, 'README.md', "merged\n");
+        $this->repository->checkout('main');
 
-        self::assertFalse($this->allows($head, $main));
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $main, $runMerge));
+    }
+
+    public function testARiskyWorkflowOnlyTheForgesMergeHoldsRefusesTheExcerptThoughARebuiltMergeWouldBeClean(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkoutDetached($this->base);
+        $runMerge = $this->repository->craftMerge($head, '.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $this->repository->checkout('main');
+
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base, $runMerge));
+    }
+
+    public function testARunMergeThatIsNotTheMergeOfTheHeadIntoTheBaseRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkout('main');
+
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base, $head));
+    }
+
+    public function testARunWhoseMergeIsMissingRefusesTheExcerpt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->repository->checkout('main');
+
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base, ''));
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base, str_repeat('0', 40)));
     }
 
     public function testARunBaseOnASideLineThatMainMergedWithoutItsWorkflowsRefusesTheExcerpt(): void
@@ -157,7 +188,7 @@ final class CiExcerptEligibilityTest extends TestCase
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
 
-        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/missing', $head, $this->base));
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/missing', $head, $this->base, $head));
     }
 
     public function testARunBaseBehindAWorkflowChangeOnMainRefusesTheExcerpt(): void
@@ -192,7 +223,7 @@ final class CiExcerptEligibilityTest extends TestCase
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->repository->checkoutDetached($head);
 
-        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base));
+        self::assertFalse($this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $this->base, $head));
     }
 
     protected function setUp(): void
@@ -208,11 +239,17 @@ final class CiExcerptEligibilityTest extends TestCase
         $this->repository->remove();
     }
 
+    // The run's merge is written by git merge, as the forge writes it for a pull request; a revision that is no commit gets none.
     private function allows(string $head, string $base): bool
     {
+        $runMerge = '';
+        if (1 === preg_match('/^[0-9a-f]{40}$/', $head) && 1 === preg_match('/^[0-9a-f]{40}$/', $base)) {
+            $this->repository->checkoutDetached($base);
+            $runMerge = $this->repository->merge($head);
+        }
         $this->repository->checkout('main');
 
-        return $this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $base);
+        return $this->eligibility()->allowsAnExcerptOfRun($this->repository->path.'/.git', $head, $base, $runMerge);
     }
 
     private function eligibility(): CiExcerptEligibility

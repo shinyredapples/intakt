@@ -183,6 +183,40 @@ final class MirrorWorkflowsTest extends TestCase
         self::assertSame(['.github/workflows/nightly.yaml'], $read->changedPaths);
     }
 
+    public function testTheMergeTheRunCheckedOutIsReadAsItIsAndNotRebuilt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $base = $this->repository->objectAt('main');
+        $this->repository->checkoutDetached($base);
+        $merge = $this->repository->craftMerge($head, '.github/workflows/extra.yml', "forge's merge\n");
+        $this->repository->checkout('main');
+
+        $read = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->ofRunMerge($this->repository->path.'/.git', $base, $head, $merge);
+
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n", '.github/workflows/extra.yml' => "forge's merge\n"], $this->texts($read->merged));
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n"], $this->texts($read->main));
+        self::assertSame(['src/app.php', '.github/workflows/extra.yml'], $read->changedPaths);
+    }
+
+    public function testAMergeWhoseParentsAreNotTheRunBaseAndHeadInOrderIsNotRead(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $base = $this->repository->objectAt('main');
+        $this->repository->checkoutDetached($base);
+        $merge = $this->repository->craftMerge($head, 'README.md', "merged\n");
+        $this->repository->checkout('main');
+        $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()));
+
+        foreach ([[$head, $base, $merge], [$base, $head, $head], [$base, $base, $merge]] as [$runBase, $runHead, $runMerge]) {
+            try {
+                $workflows->ofRunMerge($this->repository->path.'/.git', $runBase, $runHead, $runMerge);
+                self::fail('The read did not fail.');
+            } catch (CommitNotRead $notRead) {
+                self::assertSame(sprintf('%s is not the merge of the run head into the run base', $runMerge), $notRead->getMessage());
+            }
+        }
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();

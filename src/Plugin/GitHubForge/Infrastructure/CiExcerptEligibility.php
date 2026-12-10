@@ -8,6 +8,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
+use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 
 // Because an excerpt reaches a model only when every workflow that could have produced the log was scanned and stays inside the envelope, anything unproven refuses.
@@ -21,20 +22,26 @@ final readonly class CiExcerptEligibility
     ) {
     }
 
-    // The run's own head and base, not branch names, so the scan is tied to the revisions the log came from.
-    public function allowsAnExcerptOfRun(string $repository, string $runHead, string $runBase): bool
+    // The run's own head, base and the merge commit it checked out, not branch names, so the scan is tied to the revisions the log came from.
+    public function allowsAnExcerptOfRun(string $repository, string $runHead, string $runBase, string $runMerge): bool
     {
         try {
             $head = $this->commits->exact($repository, new CommitId($runHead));
             $main = new CommitId($this->workflows->mainOf($repository));
             $base = $this->commits->exact($repository, new CommitId($runBase));
+            $merge = $this->commits->exact($repository, new CommitId($runMerge));
 
-            // Against the run base as well, because git merged the head into that commit through its own merge base, and main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
+            // The run's merge as well, because main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
             return $this->history->statesHeldStillSince($repository, $main, $base)
-                && !$this->scan->of($this->workflows->ofPinned($repository, $main->hash, $head->hash))->isRisky()
-                && !$this->scan->of($this->workflows->ofPinned($repository, $base->hash, $head->hash))->isRisky();
+                && $this->staysInTheEnvelope($this->workflows->ofPinned($repository, $main->hash, $head->hash))
+                && $this->staysInTheEnvelope($this->workflows->ofRunMerge($repository, $base->hash, $head->hash, $merge->hash));
         } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;
         }
+    }
+
+    private function staysInTheEnvelope(CiWorkflows $workflows): bool
+    {
+        return !$this->scan->of($workflows)->isRisky();
     }
 }

@@ -59,8 +59,36 @@ final readonly class MirrorWorkflows
         $repository = $this->commits->absolute($repository);
         $main = $this->commit($repository, $main);
         $head = $this->commit($repository, $head);
-        $merged = $this->merged($repository, $main, $head);
 
+        return $this->workflowsOf($repository, $main, $head, $this->merged($repository, $main, $head));
+    }
+
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    // The forge's own merge commit, not one rebuilt here, because another git version or rename detection can merge the same two commits into a different tree.
+    public function ofRunMerge(string $repository, string $base, string $head, string $merge): CiWorkflows
+    {
+        $repository = $this->commits->absolute($repository);
+        $base = $this->commit($repository, $base);
+        $head = $this->commit($repository, $head);
+        $merge = $this->commit($repository, $merge);
+        $parents = $this->commits->run($repository, ['rev-list', '--parents', '--max-count=1', '--end-of-options', $merge]);
+
+        if (!$parents->isSuccessful() || sprintf('%s %s %s', $merge, $base, $head) !== trim($parents->getOutput())) {
+            throw CommitNotRead::because(sprintf('%s is not the merge of the run head into the run base', $merge));
+        }
+
+        return $this->workflowsOf($repository, $base, $head, $merge);
+    }
+
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function workflowsOf(string $repository, string $main, string $head, ?string $merged): CiWorkflows
+    {
         return new CiWorkflows(
             $this->workflowsAt($repository, $head),
             $this->workflowsAt($repository, $main),
