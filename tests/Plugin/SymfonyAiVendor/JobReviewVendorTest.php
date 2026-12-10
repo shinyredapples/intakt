@@ -369,7 +369,7 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame([], $this->ledger->payloads()[3]['usages']);
     }
 
-    // The same reviewer in the same round, told to read first; the ledger shows the retry as a second call of that reviewer (#4790).
+    // Asked of the same reviewer in the same round, because the retry must show in the ledger as a second call of that reviewer (#4790).
     public function testAClaudeCodeJobThatApprovesUnreadIsAskedOnceMoreAndItsReadApprovalCounts(): void
     {
         $asked = $this->conversationsAsked([new JobVerdict($this->approve(), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)]);

@@ -200,7 +200,7 @@ Each call a reviewer makes goes out with the output limit of the reviewer's tier
 
 The output limit above and its retry at twice the limit are only for providers that take one. The subscription CLIs (`claude_code`, `codex`) get no output limit, because `Provider::limitsOutput()` is false for them.
 
-An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`. On the first try that refusal is not returned: the same reviewer is asked once more, told to read first, and only a second unread approval is returned (`SymfonyAiVendor::askedAgainIfUnread()`, see [Vendor](vendor.md)).
+An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`. On the first try that refusal is not returned: the same reviewer is asked once more, told to read first, and only a second unread approval is returned (`ApprovalWithoutRead::askedAgainIfFirst()`, see [Vendor](vendor.md)).
 
 One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 

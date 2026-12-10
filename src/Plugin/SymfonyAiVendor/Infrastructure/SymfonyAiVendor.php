@@ -146,15 +146,8 @@ final readonly class SymfonyAiVendor implements Vendor
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
-        return $this->askedAgainIfUnread($answering, $request, $this->answerOn($answering, $reservation, $request));
-    }
-
-    // Only a Claude Code reviewer's first try, because its CLI can read the change and skipped it on a diff small enough to judge from the prompt (#4790); thrown after the usage is settled, so retriedOnce() asks once more, and a retry's refusal stands.
-    private function askedAgainIfUnread(ResolvedModel $answering, ReviewRequest $request, Verdict $verdict): Verdict
-    {
-        $unread = $verdict->isIntakts() && Verdict::UNREAD_APPROVAL === array_first($verdict->findings)?->id;
-
-        return $unread && Provider::ClaudeCode === $answering->provider && !$request->conversation->askedAgain ? throw new ApprovalWithoutRead($verdict) : $verdict;
+        // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
+        return ApprovalWithoutRead::askedAgainIfFirst($answering->provider, $request->conversation, $this->answerOn($answering, $reservation, $request));
     }
 
     private function answerOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
@@ -316,7 +309,7 @@ final readonly class SymfonyAiVendor implements Vendor
         } catch (IncompleteStreamException $incomplete) {
             return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
         } catch (ApprovalWithoutRead $unread) {
-            // The first refusal, when no retry had time left: Intakt's own verdict, given as one was before the retry existed.
+            // Given as the verdict when no retry had time left, because a refused approval is Intakt's answer, never a failure of the reviewer.
             $verdict = $unread->refusal;
         }
 

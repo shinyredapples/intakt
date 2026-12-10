@@ -135,16 +135,7 @@ final readonly class ReviewerPrompt
 
         array_push($messages, ...$this->checkResultOf($brief->check));
 
-        // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
-        if ($conversation->askedToNameFindings) {
-            $messages[] = $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE);
-        }
-
-        if ($conversation->askedToReadFirst) {
-            $messages[] = $this->assembly->notice(self::READ_BEFORE_APPROVING);
-        }
-
-        return MessageBag::forId($conversation->id, ...$messages);
+        return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
     }
 
     public function cutsInputOf(ReviewBrief $brief): bool
@@ -249,6 +240,18 @@ final readonly class ReviewerPrompt
         $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
 
         return 'passed gates: '.implode(' ', $parts);
+    }
+
+    // Last and unfenced, because each is Intakt's own text about the answer it refused, never input from the change.
+    /**
+     * @return list<UserMessage>
+     */
+    private function retryNoticesOf(ReviewerConversation $conversation): array
+    {
+        return array_values(array_filter([
+            $conversation->askedToNameFindings ? $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE) : null,
+            $conversation->askedToReadFirst ? $this->assembly->notice(self::READ_BEFORE_APPROVING) : null,
+        ]));
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.
