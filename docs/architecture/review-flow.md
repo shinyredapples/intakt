@@ -667,7 +667,7 @@ A `DecideRound` queued before the stamp existed gets it when a worker receives i
 
 Then, in one transaction, it appends the ledger event `judging_failed` (`Contract\VerdictStepFailed`, the minimal record the status read must keep, part 2 of #1848 builds on it). It appends the `recurring_p1_found` events the failed round held back, and the reuse of a kept verdict or the queued escalation review for each (`RecordRecurringP1s::of()`, see [A recurring P1](#a-recurring-p1)). It dispatches `PublishVerdict`, so the publication is queued once, also when a restarted worker gives the verdict step up again.
 
-It logs the failure at error level after that transaction commits, so a log that cannot be written takes nothing back. The error can still fail the `RecordFailedVerdictStep` message after the commit. Once its retries are exhausted, that message is the one parked in the failure transport, and its retry finds the failure recorded and does no work.
+It logs the failure at error level after that transaction commits, so a log that cannot be written takes nothing back. `RecordFailedVerdictStep` has no transport route, so Messenger handles it synchronously while dispatching it. The logger's error then fails that dispatch, and Messenger parks the original `DecideRound` in the failure transport, as it does whenever the stamp's message cannot be dispatched. The failure record and the queued publication stay.
 
 The round stays unjudged. `DecidedRounds` asks the model nothing for a round whose failure is recorded, and checks the record again under the round's lock before it marks the round judged. So a verdict step that comes back after a worker restart and succeeds queues no second publication. `DecideRoundHandler` dispatches `RoundDecided` only when that check let the round be marked judged, so a round left unjudged keeps its kept snapshot.
 
@@ -677,7 +677,7 @@ On its next poll `review()` finds the failure through `Review/UseCase/DecideRoun
 
 The poll lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages with `all(500)`, which the Doctrine transport reads in no set order. They are read in a bound rather than filtered by class because `PhpSerializer` stores no message type a query could select on, so a parked verdict step past the bound leaves its round to the upper wait, which ends it as `no outcome in time`.
 
-Only this poll of one round, `FailedVerdictSteps::hasFailed()`, is bounded, while `failedRounds()` for [A recurring P1](#a-recurring-p1) lists the whole transport, because that wait has no upper end.
+The status lookup, `FailedVerdictSteps::parked()`, is capped at `PARKED_MESSAGES_READ` (500) too (see [No outcome in time](#no-outcome-in-time)). `failedRounds()` for [A recurring P1](#a-recurring-p1) is not bounded: it lists the whole transport, because that wait has no upper end.
 
 Tests: `tests/Core/Review/UseCase/DecideRound/VerdictStepPublicationTest.php`: a verdict step that fails for good records and queues the publication once and is not parked, one still retried does nothing, a restart gives it up again, a restart after the record where the verdict step then answers, a parked copy of the verdict step, a log that cannot be written, a verdict step queued without the stamp, another worker decided meanwhile, a successful verdict step queues one publication, also after a restart.
 
