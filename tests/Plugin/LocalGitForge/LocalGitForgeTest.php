@@ -833,7 +833,7 @@ final class LocalGitForgeTest extends TestCase
             self::assertNotSame('', $exported);
             self::assertDirectoryDoesNotExist($exported);
         } finally {
-            self::removeDeepTree($exported);
+            $this->removeDeepTree($exported);
         }
     }
 
@@ -851,8 +851,8 @@ final class LocalGitForgeTest extends TestCase
         $this->repository->remove();
     }
 
-    // The fixture's own cleanup when the removal under test left the tree behind.
-    private static function removeDeepTree(string $directory): void
+    // Walked by the system's tools, because a tree the removal under test left behind is beyond the path limit for PHP and for the temp folder's own cleanup too.
+    private function removeDeepTree(string $directory): void
     {
         if ('' === $directory || !is_dir($directory)) {
             return;
