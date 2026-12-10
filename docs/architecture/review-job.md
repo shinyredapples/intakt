@@ -107,11 +107,15 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 A diff over `PromptCut::CEILING_BYTES` (100000 bytes) is cut in the prompt as in the app's own process. For a `claude_code` job, `ReviewerInJob` takes the bytes after the cut point (`PromptCut::rest()`, the same `mb_strcut` point, so the prompt's part and the file's fenced part together are the whole diff). It fences them as untrusted diff text like the prompt's part (`ReviewerPrompt::diffLeftOutOf()`, `Fence::wrap()` with `UntrustedSource::Diff`), so the file holds the fence's markers and the rest between them.
 
-It writes that text at the top of the clone (`HeadClones::addBesideTheHead()`) as `intakt-rest-of-diff-<first 16 hex digits of the diff's SHA-256>.txt`, and passes the name as `ReviewJobRequest::$restOfDiff`. The file is opened with `fopen` mode `x` and a link is refused first, so no entry of the head is replaced or followed. When the head already holds that path (a file, a folder or a link), the same name with 16 random hex digits before `.txt` (`intakt-rest-of-diff-<diff digits>-<random digits>.txt`) is tried, up to three times; then `addBesideTheHead()` throws an `IOException`, which ends the review before the job starts, after the clone is removed.
+It writes that text at the top of the clone (`HeadClones::addBesideTheHead()`) as `intakt-rest-of-diff-<first 16 hex digits of the diff's SHA-256>.txt`, and passes the name as `ReviewJobRequest::$restOfDiff`. The file is opened with `fopen` mode `x` and a link is refused first, so no entry of the head is replaced or followed.
+
+When the head already holds that path (a file, a folder or a link), the same name with 16 random hex digits before `.txt` (`intakt-rest-of-diff-<diff digits>-<random digits>.txt`) is tried, up to three times; then `addBesideTheHead()` throws an `IOException`, which ends the review before the job starts, after the clone is removed.
 
 The prompt's note after the diff's fence names the file at `/input/checkout/<name>` and asks for one read of the whole file (`ReviewerPrompt::messagesInJobFor()`, `PromptCut::fencedWithRestIn()`, `FencedText::restIn()`). `JobPrompt::textOf()` replaces the instructions' sentence that refuses an approval of a cut text (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that names that exception, for the plain form only.
 
-The file is untrusted data like the diff. The approval rule stays in plain code: `ReviewerInJob` treats the diff's cut as read only when the answer's `completelyReadFiles` holds that exact name with exactly the fenced text it wrote. Then, and only when the task is not cut too, an approval (or a P3-only `changes`) is no `cut-approval` and a converging verdict is not marked as cut. The approval still needs a confirmed read of a regular file of the head, which the rest is not.
+The file is untrusted data like the diff. The approval rule stays in plain code: `ReviewerInJob` treats the diff's cut as read only when the answer's `completelyReadFiles` holds that exact name with exactly the fenced text it wrote.
+
+Then, and only when the task is not cut too, an approval (or a P3-only `changes`) is no `cut-approval` and a converging verdict is not marked as cut. The approval still needs a confirmed read of a regular file of the head, which the rest is not.
 
 A `codex` job gets no such file, because its events cannot prove a read (part 3, #4797), so its approval of a cut diff stays `cut-approval`. The in-process reviewer (`ReviewerAgent`) is unchanged.
 
@@ -184,7 +188,11 @@ For the citation it covers a cited added line and the removed line of a deletion
 
 It also covers the three proofs as the vendor counts them from a scripted answer (a Codex approval citing a changed line, one citing nothing, a Claude Code approval with and without a confirmed read), and an answer without `cited`, with line 0 or with a citation without a known `side` (unreadable), and the prompt's advice for a cut text.
 
-For a diff over the ceiling it checks the file's fenced bytes and the note that names it, another name when the head holds the keyed one as a file or a folder, an approval that counts after a complete read of the file, and `cut-approval` without one (no read, the first lines only, a page cut at the token cap, a whole read of another file, a result whose text shows only the first line, a whole read of other bytes), with a cut task, and for a citing Codex job. `HeadClonesTest` covers the free name, and `ReviewScriptTest` the script's checks of `--rest-of-diff`.
+For a diff over the ceiling it checks the file's fenced bytes and the note that names it, another name when the head holds the keyed one as a file or a folder, and an approval that counts after a complete read of the file.
+
+It gives `cut-approval` without one (no read, the first lines only, a page cut at the token cap, a whole read of another file, a result whose text shows only the first line, a whole read of other bytes), with a cut task, and for a citing Codex job.
+
+`HeadClonesTest` covers the free name, and `ReviewScriptTest` the script's checks of `--rest-of-diff`.
 
 A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
 
