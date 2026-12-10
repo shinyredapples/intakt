@@ -33,13 +33,20 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        if ($step['start']->isPast($step['end'])) {
-            throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
-        }
+        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $this->selectionFor($steps, $step)));
+    }
 
-        $selection = new StepLineSelection($step['start'], ...$this->startSecondOf($steps, $step['number'], $step['start']));
+    /**
+     * @param list<array{number: int, step: array<mixed>}>                         $steps
+     * @param array{number: int, name: string, start: LogMoment, end: LogMoment} $step
+     *
+     * @throws ForgeReadFailed
+     */
+    private function selectionFor(array $steps, array $step): StepLineSelection
+    {
+        [$startSecond, $earlierEnd] = $this->startSecondOf($steps, $step['number'], $step['start']);
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $selection));
+        return new StepLineSelection($step['start'], $startSecond, $earlierEnd);
     }
 
     /**
@@ -77,12 +84,17 @@ final readonly class CiLogExcerpt
             }
         }
 
-        return null === $failed ? null : [
-            'number' => $failed['number'],
-            'name' => $this->textOf($failed['step'], 'name'),
-            'start' => $this->moment($this->textOf($failed['step'], 'started_at')),
-            'end' => $this->moment($this->textOf($failed['step'], 'completed_at')),
-        ];
+        if (null === $failed) {
+            return null;
+        }
+
+        $start = $this->moment($this->textOf($failed['step'], 'started_at'));
+        $end = $this->moment($this->textOf($failed['step'], 'completed_at'));
+        if ($start->isPast($end)) {
+            throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
+        }
+
+        return ['number' => $failed['number'], 'name' => $this->textOf($failed['step'], 'name'), 'start' => $start, 'end' => $end];
     }
 
     /**
