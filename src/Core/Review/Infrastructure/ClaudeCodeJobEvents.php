@@ -52,7 +52,7 @@ final readonly class ClaudeCodeJobEvents
      */
     public function completelyReadFiles(): array
     {
-        $whole = new ClaudeCodeWholeFileResults($this->events)->byCall();
+        $whole = new ClaudeCodeWholeFileResults($this->events, array_map($this->resultsIn(...), $this->events))->byCall();
         $complete = array_filter($this->answeredReads(), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
 
         return array_column($complete, 1);
@@ -123,6 +123,18 @@ final readonly class ClaudeCodeJobEvents
         }
 
         return $reads;
+    }
+
+    /**
+     * @param array<mixed> $event
+     *
+     * @return list<array<mixed>>
+     */
+    private function resultsIn(array $event): array
+    {
+        $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
+
+        return array_values(array_filter($this->contentOf($message), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
     }
 
     /**

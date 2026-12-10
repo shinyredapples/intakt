@@ -10,10 +10,12 @@ final readonly class ClaudeCodeWholeFileResults
     private const string TYPE = 'type';
 
     /**
-     * @param list<array<mixed>> $events
+     * @param list<array<mixed>>       $events
+     * @param list<list<array<mixed>>> $results the tool_result blocks of each event, decoded by ClaudeCodeJobEvents
      */
     public function __construct(
         private array $events,
+        private array $results,
     ) {
     }
 
@@ -23,7 +25,7 @@ final readonly class ClaudeCodeWholeFileResults
      */
     public function byCall(): array
     {
-        $results = array_map($this->resultsIn(...), $this->events);
+        $results = $this->results;
         $answersPerCall = $this->countAnswersPerCall($results);
         $whole = [];
         foreach ($this->events as $index => $event) {
@@ -35,19 +37,6 @@ final readonly class ClaudeCodeWholeFileResults
         }
 
         return $whole;
-    }
-
-    /**
-     * @param array<mixed> $event
-     *
-     * @return list<array<mixed>>
-     */
-    private function resultsIn(array $event): array
-    {
-        $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
-        $content = is_array($message) ? $message['content'] ?? null : null;
-
-        return is_array($content) ? array_values(array_filter($content, static fn (mixed $block): bool => is_array($block) && 'tool_result' === ($block[self::TYPE] ?? null))) : [];
     }
 
     /**
