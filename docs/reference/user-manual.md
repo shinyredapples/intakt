@@ -349,7 +349,7 @@ It then returns to the page with a short notice floating at the bottom of the wi
 
 The button asks for the number after the latest round the page knows, so pressing it twice, or pressing it on a page opened before another round started, starts nothing and says that another round took the number. The repository is recorded as an absolute path, so a round started with `--repository=.` restarts from the same repository. Rounds started before Intakt recorded the repository, base and task show a note instead of the button.
 
-The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in the system's temporary directory (`intakt-kept-review-*`), which Intakt removes once the round is judged; a round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
+The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in `var/data/kept-review-snapshots` (`intakt-kept-review-*`), on the data volume, so a restart, an update or a reboot leaves it for the round that is still open. Intakt removes it once the round is judged; a round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
 
 The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor blocked has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
 
