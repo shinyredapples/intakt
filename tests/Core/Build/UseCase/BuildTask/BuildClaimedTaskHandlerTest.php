@@ -393,6 +393,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $thrown = $this->failureOf($this->handler($ledger, $stepsRead), $claimed);
 
         self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertStringContainsString('Ledger read failed', $thrown->getMessage());
         self::assertCount(1, $this->clonedInto);
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
         self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));

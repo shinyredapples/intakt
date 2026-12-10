@@ -146,7 +146,8 @@ final readonly class BuildClaimedTaskHandler
         }
         // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
         catch (Throwable $failure) {
-            if ($this->recordedNoStep($claimed, $newestBefore)) {
+            $noStep = $this->recordedNoStep($claimed, $newestBefore);
+            if (true === $noStep) {
                 $this->removeClone($request);
 
                 throw $failure;
@@ -154,7 +155,7 @@ final readonly class BuildClaimedTaskHandler
 
             $this->markFinished($claimed, $request, $failure);
 
-            throw ClaimedTaskNotBuilt::stopped($claimed, $failure);
+            throw ClaimedTaskNotBuilt::stopped($claimed, $failure, $noStep instanceof Throwable ? $noStep : null);
         }
 
         // Outside the try, so a mark that could not be written is never taken for a failure of the build.
@@ -175,8 +176,8 @@ final readonly class BuildClaimedTaskHandler
         }
     }
 
-    // An unreadable ledger counts as a started run, because retrying one that recorded a step would build the task twice.
-    private function recordedNoStep(BuildClaimedTask $claimed, ?string $newestBefore): bool
+    // An unreadable ledger counts as a started run, because retrying one that recorded a step would build the task twice; its read failure is returned.
+    private function recordedNoStep(BuildClaimedTask $claimed, ?string $newestBefore): bool|Throwable
     {
         try {
             return $newestBefore === $this->steps->of($claimed->project, $claimed->issue);
@@ -185,7 +186,7 @@ final readonly class BuildClaimedTaskHandler
         catch (Throwable $unread) {
             $this->logger->warning('Unreadable ledger after the failed build of issue {issue} of project "{project}", so it is not retried: {reason}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'reason' => $unread->getMessage(), 'exception' => $unread]);
 
-            return false;
+            return $unread;
         }
     }
 

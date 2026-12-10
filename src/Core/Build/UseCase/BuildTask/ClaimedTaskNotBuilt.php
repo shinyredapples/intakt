@@ -23,9 +23,11 @@ final class ClaimedTaskNotBuilt extends RuntimeException implements ReportableFa
         return new self(sprintf('%s did not start: the project has no job image; give it a review_job section with an image.', self::named($claimed)));
     }
 
-    public static function stopped(BuildClaimedTask $claimed, Throwable $failure): self
+    public static function stopped(BuildClaimedTask $claimed, Throwable $failure, ?Throwable $unread = null): self
     {
-        return new self(sprintf('%s stopped: %s', self::named($claimed), $failure->getMessage()), previous: $failure);
+        $ledger = $unread instanceof Throwable ? '; the ledger could not be read after it: '.$unread->getMessage() : '';
+
+        return new self(sprintf('%s stopped: %s%s', self::named($claimed), $failure->getMessage(), $ledger), previous: $failure);
     }
 
     // The reason the build stopped stays in the message, because the failed queue keeps only one previous exception, the mark's.
