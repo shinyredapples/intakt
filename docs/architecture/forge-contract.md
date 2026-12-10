@@ -106,6 +106,10 @@ Null stands for every case where no excerpt may go back, a failed read included,
 1. **The workflow gate.** It reads the head's, main's and the merged workflows from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`.
 
    A workflow that cannot be read (a link, a merge that conflicts, or a form the strict reader refuses, such as a key a clean merge put in a file twice) is a finding too. The caller must have fetched main and the head into the mirror first: a head missing there throws `CommitNotRead`, which gives null.
+
+   After a clean scan, `MainWorkflowHistory::heldStillSince()` must answer true. GitHub names no revision a run's workflows came from: a pull request run merged the head with main as main stood when the run began. So every first-parent state of main since the head's merge base, the base included, must hold the same `.github/workflows` tree (or none in all).
+
+   A workflow main added and removed again since the head branched thus gives null, though all three sides now scan clean. No common history, or two merge bases, gives null too. Tests: `tests/Plugin/GitHubForge/MainWorkflowHistoryTest.php`.
 2. **The failed jobs.** Only then is GitHub asked: `GitHubFailedJobs::failedJobsOf()` lists the failed jobs exactly as `countOf()` counts them ([Counting failed CI jobs](#counting-failed-ci-jobs)), a rerun between the run and the job listing included, which fails the read.
 3. **The logs.** For at most `MAX_JOBS` (3) of them, `CiLogExcerpt::of()` picks the failed step. Only a job with a failed step has its log read, by `GitHubJobLogs::linesOf()`: `GET .../actions/jobs/<id>/logs` with the installation token and `max_redirects` 0, which must answer `302` with an `https` `Location` without user info, then a download of that address with no token.
 
@@ -114,7 +118,7 @@ Null stands for every case where no excerpt may go back, a failed read included,
 
 `BuildCheckoutFailed`, `CommitNotRead`, `RepositoryAttributesRefused`, `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited` are logged at info level with the reason and give null; no failed job with a failed step gives null too.
 
-Builder's choices (issue #4787): at most three jobs, since the design asks for "a few"; the 16 MiB and 64 KiB limits; and the mirror taken from the project, so the operation keeps the three arguments of `FailedJobs::countOf()`.
+Builder's choices (issue #4787): at most three jobs, since the design asks for "a few"; the 16 MiB and 64 KiB limits; the mirror taken from the project, so the operation keeps the three arguments of `FailedJobs::countOf()`; and main's workflow history since the head's merge base as the pin for the revision a run used.
 
 Tests: `tests/Plugin/GitHubForge/GitHubCiFailureExcerptsTest.php`, over a git repository the test builds, GitHub answers in the format of its API and the job and log fixtures of `CiLogExcerptTest`.
 
