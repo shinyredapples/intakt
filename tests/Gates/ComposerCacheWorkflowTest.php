@@ -95,7 +95,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
-        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'GITHUB_RUN_ID' => '7', 'GITHUB_RUN_ATTEMPT' => '1', 'CALLS' => $sandbox->root.'/calls'];
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);
     }
