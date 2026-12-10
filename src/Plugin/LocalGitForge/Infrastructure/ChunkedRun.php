@@ -16,17 +16,17 @@ final readonly class ChunkedRun
 
     private const int CHUNK_BYTES = 8192;
 
-    // A step's own exit code when the kernel ended it with a signal, as a shell reports it.
+    // Added to the signal's number for a step the kernel ended with a signal, because a shell reports such a step that way.
     private const int SIGNALLED = 128;
 
     private const int KILL = 9;
 
-    // How long the run waits between looks at a step that closed its pipes but has not ended.
+    // Between looks at a step that closed its pipes but has not ended, because proc_get_status() cannot wait for the exit.
     private const int EXIT_POLL_MICROSECONDS = 10_000;
 
-    // The step's exit code, or null when it passed its limit, on which its first process is killed at once.
+    // Null when the step passed its limit, which is its own failure; its first process is then killed at once, because that ends the sandbox's PID namespace and every process the step started.
     /**
-     * @param Closure(int, string): void $onChunk called with OUTPUT or ERRORS and each chunk read from that pipe
+     * @param Closure(int, string): void $onChunk
      */
     public function exitCodeOf(SandboxStep $step, Closure $onChunk): ?int
     {
@@ -56,7 +56,7 @@ final readonly class ChunkedRun
         return $this->exitCodeAfter($process, $deadline);
     }
 
-    // False once the limit has passed; an interrupted wait is read as nothing readable yet.
+    // An interrupted wait counts as nothing readable yet, because a signal to the worker is no reason to end the step.
     /**
      * @param list<resource> $read
      */
