@@ -1840,7 +1840,9 @@ If any check fails, the reviewer never starts, and the job's `review.log` says w
 
 When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A Codex reviewer, or a review whose task alone is cut, gets no such file.
 
-The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before. An `approve` of a review whose diff was cut is still `blocked` with `cut-approval`, also after the reviewer read the file.
+The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+
+An `approve` of a review whose diff was cut is still `blocked` with `cut-approval`, also after the reviewer read the file.
 
 ### The review size limit
 
