@@ -2194,7 +2194,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **A rate-limited sample review** ends the same way at once, without waiting for the judging, when the provider limited a reviewer of the sample project. The reason reads `no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for`.
 - **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
   - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
-  - `read the checkout` needs one successful read, which may show only part of a file. A review job also records which of its reads its CLI showed as a whole file, uncut; that record does not yet decide whether an approval counts.
+  - `read the checkout` needs one successful read, which may show only part of a file (in a review job; an in-process reviewer's cut answer still blocks an approval). A review job also records which of its reads its CLI showed as a whole file, uncut; that record does not yet decide whether an approval counts.
   - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
   - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
 
