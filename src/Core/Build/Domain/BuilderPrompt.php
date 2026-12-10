@@ -106,6 +106,7 @@ final readonly class BuilderPrompt
             ...$this->actListOf($rework),
             ...$this->otherReviewsOf($rework),
             ...$this->failedChecksOf($rework),
+            ...$this->failedJobsOf($rework),
             ...$this->ciLogOf($rework),
             new PromptPart('The published pull request text to edit:', $this->cut->fenced(UntrustedSource::PullRequestText, $rework->publishedText)),
         ];
@@ -171,6 +172,19 @@ final readonly class BuilderPrompt
         $names = array_map(static fn (FailedCheck $check): string => $check->name, $rework->failedChecks);
 
         return [new PromptPart('The checks that failed on this head:', $this->cut->fenced(UntrustedSource::CheckNames, implode("\n", $names)))];
+    }
+
+    // Fenced although it is a number, because a prompt lead stays Intakt's own literal: docs/design/05-architecture/14-threat-model.md#third-party-text
+    /**
+     * @return list<PromptPart>
+     */
+    private function failedJobsOf(Rework $rework): array
+    {
+        if (null === $rework->failedJobs) {
+            return [];
+        }
+
+        return [new PromptPart('The review lane sent this head back for red CI before any review; the number of CI jobs that failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];
     }
 
     /**

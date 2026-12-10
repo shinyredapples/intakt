@@ -15,6 +15,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Job\UseCase\BuildJobImage\JobImageNotBuilt;
 use Intakt\Core\Job\UseCase\BuildJobImage\PhpInImage;
 use Intakt\Core\Job\UseCase\BuildJobImage\PhpProfile;
@@ -31,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JobLimits::class)]
 #[UsesClass(JobOutput::class)]
 #[UsesClass(JobResult::class)]
+#[UsesClass(StartCheck::class)]
 #[UsesClass(JobSpec::class)]
 final class PhpInImageTest extends TestCase
 {
@@ -103,6 +105,33 @@ final class PhpInImageTest extends TestCase
         new PhpInImage($runner)->verify('intakt-job/demo:main', self::IMAGE, PhpProfile::fromComposerJson(self::COMPOSER_JSON));
     }
 
+    // Refused by the runner's reading of the marked log, because the image's PHP writes php.json and on a real engine the probe ran in reduced mode and still answered (#4700).
+    public function testAProbeWhoseWorkCheckFailedIsRefusedThoughItsAnswerMatches(): void
+    {
+        $this->expectExceptionObject(JobImageNotBuilt::reducedMode('intakt-job/demo:main', [StartCheck::Work]));
+
+        $this->verify('{"version": "8.5.12", "extensions": ["intl", "pdo_sqlite"]}', [StartCheck::Work]);
+    }
+
+    // The runner records a failed log check when the marked lines are missing, so the probe cannot pass by keeping the check from logging.
+    public function testAProbeWithoutAReadableStartCheckLogIsRefused(): void
+    {
+        $this->expectExceptionObject(JobImageNotBuilt::startCheckUnverified('intakt-job/demo:main'));
+
+        $this->verify('{"version": "8.5.12", "extensions": ["intl", "pdo_sqlite"]}', [StartCheck::Log]);
+    }
+
+    // The failed check wins over the probe's end, because it is the likelier cause and the user needs its name.
+    public function testAProbeThatFailedAStartCheckAndExitedNonzeroIsRefusedWithTheFailedCheck(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput(), [StartCheck::Work]));
+
+        $this->expectExceptionObject(JobImageNotBuilt::reducedMode('intakt-job/demo:main', [StartCheck::Work]));
+
+        new PhpInImage($runner)->verify('intakt-job/demo:main', self::IMAGE, PhpProfile::fromComposerJson(self::COMPOSER_JSON));
+    }
+
     public function testAProbeAnswerWithoutAVersionIsRefused(): void
     {
         $this->expectExceptionObject(JobImageNotBuilt::probeUnreadable('intakt-job/demo:main'));
@@ -117,16 +146,22 @@ final class PhpInImageTest extends TestCase
         $this->verify('{"version": "8.5.12", "extensions": ["intl", 7]}');
     }
 
-    private function verify(string $answer): string
+    /**
+     * @param list<StartCheck> $failedStartChecks
+     */
+    private function verify(string $answer, array $failedStartChecks = []): string
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturn($this->resultWith($answer));
+        $runner->method('run')->willReturn($this->resultWith($answer, $failedStartChecks));
 
         return new PhpInImage($runner)->verify('intakt-job/demo:main', self::IMAGE, PhpProfile::fromComposerJson(self::COMPOSER_JSON));
     }
 
-    private function resultWith(string $answer): JobResult
+    /**
+     * @param list<StartCheck> $failedStartChecks
+     */
+    private function resultWith(string $answer, array $failedStartChecks = []): JobResult
     {
-        return new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $answer)));
+        return new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $answer)), $failedStartChecks);
     }
 }

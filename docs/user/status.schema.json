@@ -121,7 +121,7 @@
                             "required": ["change", "decision", "cause", "failures", "read_again_at"],
                             "properties": {
                                 "change": {"$ref": "#/definitions/change"},
-                                "decision": {"enum": ["pending", "red", "failed"]},
+                                "decision": {"enum": ["pending", "red", "waiting_for_head", "failed"]},
                                 "cause": {"type": ["string", "null"]},
                                 "failures": {"type": ["integer", "null"]},
                                 "read_again_at": {"oneOf": [{"$ref": "#/definitions/moment"}, {"type": "null"}]}

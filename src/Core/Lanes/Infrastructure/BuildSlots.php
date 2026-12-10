@@ -12,6 +12,7 @@ use Doctrine\DBAL\Platforms\Exception\NotSupported;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use PDO;
 use PDOException;
@@ -51,12 +52,12 @@ final readonly class BuildSlots
     }
 
     // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, which the handler catches as a lost claim, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level. The task's id is read by the statement itself, so this write can be the first statement of its transaction.
-    public function claim(int $number, Branch $branch, int $task): bool
+    public function claim(Branch $branch, SlotClaim $claim): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task IS NULL',
-            [$branch->project, $task, $branch->project, $branch->name, false, $number],
-            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT],
+            'UPDATE build_slot SET task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?), project = ?, branch = ?, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL, claimed_at = ? WHERE number = ? AND task IS NULL',
+            [$branch->project, $claim->task, $branch->project, $branch->name, false, $this->microsecondsOf($claim), $claim->slot],
+            [Types::STRING, Types::INTEGER, Types::STRING, Types::STRING, Types::BOOLEAN, Types::BIGINT, Types::BIGINT],
         );
 
         return 1 === $changed;
@@ -91,7 +92,7 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL, claimed_at = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
             [false, $number, $project, $task],
             [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
         );
@@ -130,6 +131,19 @@ final readonly class BuildSlots
             ->where('number = '.self::ADMISSION_SLOT)
             ->forUpdate()
             ->fetchOne();
+    }
+
+    // True only while the slot holds the claim taken at that moment, so a build queued for an earlier claim of the same task in the same slot builds nothing. Impure, because a release between two reads changes the answer.
+    /**
+     * @phpstan-impure
+     */
+    public function holdsClaim(SlotClaim $claim): bool
+    {
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM build_slot b JOIN lane_task l ON l.id = b.task WHERE b.number = ? AND l.project = ? AND l.task = ? AND b.claimed_at = ?',
+            [$claim->slot, $claim->project, $claim->task, $this->microsecondsOf($claim)],
+            [Types::BIGINT, Types::STRING, Types::INTEGER, Types::BIGINT],
+        );
     }
 
     public function holding(string $project, int $task): ?int
@@ -175,6 +189,12 @@ final readonly class BuildSlots
         }
 
         return true;
+    }
+
+    // An integer of microseconds, because the engines keep fractions of a second in date columns differently, and the slot's claim and its message must compare equal.
+    private function microsecondsOf(SlotClaim $claim): int
+    {
+        return (int) $claim->claimedAt->format('Uu');
     }
 
     // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.

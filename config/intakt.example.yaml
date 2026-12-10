@@ -87,7 +87,7 @@ projects:
         # Optional: the files and folders (everything below one counts) a change may only touch with an approval, from the repository's root;
         # .gitmodules and submodules always count. `php bin/console intakt:protected:list alpha <head>` lists what a head touches.
         protected_paths: [bin/check, config/gates/, .github, AGENTS.md]
-        # Optional: the image a review job of this project runs in, as `intakt:job:build-image --kind=review` tagged it; used for `claude_code` reviewers when INTAKT_CONTAINER_ENGINE is set, and, whatever that variable says, as the image a pull request head of this project boots in (without it, heads boot in intakt-boot, built from docker/boot).
+        # Optional: the image a review job of this project runs in, as `intakt:job:build-image --kind=review` tagged it; used for `claude_code` reviewers when INTAKT_CONTAINER_ENGINE is set, for the builds the build lane starts (a project without it gets none), and, whatever that variable says, as the image a pull request head of this project boots in (without it, heads boot in intakt-boot, built from docker/boot).
         review_job: { image: intakt-job/alpha:review }
     beta:
         # Optional: reviewer-for-loop reviews the heads of a build loop such as the one that developed Intakt, its verdicts count and it only publishes its verdict on each head

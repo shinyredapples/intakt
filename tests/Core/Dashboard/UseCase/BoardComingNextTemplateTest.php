@@ -88,6 +88,7 @@ final class BoardComingNextTemplateTest extends DashboardPageTestCase
             'board' => $board,
             'failing' => [],
             'failing_mains' => [],
+            'not_fetched' => [],
             'working' => $board->whoIsWorking(),
             'waiting' => [],
             'handed_over' => [],

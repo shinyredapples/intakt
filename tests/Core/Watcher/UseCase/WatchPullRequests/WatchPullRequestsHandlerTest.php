@@ -36,6 +36,7 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -71,6 +72,7 @@ use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
@@ -117,10 +119,12 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
@@ -130,6 +134,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -209,6 +214,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[UsesClass(AdmitToReviewLane::class)]
 #[UsesClass(ReviewCycles::class)]
 #[UsesClass(LookAtQueuedHead::class)]
+#[UsesClass(SendBackRedCi::class)]
 #[UsesClass(ReviewAdmission::class)]
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
@@ -1114,6 +1120,44 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(1, $this->entities->getRepository(ItemFailureRecord::class)->count([]));
     }
 
+    public function testAHeadTheCloneCannotFetchWaitsForItsHeadAndCountsNoFailure(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->commands->whileStarting = $this->headNotFetched();
+
+        $this->tick();
+
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+        self::assertSame(HeadPendingCause::HeadNotFetched->value, $this->ledger->payloads()[0]['cause']);
+        self::assertSame(0, $this->entities->getRepository(ItemFailureRecord::class)->count([]));
+    }
+
+    public function testAHeadWaitingForItsHeadIsNeverHandedOverHoweverOftenTheFetchFails(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->commands->whileStarting = $this->headNotFetched();
+
+        $this->tickEvery('+61 seconds', 6);
+
+        self::assertCount(6, $this->commands->started);
+        self::assertSame(array_fill(0, 6, LedgerEventKind::HeadPending), $this->ledger->kinds());
+    }
+
+    public function testAHeadWaitingForItsHeadStartsItsRoundOnceItIsFetched(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->commands->whileStarting = $this->headNotFetched();
+        $this->tick();
+        $this->commands->whileStarting = null;
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
     public function testATickWhoseHeadsAllSucceedAsksTheNetworkOnlyOnceAtItsStart(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
@@ -1642,6 +1686,31 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(str_repeat(self::BASE, 40), $bootedBeforeTheStart[0]->main->hash);
     }
 
+    public function testATrustedHeadWhoseBootFetchFailsWaitsAndIsBootedOnTheNextTickBeforeItsRoundStarts(): void
+    {
+        $bootedBeforeTheStart = [];
+        $this->commands->whileStarting = function () use (&$bootedBeforeTheStart): void {
+            $bootedBeforeTheStart = $this->queries->bootedHeads;
+        };
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->queries->headFetchable = false;
+        $this->tick();
+        self::assertSame([], $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds());
+        self::assertSame(HeadPendingCause::HeadNotFetched->value, $this->ledger->payloads()[0]['cause']);
+        $this->queries->headFetchable = true;
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertCount(1, $bootedBeforeTheStart);
+        self::assertSame(str_repeat(self::GREEN, 40), $bootedBeforeTheStart[0]->head->commit->hash);
+        self::assertSame([LedgerEventKind::HeadPending, LedgerEventKind::RoundQueued], $this->ledger->kinds());
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+    }
+
     public function testAnUntrustedAuthorsGreenHeadIsNeverBootedAndItsRoundStillStarts(): void
     {
         $this->authorTrusted = false;
@@ -2079,7 +2148,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
      */
     private function admitToTheReviewLane(): array
     {
-        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger));
+        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 
@@ -2164,6 +2233,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         } catch (WatcherEventNotRecorded) {
             // Expected: a line the ledger cannot take fails the tick, so the step is tried again.
         }
+    }
+
+    // Chained under the read failure, because LocalGitForge throws the wait so.
+    private function headNotFetched(): Closure
+    {
+        return static fn (StartReviewAtHead $command) => throw new ForgeReadFailed('The head is not in the local repository.', 0, new HeadNotFetched($command->head));
     }
 
     private function failAlways(): Closure

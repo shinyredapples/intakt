@@ -6,6 +6,7 @@ namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
@@ -25,11 +26,13 @@ use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 final readonly class LocalGitForge implements Forge, AuthorTrust
 {
@@ -60,6 +63,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private NameStatusParser $nameStatus,
         private HardenedGit $hardened = new HardenedGit(),
         private BinaryFiles $binaryFiles = new BinaryFiles(),
+        private ?PullRequestHeadFetch $fetch = null,
     ) {
     }
 
@@ -71,13 +75,20 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        if (!$this->exists($head)) {
-            throw new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value));
-        }
+        $this->fetchIfMissing($id, $head);
+        $verified = $this->bringBaseCurrent($id, $head);
 
-        $commits = new CommitRange($this->mergeBase($head), $head);
+        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
+        $tip = $verified ?? $this->baseOf($id);
+        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
 
-        return new Change($id, $commits, $this->diff($commits));
+        return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
+    }
+
+    // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
+    public function bringHeadIn(ChangeId $id, CommitId $head): void
+    {
+        $this->fetchIfMissing($id, $head);
     }
 
     #[NoDiscard]
@@ -170,7 +181,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
-        $kind = $this->isCleanMergeOfBase($earlier, $head) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
+        // The base's tip as the change's read resolved it, because with several merge bases git picks one that may leave out a merged commit of the base; the merge base only for a change read without its tip.
+        $kind = $this->isCleanMergeOfBase($earlier, $head, ($change->baseTip ?? $change->commits->base)->hash) ? HeadMoveKind::CleanMergeOfBase : HeadMoveKind::Commits;
 
         return new HeadMove($kind, $this->pathsBetween(new CommitRange($earlier, $head)));
     }
@@ -242,15 +254,61 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['show-ref', '--verify', '--hash', $reference]));
     }
 
+    // Impure, because a fetch between two calls brings the commit in.
+    /**
+     * @phpstan-impure
+     */
     private function exists(CommitId $commit): bool
     {
         // Checked first, because a head rewritten and collected away leaves no object behind, and that is a rewrite rather than a failed read.
         return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
     }
 
-    private function mergeBase(CommitId $head): CommitId
+    // Fetched in the same attempt, so a head the forge listed before the clone had it is reviewed now; one still missing is a wait for the head, never a failed change (#4724).
+    private function fetchIfMissing(ChangeId $id, CommitId $head): void
     {
-        return $this->commitFrom($this->read(['merge-base', 'refs/heads/'.$this->repository->baseBranch, $head->hash]));
+        if ($this->exists($head)) {
+            return;
+        }
+
+        try {
+            $this->fetch?->fetch($this->repository, $id);
+        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface $fetchFailure) {
+            throw $this->notFetched($id, $head, $fetchFailure);
+        }
+
+        if (!$this->exists($head)) {
+            throw $this->notFetched($id, $head);
+        }
+    }
+
+    private function notFetched(ChangeId $id, CommitId $head, ?Throwable $fetchFailure = null): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
+    }
+
+    // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current is a wait like a head not fetched, so the head is tried again, counts no failure and is never reviewed against an old base.
+    private function bringBaseCurrent(ChangeId $id, CommitId $head): ?string
+    {
+        try {
+            return $this->fetch?->fetchBase($this->repository, $id);
+        } catch (NetworkGitFailed|RepositoryAttributesRefused|ExceptionInterface|BaseNotCurrent $fetchFailure) {
+            throw new ForgeReadFailed(sprintf('The base %s of change "%s" could not be brought current from the remote.', $this->repository->baseBranch, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
+        }
+    }
+
+    // The remote-tracking ref when the clone has one, also one an outside job fetches for an SSH origin; otherwise the local branch, as before any fetch.
+    private function baseOf(ChangeId $id): string
+    {
+        $tracking = $this->fetch?->baseRefOf($this->repository, $id);
+        $base = null !== $tracking && $this->git(['show-ref', '--verify', '--quiet', $tracking])->isSuccessful() ? $tracking : 'refs/heads/'.$this->repository->baseBranch;
+
+        return $this->commitFrom($this->read(['rev-parse', '--verify', '--end-of-options', $base.'^{commit}']))->hash;
+    }
+
+    private function mergeBase(CommitId $head, string $base): CommitId
+    {
+        return $this->commitFrom($this->read(['merge-base', $base, $head->hash]));
     }
 
     private function diff(CommitRange $commits): Diff
@@ -294,11 +352,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         };
     }
 
-    private function isCleanMergeOfBase(CommitId $earlier, CommitId $head): bool
+    private function isCleanMergeOfBase(CommitId $earlier, CommitId $head, string $base): bool
     {
         $parents = explode(' ', trim($this->read(['rev-list', '--parents', '--max-count=1', $head->hash])));
 
-        if (3 !== count($parents) || $parents[1] !== $earlier->hash || !$this->isAncestor($parents[2], 'refs/heads/'.$this->repository->baseBranch)) {
+        if (3 !== count($parents) || $parents[1] !== $earlier->hash || !$this->isAncestor($parents[2], $base)) {
             return false;
         }
 

@@ -1,6 +1,6 @@
 # Running one task
 
-Until Intakt picks tasks by itself (the build lane is planned), you can hand it one task yourself: one open GitHub issue of a project. The command takes the issue from its text to a pushed pull request:
+The build lane builds each new task that claims a slot; you can also hand Intakt one task: one open GitHub issue of a project. The command takes the issue from its text to a pushed pull request:
 
 ```
 php bin/console intakt:build:task <project> <issue number> --remote=<remote> --branch=<branch> --directory=<folder> --image=<image>

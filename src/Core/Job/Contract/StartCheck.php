@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Job\Infrastructure;
+namespace Intakt\Core\Job\Contract;
 
 // Spelled as docker/job/start-check.sh logs them, because its log lines are read by these names; Log is Intakt's own, for a log it cannot read.
 enum StartCheck: string

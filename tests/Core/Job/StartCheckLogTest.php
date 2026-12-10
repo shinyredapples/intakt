@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job;
 
-use Intakt\Core\Job\Infrastructure\StartCheck;
+use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Job\Infrastructure\StartCheckFailure;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use PHPUnit\Framework\Attributes\CoversClass;

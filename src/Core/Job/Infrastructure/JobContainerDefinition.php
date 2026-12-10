@@ -46,7 +46,7 @@ final readonly class JobContainerDefinition
             'Image' => $spec->image,
             'Cmd' => [...array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs), '--', ...$spec->command],
             // The orchestrator's own user, so the job can write the output directory only it may read, and never runs as root.
-            'User' => sprintf('%d:%d', posix_getuid(), posix_getgid()),
+            'User' => sprintf('%d:%d', ...$this->idsOfTheJob()),
             // A home and caches on the work area, so every job starts with a wiped home.
             'Env' => [...$this->environmentOf($spec), ...$route->environment],
             'WorkingDir' => JobSpec::WORK_AREA,
@@ -54,6 +54,14 @@ final readonly class JobContainerDefinition
             'NetworkDisabled' => $route->isNone(),
             'HostConfig' => $this->hostConfigOf($spec, $outputDirectory, $route),
         ];
+    }
+
+    /**
+     * @return array{int, int}
+     */
+    private function idsOfTheJob(): array
+    {
+        return [posix_getuid(), posix_getgid()];
     }
 
     /**
@@ -74,7 +82,8 @@ final readonly class JobContainerDefinition
     {
         return [
             'ReadonlyRootfs' => true,
-            'Tmpfs' => [JobSpec::WORK_AREA => 'rw,nosuid,nodev'],
+            // The job's own ids and mode 0700, because Docker otherwise gives the tmpfs the mode of the folder it creates for WorkingDir, root's 755, and the job could not write its work area (#4700).
+            'Tmpfs' => [JobSpec::WORK_AREA => sprintf('rw,nosuid,nodev,uid=%d,gid=%d,mode=0700', ...$this->idsOfTheJob())],
             'Mounts' => [...array_map($this->inputMountOf(...), $spec->inputs), $this->outputMountOf($outputDirectory), ...$this->keptMountOf($spec)],
             // Swap equal to memory, so a runaway job is killed at its limit instead of swapping.
             'Memory' => $spec->limits->memoryBytes,
