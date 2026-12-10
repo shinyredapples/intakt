@@ -182,11 +182,36 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
-    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailure(): void
+    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailureAndCountsItsOwnCancelledJobs(): void
     {
-        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')])];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
 
-        self::assertSame(0, $this->countOfPullRequestSeven());
+        self::assertSame(1, $this->countOfPullRequestSeven());
+    }
+
+    public function testAnUnreplacedCancelledRunCountsItsCancelledJobsAndNotItsPassedOnes(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'cancelled', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job]]),
+        ];
+
+        self::assertSame(1, $this->countOfPullRequestSeven());
+    }
+
+    public function testAJobACancelledSiblingLeftCancelledInAFailedRunDoesNotCount(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'failure', ...$job], ['id' => 2, 'conclusion' => 'cancelled', ...$job]]),
+        ];
+
+        self::assertSame(1, $this->countOfPullRequestSeven());
     }
 
     public function testARerunStartedAfterTheRunWasReadFailsTheReadInsteadOfDroppingTheCount(): void

@@ -16,7 +16,9 @@ use Override;
 // Through the same REST reads as the CI start nudges, because both read one pull request of the project's own repository and check every answer the same way.
 final readonly class GitHubFailedJobs implements FailedJobs
 {
-    private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
+    private const array PASSED = ['success', 'neutral', 'skipped'];
+    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts, because that run is what turned the head red.
+    private const string CANCELLED = 'cancelled';
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
     public function __construct(
@@ -33,7 +35,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $number = $this->numberIn($repository, $change);
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
-        $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
+        $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), fn (array $run): bool => $this->failed($run, self::PASSED));
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
     }
@@ -103,15 +105,16 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
     /**
      * @param array<mixed> $entry
+     * @param list<string> $passed
      */
-    private function failed(array $entry): bool
+    private function failed(array $entry, array $passed): bool
     {
         $status = $this->text($entry, 'status');
         if (!in_array($status, self::STATUSES, true)) {
             throw new ForgeReadFailed(sprintf('GitHub answered with the unknown status "%s".', $status));
         }
 
-        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
+        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
     /**
@@ -137,7 +140,9 @@ final readonly class GitHubFailedJobs implements FailedJobs
             }
         }
 
-        return count(array_filter($jobs, $this->failed(...)));
+        $passed = self::CANCELLED === $this->text($run, 'conclusion') ? self::PASSED : [...self::PASSED, self::CANCELLED];
+
+        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
     }
 
     /**
