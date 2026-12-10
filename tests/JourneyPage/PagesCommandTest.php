@@ -143,6 +143,20 @@ final class PagesCommandTest extends TestCase
         self::assertSame("<svg/>\n", $this->site('assets/icons/logo.svg'));
     }
 
+    public function testAPageBesideTheFrontPageArrivesUnchangedAtTheSiteRootEvenFromACheckoutPathWithBrackets(): void
+    {
+        // A glob on the checkout path would read [review] as a character class and miss team.html while index.html still arrives.
+        rename($this->root, $this->root.'[review]');
+        $this->root .= '[review]';
+        new Filesystem()->dumpFile($this->root.'/docs/pages/team.html', "<!doctype html>\n<title>Team</title>\n");
+
+        $run = $this->runPages();
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("<!doctype html>\n<title>Team</title>\n", $this->site('team.html'));
+        self::assertSame($this->expected('timeline'), $this->site('journey/timeline.svg'));
+    }
+
     public function testAMissingFrontPageSourceExitsNamingTheFileAndWritesNoIndexHtml(): void
     {
         unlink($this->root.'/docs/pages/index.html');

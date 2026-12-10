@@ -46,6 +46,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\SteeringCheck;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
@@ -76,6 +77,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 // Over the real work source on recorded forge answers and a SQLite database holding the parked questions, so the figures printed are the ones a running install gives.
 #[CoversClass(ShowFlowReportCommand::class)]
 #[CoversClass(GitHubWorkSource::class)]
+#[UsesClass(SteeringCheck::class)]
 #[CoversClass(OpenWorkOfPlan::class)]
 #[CoversClass(IntakePlan::class)]
 #[UsesClass(FlowReport::class)]
@@ -434,7 +436,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $openWork = new OpenWorkOfPlan($histories, $accounts, $references, $comments, $milestones, $umbrellas, $repositories, $pullRequests);
         $closing = new UmbrellaClosing($umbrellas, self::createStub(TaskParts::class), new RecordedTaskCloses(), $this->logger);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing, ChangesOfRecordedBranches::kindsOf());
+        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, $references), $this->store, $pullRequests, $openWork, $this->logger, $closing, ChangesOfRecordedBranches::kindsOf());
     }
 
     private function show(WorkSource $source, float $urgentShare = self::THIRD, ?ParkedQuestions $parked = null): CommandTester

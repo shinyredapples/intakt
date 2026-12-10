@@ -36,6 +36,10 @@ final class PendingHead
     #[ORM\Column(options: ['default' => 0])]
     private int $failures;
 
+    // The first of an unbroken run of waits for this head's commit to reach the clone, so the warning counts the wait and not the pull request's last update (#4724); empty while it does not wait.
+    #[ORM\Column(name: 'waiting_since', length: 26, options: ['default' => ''])]
+    private string $waitingSince = '';
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -44,16 +48,22 @@ final class PendingHead
         DateTimeImmutable $readAgainAt,
     ) {
         $this->change = $waiting->id->value;
-        $this->wait($waiting, $readAgainAt);
+        $this->listed($waiting, $readAgainAt);
     }
 
     public function wait(OpenChange $waiting, DateTimeImmutable $readAgainAt): void
     {
-        $this->head = $waiting->head->hash;
-        $this->updatedAt = self::momentOf($waiting->updatedAt);
-        $this->readAgainAt = self::momentOf($readAgainAt);
-        // Counted anew, because a head the listing names again has moved or been touched since it last failed.
-        $this->failures = 0;
+        // Kept for the same commit, because an edit of the pull request lists the head again without moving it, and the board counts that wait on (#4724).
+        if ($this->head !== $waiting->head->hash) {
+            $this->waitingSince = '';
+        }
+
+        $this->listed($waiting, $readAgainAt);
+    }
+
+    public function waitingSinceOf(OpenChange $head): ?DateTimeImmutable
+    {
+        return $head->head->hash === $this->head && '' !== $this->waitingSince ? $this->parse($this->waitingSince) : null;
     }
 
     public function failuresOf(OpenChange $head): int
@@ -85,6 +95,15 @@ final class PendingHead
     public function openChange(): OpenChange
     {
         return new OpenChange(new ChangeId($this->change), new CommitId($this->head), $this->parse($this->updatedAt));
+    }
+
+    private function listed(OpenChange $waiting, DateTimeImmutable $readAgainAt): void
+    {
+        $this->head = $waiting->head->hash;
+        $this->updatedAt = self::momentOf($waiting->updatedAt);
+        $this->readAgainAt = self::momentOf($readAgainAt);
+        // Counted anew, because a head the listing names again has moved or been touched since it last failed.
+        $this->failures = 0;
     }
 
     private function parse(string $moment): DateTimeImmutable

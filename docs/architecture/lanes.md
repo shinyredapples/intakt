@@ -4,7 +4,9 @@
 
 Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues one `FillBuildSlot` message per build slot for each project with a weekly share above 0.
 
-A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
+
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
@@ -103,6 +105,8 @@ Its week tests are the midnight crossing in `testAStartIsChargedToTheWeekWhoseSt
 
 **One task per branch.** A rework is built on the head branch of its pull request, which the work source hands over with the task (`Task::$reworkBranch`, from the branch listing that made it a rework). Two tasks that rework one pull request, or two pull requests against different bases from one head, share that branch, so `Domain\Branch::of()` names it `head-sha256/<SHA-256 of the head branch, lowercase hex>` for a task with an open pull request and `issue/<n>` otherwise. The head is stored by its digest, never as written, because the unique index inherits the column's collation: under a case- or accent-insensitive one (the MySQL and MariaDB default) `fix/API` and `fix/api` would count as one branch. The digest also fits the 255-character column whatever the head's length. Each form has its own prefix, so no head name spells another form. Every write is a plain statement that works on SQLite, PostgreSQL, MySQL and MariaDB (no `ON CONFLICT`, no `UPDATE` that reads its own table): a new slot or task row is inserted and a duplicate ignored, and `Infrastructure\BuildSlots::claim()` sets the slot's task (its id read from `lane_task` by the statement itself), project and branch only where the slot is still free. The unique indexes on `build_slot.task`, on `build_slot (project, branch)` and on `lane_task (project, task)` decide between two workers that both read before either wrote, whatever the isolation level: the loser's claim fails with a unique violation, outside any open transaction, and counts as a lost claim, so that slot moves on to the next task of its order instead of being retried. A lock wait or a deadlock (Doctrine's `RetryableException`; on SQLite a database that stays busy past the connection's busy timeout) is not a lost claim, because nobody may hold the task: the transaction is rolled back and the refusal is what the handler gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and the rollback fails. After a refused `COMMIT`, and only then, the driver's own transaction is rolled back too, because SQLite keeps it open while DBAL counts it as ended ([upstream report](../../upstream/dbal-failed-commit-leaves-transaction-open/REPORT.md)). The task is not added to `passedOver`, and the slot starts its fill again (`passedOver` read afresh, the slot checked for free, then the pick asked for again). The third such refusal while handling one message is thrown, so Messenger retries the message. The slot number is a `BIGINT` column, so the table sets no limit of its own on `intakt.build.slots`. A slot is freed only by a release (below).
 
+The fill passes `Branch::of()` the branch a fresh build will push, `intakt/issue-<n>` (`BuildClaimedTask::freshBranchOf()`), so a fresh build's key is that branch's digest too, and a fresh build and a rework of its pull request cannot hold two slots. The fill never asks for the `issue/<n>` form above.
+
 PostgreSQL waits for the admission lock without limit by default. With a `lock_timeout` set, its timeout (SQLSTATE `55P03`) is no `RetryableException` in DBAL, so the handler's immediate retry does not catch it, and Messenger retries the message.
 
 **Order inside one project.** Within one effective priority the pick takes a rework of a sent-back head (change request or failed check) before a merge of main, and that before other work on an open pull request; all of it goes before a new task. Inside each kind the pull request more open tasks wait on goes first, then the lower number, with no milestone order.
@@ -194,6 +198,42 @@ With a work source whose `queue()` is incomplete, the same file covers an urgent
 With a complete `queue()`, an urgent task behind two normal tasks starts after two picks in all.
 
 `UrgentWorkTest` covers a walk within the cap or with an urgent pick that reads nothing more, a complete listing passing over every normal task with one more pick, and the incomplete-listing search stopping at an urgent pick, a task offered again and no task. A pause or a drain placed during the first pick, while the listing is read or during a further pick stops the search with `BuildsHeld` before the next read.
+
+## The build of a taken claim
+
+Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets a claim back from `BuildSlots::inOneTransaction()` for which `Claim::isTaken()` holds (`Taken`, or `TakenOnExpiringRoom`), so after the claim committed, it dispatches (through `ClaimedBuildQueue`) one `Build\Contract\BuildClaimedTask` (the project, the issue number, the slot, and `claimedAt`, the moment the claim wrote to the slot's `claimed_at`) on the command bus. A claim of a task with an open pull request (`Task::$reworkOf`) queues no build yet (#4688), so its slot stays held.
+
+The message is routed to the `async` transport, so a queue worker runs the build and the fill ends at once.
+
+A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build; nothing recovers that yet.
+
+A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held as after a stopped worker.
+
+`Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs the task through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). Releasing the slot when the build ends is not built yet.
+
+Before it builds, the handler asks `Lanes\Contract\HeldClaims::standingOf()` about its claim. A slot that no longer holds the claim taken at `claimedAt` (released, for example by `intakt:lanes:release`, or the task claimed again since) builds nothing and logs why.
+
+The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, steered (`SteeringCheck`), no open pull request, not failed for good. A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back.
+
+A short listing or a read that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
+
+**Redelivery.** The transport hands a message out again once it was out longer than its `redeliver_timeout`, which a long build passes.
+
+The handler holds a per-task lock for the whole run. A copy that finds it held throws `ClaimedBuildStillRunning`, a recoverable failure with a ten-minute retry delay, so the copy is queued again instead of being acknowledged as done.
+
+The claim check runs again under the lock, right before the build, so a release or a removed label during the setup builds nothing.
+
+A check that finds the claim held answers with the update time of the issue revision it vouched for, and the build's `BuildTaskRequest::$revision` carries it to `TaskAdmission`, which throws the recoverable `IssueRevisionChanged` for an issue read with another update time: no step, no mark, and the retry's check reads the new revision. The forge gives update times to the second, so an edit within the same second as the vouched one is not caught.
+
+The handler reads the ledger before its check under the lock, so a release after that check, while admission reads, counts as one during the build (#4502).
+
+A run that ends, passed or stopped, is marked, before its clone is removed, in the `build_finished_claim` table (`FinishedClaims`, keyed by a digest of project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
+
+A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step, or with an unreadable ledger, is marked and fails for good.
+
+A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
+
+Tests: `FillBuildSlotHandlerTest` (the queuing, the failed send, and the claim check on SQLite) and `BuildClaimedTaskHandlerTest` (the redelivery orders, the claim and eligibility checks, and the retries) force each case above.
 
 ## Weekly shares and the build-start ledger
 

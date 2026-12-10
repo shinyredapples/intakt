@@ -19,6 +19,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -28,7 +29,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash only for its short back-off); nothing here throws, because a boot only gates the review and must never stop it.
+// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash only for its short back-off); nothing here throws but a head the clone cannot fetch yet, because a boot only gates the review and must never stop it.
 final readonly class BootResults
 {
     public function __construct(
@@ -144,8 +145,12 @@ final readonly class BootResults
     {
         try {
             $result = $this->queries->dispatch($query)->last(HandledStamp::class)?->getResult();
-            // Boundary: turns any failure of the boot into a crashed outcome, because the boot runs foreign code whose failures cannot be named in advance.
+            // Boundary: turns any failure of the boot into a crashed outcome, because the boot runs foreign code whose failures cannot be named in advance; a head the clone cannot fetch yet goes up as the wait for it, so the watcher tries the head again instead of starting its round unbooted.
         } catch (Throwable $failure) {
+            if (HeadNotFetched::isCauseOf($failure)) {
+                throw $failure;
+            }
+
             return BootOutcome::crashed($failure::class.': '.$failure->getMessage());
         }
 

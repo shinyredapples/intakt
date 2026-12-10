@@ -57,7 +57,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
-`intakt.build.slots` sets the build slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, else to the project furthest behind its share, one per branch, no new task past its `heads_in_flight` limit. `intakt:lanes:release <project> <task> <reason>` frees a stuck slot. Planned: starting builds, freeing slots ([details](../reference/user-manual.md#running-a-build)).
+`intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
 `intakt:lanes:handed-over` lists handed-over heads (CI unstarted, cycles used), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
