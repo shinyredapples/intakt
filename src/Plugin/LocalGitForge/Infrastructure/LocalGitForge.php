@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -39,6 +40,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public const string KEPT_SNAPSHOT_PREFIX = 'intakt-kept-review-';
 
     private const string SNAPSHOT_PREFIX = 'intakt-review-';
+    private const string EXPORT_PREFIX = 'intakt-export-';
     private const int TIMEOUT_SECONDS = 60;
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
@@ -122,6 +124,36 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
+    /**
+     * @template T
+     *
+     * @param Closure(string): T $work
+     *
+     * @return T
+     */
+    // The commit's tree written out with no .git, unlike a worktree, whose .git file leads back to the repository's refs, hooks and config, so what runs in the export has no way into them. --worktree-attributes, because git archive otherwise reads export-ignore and export-subst from the commit's own .gitattributes, so a commit could leave out or rewrite files; the hardened call's attribute source is the empty tree, so no attributes apply and every committed file keeps its committed bytes.
+    #[NoDiscard]
+    public function withExportOf(CommitId $commit, Closure $work): mixed
+    {
+        $filesystem = new Filesystem();
+        $directory = sys_get_temp_dir().'/'.self::EXPORT_PREFIX.bin2hex(random_bytes(8));
+        $filesystem->mkdir($directory, 0o700);
+
+        try {
+            $this->exportInto($commit, $directory);
+
+            return $work((string) realpath($directory));
+        } finally {
+            new ExportRemoval()->of($directory);
+        }
+    }
+
+    // Absolute, because the repository may itself be a linked worktree whose Git folder lies elsewhere.
+    public function gitCommonDirectory(): string
+    {
+        return rtrim($this->read(['rev-parse', '--path-format=absolute', '--git-common-dir']), "\n");
+    }
+
     // Kept for a round that runs after the caller returns, because withSnapshotOf() removes the directory when its work ends; the caller removes it with removeSnapshot().
     #[NoDiscard]
     public function keepSnapshotOf(CommitId $head): string
@@ -168,9 +200,20 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // A regular file only, because a gitlink or a symbolic link at a page's path holds no page to read.
     public function holdsRegularFileAt(CommitId $commit, string $path): bool
     {
-        $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $commit->hash, '--', $path]));
+        $entry = $this->treeEntryAt($commit, $path);
 
-        return array_any($entries, static fn (string $entry): bool => 1 === preg_match('/^100(?:644|755) blob [0-9a-f]+\t(.*)$/s', $entry, $match) && $match[1] === $path);
+        return null !== $entry && 'blob' === $entry['type'] && in_array($entry['mode'], ['100644', '100755'], true);
+    }
+
+    // The entry at the path, of any type (a file, a link, a folder or a gitlink), so a caller can tell a regular file from the rest by its mode.
+    /**
+     * @return array{mode: string, id: string}|null
+     */
+    public function entryAt(CommitId $commit, string $path): ?array
+    {
+        $entry = $this->treeEntryAt($commit, $path);
+
+        return null === $entry ? null : ['mode' => $entry['mode'], 'id' => $entry['id']];
     }
 
     public function baseCommit(): CommitId
@@ -328,18 +371,29 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits)]));
     }
 
+    // The blob id of the file, because the content read of a binary file names only its size and so cannot tell two of them apart.
     private function blobAt(CommitId $head, string $path): string
     {
-        // ls-tree lists nothing for a missing path but fails when the head cannot be read, which keeps the two apart.
-        $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $head->hash, '--', $path]));
+        $entry = $this->treeEntryAt($head, $path);
+
+        return null !== $entry && 'blob' === $entry['type'] ? $entry['id'] : throw FileNotFoundAtHead::at($path, $head);
+    }
+
+    // The one ls-tree entry at exactly this path; ls-tree lists nothing for a missing path but fails when the commit cannot be read, which keeps the two apart.
+    /**
+     * @return array{mode: string, type: string, id: string}|null
+     */
+    private function treeEntryAt(CommitId $commit, string $path): ?array
+    {
+        $entries = explode("\0", $this->read(['ls-tree', '-z', '--full-tree', $commit->hash, '--', $path]));
 
         foreach ($entries as $entry) {
-            if (1 === preg_match('/^\d{6} blob ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)$/s', $entry, $match) && $match[2] === $path) {
-                return $match[1];
+            if (1 === preg_match('/^(\d{6}) ([a-z]+) ([0-9a-f]{40}|[0-9a-f]{64})\t(.*)$/s', $entry, $match) && $match[4] === $path) {
+                return ['mode' => $match[1], 'type' => $match[2], 'id' => $match[3]];
             }
         }
 
-        throw FileNotFoundAtHead::at($path, $head);
+        return null;
     }
 
     private function blob(string $id): string
@@ -405,5 +459,34 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return $arguments[$position] ?? '';
+    }
+
+    // The archive in a folder of its own with the export's mode, so no other user can read it or plant a link at its name before git writes it.
+    private function exportInto(CommitId $commit, string $directory): void
+    {
+        $archives = $directory.'-archive';
+
+        // Native, because it fails on a path that already exists, where Symfony's would take over a folder or link someone else made.
+        if (!@mkdir($archives, 0o700)) {
+            throw new ForgeReadFailed('The folder for the commit\'s archive could not be made: '.$archives);
+        }
+
+        try {
+            $this->read([...self::SNAPSHOT_AS_COMMITTED, 'archive', '--worktree-attributes', '--format=tar', '--output='.$archives.'/commit.tar', $commit->hash]);
+            $this->extract($archives.'/commit.tar', $directory);
+        } finally {
+            new Filesystem()->remove($archives);
+        }
+    }
+
+    // Without the archive's owners, because they name the committer's machine rather than the install's user. From the file git wrote beside the export, so PHP never holds the archive, which can be as large as the commit.
+    private function extract(string $archive, string $directory): void
+    {
+        $tar = new Process(['tar', '--extract', '--no-same-owner', '--file='.$archive, '--directory='.$directory], timeout: self::TIMEOUT_SECONDS);
+        $tar->run();
+
+        if (!$tar->isSuccessful()) {
+            throw new ForgeReadFailed('tar could not extract the commit\'s archive: '.trim($tar->getErrorOutput()));
+        }
     }
 }
