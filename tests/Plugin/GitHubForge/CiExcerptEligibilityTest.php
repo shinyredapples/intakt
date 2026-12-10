@@ -103,9 +103,25 @@ final class CiExcerptEligibilityTest extends TestCase
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->repository->checkout('main');
-        $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $risky = $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
 
-        self::assertFalse($this->allows($head, $this->base));
+        self::assertFalse($this->allows($head, $risky));
+    }
+
+    public function testAWorkflowOnlyTheMergeWithTheRunBaseBuildsRefusesTheExcerptAfterMainTookTheHeadKeepingItsOwn(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('docs/template.yml', $this->fixture('contained.yml'));
+        $this->repository->checkout('head');
+        $this->repository->resetTo('main');
+        $this->repository->removeFile('docs/template.yml');
+        $head = $this->repository->commitFile('.github/workflows/template.yml', $this->fixture('contained.yml'));
+        $this->repository->checkout('main');
+        $selfHosted = str_replace('ubuntu-24.04', '[self-hosted, linux]', $this->fixture('contained.yml'));
+        $runBase = $this->repository->commitFile('docs/template.yml', $selfHosted);
+        $this->repository->craftMerge($head, 'docs/template.yml', $selfHosted);
+
+        self::assertFalse($this->allows($head, $runBase));
     }
 
     public function testAWorkflowThatCannotBeReadRefusesTheExcerpt(): void

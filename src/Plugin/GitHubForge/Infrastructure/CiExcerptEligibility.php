@@ -27,9 +27,12 @@ final readonly class CiExcerptEligibility
         try {
             $head = $this->commits->exact($repository, new CommitId($runHead));
             $main = new CommitId($this->workflows->mainOf($repository));
+            $base = $this->commits->exact($repository, new CommitId($runBase));
 
-            return $this->history->statesHeldStillSince($repository, $main, new CommitId($runBase))
-                && !$this->scan->of($this->workflows->ofPinned($repository, $main->hash, $head->hash))->isRisky();
+            // Against the run base as well, because git merged the head into that commit through its own merge base, and main may have taken the head since in a merge that kept main's workflows, so the merge with main can differ from what ran.
+            return $this->history->statesHeldStillSince($repository, $main, $base)
+                && !$this->scan->of($this->workflows->ofPinned($repository, $main->hash, $head->hash))->isRisky()
+                && !$this->scan->of($this->workflows->ofPinned($repository, $base->hash, $head->hash))->isRisky();
         } catch (CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;
         }
