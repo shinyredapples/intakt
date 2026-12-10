@@ -46,11 +46,11 @@ final readonly class SoughtName
     public function isDeclaredBy(array $declaration): bool
     {
         if (null === $this->member) {
-            return PhpDeclarations::CLASS_LIKE_KIND === $declaration['kind'] && self::qualified($declaration['namespace'], $declaration['name']) === $this->classLike;
+            return PhpDeclarations::CLASS_LIKE_KIND === $declaration['kind'] && $this->qualified($declaration['namespace'], $declaration['name']) === $this->classLike;
         }
 
         return null !== $declaration['owner']
-            && self::qualified($declaration['namespace'], $declaration['owner']) === $this->classLike
+            && $this->qualified($declaration['namespace'], $declaration['owner']) === $this->classLike
             && $declaration['name'] === $this->member
             && (!$this->call || PhpDeclarations::FUNCTION_KIND === $declaration['kind']);
     }
@@ -70,7 +70,7 @@ final readonly class SoughtName
         return array_last(explode(self::SEPARATOR, $qualified));
     }
 
-    private static function qualified(string $namespace, string $name): string
+    private function qualified(string $namespace, string $name): string
     {
         return '' === $namespace ? $name : $namespace.self::SEPARATOR.$name;
     }
