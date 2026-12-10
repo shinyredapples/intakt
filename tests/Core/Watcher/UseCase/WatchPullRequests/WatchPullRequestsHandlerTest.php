@@ -1896,6 +1896,31 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertGreaterThan($this->clock->now()->modify('+30 days'), $this->queuedInTheReviewLane('7')->lookAgainAt);
     }
 
+    public function testAHeadThatFailsToBootBeforeAnyLaneLookIsNotMarkedFinishedByALaterLaneTurn(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+        $this->clock->modify('+2 hours');
+
+        self::assertSame([], $this->admitToTheReviewLane());
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt, 'A lane turn marked a head the watcher sent back before any look.');
+    }
+
+    public function testAClearAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $queued = $this->queuedInTheReviewLane('7');
+        $look = $this->reviewLaneHeads()->startLook($queued);
+        self::assertIsInt($look);
+
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->reviewLaneHeads()->recordFinished($queued, $this->clock->now(), $look);
+
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
     public function testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
