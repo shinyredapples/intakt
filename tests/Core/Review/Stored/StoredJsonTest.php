@@ -12,6 +12,8 @@ use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\FindingStatus;
@@ -21,6 +23,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\Exception\UnexpectedValueException;
 use Symfony\Component\Serializer\SerializerInterface;
 
@@ -121,7 +124,7 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize(ReviewerAnswer::fromVerdict(new Verdict(Decision::Changes, [$this->finding()], [new ResolvedFinding('b')], [new FollowUpNote('later')])), JsonEncoder::FORMAT);
 
-        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"merged"'], self::VERDICT_FROM_MAIN), $json);
+        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"search_target":null,"merged"'], self::VERDICT_FROM_MAIN), $json);
     }
 
     public function testATrackedFindingRowWrittenByJsonEncodeStillReadsBack(): void
@@ -155,7 +158,7 @@ final class StoredJsonTest extends KernelTestCase
     {
         $json = $this->serializer()->serialize($this->finding()->withMerged(new FindingIds('F2')), JsonEncoder::FORMAT);
 
-        self::assertStringEndsWith(',"regression":true,"gate_gap":false,"title":null,"kind":null,"tags":[],"merged":["F2"]}', $json);
+        self::assertStringEndsWith(',"regression":true,"gate_gap":false,"title":null,"kind":null,"tags":[],"search_target":null,"merged":["F2"]}', $json);
     }
 
     public function testAFindingMarkedAsAGateGapIsWrittenWithTheMarkerAndReadsBackWithIt(): void
@@ -187,13 +190,40 @@ final class StoredJsonTest extends KernelTestCase
         self::assertFalse($read[0]->gate_gap);
     }
 
+    public function testAFindingWithASearchTargetIsWrittenWithItAndReadsBackWithIt(): void
+    {
+        $finding = new Finding('a', Severity::P2, 'src/A.php', 7, null, 'The method is not implemented.', FixableBy::Developer, false, null, null, search_target: new SearchTarget(SearchTargetKind::File, 'src/Cart.php'));
+
+        $json = $this->serializer()->serialize([$finding], JsonEncoder::FORMAT);
+
+        self::assertStringContainsString('"search_target":{"kind":"file","value":"src\/Cart.php"}', $json);
+        self::assertEquals([$finding], $this->serializer()->deserialize($json, Finding::class.'[]', JsonEncoder::FORMAT));
+    }
+
+    public function testAFindingRowWrittenBeforeTheSearchTargetExistedReadsBackWithNone(): void
+    {
+        $read = $this->serializer()->deserialize('['.self::TODAYS_FINDING.']', Finding::class.'[]', JsonEncoder::FORMAT);
+
+        self::assertInstanceOf(Finding::class, $read[0]);
+        self::assertNull($read[0]->search_target);
+    }
+
+    public function testAFindingRowWithAnUnknownSearchTargetKindFailsToRead(): void
+    {
+        $row = '['.substr(self::TODAYS_FINDING, 0, -1).',"search_target":{"kind":"class","value":"Cart"}}]';
+
+        $this->expectException(ExceptionInterface::class);
+
+        $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
+    }
+
     public function testAFindingRowWithMergedIdsWrittenBeforeTheIdsWereOneValueReadsBackAndIsWrittenAgainWithTheNewName(): void
     {
         $row = '[{"id":"a","severity":"P2","file":"src\/A.php","line":7,"symbol":null,"text":"Broken.","fixable_by":"builder","repeat":false,"requirement":null,"evidence":{"probe":"php -l","output":"ok"},"regression":true,"gate_gap":false,"title":null,"kind":null,"merged":["F2","F3"]}]';
 
         $read = $this->serializer()->deserialize($row, Finding::class.'[]', JsonEncoder::FORMAT);
 
-        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"merged"'], $row), $this->serializer()->serialize($read, JsonEncoder::FORMAT));
+        self::assertSame(str_replace(['"fixable_by":"builder"', '"kind":null,"merged"'], ['"fixable_by":"developer"', '"kind":null,"tags":[],"search_target":null,"merged"'], $row), $this->serializer()->serialize($read, JsonEncoder::FORMAT));
     }
 
     public function testAFindingWithATitleAndAKindReadsBackWithBoth(): void
