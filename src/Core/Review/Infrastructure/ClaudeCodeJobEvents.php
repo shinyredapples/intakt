@@ -43,7 +43,9 @@ final readonly class ClaudeCodeJobEvents
      */
     public function readFiles(): array
     {
-        return array_column($this->answeredReads(), 1);
+        $results = $this->toolResults();
+
+        return array_column($this->answeredReads($results), 1);
     }
 
     // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all.
@@ -52,8 +54,9 @@ final readonly class ClaudeCodeJobEvents
      */
     public function completelyReadFiles(): array
     {
-        $whole = new ClaudeCodeWholeFileResults($this->events, array_map($this->resultsIn(...), $this->events))->byCall();
-        $complete = array_filter($this->answeredReads(), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
+        $results = $this->toolResults();
+        $whole = new ClaudeCodeWholeFileResults($results)->byCall();
+        $complete = array_filter($this->answeredReads($results), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
 
         return array_column($complete, 1);
     }
@@ -107,14 +110,43 @@ final readonly class ClaudeCodeJobEvents
         return array_last(array_filter($this->events, static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null)));
     }
 
+    // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
     /**
+     * @return list<array{id: mixed, succeeded: bool, described: mixed}>
+     */
+    private function toolResults(): array
+    {
+        $results = [];
+        foreach ($this->events as $event) {
+            $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
+            $blocks = array_values(array_filter($this->contentOf($message), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
+            foreach ($blocks as $block) {
+                $results[] = ['id' => $block['tool_use_id'] ?? null, 'succeeded' => $this->succeeded($block), 'described' => 1 === count($blocks) ? $event['tool_use_result'] ?? null : null];
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param array<mixed> $block
+     */
+    private function succeeded(array $block): bool
+    {
+        // Only a missing or false error flag, because a flag of another type (null or the string "true") is no answer the CLI gives for a read that worked.
+        return !array_key_exists('is_error', $block) || false === $block['is_error'];
+    }
+
+    /**
+     * @param list<array{id: mixed, succeeded: bool, described: mixed}> $results
+     *
      * @return list<array{string, string}>
      */
-    private function answeredReads(): array
+    private function answeredReads(array $results): array
     {
-        $answered = array_map(static fn (array $block): mixed => $block['tool_use_id'] ?? null, array_filter($this->blocksOf('user'), $this->succeeded(...)));
+        $answered = array_column(array_filter($results, static fn (array $result): bool => $result['succeeded']), 'id');
         $reads = [];
-        foreach ($this->blocksOf('assistant') as $block) {
+        foreach ($this->assistantBlocks() as $block) {
             $file = $this->fileReadBy($block);
             $id = $block['id'] ?? null;
             if (null !== $file && is_string($id) && in_array($id, $answered, true)) {
@@ -126,37 +158,16 @@ final readonly class ClaudeCodeJobEvents
     }
 
     /**
-     * @param array<mixed> $event
-     *
      * @return list<array<mixed>>
      */
-    private function resultsIn(array $event): array
-    {
-        $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
-
-        return array_values(array_filter($this->contentOf($message), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
-    }
-
-    /**
-     * @return list<array<mixed>>
-     */
-    private function blocksOf(string $type): array
+    private function assistantBlocks(): array
     {
         $blocks = [];
         foreach ($this->events as $event) {
-            $blocks = [...$blocks, ...$this->contentOf($type === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null)];
+            $blocks = [...$blocks, ...$this->contentOf('assistant' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null)];
         }
 
         return $blocks;
-    }
-
-    /**
-     * @param array<mixed> $block
-     */
-    private function succeeded(array $block): bool
-    {
-        // Only a missing or false error flag, because a flag of another type (null or the string "true") is no answer the CLI gives for a read that worked.
-        return 'tool_result' === ($block[self::TYPE] ?? null) && (!array_key_exists('is_error', $block) || false === $block['is_error']);
     }
 
     /**

@@ -252,6 +252,7 @@ final class ReviewJobAnswerTest extends TestCase
             ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'is_error' => false], ['type' => 'tool_result', 'tool_use_id' => 'toolu_2', 'is_error' => false]]], 'tool_use_result' => ['type' => 'text', 'file' => self::file()]],
         ]];
         yield 'a call answered twice' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', false)]];
+        yield 'a whole result beside a failed one of the same call' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', true)]];
         yield 'several parts that add up to the whole file' => [[
             self::read('toolu_1', self::CART),
             self::wholeReadResult('toolu_1', self::file(['numLines' => 20])),

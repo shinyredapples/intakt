@@ -10,45 +10,30 @@ final readonly class ClaudeCodeWholeFileResults
     private const string TYPE = 'type';
 
     /**
-     * @param list<array<mixed>>       $events
-     * @param list<list<array<mixed>>> $results
+     * @param list<array{id: mixed, succeeded: bool, described: mixed}> $results
      */
     public function __construct(
-        private array $events,
         private array $results,
     ) {
     }
 
-    // The path each call's whole-file result names, by call id; only for a call answered once, by a user event that holds its result alone, because the CLI writes one `tool_use_result` per event and could not say which of several results it describes.
+    // The path each call's whole-file result names, by call id; only for a call answered once, successfully, because a second result of the same call could say anything about what the model saw.
     /**
      * @return array<array-key, string>
      */
     public function byCall(): array
     {
-        $results = $this->results;
-        $answersPerCall = $this->countAnswersPerCall($results);
+        $answersPerCall = array_count_values(array_filter(array_column($this->results, 'id'), is_string(...)));
         $whole = [];
-        foreach ($this->events as $index => $event) {
-            $id = 1 === count($results[$index]) ? $results[$index][0]['tool_use_id'] ?? null : null;
-            $path = $this->wholeFileIn($event['tool_use_result'] ?? null);
+        foreach ($this->results as $result) {
+            $id = $result['id'];
+            $path = $result['succeeded'] ? $this->wholeFileIn($result['described']) : null;
             if (is_string($id) && null !== $path && 1 === $answersPerCall[$id]) {
                 $whole[$id] = $path;
             }
         }
 
         return $whole;
-    }
-
-    /**
-     * @param list<list<array<mixed>>> $results
-     *
-     * @return array<array-key, int>
-     */
-    private function countAnswersPerCall(array $results): array
-    {
-        $ids = array_column(array_merge([], ...$results), 'tool_use_id');
-
-        return array_count_values(array_filter($ids, is_string(...)));
     }
 
     // Only the pinned CLI's own fields of a text read (`startLine`, `numLines`, `totalLines`, `truncatedByTokenCap`), because anything missing or of another type is no answer it gives for a whole read.
