@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use LogicException;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -133,6 +134,56 @@ final class HeadClonesTest extends TestCase
         self::assertSame("one\ntwo\n", file_get_contents($second.'/example.txt'));
     }
 
+    public function testAFileBesideTheHeadTakesTheKeyedNameWhileItIsFree(): void
+    {
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+        $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
+
+        $name = $clones->addBesideTheHead($clone, 'rest-', 'abc', "the rest\n");
+
+        self::assertSame('rest-abc.txt', $name);
+        self::assertSame("the rest\n", file_get_contents($clone.'/'.$name));
+    }
+
+    // A file, a folder and a link that leads nowhere, because each of them already holds the path and none may be replaced or followed.
+    /**
+     * @return iterable<string, array{callable(string): bool}>
+     */
+    public static function entriesAtTheKeyedName(): iterable
+    {
+        yield 'a file' => [static fn (string $path): bool => false !== file_put_contents($path, "the head's own\n")];
+        yield 'a folder' => [static fn (string $path): bool => mkdir($path)];
+        yield 'a dangling link' => [static fn (string $path): bool => symlink(dirname($path).'/nowhere', $path)];
+    }
+
+    /**
+     * @param callable(string): bool $occupy
+     */
+    #[DataProvider('entriesAtTheKeyedName')]
+    public function testAFileBesideTheHeadTakesAnotherNameWhenTheKeyedOneIsTaken(callable $occupy): void
+    {
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+        $clone = $clones->cloneAt($this->root.'/source', $this->committed("one\n"));
+        $occupy($clone.'/rest-abc.txt');
+        $before = $this->entryOf($clone.'/rest-abc.txt');
+
+        $name = $clones->addBesideTheHead($clone, 'rest-', 'abc', "the rest\n");
+
+        self::assertMatchesRegularExpression('/\Arest-[0-9a-f]{16}\.txt\z/', $name);
+        self::assertSame("the rest\n", file_get_contents($clone.'/'.$name));
+        self::assertSame($before, $this->entryOf($clone.'/rest-abc.txt'));
+        self::assertFileDoesNotExist($clone.'/nowhere');
+    }
+
+    public function testAFileBesideTheHeadFailsWhenNoNameIsFree(): void
+    {
+        $clones = new HeadClones($this->filesystem, $this->root.'/clones');
+
+        $this->expectException(IOException::class);
+
+        $clones->addBesideTheHead($this->root.'/missing', 'rest-', 'abc', "the rest\n");
+    }
+
     protected function setUp(): void
     {
         $this->filesystem = new Filesystem();
@@ -205,6 +256,15 @@ final class HeadClonesTest extends TestCase
             $_SERVER[$name] = $value;
             $_ENV[$name] = $value;
         }
+    }
+
+    private function entryOf(string $path): string
+    {
+        return match (true) {
+            is_link($path) => 'link to '.readlink($path),
+            is_dir($path) => 'folder',
+            default => 'file '.file_get_contents($path),
+        };
     }
 
     private function git(string ...$arguments): string

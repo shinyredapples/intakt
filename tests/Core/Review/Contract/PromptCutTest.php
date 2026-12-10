@@ -100,7 +100,7 @@ final class PromptCutTest extends TestCase
     {
         $fenced = $this->cut()->fencedWithRestIn(UntrustedSource::Diff, str_repeat('a', PromptCut::CEILING_BYTES + 7), '/input/checkout/rest.txt')->rendered();
 
-        self::assertMatchesRegularExpression('/<<<END fence-[0-9a-f]{16}>>>\n\nIntakt cut this text: 100000 of 100007 bytes are shown\. The rest of this text is in the file \/input\/checkout\/rest\.txt, outside the change: read that whole file in one read/', $fenced);
+        self::assertMatchesRegularExpression('/<<<END fence-[0-9a-f]{16}>>>\n\nIntakt cut this text: 100000 of 100007 bytes are shown\. The rest of this text is in the file \/input\/checkout\/rest\.txt, fenced like this text and outside the change: read that whole file in one read/', $fenced);
     }
 
     public function testATextUnderTheCeilingWithARestFileIsJustItsFence(): void

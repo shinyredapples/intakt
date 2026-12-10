@@ -23,6 +23,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Finding;
@@ -135,6 +136,12 @@ final class ReviewerInJobTest extends TestCase
     private const string REST = '@rest-of-diff@';
 
     private const string REST_OPTION = '--rest-of-diff';
+
+    private const string REST_BYTES = '@rest-bytes@';
+
+    private const string REST_NUMBERED = '@rest-numbered@';
+
+    private const string REST_FIRST_LINE = '@rest-first-line@';
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
@@ -396,8 +403,33 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertMatchesRegularExpression('/\Aintakt-rest-of-diff-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
-        self::assertSame(substr($this->largeDiff(), PromptCut::CEILING_BYTES), $this->seen['restBytes']);
-        self::assertStringContainsString('The rest of this text is in the file '.ReviewJob::CHECKOUT.'/'.$this->seen['rest'].', outside the change', $this->seen['prompt']);
+        self::assertSame(new Fence()->wrap(UntrustedSource::Diff, substr($this->largeDiff(), PromptCut::CEILING_BYTES))->rendered(), $this->seen['restBytes']);
+        self::assertStringContainsString('The rest of this text is in the file '.ReviewJob::CHECKOUT.'/'.$this->seen['rest'].', fenced like this text', $this->seen['prompt']);
+    }
+
+    // A head may already hold the name the diff gives, as a file or a folder; the job must still run on the head's own bytes.
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function entriesOfTheHeadAtTheKeyedName(): iterable
+    {
+        yield 'a file' => [''];
+        yield 'a folder' => ['/inner.txt'];
+    }
+
+    #[DataProvider('entriesOfTheHeadAtTheKeyedName')]
+    public function testAHeadThatHoldsTheKeyedNameGetsTheRestUnderAnotherName(string $inside): void
+    {
+        $keyed = 'intakt-rest-of-diff-'.substr(hash('sha256', $this->largeDiff()), 0, 16).'.txt';
+        $this->head = $this->commit($keyed.$inside, "the head's own\n");
+        $this->git($this->worktree, 'checkout', '--quiet', '--detach', $this->head);
+
+        $answer = $this->jobVerdictOf($this->approving([...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php'), ...self::readOfTheRest()]), request: $this->requestOfALargeDiff());
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertMatchesRegularExpression('/\Aintakt-rest-of-diff-[0-9a-f]{16}\.txt\z/', $this->seen['rest']);
+        self::assertNotSame($keyed, $this->seen['rest']);
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
     }
 
     public function testAClaudeCodeJobsInstructionsSayAWholeReadOfTheRestLetsAnApprovalOfACutDiffCount(): void
@@ -424,6 +456,8 @@ final class ReviewerInJobTest extends TestCase
         yield 'a read of the first lines of the rest' => [self::readOfTheRest(['numLines' => 1])];
         yield 'a read of the rest the CLI cut at its token cap' => [self::readOfTheRest(['truncatedByTokenCap' => true])];
         yield 'a whole read of another file' => [self::readOfTheRest(['filePath' => ReviewJob::CHECKOUT.'/src/Cart.php'])];
+        yield 'a whole description whose delivered text holds only the first line' => [self::readOfTheRest(delivered: self::REST_FIRST_LINE)];
+        yield 'a whole read whose description and text show other bytes than the rest' => [self::readOfTheRest(['content' => '+other line'], '     1→+other line')];
     }
 
     /**
@@ -829,7 +863,7 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['restBytes'] = '' === $this->seen['rest'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['rest']);
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
             $stream = implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n";
-            file_put_contents($this->folder.'/answer.txt', str_replace(self::REST, $this->seen['rest'], $stream));
+            file_put_contents($this->folder.'/answer.txt', strtr($stream, $this->restPlaceholders()));
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
             $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
             $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; cat "$RECORD/answer.txt"');
@@ -843,6 +877,24 @@ final class ReviewerInJobTest extends TestCase
         });
 
         return $runner;
+    }
+
+    // Escaped as inside a JSON string, because they replace text in the encoded events.
+    /**
+     * @return array<string, string>
+     */
+    private function restPlaceholders(): array
+    {
+        $lines = explode("\n", $this->seen['restBytes']);
+        $numbered = array_map(static fn (int $at, string $line): string => sprintf('%6d→%s', $at + 1, $line), array_keys($lines), $lines);
+        $inJson = static fn (string $text): string => substr(json_encode($text, JSON_THROW_ON_ERROR), 1, -1);
+
+        return [
+            self::REST => $this->seen['rest'],
+            self::REST_BYTES => $inJson($this->seen['restBytes']),
+            self::REST_NUMBERED => $inJson(implode("\n", $numbered)),
+            self::REST_FIRST_LINE => $inJson($numbered[0]),
+        ];
     }
 
     private function restOfDiffNamedIn(JobSpec $spec): string
@@ -918,19 +970,19 @@ final class ReviewerInJobTest extends TestCase
         ];
     }
 
-    // With REST in place of the file's name, because the job names the file only when it runs.
+    // With placeholders for the file's name and bytes, because the job names and writes the file only when it runs.
     /**
      * @param array<string, mixed> $file
      *
      * @return list<array<string, mixed>>
      */
-    private static function readOfTheRest(array $file = []): array
+    private static function readOfTheRest(array $file = [], string $delivered = self::REST_NUMBERED): array
     {
         $path = ReviewJob::CHECKOUT.'/'.self::REST;
 
         return [
             ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_2', 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
-            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_2', 'content' => "1\t+filler line\n"]]], 'tool_use_result' => ['type' => 'text', 'file' => [...['filePath' => $path, 'content' => "+filler line\n", 'numLines' => 2, 'startLine' => 1, 'totalLines' => 2], ...$file]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_2', 'content' => $delivered]]], 'tool_use_result' => ['type' => 'text', 'file' => [...['filePath' => $path, 'content' => self::REST_BYTES, 'numLines' => 8_003, 'startLine' => 1, 'totalLines' => 8_003], ...$file]]],
         ];
     }
 

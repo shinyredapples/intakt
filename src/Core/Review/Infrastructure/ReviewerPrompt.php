@@ -132,9 +132,12 @@ final readonly class ReviewerPrompt
         return $this->cut->cuts($brief->change->task);
     }
 
+    // In a fence of its own, like the part the prompt shows, because the file reaches the model as diff text through the job's Read tool; empty for a diff that is not cut.
     public function diffLeftOutOf(ReviewBrief $brief): string
     {
-        return $this->cut->rest($brief->change->diff);
+        $rest = $this->cut->rest($brief->change->diff);
+
+        return '' === $rest ? '' : $this->fence->wrap(UntrustedSource::Diff, $rest)->rendered();
     }
 
     // The tool answers are prompt input too, so they reach the model through the same fence as the task.

@@ -83,22 +83,20 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         $parsed = $this->answerOrRefusal($run, $answer);
-        $restReadWhole = $this->restReadWhole($rest, $answer);
+        $restReadWhole = $this->restReadWhole($request, $rest, $answer);
 
         return new JobVerdict($this->verdictOrRefusal($request, $parsed, $restReadWhole), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
-    // Only for Claude Code, because only its CLI's own events can prove a whole read of the file (Codex follows in #4797); named after the diff, so the same diff gives the same prompt, and at the clone's top, where the head's files are.
+    // Only for Claude Code, because only its CLI's own events can prove a whole read of the file (Codex follows in #4797); keyed by the diff, so the same diff gives the same prompt unless the head already holds that name.
     private function restOfTheDiffIn(string $clone, ReviewRequest $request, ResolvedModel $model): ?string
     {
         $leftOut = $this->prompt->diffLeftOutOf($request->brief);
         if (Provider::ClaudeCode !== $model->provider || '' === $leftOut) {
             return null;
         }
-        $name = self::REST_OF_DIFF_PREFIX.substr(hash('sha256', $request->brief->change->diff), 0, 16).'.txt';
-        $this->clones->addBesideTheHead($clone, $name, $leftOut);
 
-        return $name;
+        return $this->clones->addBesideTheHead($clone, self::REST_OF_DIFF_PREFIX, substr(hash('sha256', $request->brief->change->diff), 0, 16), $leftOut);
     }
 
     private function messagesOf(ReviewRequest $request, ?string $rest): MessageBag
@@ -145,10 +143,10 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // From the CLI's own record of one whole, uncut read, never from the model's text, because only that shows the reviewer was given every byte the prompt left out.
-    private function restReadWhole(?string $rest, ReviewJobAnswer $answer): ?string
+    // From the CLI's own record of one whole, uncut read whose result handed the model exactly the bytes staged, never from the model's text, because only that shows the reviewer was given every byte the prompt left out.
+    private function restReadWhole(ReviewRequest $request, ?string $rest, ReviewJobAnswer $answer): ?string
     {
-        return null !== $rest && in_array($rest, $answer->completelyReadFiles, true) ? $rest : null;
+        return null !== $rest && ($answer->completelyReadFiles[$rest] ?? null) === $this->prompt->diffLeftOutOf($request->brief) ? $rest : null;
     }
 
     private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $restReadWhole): Verdict|VerdictUnreadable

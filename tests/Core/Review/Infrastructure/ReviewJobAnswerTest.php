@@ -217,14 +217,36 @@ final class ReviewJobAnswerTest extends TestCase
         $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file())), strval(...));
 
         self::assertSame(['src/Cart.php'], $answer->readFiles);
-        self::assertSame(['src/Cart.php'], $answer->completelyReadFiles);
+        self::assertSame(['src/Cart.php' => "<?php\n"], $answer->completelyReadFiles);
     }
 
     public function testAWholeReadOfAnEmptyFileIsACompleteRead(): void
     {
         $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file(['content' => '', 'numLines' => 0, 'totalLines' => 0]))), strval(...));
 
-        self::assertSame(['src/Cart.php'], $answer->completelyReadFiles);
+        self::assertSame(['src/Cart.php' => ''], $answer->completelyReadFiles);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function deliveredFormsOfTheWholeFile(): iterable
+    {
+        yield 'lines numbered with an arrow' => ["     1→<?php\n     2→echo 1;"];
+        yield 'lines numbered with a tab' => ["1\t<?php\n2\techo 1;"];
+        yield 'the CLI\'s own note after the file' => ["     1→<?php\n     2→echo 1;\n\n<system-reminder>\nA note.\n</system-reminder>\n"];
+        yield 'text blocks' => [[['type' => 'text', 'text' => "     1→<?php\n"], ['type' => 'text', 'text' => '     2→echo 1;']]];
+    }
+
+    /**
+     * @param string|list<array<string, string>> $delivered
+     */
+    #[DataProvider('deliveredFormsOfTheWholeFile')]
+    public function testAWholeReadCountsWithTheFilesTextAsTheModelReceivedIt(string|array $delivered): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file(['content' => "<?php\necho 1;", 'numLines' => 2, 'totalLines' => 2]), $delivered)), strval(...));
+
+        self::assertSame(['src/Cart.php' => "<?php\necho 1;"], $answer->completelyReadFiles);
     }
 
     /**
@@ -253,6 +275,13 @@ final class ReviewJobAnswerTest extends TestCase
         ]];
         yield 'a call answered twice' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', false)]];
         yield 'a whole result beside a failed one of the same call' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', self::file()), self::readResult('toolu_1', true)]];
+        $twoLines = self::file(['content' => "<?php\necho 1;", 'numLines' => 2, 'totalLines' => 2]);
+        yield 'a whole description whose delivered text holds only the first line' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, '     1→<?php')]];
+        yield 'a whole description whose delivered text differs' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, "     1→<?php\n     2→echo 2;")]];
+        yield 'a whole description whose delivered lines skip a number' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, "     1→<?php\n     3→echo 1;")]];
+        yield 'a whole description whose delivered text is not numbered' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, "<?php\necho 1;")]];
+        yield 'a whole description with no delivered text' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, [])]];
+        yield 'a whole description whose delivered blocks hold an image' => [[self::read('toolu_1', self::CART), self::wholeReadResult('toolu_1', $twoLines, [['type' => 'text', 'text' => "     1→<?php\n     2→echo 1;"], ['type' => 'image']])]];
         yield 'several parts that add up to the whole file' => [[
             self::read('toolu_1', self::CART),
             self::wholeReadResult('toolu_1', self::file(['numLines' => 20])),
@@ -492,15 +521,20 @@ final class ReviewJobAnswerTest extends TestCase
         return [...['filePath' => self::CART, 'content' => "<?php\n", 'numLines' => 40, 'startLine' => 1, 'totalLines' => 40], ...$overrides];
     }
 
-    // As the pinned CLI writes it, because its `tool_use_result` sits on the user event beside the call's tool_result, not inside it.
+    // As the pinned CLI writes it, because its `tool_use_result` sits on the user event beside the call's tool_result, not inside it; the delivered text numbers the described content unless a test gives another.
     /**
-     * @param array<mixed> $file
+     * @param array<mixed>                            $file
+     * @param string|list<array<string, string>>|null $delivered
      *
      * @return array<string, mixed>
      */
-    private static function wholeReadResult(string $id, array $file): array
+    private static function wholeReadResult(string $id, array $file, string|array|null $delivered = null): array
     {
-        return [...self::readResult($id, false), 'tool_use_result' => ['type' => 'text', 'file' => $file]];
+        $content = is_string($file['content'] ?? null) ? $file['content'] : '';
+        $numbered = implode("\n", array_map(static fn (int $at, string $line): string => sprintf('%6d→%s', $at + 1, $line), array_keys(explode("\n", $content)), explode("\n", $content)));
+        $result = ['type' => 'tool_result', 'tool_use_id' => $id, 'content' => $delivered ?? $numbered, 'is_error' => false];
+
+        return ['type' => 'user', 'message' => ['content' => [$result]], 'tool_use_result' => ['type' => 'text', 'file' => $file]];
     }
 
     /**

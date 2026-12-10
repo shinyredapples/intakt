@@ -48,17 +48,23 @@ final readonly class ClaudeCodeJobEvents
         return array_column($this->answeredReads($results), 1);
     }
 
-    // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all.
+    // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, and whose text handed to the model holds those same lines, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all; by path, with the text the model was given.
     /**
-     * @return list<string>
+     * @return array<string, string>
      */
     public function completelyReadFiles(): array
     {
         $results = $this->toolResults();
         $whole = new ClaudeCodeWholeFileResults($results)->byCall();
-        $complete = array_filter($this->answeredReads($results), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
+        $complete = [];
+        foreach ($this->answeredReads($results) as [$id, $file]) {
+            $read = $whole[$id] ?? null;
+            if (null !== $read && ReviewJob::CHECKOUT.'/'.$file === $read['path']) {
+                $complete[$file] = $read['text'];
+            }
+        }
 
-        return array_column($complete, 1);
+        return $complete;
     }
 
     // The usage of the final result, read by the same extractor as for the CLI in the app's own process, because that result covers every turn of the run; without one, or with one that counted nothing, the usage of each assistant message, because a CLI killed by its time or memory limit never writes its result and an error result may count nothing of what the messages spent.
@@ -110,9 +116,9 @@ final readonly class ClaudeCodeJobEvents
         return array_last(array_filter($this->events, static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null)));
     }
 
-    // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
+    // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof, the text the model was given) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
     /**
-     * @return list<array{id: mixed, succeeded: bool, described: mixed}>
+     * @return list<array{id: mixed, succeeded: bool, described: mixed, delivered: ?string}>
      */
     private function toolResults(): array
     {
@@ -121,15 +127,36 @@ final readonly class ClaudeCodeJobEvents
             $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
             $blocks = array_values(array_filter($this->contentOf($message), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
             foreach ($blocks as $block) {
-                $results[] = ['id' => $block['tool_use_id'] ?? null, 'succeeded' => $this->succeeded($block), 'described' => 1 === count($blocks) ? $event['tool_use_result'] ?? null : null];
+                $results[] = [
+                    'id' => $block['tool_use_id'] ?? null,
+                    'succeeded' => $this->succeeded($block),
+                    'described' => 1 === count($blocks) ? $event['tool_use_result'] ?? null : null,
+                    'delivered' => $this->deliveredBy($block),
+                ];
             }
         }
 
         return $results;
     }
 
+    // The text of the result as the model receives it: a string, or text blocks only, because an image or any other block is no text the lines of a file could be checked against.
     /**
-     * @param list<array{id: mixed, succeeded: bool, described: mixed}> $results
+     * @param array<mixed> $block
+     */
+    private function deliveredBy(array $block): ?string
+    {
+        $content = $block['content'] ?? null;
+        if (is_string($content)) {
+            return $content;
+        }
+
+        $texts = is_array($content) ? array_map(static fn (mixed $part): mixed => is_array($part) && 'text' === ($part[self::TYPE] ?? null) ? $part['text'] ?? null : null, $content) : [];
+
+        return [] !== $texts && array_all($texts, static fn (mixed $text): bool => is_string($text)) ? implode('', $texts) : null;
+    }
+
+    /**
+     * @param list<array{id: mixed, succeeded: bool, described: mixed, delivered: ?string}> $results
      *
      * @return list<array{string, string}>
      */

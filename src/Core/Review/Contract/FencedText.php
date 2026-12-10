@@ -13,7 +13,7 @@ final readonly class FencedText
 
     private const string OMITTED_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown and the rest is left out.";
 
-    private const string REST_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown. The rest of this text is in the file %s, outside the change: read that whole file in one read, without an offset or a limit. An approval of a review with a cut text is refused unless the job's own record shows that whole read, and always when another text was cut.";
+    private const string REST_NOTE = "\n\nIntakt cut this text: %d of %d bytes are shown. The rest of this text is in the file %s, fenced like this text and outside the change: read that whole file in one read, without an offset or a limit. An approval of a review with a cut text is refused unless the job's own record shows that whole read, and always when another text was cut.";
 
     private string $fence;
 

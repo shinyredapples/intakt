@@ -20,6 +20,11 @@ final readonly class HeadClones
 {
     private const int GIT_SECONDS = 300;
 
+    // The keyed name and then random ones, because a random name of 16 hex digits is taken only by a head that guessed it.
+    private const int NAME_TRIES = 4;
+
+    private const string BESIDE_SUFFIX = '.txt';
+
     public function __construct(
         private Filesystem $filesystem,
         // Under the project folder like the jobs' prompts and output directories, because the engine mounts host paths.
@@ -81,13 +86,22 @@ final readonly class HeadClones
         return [] !== array_intersect($paths, $regular);
     }
 
-    // At the clone's top, written like a file git checks out, so the job's CLI reads it like the head's files; the job's script refuses the checkout when the head holds a file of that name.
+    // At the clone's top, so the job's CLI reads it like the head's files; named by the key first, so the same key gives the same name, and by a random name when the head already holds that path (a file, a folder or a link), because a new file must never replace an entry of the head.
     /**
+     * @return string the name of the new file
+     *
      * @throws IOException
      */
-    public function addBesideTheHead(string $clone, string $name, string $content): void
+    public function addBesideTheHead(string $clone, string $prefix, string $key, string $content): string
     {
-        $this->filesystem->dumpFile($clone.'/'.$name, $content);
+        for ($try = 1; $try <= self::NAME_TRIES; ++$try) {
+            $name = $prefix.(1 === $try ? $key : bin2hex(random_bytes(8))).self::BESIDE_SUFFIX;
+            if ($this->createdNew($clone.'/'.$name, $content)) {
+                return $name;
+            }
+        }
+
+        throw new IOException(sprintf('No unused name for a file beside the head starting with "%s".', $prefix));
     }
 
     public function remove(string $clone): void
@@ -111,6 +125,37 @@ final readonly class HeadClones
     private function run(GitCall $call): string
     {
         return new Process([...$call->command], $call->directory, [...$call->environment], null, self::GIT_SECONDS)->mustRun()->getOutput();
+    }
+
+    // Opened with 'x', so an existing entry is never replaced; a link is refused before, because PHP resolves a dangling link to its target and would create that; no race, because the clone's folder is this process's own until the job starts. The warning of a taken name is no failure, because the caller tries another name.
+    /**
+     * @throws IOException
+     */
+    private function createdNew(string $path, string $content): bool
+    {
+        if (is_link($path)) {
+            return false;
+        }
+
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $handle = fopen($path, 'xb');
+        } finally {
+            restore_error_handler();
+        }
+
+        if (false === $handle) {
+            return false;
+        }
+
+        try {
+            $written = fwrite($handle, $content);
+        } finally {
+            fclose($handle);
+        }
+
+        return strlen($content) === $written ? true : throw new IOException(sprintf('Could not write "%s".', $path), path: $path);
     }
 
     // The failure that ended the clone is rethrown even when the removal fails too, because it is the cause the job must report.
