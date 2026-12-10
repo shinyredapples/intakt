@@ -78,8 +78,6 @@ Every descriptor the worker holds above standard error (an open file, a socket, 
 
 `WorkerDescriptors` starts the step behind a `/bin/bash` prefix that lists its own descriptors in `/proc/self/fd`, closes each one above standard error and then runs the step in its place, so the worker opens no extra descriptor for each one it holds and a worker near an open-files limit it cannot raise still starts the step. A worker that cannot list `/proc/self/fd`, or a prefix that cannot, starts no step.
 
-`proc_open()` opens one `/dev/null` in the worker for each of them until the fork, so the soft open-files limit is raised to the hard one for the start and put back after it.
-
 Only absolute entries of the inherited `PATH` are kept, because the step starts in the export and a relative entry would run a file of the commit named like a tool; when none is left, the step gets the shell's default `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
 
 Known limit: there is no full filesystem sandbox, so the commit's code can still read other files the install's user can read outside those folders; unlike the boot step, the probe step does not run in a job container. The probe runs without the proxy variables, but the install keeps them to download packages, so a proxy URL with credentials is visible to the commit's Composer plugins.
@@ -115,8 +113,8 @@ Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Cont
 - the budget's time limit ending as `timed_out` (the own limit of 240 seconds is the smaller one only in `ProbeBudgetTest`), no process of a timed-out run left behind, the seconds charged, and a spent budget running nothing;
 - the kept tail, a tail that starts at a whole character, binary output, short or cut, that encodes as JSON, 64 MiB of output that reaches its listener without being kept and grows PHP's peak memory by less than 1 MiB, and the query handler.
 
-`tests/Plugin/LocalGitForge/LocalGitForgeTest.php` exports a commit with a 32 MiB file and checks that PHP's peak memory grows by less than 4 MiB, and that an export whose work left folders without permissions is removed and keeps the work's result (as root the permissions do not stop the removal, so the test then only checks the result and the removal).
+`tests/Plugin/LocalGitForge/LocalGitForgeTest.php` exports a commit with a 32 MiB file and checks that PHP's peak memory grows by less than 4 MiB, and that an export whose work left folders without permissions is removed and keeps the work's result (as root the permissions do not stop the removal, so the test then only checks the result and the removal). It also removes an export whose work left a locked tree deeper than the filesystem's path limit, which `ExportRemoval` hands to the system's `chmod -R` and `rm -rf` because PHP reaches files only by absolute paths.
 
-`tests/Plugin/LocalGitForge/Infrastructure/ChunkedRunTest.php` checks that a step whose pipes lie above `FD_SETSIZE` gives its output and exit code at once and reads 4 MiB within a 2-second limit, that a listener's failure ends the step, and that the step inherits no open file or socket of the worker. `SandboxErrorsTest.php` checks that the charged seconds start with the ready line.
+`tests/Plugin/LocalGitForge/Infrastructure/ChunkedRunTest.php` checks that a step whose pipes lie above `FD_SETSIZE` gives its output and exit code at once and reads 4 MiB within a 2-second limit, that a listener's failure ends the step, that the step inherits no open file or socket of the worker, and that a worker using more than half of an open-files limit it cannot raise still starts the step. `SandboxErrorsTest.php` checks that the charged seconds start with the ready line.
 
 `RunProbe` is a `QueryMessage`, so a caller sends it through `query.bus`; `tests/Plugin/LocalGitForge/ProbeQueryOnTheBusTest.php` sends one through the container's bus and gets its outcome back.
