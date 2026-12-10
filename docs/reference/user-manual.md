@@ -657,7 +657,9 @@ The dashboard still answers `http://localhost:7781` on the machine itself, but w
 
 ### Running Intakt in Docker with job containers
 
-With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container. Each start first removes what jobs of the last run left behind ([Job containers](#job-containers)), so the start stops with the reason when the socket is missing or the engine does not answer.
+With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container.
+
+Each start first removes what jobs of the last run left behind ([Job containers](#job-containers)), so the start stops with the reason when the socket is missing or the engine does not answer.
 
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
@@ -1735,7 +1737,7 @@ Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. With
 
 Containers are removed when their job ends, with the job's proxy and network. If Intakt itself crashed while jobs ran, their containers and networks are removed before the next job starts (`job_container_removed` and `job_network_removed` in the ledger).
 
-The Docker image also cleans up every time it starts with `INTAKT_CONTAINER_ENGINE=docker` (set in the environment or in `.env.local`): before its workers start, it runs the sweep below, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process still holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the container's restart policy tries again. With the variable empty, as on the demo, no sweep runs.
+The Docker image also runs the sweep below at every start with `INTAKT_CONTAINER_ENGINE=docker` (in the environment or `.env.local`), before its workers start, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the restart policy tries again. With the variable empty, as on the demo, no sweep runs.
 
 To clean up at once, run:
 

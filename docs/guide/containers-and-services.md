@@ -50,7 +50,7 @@ When the output folder itself is broken, the ledger gets a single `output` failu
 
 ## When a job runs out of memory
 
-The first part is built: every job has a memory limit of its own, and when that limit stops a job, Intakt records `oom` as the reason the job ended. The rest of this section (a limit per command inside a job, the language's own memory limit, the comment on the task, the hand-over and the card on the dashboard) is planned, not built yet. The check before a push is built to run in a job container but has not yet run on a live container engine, and no build or review runs in one yet ([details](../design/04-constraints.md#security-model)).
+The first part is built: every job has a memory limit of its own, and when that limit stops a job, Intakt records `oom` as the reason the job ended. The rest of this section (a limit per command inside a job, the language's own memory limit, the comment on the task, the hand-over and the card on the dashboard) is planned, not built yet ([details](../design/04-constraints.md#security-model)).
 
 Every job has a memory limit, so a test that eats memory without end can't slow down the rest of the machine. Inside the job, each command the AI runs has a limit of its own, so a runaway test is stopped alone: the AI is told which process was stopped and can fix it in the same session. Your language also gets a **memory limit** for the programs a job starts. By default it is 512 MB, or twice what your project's check needed when Intakt first ran it, whichever is larger, so you don't have to set anything. A limit your project already sets (for example in its test settings) wins.
 
@@ -60,7 +60,7 @@ On some machines (some desktop container setups), a command can't get a limit of
 
 ## When Intakt restarts
 
-This part is built. A restart, an update or a reboot can stop Intakt while jobs run, before it throws their boxes away. So when you set `INTAKT_CONTAINER_ENGINE=docker`, every start first clears out the boxes, the internet gatekeepers and the private networks of jobs that ended this way, before any new work starts. A job another running Intakt still owns is left alone.
+This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start first throws away the boxes and networks a restart or reboot left behind. Boxes a running Intakt still owns stay.
 
 ## Services your tests need
 
