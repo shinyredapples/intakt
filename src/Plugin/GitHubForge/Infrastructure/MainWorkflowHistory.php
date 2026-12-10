@@ -27,10 +27,9 @@ final readonly class MainWorkflowHistory
     ) {
     }
 
-    // Each main state on its own, not main's diff since the base, because a workflow added and removed again leaves no diff while a run in between used it.
-    // The states come back so a run can be held to them: a main the mirror has not fetched yet is none of them.
+    // Each main state on its own, not main's diff since the base, because a workflow added and removed again leaves no diff while a run in between used it; returned so a run is held to them.
     /**
-     * @return list<string> main's first-parent states since the head's merge base, the base included, or none when they do not all hold one workflows folder
+     * @return list<string>
      *
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused

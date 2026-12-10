@@ -63,7 +63,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_values(array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...)));
 
-        return array_map(fn (array $run): FailedRun => new FailedRun($repository, $this->positive($run, 'id'), $this->positive($run, 'run_attempt'), $this->baseOf($run, $number)), $failedRuns);
+        return array_map(fn (array $run): FailedRun => new FailedRun($repository, $this->positive($run, 'id'), $this->positive($run, 'run_attempt'), PullRequestBase::of($run, $number)), $failedRuns);
     }
 
     /**
@@ -167,25 +167,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
 
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
-    }
-
-    // Null unless every entry of this pull request names the same well-formed commit, because a base the excerpt cannot pin must not pass as one.
-    /**
-     * @param array<mixed> $run
-     */
-    private function baseOf(array $run, int $number): ?string
-    {
-        $bases = [];
-        foreach ((array) ($run['pull_requests'] ?? []) as $pull) {
-            if (is_array($pull) && $number === ($pull['number'] ?? null)) {
-                $base = $pull['base'] ?? null;
-                $sha = is_array($base) ? ($base['sha'] ?? null) : null;
-                $bases[] = is_string($sha) && 1 === preg_match('/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/', strtolower($sha)) ? strtolower($sha) : null;
-            }
-        }
-        $distinct = array_values(array_unique($bases, SORT_REGULAR));
-
-        return 1 === count($distinct) ? $distinct[0] : null;
     }
 
     /**

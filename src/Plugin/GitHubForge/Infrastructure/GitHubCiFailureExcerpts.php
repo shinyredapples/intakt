@@ -20,7 +20,6 @@ use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Override;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Process\Exception\ExceptionInterface;
 
 // The workflow scan comes before any log is asked for, so a head whose runners are not cleared never has its log read at all.
 final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
@@ -44,12 +43,16 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     #[Override]
     public function excerptOf(string $project, ChangeId $change, CommitId $head): ?CiFailureExcerpt
     {
-        // A process failure is the scan's git timing out, which fails closed like any other read.
         try {
             $states = $this->mainStatesOnThrowawayRunners($project, $head);
+            if ([] === $states) {
+                return null;
+            }
+            $runs = $this->failedJobs->failedRunsOf($project, $change, $head);
 
-            return [] === $states ? null : $this->excerptRead($project, $change, $head, $states);
-        } catch (BuildCheckoutFailed|CommitNotRead|RepositoryAttributesRefused|ExceptionInterface|ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
+            // Every run before any job is read, because a run that merged the head with a main fetched after the mirror (a workflow added since) is none of the cleared states.
+            return array_all($runs, static fn (FailedRun $run): bool => in_array($run->base, $states, true)) ? $this->excerptRead($project, $runs) : null;
+        } catch (BuildCheckoutFailed|CommitNotRead|RepositoryAttributesRefused|ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
             $this->logger->info('No CI log excerpt for a red head, so its send-back carries the count of failed jobs.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'reason' => $failure->getMessage()]);
 
             return null;
@@ -58,7 +61,7 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
 
     // Risky at all, not only a risky CI change, because a risky workflow the head left unchanged still ran on its push.
     /**
-     * @return list<string> the main states whose workflows the scan cleared, none when it did not
+     * @return list<string>
      *
      * @throws BuildCheckoutFailed
      * @throws CommitNotRead
@@ -76,20 +79,13 @@ final readonly class GitHubCiFailureExcerpts implements CiFailureExcerpts
     }
 
     /**
-     * @param list<string> $states
+     * @param list<FailedRun> $runs
      *
-     * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function excerptRead(string $project, ChangeId $change, CommitId $head, array $states): ?CiFailureExcerpt
+    private function excerptRead(string $project, array $runs): ?CiFailureExcerpt
     {
-        $runs = $this->failedJobs->failedRunsOf($project, $change, $head);
-        // Every run before any job is read, because a main fetched after the mirror (a workflow added since) is none of the cleared states.
-        if (!array_all($runs, static fn (FailedRun $run): bool => in_array($run->base, $states, true))) {
-            return null;
-        }
-
         $jobs = [];
         foreach ($runs as $run) {
             $jobs = [...$jobs, ...$this->failedJobs->failedJobsIn($run)];

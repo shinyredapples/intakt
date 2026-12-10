@@ -57,6 +57,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestBase;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
@@ -78,6 +79,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(GitHubFailedJobs::class)]
 #[CoversClass(GitHubCalls::class)]
 #[CoversClass(FailedRun::class)]
+#[UsesClass(PullRequestBase::class)]
 #[UsesClass(CiFailureExcerpt::class)]
 #[UsesClass(CiLogExcerpt::class)]
 #[UsesClass(FailedStepExcerpt::class)]
@@ -228,7 +230,7 @@ final class GitHubCiFailureExcerptsTest extends TestCase
         self::assertNotNull($this->excerpt());
     }
 
-    // Main gained a self-hosted workflow on GitHub after the mirror was fetched, and a run merged the head with it: the mirror still scans clean.
+    // A base the mirror lacks, because main can gain a self-hosted workflow on GitHub after the fetch and a run merge the head with it while the mirror still scans clean.
     public function testARunThatMergedTheHeadWithAMainTheMirrorHasNotFetchedGivesNoExcerptAndReadsNoJob(): void
     {
         $this->runBase = str_repeat('f', 40);

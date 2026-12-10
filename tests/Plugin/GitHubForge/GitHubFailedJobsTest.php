@@ -23,6 +23,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\IssueRead;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestBase;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use LogicException;
@@ -38,6 +39,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubFailedJobs::class)]
 #[UsesClass(FailedRun::class)]
+#[UsesClass(PullRequestBase::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(IssueRead::class)]
 #[UsesClass(NextLinks::class)]
