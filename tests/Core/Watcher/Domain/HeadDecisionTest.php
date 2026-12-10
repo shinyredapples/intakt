@@ -60,6 +60,16 @@ final class HeadDecisionTest extends TestCase
         self::assertFalse(new HeadDecision($this->green()->change, HeadAdmission::Pending)->goesBack());
     }
 
+    public function testAHeadWithAReadAgainTimeIsReadAgain(): void
+    {
+        self::assertTrue(new HeadDecision($this->green()->change, HeadAdmission::Red, new DateTimeImmutable('2026-11-13T10:01:00+00:00'))->isReadAgain());
+    }
+
+    public function testAHeadSentBackForAFailedBootIsNotReadAgain(): void
+    {
+        self::assertFalse($this->green()->sentBackFor(new FailedBoot('The server did not start.'))->isReadAgain());
+    }
+
     private function green(): HeadDecision
     {
         return new HeadDecision(new OpenChange(new ChangeId('7'), new CommitId(str_repeat('b', 40)), new DateTimeImmutable('2026-11-13T10:00:00+00:00')), HeadAdmission::Green);

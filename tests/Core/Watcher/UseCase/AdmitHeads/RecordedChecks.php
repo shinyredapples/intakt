@@ -32,8 +32,14 @@ final class RecordedChecks implements HeadChecks
     /**
      * @param array<string, string> $recordings
      */
-    public function __construct(private readonly array $recordings)
+    public function __construct(private array $recordings)
     {
+    }
+
+    // Swaps the recording of one head alone, because a CI rerun changes what the forge answers for the same commit without a new listing.
+    public function recordAgain(string $head, string $file): void
+    {
+        $this->recordings[$head] = $file;
     }
 
     public function ciStateOf(string $project, CommitId $head): CiState

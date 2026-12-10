@@ -184,7 +184,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/gates-cache
           key: ${{ steps.gates-cache-name.outputs.name }}
-          restore-keys: gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+          restore-keys: |
+            gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
+            ${{ github.event_name == 'pull_request' && format('gates-{0}-main-', runner.os) || '' }}
       # Setup counts against the job's limit, so main's gates end 16 minutes into the job, leaving time to save.
       - name: Time the gates
         id: gates-time
