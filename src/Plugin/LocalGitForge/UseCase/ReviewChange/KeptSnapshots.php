@@ -7,7 +7,9 @@ namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
+use Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
@@ -17,6 +19,8 @@ final readonly class KeptSnapshots
 
     public function __construct(
         private LoggerInterface $logger,
+        #[Autowire(param: LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY)]
+        private ?string $keptDirectory = null,
         private HardenedGit $hardened = new HardenedGit(),
     ) {
     }
@@ -34,12 +38,22 @@ final readonly class KeptSnapshots
         }
     }
 
-    // A direct child of the temp directory with the kept prefix only, because a round may review any checkout, and a person's own must never be removed.
+    // A direct child of the kept folder (or of system temp, where an earlier version kept them) with the kept prefix only, because a round may review any checkout, and a person's own must never be removed.
     private function isKept(string $snapshot): bool
     {
         $name = '/^'.preg_quote(LocalGitForge::KEPT_SNAPSHOT_PREFIX, '/').'[0-9a-f]{16}$/';
 
-        return dirname($snapshot) === realpath(sys_get_temp_dir()) && 1 === preg_match($name, basename($snapshot));
+        return in_array(dirname($snapshot), $this->parents(), true) && 1 === preg_match($name, basename($snapshot));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function parents(): array
+    {
+        $kept = null === $this->keptDirectory ? false : realpath($this->keptDirectory);
+
+        return array_values(array_filter([realpath(sys_get_temp_dir()), $kept]));
     }
 
     // Run inside the snapshot, because git finds its repository from there, and neither caller names the repository; a failure is returned, never thrown, because the round is settled already.

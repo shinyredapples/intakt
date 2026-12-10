@@ -64,6 +64,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private HardenedGit $hardened = new HardenedGit(),
         private BinaryFiles $binaryFiles = new BinaryFiles(),
         private ?PullRequestHeadFetch $fetch = null,
+        // Where kept snapshots go; system temp when null. A folder that survives a restart for a round that outlives the process.
+        private ?string $keptDirectory = null,
     ) {
     }
 
@@ -158,7 +160,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     #[NoDiscard]
     public function keepSnapshotOf(CommitId $head): string
     {
-        return $this->addWorktree($head, self::KEPT_SNAPSHOT_PREFIX);
+        if (null !== $this->keptDirectory) {
+            new Filesystem()->mkdir($this->keptDirectory, 0o700);
+        }
+
+        return $this->addWorktree($head, self::KEPT_SNAPSHOT_PREFIX, $this->keptDirectory ?? sys_get_temp_dir());
     }
 
     // Skips a snapshot already gone, because a stopped command removes it before the work returns.
@@ -221,9 +227,9 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['show-ref', '--verify', '--hash', 'refs/heads/'.$this->repository->baseBranch]));
     }
 
-    private function addWorktree(CommitId $head, string $prefix): string
+    private function addWorktree(CommitId $head, string $prefix, ?string $parent = null): string
     {
-        $directory = sys_get_temp_dir().'/'.$prefix.bin2hex(random_bytes(8));
+        $directory = ($parent ?? sys_get_temp_dir()).'/'.$prefix.bin2hex(random_bytes(8));
         $this->read([...self::SNAPSHOT_AS_COMMITTED, 'worktree', 'add', '--detach', '--quiet', $directory, $head->hash]);
 
         // Resolved because a worker started elsewhere reads the stored path from its own working directory.
