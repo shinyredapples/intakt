@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
-use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Process\Process;
@@ -61,42 +61,30 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
     }
 
-    // Because an Actions cache entry cannot be overwritten, a later run on the same commit must save what it added under a key of its own.
+    // Because an Actions cache entry cannot be overwritten, a later run on the same commit saves under a key of its own.
     public function testEachRunOnMainSavesUnderItsOwnKeyThatMainsRestorePrefixFinds(): void
     {
-        $runs = [['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '1'], ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '2'], ['GITHUB_RUN_ID' => '2', 'GITHUB_RUN_ATTEMPT' => '1']];
-        $keys = array_map(fn (array $run): string => $this->outputOf('Name the gates cache', $run), $runs);
+        $first = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '1']);
+        $retry = $this->outputOf('Name the gates cache', ['GITHUB_RUN_ID' => '1', 'GITHUB_RUN_ATTEMPT' => '2']);
 
-        self::assertCount(3, array_unique($keys));
-        foreach ($keys as $key) {
-            self::assertStringStartsWith('name=gates-Linux-main-hash-sha-', $key);
-        }
+        self::assertSame(['name=gates-Linux-main-hash-sha-1-1', 'name=gates-Linux-main-hash-sha-1-2'], [$first, $retry]);
     }
 
     // Because setup counts against the job's 20 minutes, the gates are timed from the job's first step.
-    public function testTheGatesStepTakesItsLimitFromTheJobsStartInsideTheJobsTwentyMinutes(): void
+    public function testTheGatesStepTakesItsLimitFromTheJobsStart(): void
     {
         $job = $this->checkJob();
-        $gates = array_find($job['steps'], static fn (array $step): bool => 'Run the gates' === ($step['name'] ?? null));
+        $gates = $this->step('Run the gates');
 
-        self::assertSame(20, $job['timeout-minutes'] ?? null);
-        self::assertSame("Note the job's start", $job['steps'][0]['name'] ?? null);
+        self::assertSame([20, "Note the job's start"], [$job['timeout-minutes'] ?? null, $job['steps'][0]['name'] ?? null]);
         self::assertSame(['MAIN' => '${{ needs.ref.outputs.main }}', 'STARTED' => '${{ steps.job-start.outputs.at }}'], $this->step('Time the gates')['env'] ?? null);
         self::assertSame(['gates', '${{ fromJSON(steps.gates-time.outputs.minutes) }}'], [$gates['id'] ?? null, $gates['timeout-minutes'] ?? null]);
     }
 
-    /**
-     * @return iterable<string, array{string, int, string}>
-     */
-    public static function gatesTimes(): iterable
-    {
-        yield 'main, at most 15' => ['true', 0, 'minutes=15'];
-        yield 'main, until 16 minutes into the job' => ['true', 330, 'minutes=10'];
-        yield 'main, at least 1' => ['true', 1200, 'minutes=1'];
-        yield 'any other run, the job\'s 20' => ['false', 330, 'minutes=20'];
-    }
-
-    #[DataProvider('gatesTimes')]
+    #[TestWith(['true', 0, 'minutes=15'])]
+    #[TestWith(['true', 330, 'minutes=10'])]
+    #[TestWith(['true', 1200, 'minutes=1'])]
+    #[TestWith(['false', 330, 'minutes=20'])]
     public function testTheGatesOnMainsNightlyAndManualRunsEndWithTimeLeftToSave(string $main, int $elapsed, string $output): void
     {
         self::assertSame($output, $this->outputOf('Time the gates', ['MAIN' => $main, 'STARTED' => (string) (new NativeClock()->now()->getTimestamp() - $elapsed)]));
@@ -111,17 +99,15 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     // Because a step timeout signals only the docker client, the analysers must be stopped before the cache is archived.
-    public function testAFailedGatesStepStopsItsNamedContainerBeforeTheCacheIsSaved(): void
+    public function testAFailedGatesStepStopsItsContainerBeforeTheCacheIsSaved(): void
     {
-        $names = array_map(static fn (array $step): string => is_string($step['name'] ?? null) ? $step['name'] : '', $this->checkJob()['steps']);
+        $order = ['Run the gates', 'Stop the gates container', 'Save the gates cache'];
         $stop = $this->step('Stop the gates container');
-        $container = '"intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"';
 
-        self::assertStringContainsString('docker run --rm --name '.$container.' ', $this->step('Run the gates')['run'] ?? '');
+        self::assertStringContainsString('docker run --rm --cidfile "$RUNNER_TEMP/gates.cid" ', $this->step('Run the gates')['run'] ?? '');
         self::assertSame("\${{ !cancelled() && steps.gates.outcome == 'failure' }}", $stop['if'] ?? null);
-        self::assertStringStartsWith('docker rm --force '.$container, $stop['run'] ?? '');
-        self::assertLessThan(array_search('Save the gates cache', $names, true), array_search('Stop the gates container', $names, true));
-        self::assertGreaterThan(array_search('Run the gates', $names, true), array_search('Stop the gates container', $names, true));
+        self::assertStringStartsWith('docker rm --force "$(cat "$RUNNER_TEMP/gates.cid")"', $stop['run'] ?? '');
+        self::assertSame($order, array_values(array_intersect(array_column($this->checkJob()['steps'], 'name'), $order)));
     }
 
     public function testNoSecretIsReadInTheGatesCacheSteps(): void

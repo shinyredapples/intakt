@@ -142,7 +142,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     steps:
-      # Setup counts against the job's 20 minutes, so the gates on main's nightly and manual runs are timed from here.
+      # Setup counts against the job's 20 minutes, so main's gates are timed from here.
       - name: Note the job's start
         id: job-start
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -173,10 +173,9 @@ jobs:
           restore-keys: composer-${{ runner.os }}-
       # The analysers' result caches (INTAKT_GATES_CACHE), so a run analyses only what changed. The key hashes composer.lock
       # and everything under config/gates/, Intakt's fixers included, since PHP CS Fixer's own cache signature ignores
-      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit and run since an entry cannot be
-      # overwritten; every run restores main's newest. A run on main whose gates failed or timed out still saves what
-      # they finished, so a cold cache fills up across runs: each analyser's cache folder is named after its own code,
-      # config and lock (#4656). A cancelled run saves nothing.
+      # their code. Only runs on main (push, nightly, manual) save them, keyed by commit and run (entries are immutable);
+      # every run restores main's newest. A failed or timed-out run on main saves what it finished: safe, as each
+      # analyser's cache is named after its own code, config and lock (#4656).
       - name: Name the gates cache
         id: gates-cache-name
         env:
@@ -188,13 +187,7 @@ jobs:
           path: ${{ runner.temp }}/gates-cache
           key: ${{ steps.gates-cache-name.outputs.name }}
           restore-keys: gates-${{ runner.os }}-main-${{ hashFiles('composer.lock', 'config/gates/**') }}-
-      # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
-      # Docker's default plus unshare (only together with a new user namespace) and mount. systempaths=unconfined is
-      # needed because the kernel refuses a new /proc in a user namespace while Docker's masks cover parts of the old
-      # one. Docker's AppArmor profile forbids mount, so it is lifted on the discarded runners (GitHub-hosted, or
-      # CI_DISPOSABLE_RUNNER), whose hosts have AppArmor.
-      # On a pull request the change is read against the target branch, and GitHub's synthetic test merge commit is
-      # exempt from the commit-subject gate.
+      # On main's nightly and manual runs the gates end 16 minutes into the job, leaving time to save.
       - name: Time the gates
         id: gates-time
         env:
@@ -202,10 +195,15 @@ jobs:
           STARTED: ${{ steps.job-start.outputs.at }}
         run: |
           minutes=20
-          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); fi
-          if [ "$MAIN" = true ] && [ "$minutes" -gt 15 ]; then minutes=15; fi
-          if [ "$minutes" -lt 1 ]; then minutes=1; fi
+          if [ "$MAIN" = true ]; then minutes=$(( (STARTED + 960 - $(date +%s)) / 60 )); minutes=$(( minutes > 15 ? 15 : minutes < 1 ? 1 : minutes )); fi
           echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+      # The gate tests run processes in a new user namespace and mount a fresh /proc there. The seccomp profile is
+      # Docker's default plus unshare (only together with a new user namespace) and mount. systempaths=unconfined is
+      # needed because the kernel refuses a new /proc in a user namespace while Docker's masks cover parts of the old
+      # one. Docker's AppArmor profile forbids mount, so it is lifted on the discarded runners (GitHub-hosted, or
+      # CI_DISPOSABLE_RUNNER), whose hosts have AppArmor.
+      # On a pull request the change is read against the target branch, and GitHub's synthetic test merge commit is
+      # exempt from the commit-subject gate.
       - name: Run the gates
         id: gates
         timeout-minutes: ${{ fromJSON(steps.gates-time.outputs.minutes) }}
@@ -238,7 +236,7 @@ jobs:
           gates_cache="$RUNNER_TEMP/gates-cache"
           mkdir -p "$gates_cache"
           chmod -R a+rwX "$gates_cache"
-          docker run --rm --name "intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --user 1000:1000 \
+          docker run --rm --cidfile "$RUNNER_TEMP/gates.cid" --user 1000:1000 \
             --security-opt seccomp=.github/ci/seccomp-userns.json \
             --security-opt systempaths=unconfined \
             $apparmor \
@@ -254,11 +252,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/composer-cache
           key: ${{ steps.composer-cache.outputs.cache-primary-key }}
-      # A step timeout signals the docker client, not the container, whose PID 1 (sh) ignores it, so the analysers could
-      # still write to the gates cache while it is saved. The container is stopped first.
+      # A timeout stops only the docker client (the container's sh ignores the signal), so the analysers go first.
       - name: Stop the gates container
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
-        run: docker rm --force "intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > /dev/null 2>&1 || true
+        run: docker rm --force "$(cat "$RUNNER_TEMP/gates.cid")" > /dev/null 2>&1 || true
       - name: Save the gates cache
         if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
