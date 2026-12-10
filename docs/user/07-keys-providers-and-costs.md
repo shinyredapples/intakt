@@ -109,7 +109,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works for reviewers too.
 
-A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked.
+A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude one that skipped the read is first asked once more to read the change.
 
 Which plans may be used this way is the vendor's decision: read its terms, and use an API key when in doubt.
 

@@ -86,6 +86,8 @@ In a review job there is no review server:
 - a Claude reviewer's approval counts only when its tool reports reading a file of the version under review;
 - a Codex reviewer reads no files, so its approval counts only when it names a line the change adds or removes, which Intakt checks.
 
+A Claude reviewer that approves without reading is asked once more, told to read the change first. Only a second approval without a read is refused.
+
 Without that proof, a reviewer **cannot vouch for a change**:
 
 - if it answers **approve**, Intakt turns that into **blocked** (held for a person, not passed);

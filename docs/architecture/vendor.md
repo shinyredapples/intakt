@@ -28,6 +28,10 @@ A review whose verdict is `changes` or `blocked` with no finding (`Verdict::with
 
 When that verdict is again `changes` or `blocked` with no finding, the exception (declared on `Vendor::review`) propagates and the reviewer ends `failed`.
 
+A first try of a `claude_code` reviewer whose verdict the read check turned into `Verdict::unreadApproval()` (in a job or in the app's own process) throws `ApprovalWithoutRead` after its call is settled, and `retriedOnce()` runs the review once more on the same model with a new reservation and conversation id, the conversation marked `askedToReadFirst` so the prompt ends with `ReviewerPrompt::READ_BEFORE_APPROVING`.
+
+The retry's own proof decides: its unread approval is returned as `Verdict::unreadApproval()`, never thrown, because `askedAgain` marks it. When no job time is left for the retry, `reviewedBy()` returns the first refusal (#4790, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`). A `codex` reviewer's unread or uncited approval is not retried.
+
 A call that cannot reach the model endpoint (an HTTP client `TransportExceptionInterface`, which Symfony's client raises as the answer is read, or `Core/Ai/Contract/EveryEndpointUnreachable`, which `AccountFailoverPlatform` throws when every account the call was sent to threw a transport error while sending, see [AI providers](ai-providers.md)) is left `unsettled`, typed as `Plugin\Vendor\Contract\ProviderUnreachable` (declared on `Vendor::review` and `Vendor::judge`), and `retriedOnce()` runs the review once more with a new reservation and a new conversation id at the same output limit.
 
 When that call cannot reach it either, the reviewer ends `failed`, shown as "the model endpoint could not be reached" by `FailureInWords`. Every row is a `usage_recorded` event with a JSON payload, `started`, `settled` or `unsettled`.

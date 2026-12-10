@@ -162,7 +162,7 @@ It also covers the three proofs as the vendor counts them from a scripted answer
 
 A `claude_code` job's prompt keeps the plain schema, and its answer with `cited` is unreadable. `CitingVerdictTest` covers the citation check itself.
 
-`tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php` covers each kind's proof: a `codex` approval with a cited line counts, one without is `Verdict::uncitedApproval()` also after a read, and a `claude_code` approval with only a citation stays `Verdict::unreadApproval()`. It also covers the routing: with a job a `codex` reviewer runs in it, without one in the app's own process.
+`tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php` covers each kind's proof: a `codex` approval with a cited line counts, one without is `Verdict::uncitedApproval()` also after a read, and a `claude_code` approval with only a citation stays `Verdict::unreadApproval()`. A `claude_code` job that approves unread is asked once more: a read approval on the retry counts (`testAClaudeCodeJobThatApprovesUnreadIsAskedOnceMoreAndItsReadApprovalCounts`), and a second unread one is `blocked` (`testAClaudeCodeJobThatApprovesUnreadTwiceIsBlockedAsAnUnreadApprovalAfterTheRetry`). It also covers the routing: with a job a `codex` reviewer runs in it, without one in the app's own process.
 
 `EnvironmentAccountLoginsOfCodexTest` covers the pick and hand-over of a Codex login, `CodexLoginsTest` that the job gets the contents written under the lock though the call home changes afterwards. `CodexCliAccountErrorsTest` covers a spent plan, which waits for the plan's reset, and a lost login, which takes the account out.
 
