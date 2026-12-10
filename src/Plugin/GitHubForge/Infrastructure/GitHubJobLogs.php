@@ -143,7 +143,7 @@ final readonly class GitHubJobLogs
         }
     }
 
-    // Through the unscoped client with options of its own, because the signed address is the download's only credential.
+    // Through a client of its own with options of its own, because the signed address is the download's only credential.
     /**
      * @throws ForgeReadFailed
      */

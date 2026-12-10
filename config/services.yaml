@@ -126,6 +126,13 @@ services:
         lazy: true
         factory: ['Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation', 'fromSettings']
         arguments: ['%env(GITHUB_APP_PERMISSIONS)%', '%env(GITHUB_APP_REPOSITORIES)%']
+    # Built outside the framework's http_client and untagged, so the profiler's TraceableHttpClient never wraps it and never records the signed address a job log downloads from.
+    intakt.github.job_log_downloads:
+        class: Symfony\Contracts\HttpClient\HttpClientInterface
+        factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+    Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs:
+        arguments:
+            $downloads: '@intakt.github.job_log_downloads'
     # Empty while no maintainer App runs, so no bot but Intakt's own steers.
     Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities:
         arguments:
