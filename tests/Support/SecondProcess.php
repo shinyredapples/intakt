@@ -91,6 +91,18 @@ final class SecondProcess
         return $outcome ?? throw new RuntimeException('The second process ended without an outcome.');
     }
 
+    // For a failing test: a parent operation that threw never reaches outcome(), and the child must still be reaped and its folder removed.
+    public function abandon(): void
+    {
+        if (!$this->hasEnded()) {
+            $this->stop();
+
+            return;
+        }
+
+        $this->removeFolder();
+    }
+
     /**
      * @param Closure(self): string $work
      */
@@ -118,18 +130,6 @@ final class SecondProcess
         $this->ended = $this->ended || 0 !== pcntl_waitpid($this->id, $status, WNOHANG);
 
         return $this->ended;
-    }
-
-    // For a test's finally block: a parent operation that threw never reaches outcome(), and the child must still be reaped and its folder removed.
-    public function abandon(): void
-    {
-        if (!$this->hasEnded()) {
-            $this->stop();
-
-            return;
-        }
-
-        $this->removeFolder();
     }
 
     private function stop(): void
