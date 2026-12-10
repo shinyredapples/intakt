@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
 use Intakt\Core\Platform\Contract\ReportableFailure;
-use Intakt\Core\Review\Contract\ChangeReview;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
@@ -26,6 +25,7 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
     public function __construct(
         private LocalChangeReview $review,
         private ReviewReport $report,
+        private HeadProbes $probes,
     ) {
     }
 
@@ -38,14 +38,16 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
         }
 
         try {
-            $review = $this->review->of($input);
+            $head = $this->review->headOf($input);
+            $review = $this->review->ofAt($input, $head);
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 
             return Command::FAILURE;
         }
 
-        $this->print($io, $input, $review);
+        $probes = $this->probes->at($input, $head);
+        $io->writeln(OutputFormat::Json === $input->format ? $this->report->asJson($review, $probes) : $this->report->asLines($review, $probes), OutputFormat::Json === $input->format ? SymfonyStyle::OUTPUT_RAW : SymfonyStyle::OUTPUT_NORMAL);
 
         return ReviewExit::of($review->decision)->value;
     }
@@ -69,18 +71,5 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
     private function lacksRequired(ReviewChangeInput $input): bool
     {
         return '' === $input->project || '' === $input->task || (null !== $input->round && $input->round < 1);
-    }
-
-    private function print(SymfonyStyle $io, ReviewChangeInput $input, ChangeReview $review): void
-    {
-        if (OutputFormat::Json === $input->format) {
-            $io->writeln($this->report->asJson($review), SymfonyStyle::OUTPUT_RAW);
-
-            return;
-        }
-
-        foreach ($this->report->asLines($review) as $line) {
-            $io->writeln($line);
-        }
     }
 }

@@ -41,6 +41,11 @@ Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` ru
 
 If the provider rate-limits the review, it stops within seconds with "The AI provider is busy" and exit code 1: try again in a few minutes, or add a key for another provider.
 
+On an install with a container engine set (`INTAKT_CONTAINER_ENGINE`), Intakt runs a small probe of its own, the canary, at the commit it just reviewed, through your project's `bin/probe`, without network. The line then starts one of two ways:
+
+- `probes: available, the canary probe passed`: the probe path works for this commit.
+- `probes: unavailable, the canary probe failed`: something in the path is broken, for example `bin/probe` is missing on main, `composer install` fails, or the app does not answer. It is never counted as a finding against the change. Run `php bin/probe tests/Probe/<a small script>.php` in your project to see why.
+
 ## What you see while it runs
 
 The top of the page tells the story so far. Under the title comes the task sentence, then a path from **Pass 1** to **Merge**, where the meerkat stands on the pass that is being read. The rounds, tokens and estimated cost are in the **Full record**, which a link at the bottom of the page opens.

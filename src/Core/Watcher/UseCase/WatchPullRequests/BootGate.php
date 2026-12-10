@@ -43,6 +43,7 @@ final readonly class BootGate implements HeadGate
         private WatcherLedger $ledger,
         private LoggerInterface $logger,
         private JobImages $jobImages,
+        private ProbeCanaries $canaries,
         // The image is part of the boot tools, so main's result from another image (or from before the boot ran in a job) never judges a head.
         #[Autowire(param: ReviewServices::JOB_IMAGES)]
         private array $images = [],
@@ -80,13 +81,24 @@ final readonly class BootGate implements HeadGate
         $main = $this->mainCommit($project);
         $image = $this->imageOf($project);
 
-        if (!$this->mainBoots($project, $main, $image)) {
+        $key = new BootKey($project->name, $main, $this->toolFingerprintOf($image));
+
+        if (!$this->mainBoots($project, $key, $image)) {
             return $green;
         }
 
         $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id), $main);
 
-        return BootState::Failed === $head->state ? $green->sentBackFor(new FailedBoot($head->reason)) : $green;
+        if (BootState::Failed === $head->state) {
+            return $green->sentBackFor(new FailedBoot($head->reason));
+        }
+
+        // Only after a boot that passed, because the canary runs on the instance the boot proved.
+        if (BootState::Booted === $head->state) {
+            $this->canaries->afterHeadBoot($project, $green, $key, $image);
+        }
+
+        return $green;
     }
 
     private function authorTrusted(HeadDecision $green): bool
@@ -116,9 +128,9 @@ final readonly class BootGate implements HeadGate
         return $this->jobImages->idOf('' === $image ? $this->bootImage : $image);
     }
 
-    private function mainBoots(WatchedProject $project, CommitId $main, string $image): bool
+    private function mainBoots(WatchedProject $project, BootKey $key, string $image): bool
     {
-        return BootState::Booted === $this->results->ofMain(new BootKey($project->name, $main, $this->toolFingerprintOf($image)), $project->source, $image)->state;
+        return BootState::Booted === $this->results->ofMain($key, $project->source, $image, fn () => $this->canaries->afterMainBoot($key, $project->source, $image))->state;
     }
 
     // Hashed, because the key's column is shorter than an id with its tool name.

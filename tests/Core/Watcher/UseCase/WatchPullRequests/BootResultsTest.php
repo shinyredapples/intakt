@@ -282,6 +282,25 @@ final class BootResultsTest extends KernelTestCase
         self::assertTrue($this->entities->isOpen());
     }
 
+    public function testOfTwoWorkersThatBootTheSameMainOnlyTheOneWhosePassIsStoredRunsTheStepAfterIt(): void
+    {
+        $ran = [];
+        $other = new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration());
+        $otherWorker = new BootResults(new BootingBus(BootOutcome::booted()), $other, $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
+        $bus = new BootingBus(BootOutcome::booted());
+        $bus->meanwhile = function () use ($otherWorker, &$ran): BootOutcome {
+            return $otherWorker->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE, static function () use (&$ran): void {
+                $ran[] = 'the worker that stored first';
+            });
+        };
+
+        $this->results($bus)->ofMain($this->key('a', 'tools-1'), $this->source(), self::IMAGE, static function () use (&$ran): void {
+            $ran[] = 'the worker that lost the race';
+        });
+
+        self::assertSame(['the worker that stored first'], $ran);
+    }
+
     public function testABootResultThatCannotBeStoredIsStillReturnedAndTheFailureIsLogged(): void
     {
         $bus = new BootingBus(BootOutcome::failed('The server did not start.'));

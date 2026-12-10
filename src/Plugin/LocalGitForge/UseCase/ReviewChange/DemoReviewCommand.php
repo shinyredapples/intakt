@@ -38,6 +38,7 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
         #[Autowire(env: 'REVIEW_MCP_BASE_URL')]
         private string $mcpBaseUrl,
         private OwnerToken $ownerToken,
+        private HeadProbes $probes,
     ) {
     }
 
@@ -49,8 +50,11 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
             return Command::FAILURE;
         }
 
+        $input = $this->inputForSample($this->repository);
+
         try {
-            $review = $this->review->of($this->inputForSample($this->repository));
+            $head = $this->review->headOf($input);
+            $review = $this->review->ofAt($input, $head);
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 
@@ -63,7 +67,7 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
             return Command::FAILURE;
         }
 
-        $this->printVerdict($io, $review);
+        $this->printVerdict($io, $review, $this->probes->at($input, $head));
         $this->printDashboardAddress($io, $review);
         $this->printMcpLine($io);
 
@@ -104,9 +108,9 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
         return array_any($review->reviewers, static fn (ReviewerOutcome $reviewer): bool => DemoProviderBusy::REASON === $reviewer->failure);
     }
 
-    private function printVerdict(SymfonyStyle $io, ChangeReview $review): void
+    private function printVerdict(SymfonyStyle $io, ChangeReview $review, ProbeAvailability $probes): void
     {
-        foreach ($this->report->asLines($review) as $line) {
+        foreach ($this->report->asLines($review, $probes) as $line) {
             $io->writeln($line);
         }
     }

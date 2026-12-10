@@ -46,8 +46,19 @@ final readonly class LocalChangeReview
     // Reviewed in a snapshot of the head rather than in the checkout, because the checkout may be switched or edited while the round runs, and a verdict counts only for what it reviewed.
     public function of(ReviewChangeInput $input, ReviewProgress $progress = new IgnoredProgress()): ChangeReview
     {
+        return $this->ofAt($input, $this->headOf($input), $progress);
+    }
+
+    // The branch's head now, so a caller that reports more about the review (its probes line) names the same commit the review reads.
+    public function headOf(ReviewChangeInput $input): CommitId
+    {
+        return $this->forgeFor($input)->change(new ChangeId($input->change))->commits->head;
+    }
+
+    public function ofAt(ReviewChangeInput $input, CommitId $head, ReviewProgress $progress = new IgnoredProgress()): ChangeReview
+    {
         $forge = $this->forgeFor($input);
-        $change = $forge->change(new ChangeId($input->change));
+        $change = $forge->changeAt(new ChangeId($input->change), $head);
         $request = $this->requestFor($forge, $input, $change);
 
         return $forge->withSnapshotOf($change->commits->head, fn (string $snapshot): ChangeReview => $this->onStop->during(
