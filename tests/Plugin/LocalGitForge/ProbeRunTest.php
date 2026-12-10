@@ -20,6 +20,7 @@ use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ChunkedRun;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ExportRemoval;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ComposerInstall;
 use Intakt\Plugin\LocalGitForge\Infrastructure\InstallEnd;
@@ -28,6 +29,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxErrors;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxStep;
+use Intakt\Plugin\LocalGitForge\Infrastructure\WorkerDescriptors;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\RunProbeHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -44,6 +46,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(BootAt::class)]
 #[UsesClass(ChangeSource::class)]
 #[UsesClass(ChunkedRun::class)]
+#[UsesClass(ExportRemoval::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(ComposerInstall::class)]
 #[UsesClass(FileContent::class)]
@@ -61,6 +64,7 @@ use Symfony\Component\Process\ExecutableFinder;
 #[UsesClass(ProbeSandbox::class)]
 #[UsesClass(SandboxErrors::class)]
 #[UsesClass(SandboxStep::class)]
+#[UsesClass(WorkerDescriptors::class)]
 final class ProbeRunTest extends TestCase
 {
     use SkipsWithoutProbeSandbox;

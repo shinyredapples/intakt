@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge\Infrastructure;
 
 use Intakt\Plugin\LocalGitForge\Infrastructure\ChunkedRun;
 use Intakt\Plugin\LocalGitForge\Infrastructure\SandboxStep;
+use Intakt\Plugin\LocalGitForge\Infrastructure\WorkerDescriptors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -13,6 +14,7 @@ use RuntimeException;
 
 #[CoversClass(ChunkedRun::class)]
 #[UsesClass(SandboxStep::class)]
+#[UsesClass(WorkerDescriptors::class)]
 final class ChunkedRunTest extends TestCase
 {
     private const int DESCRIPTORS = 1100;

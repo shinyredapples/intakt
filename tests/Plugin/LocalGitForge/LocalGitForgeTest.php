@@ -25,6 +25,7 @@ use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\FileStatus;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\ExportRemoval;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -47,6 +48,7 @@ use RuntimeException;
 #[UsesClass(CommitId::class)]
 #[UsesClass(CommitRange::class)]
 #[UsesClass(Diff::class)]
+#[UsesClass(ExportRemoval::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(DocsPages::class)]
 #[UsesClass(DocsPartOfDiff::class)]
