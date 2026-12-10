@@ -16,11 +16,13 @@ final readonly class HeadsWithoutRound
 
     public function record(string $project, HeadDecision $decision): void
     {
-        $this->ledger->headDecided($project, $decision);
-
         if ($decision->isReadAgain()) {
-            $this->pending->keep($project, $decision);
+            $this->pending->keepAndRecord($project, $decision, fn () => $this->ledger->headDecided($project, $decision));
+
+            return;
         }
+
+        $this->ledger->headDecided($project, $decision);
     }
 
     // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.

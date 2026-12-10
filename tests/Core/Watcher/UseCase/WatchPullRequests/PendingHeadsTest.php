@@ -36,9 +36,37 @@ final class PendingHeadsTest extends KernelTestCase
         $old = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
         $this->pending->enqueue('alpha', [$old]);
 
-        $this->pending->keep('alpha', $this->pendingDecision($old));
+        $this->pending->keepAndRecord('alpha', $this->pendingDecision($old), static function (): void {
+        });
 
         self::assertSame([], $this->pending->dueFor('alpha'));
+    }
+
+    public function testAHeadWhoseRowWasForgottenMeanwhileIsKeptWithoutRecordingItsLine(): void
+    {
+        $old = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$old]);
+        $this->pending->forget('alpha', $old);
+        $recorded = 0;
+
+        $this->pending->keepAndRecord('alpha', $this->pendingDecision($old), static function () use (&$recorded): void {
+            ++$recorded;
+        });
+
+        self::assertSame(0, $recorded);
+    }
+
+    public function testAKeptHeadRecordsItsLineOnceItsRowIsWaiting(): void
+    {
+        $old = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $this->pending->enqueue('alpha', [$old]);
+        $recorded = 0;
+
+        $this->pending->keepAndRecord('alpha', $this->pendingDecision($old), static function () use (&$recorded): void {
+            ++$recorded;
+        });
+
+        self::assertSame(1, $recorded);
     }
 
     public function testANewerHeadQueuedBeforeAnOlderOneIsKeptStaysDueNow(): void
@@ -47,7 +75,8 @@ final class PendingHeadsTest extends KernelTestCase
         $this->pending->enqueue('alpha', [$old]);
         $this->pending->enqueue('alpha', [RecordedForge::change('7', 'b', '2026-11-02T09:30:00Z')]);
 
-        $this->pending->keep('alpha', $this->pendingDecision($old));
+        $this->pending->keepAndRecord('alpha', $this->pendingDecision($old), static function (): void {
+        });
 
         self::assertSame([str_repeat('b', 40)], $this->dueHeads());
     }
@@ -58,7 +87,8 @@ final class PendingHeadsTest extends KernelTestCase
         $this->pending->enqueue('alpha', [$old]);
         $this->entities->getEventManager()->addEventListener([Events::postLoad], new NewerHeadOnFirstLoad($this->entities->getConnection(), str_repeat('b', 40), '2026-11-02 10:00:00.000000'));
 
-        $this->pending->keep('alpha', $this->pendingDecision($old));
+        $this->pending->keepAndRecord('alpha', $this->pendingDecision($old), static function (): void {
+        });
 
         self::assertSame([str_repeat('b', 40)], $this->dueHeads());
     }
