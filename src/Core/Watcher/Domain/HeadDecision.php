@@ -37,6 +37,6 @@ final readonly class HeadDecision
 
     public function isReadAgain(): bool
     {
-        return null !== $this->readAgainAt;
+        return $this->readAgainAt instanceof DateTimeImmutable;
     }
 }
