@@ -187,7 +187,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   The restore tries the same-hash prefix first; a pull request then falls back to main's newest entry of any hash, so an older entry with the same hash wins over a newer one with another hash. After a pull request's fallback each analyser reuses the results in the archive that still match its own inputs and starts cold where its own cache is invalidated.
 
-  Main's own runs have no such fallback (the second restore key is empty there, and `actions/cache` drops empty keys): they start cold after a change to the hash, so the entry they save holds no analyser caches of an older hash.
+  Main's own runs have no such fallback (the second restore key is empty there, and `actions/cache` drops empty keys): they start cold when no entry has the current hash, and a return to a hash used before restores that hash's newest entry, so the entry they save holds no analyser caches of another hash.
 
   The `cs` gate also names its cache file after a hash of those fixers, PHPStan its folder after a hash of `config/gates/src/PhpStan/*.php`, and Rector its folder after a hash of `config/gates/rector.php` and `composer.lock`, because Rector does not notice changed dependencies (see [Quality gates](quality-gates.md)).
 
