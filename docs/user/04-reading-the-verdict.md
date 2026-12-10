@@ -53,7 +53,7 @@ A dropped finding still shows on the page, apart from the others, marked **Quote
 
 ## When a finding says a name is missing
 
-Such a finding also records what it searched for. Before the owl sees it, plain code searches the branch's PHP files for that name, read as the finding's own file reads it. If exactly one file declares it, the finding is dropped, marked **Refuted by the checkout** with that file and line. A use, an import or a comment does not count. Missing files and tests are not checked yet.
+Such a finding also records what it searched for. Before the owl sees it, plain code searches the branch's PHP files for that name, read as the finding's own file reads it. If exactly one file declares it, the finding is dropped, marked **Refuted by the checkout** with that file and line. A use, an import, a comment or a declaration inside an `if` does not count, and a finding saying the name is not implemented is never dropped this way. Missing files and tests are not checked yet.
 
 ## What the owl may drop, and what it may not
 

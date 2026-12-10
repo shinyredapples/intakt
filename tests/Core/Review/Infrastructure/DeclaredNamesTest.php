@@ -86,6 +86,7 @@ final class DeclaredNamesTest extends TestCase
 
             public function guarded(\Closure $check = static function (): bool { return true; }): void
             {
+                $check();
             }
         }
         PHP;
@@ -168,6 +169,58 @@ final class DeclaredNamesTest extends TestCase
         yield 'a sentence' => ['the Cart class', 'src/Cart.php'];
         yield 'a variable' => ['$label', 'src/Cart.php'];
         yield 'a path' => ['src/Cart.php', 'src/Cart.php'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function declarationsThatMayNotRun(): iterable
+    {
+        yield 'a class inside a branch' => ["<?php\nnamespace App;\nif (!class_exists(Foo::class)) {\n    final class Foo\n    {\n        public function run(): int\n        {\n            return 1;\n        }\n    }\n}\n", 'App\Foo'];
+        yield 'a method of a class inside a branch' => ["<?php\nnamespace App;\nif (!class_exists(Foo::class)) {\n    final class Foo\n    {\n        public function run(): int\n        {\n            return 1;\n        }\n    }\n}\n", 'App\Foo::run'];
+        yield 'a class inside a function' => ["<?php\nnamespace App;\nfunction make(): void\n{\n    final class Foo {}\n}\n", 'App\Foo'];
+        yield 'a class in a braced namespace inside a branch' => ["<?php\nnamespace App {\n    if (false) {\n        final class Foo {}\n    }\n}\n", 'App\Foo'];
+        yield 'a class below a return' => ["<?php\nnamespace App;\nreturn;\nfinal class Foo {}\n", 'App\Foo'];
+        yield 'a class below a throw' => ["<?php\nnamespace App;\nthrow new \\LogicException('gone');\nfinal class Foo {}\n", 'App\Foo'];
+        yield 'a class in a colon block' => ["<?php\nnamespace App;\nif (PHP_VERSION_ID > 0):\n    final class Foo {}\nendif;\n", 'App\Foo'];
+        yield 'a function declared inside a method' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function run(): void\n    {\n        function inner(): int\n        {\n            return 1;\n        }\n    }\n}\n", 'App\Foo::inner'];
+        yield 'a method whose body only throws' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function run(): int\n    {\n        throw new \\LogicException('Not implemented');\n    }\n}\n", 'App\Foo::run()'];
+        yield 'a method with an empty body' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function run(): void\n    {\n    }\n}\n", 'App\Foo::run'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function declarationsThatAlwaysRun(): iterable
+    {
+        yield 'a class in a braced namespace' => ["<?php\nnamespace App {\n    final class Foo {}\n}\n", 'App\Foo', 'src/Foo.php:3'];
+        yield 'a final readonly class below a class constant reference' => ["<?php\nnamespace App;\n\$name = Bar::class;\nfinal readonly class Foo {}\n", 'App\Foo', 'src/Foo.php:4'];
+        yield 'a class below a closure that returns' => ["<?php\nnamespace App;\n\$check = static function (): int {\n    return 1;\n};\nfinal class Foo {}\n", 'App\Foo', 'src/Foo.php:6'];
+        yield 'a method that throws only after its work' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function run(): never\n    {\n        \$this->log();\n        throw new \\LogicException('stop');\n    }\n}\n", 'App\Foo::run', 'src/Foo.php:5'];
+    }
+
+    #[DataProvider('declarationsThatMayNotRun')]
+    public function testADeclarationThatMayNotRunOrDoesNothingLeavesTheClaimUnrefuted(string $code, string $name): void
+    {
+        $this->checkOut('src/Foo.php', $code);
+
+        self::assertNull($this->declarationOf($name, null));
+    }
+
+    #[DataProvider('declarationsThatAlwaysRun')]
+    public function testADeclarationThatAlwaysRunsRefutesTheClaim(string $code, string $name, string $at): void
+    {
+        $this->checkOut('src/Foo.php', $code);
+
+        self::assertSame($at, $this->declarationOf($name, null));
+    }
+
+    public function testAConditionalDeclarationBesideAnotherLeavesTheClaimUnrefuted(): void
+    {
+        $this->checkOut('src/Foo.php', "<?php\nnamespace App;\nfinal class Foo {}\n");
+        $this->checkOut('src/Polyfill.php', "<?php\nnamespace App;\nif (!class_exists(Foo::class)) {\n    final class Foo {}\n}\n");
+
+        self::assertNull($this->declarationOf('App\Foo', null));
     }
 
     #[DataProvider('declaredNames')]

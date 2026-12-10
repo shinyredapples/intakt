@@ -7,6 +7,9 @@ namespace Intakt\Core\Review\Infrastructure;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The class-like a finding claims is missing, or the member of one, resolved to its fully qualified name, so only a declaration of that very kind in that very scope refutes it; excluded, because it is built per search, not by the container.
+/**
+ * @phpstan-import-type Declaration from PhpDeclarations
+ */
 #[Exclude]
 final readonly class SoughtName
 {
@@ -39,9 +42,9 @@ final readonly class SoughtName
         return null === $resolved ? null : new self($member ?? self::shortOf($resolved), $resolved, $member, $call);
     }
 
-    // A class-like only as a class, interface, trait or enum, a member only in its own class-like, and a call only as a method with a body, because each claims exactly that declaration is missing.
+    // A class-like only as a class, interface, trait or enum, a member only in its own class-like, and a call only as a method with a body, because each claims exactly that declaration is missing; a conditional one matches too, so it still counts against the one declaration a refutation needs.
     /**
-     * @param array{namespace: string, owner: ?string, name: string, kind: string, line: int} $declaration
+     * @param Declaration $declaration
      */
     public function isDeclaredBy(array $declaration): bool
     {

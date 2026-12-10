@@ -892,6 +892,20 @@ final class DecideRoundTest extends KernelTestCase
         self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
     }
 
+    public function testAFindingCallingADeclaredNameNotImplementedReachesTheJudge(): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $notImplemented = new Finding('A', Severity::P1, 'src/Thing.php', 1, null, 'The `Thing` class is not implemented: it holds no method.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'Thing'));
+        $round = $this->roundReporting([$notImplemented]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertInstanceOf(VerdictStepRequest::class, $judge->asked);
+        self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
+        self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
+    }
+
     public function testAHeldCredentialInTheSearchedNameIsRecordedRedactedInTheRefutation(): void
     {
         $this->checkOutThingHolding(self::THING_CLASS);

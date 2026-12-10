@@ -16,7 +16,7 @@ final readonly class DeclaredNames
     {
     }
 
-    // The declaration as "path:line" only when the head holds exactly one of the resolved name, because two of them leave open which one the finding means; null without proof: a checkout that is gone or cannot be listed, a target that is not certain, or no regular PHP file of the head that declares it.
+    // The declaration as "path:line" only when the head holds exactly one of the resolved name and it is not conditional, because two of them leave open which one the finding means and a conditional one may never be declared; null without proof: a checkout that is gone or cannot be listed, a target that is not certain, or no regular PHP file of the head that declares it.
     public function declarationOf(string $checkoutRoot, string $value, ?string $citedFile): ?string
     {
         $checkout = $this->checkoutAt($checkoutRoot);
@@ -34,7 +34,7 @@ final readonly class DeclaredNames
 
         $found = array_merge([], ...array_map(fn (string $path): array => $this->declarationsIn($checkout, $path, $sought), $this->phpFilesOf($names)));
 
-        return 1 === count($found) ? $found[0] : null;
+        return 1 === count($found) && !$found[0]['conditional'] ? $found[0]['at'] : null;
     }
 
     private function checkoutAt(string $root): ?Checkout
@@ -56,7 +56,7 @@ final readonly class DeclaredNames
 
     // Read behind no link, so a link to a file outside the head never proves anything; tokenized only when the text holds the name at all, because most files do not.
     /**
-     * @return list<string>
+     * @return list<array{at: string, conditional: bool}>
      */
     private function declarationsIn(Checkout $checkout, string $path, SoughtName $sought): array
     {
@@ -67,7 +67,7 @@ final readonly class DeclaredNames
         }
 
         return array_values(array_map(
-            static fn (array $declaration): string => $path.':'.$declaration['line'],
+            static fn (array $declaration): array => ['at' => $path.':'.$declaration['line'], 'conditional' => $declaration['conditional']],
             array_filter($this->declarations->in($code), $sought->isDeclaredBy(...)),
         ));
     }

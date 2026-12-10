@@ -2264,9 +2264,9 @@ First of all, plain code (no model) checks a finding that says a name is missing
 
 `Some\Namespace\Name` matches only a class, interface, trait or enum of that name in that namespace. A bare `Name` is first resolved the way PHP resolves it in the finding's `file` (that file's namespace and `use` imports); without such a PHP file in the checkout, nothing refutes it.
 
-`Owner::member` matches only a method, constant or enum case of that class, and `Owner::member()` only a method with a body. A bare function, a call, an import, a comment, a string or a method without a body is not a declaration.
+`Owner::member` matches only a method, constant or enum case of that class, and `Owner::member()` only a method with a body. A bare function, a call, an import, a comment, a string, a method without a body, or one whose body is empty or starts with `throw`, is not a declaration.
 
-The finding is refuted only when exactly one file declares it, so a test fixture with the same short name in another namespace, or a second copy, keeps the finding.
+The finding is refuted only when exactly one file declares it, and declares it in a place that always runs, so a test fixture with the same short name in another namespace, a second copy, or a class declared only inside an `if`, a function or below a `return` keeps the finding. A finding whose text holds `implement` (such as "not implemented") is not searched at all, because a declaration does not prove that the code works.
 
 When one is found, the finding is dropped as refuted, with the reason `the checkout declares <name> at <file>:<line>`: it never reaches the judge or the Developer's list, and it counts as set aside for its reviewer's vote. When none is found (or two are), it skips the quote check below and goes to the judge, since it quotes the name the change lacks. Files that are not PHP, and `file` and `test` targets, are not checked.
 

@@ -111,7 +111,7 @@ final readonly class DecideRoundHandler
     {
         $target = $finding->search_target;
 
-        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget) {
+        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget || $this->claimsNotImplemented($finding)) {
             return null;
         }
 
@@ -123,6 +123,12 @@ final readonly class DecideRoundHandler
     private function claimsAMissingName(Finding $finding): bool
     {
         return SearchTargetKind::Name === $finding->search_target?->kind;
+    }
+
+    // A declaration proves only that a name exists, so a finding that calls it not implemented, unimplemented or lacking an implementation stays for the verdict step; the wording may only keep a finding, never drop one.
+    private function claimsNotImplemented(Finding $finding): bool
+    {
+        return 1 === preg_match('/implement/i', $finding->text);
     }
 
     /**
