@@ -152,7 +152,7 @@ final class HeadClonesTest extends TestCase
     public static function entriesAtTheKeyedName(): iterable
     {
         yield 'a file' => [static fn (string $path): bool => false !== file_put_contents($path, "the head's own\n")];
-        yield 'a folder' => [static fn (string $path): bool => mkdir($path)];
+        yield 'a folder' => [mkdir(...)];
         yield 'a dangling link' => [static fn (string $path): bool => symlink(dirname($path).'/nowhere', $path)];
     }
 
