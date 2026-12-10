@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Dashboard\Domain\ProjectCard;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -25,6 +28,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(ReplayMarks::class)]
+#[UsesClass(LedgerOpenPullRequestCounts::class)]
+#[UsesClass(BuildSlots::class)]
 final class ProjectCardsWorkingOrderTest extends WebTestCase
 {
     // A judged earlier round of the second change put it first in the order of judgments, so a sort by start time alone would have kept it first on the tie.
@@ -40,6 +45,10 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $container = self::getContainer();
         $container->set(Ledger::class, self::createConfiguredStub(Ledger::class, ['readInOrder' => $events, 'readOfKind' => new RecordedEvents([])]));
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
+        // Empty slots in a database of their own, because the card reads the slot marks beside the open count and this test creates no schema.
+        $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
+        $container->set(BuildSlots::class, new BuildSlots($slots));
         $cards = $container->get(ProjectCards::class);
         self::assertInstanceOf(ProjectCards::class, $cards);
         $pages = $container->get(LedgerReviewPages::class);
