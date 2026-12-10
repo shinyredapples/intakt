@@ -102,6 +102,39 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame($order, array_values(array_intersect(array_column($steps, 'name'), $order)));
     }
 
+    // Because the analysers inside the container (uid 1000) write owner-only files, which the runner's user cannot archive (#4785).
+    public function testTheGatesCacheIsMadeReadableAfterTheContainerStopsAndBeforeTheSave(): void
+    {
+        $order = ['Stop the gates container', 'Make the gates cache readable', 'Save the gates cache'];
+        $readable = $this->step($order[1]);
+        $run = $readable['run'] ?? '';
+
+        self::assertSame($order, array_values(array_intersect(array_column($this->checkJob()['steps'], 'name'), $order)));
+        self::assertSame($this->step($order[2])['if'] ?? null, $readable['if'] ?? null);
+        self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
+        self::assertStringContainsString('docker run --rm --user 1000:1000 --volume "$gates_cache:/gates-cache" "$CI_IMAGE" chmod -R a+rX /gates-cache', $run);
+    }
+
+    #[TestWith(['present', 'docker run --rm --user 1000:1000 --volume /t/gates-cache:/gates-cache img chmod -R a+rX /gates-cache'])]
+    #[TestWith(['absent', ''])]
+    public function testMakingTheGatesCacheReadableSkipsAMissingDirectory(string $directory, string $call): void
+    {
+        $temp = sys_get_temp_dir().'/gates-readable-'.bin2hex(random_bytes(4));
+        mkdir($temp);
+        if ('present' === $directory) {
+            mkdir($temp.'/gates-cache');
+        }
+
+        try {
+            $process = new Process(['bash', '-e', '-c', 'docker() { echo "docker $*" | sed "s#$RUNNER_TEMP#/t#g"; }; '.($this->step('Make the gates cache readable')['run'] ?? '')], null, ['RUNNER_TEMP' => $temp, 'CI_IMAGE' => 'img']);
+
+            self::assertSame([0, $call], [$process->run(), trim($process->getOutput())]);
+        } finally {
+            @rmdir($temp.'/gates-cache');
+            rmdir($temp);
+        }
+    }
+
     #[TestWith(['removed', 0])]
     #[TestWith(['gone', 0])]
     #[TestWith(['unstarted', 0])]
