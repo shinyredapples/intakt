@@ -42,8 +42,8 @@ final readonly class JobTools
             '        [ -f "$file" ] || continue; \\',
             '        target="$(readlink -f "$file" && echo x)" || { echo "readlink failed on $file" >&2; exit 1; }; \\',
             '        target="${target%?x}"; \\',
-            '        if has_caps "$target" "$file"; then setcap -r "$target" || { echo "setcap failed on $file" >&2; exit 1; }; fi; \\',
-            '        if has_caps "$target" "$file"; then left="$left $file"; fi; \\',
+            '        if has_caps "$target" "$file"; then setcap -r "$target" || { echo "setcap failed on $file" >&2; exit 1; }; \\',
+            '            if has_caps "$target" "$file"; then left="$left $file"; fi; fi; \\',
             '    done; done; \\',
             '    [ -z "$left" ] || { echo "file capabilities left on:$left" >&2; exit 1; }',
         ];
