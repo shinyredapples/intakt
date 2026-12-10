@@ -30,7 +30,9 @@ final readonly class ExportRemoval
 
         @chmod($folder, 0o700);
 
-        foreach (@scandir($folder) ?: [] as $entry) {
+        $entries = @scandir($folder);
+
+        foreach (false === $entries ? [] : $entries as $entry) {
             if ('.' !== $entry && '..' !== $entry) {
                 $this->openFoldersBelow($folder.'/'.$entry);
             }

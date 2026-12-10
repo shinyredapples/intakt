@@ -115,7 +115,7 @@ final readonly class ChunkedRun
         return true;
     }
 
-    // True when any pipe gave a chunk or reached its end.
+    // True when any pipe gave a chunk or reached its end, because only a pass that moved nothing may pause.
     /**
      * @param list<resource>             $read
      * @param array<int, resource>       $open
