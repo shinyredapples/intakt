@@ -782,11 +782,11 @@ final class ProbeRunTest extends TestCase
     {
         memory_reset_peak_usage();
         $before = memory_get_usage();
-        $install = $this->installWithStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nhead -c 67108864 /dev/zero | tr '\\0' x >&2\nprintf end >&2\nexit 1\n", 30);
+        $install = $this->installWithStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nyes x 2>/dev/null | head -c 67108864 >&2\nprintf end >&2\nexit 1\n", 30);
         $grown = memory_get_peak_usage() - $before;
 
         self::assertSame(InstallEnd::Failed, $install->end);
-        self::assertStringEndsWith('xend', $install->errorOutput);
+        self::assertStringEndsWith("x\nend", $install->errorOutput);
         self::assertLessThan(1024 * 1024, $grown);
     }
 
