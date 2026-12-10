@@ -14,8 +14,8 @@ use Symfony\Component\Filesystem\Filesystem;
 // The steps of a probe run: a throwaway export of a commit with a scratch home, its composer install in the sandbox and its processes, so what runs there never writes into the repository or the install's home.
 final readonly class CommitSnapshots
 {
-    // Plugins stay on, because symfony/runtime writes vendor/autoload_runtime.php as one; a plugin is the commit's code like the code bin/instance boots.
-    private const array INSTALL = ['composer', 'install', '--no-interaction', '--no-progress', '--no-scripts'];
+    // Plugins stay on, because symfony/runtime writes vendor/autoload_runtime.php as one; a plugin is the commit's code like the code bin/instance boots. Standard output goes to /dev/null inside the sandbox, because an install's log can run to megabytes that the worker would only drop; exec keeps composer's own exit code, and a composer the shell cannot find or run exits 127 or 126.
+    private const array INSTALL = ['sh', '-c', 'exec "$@" >/dev/null', 'sh', 'composer', 'install', '--no-interaction', '--no-progress', '--no-scripts'];
     // The shell's codes for a command it cannot execute (126) or cannot find (127), because a missing or broken composer is the step's fault, never the commit's.
     private const array COULD_NOT_RUN = [126, 127];
     // The most a step's pipe is read at once, because Process reads a pipe that keeps delivering full chunks into one string before it calls a listener, so a step that writes fast would grow the worker's memory by everything it writes; finished() reads each pipe one chunk at a time instead.
@@ -75,7 +75,7 @@ final readonly class CommitSnapshots
         return new ProbeSandbox($snapshot, $this->homeOf($snapshot), $hidden);
     }
 
-    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output is dropped chunk by chunk, because an install's log can run to megabytes.
+    // A sandbox that could not start, or did not become ready within the limit, is a composer that could not run, because that is the step's fault and never the commit's. Its standard error is kept as a tail of $keptBytes while it arrives and its standard output never reaches this process (INSTALL), because an install's log can run to megabytes.
     public function installIn(ProbeSandbox $sandbox, int $seconds, int $keptBytes): ComposerInstall
     {
         $errors = new SandboxErrors($keptBytes);
