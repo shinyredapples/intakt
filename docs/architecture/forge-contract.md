@@ -97,11 +97,15 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 ### The CI log excerpt
 
-`Plugin/Forge/Contract/CiFailureExcerpts::excerptOf(project, ChangeId, CommitId)` (plan task T57, issue #4787, part 1 of #4674) returns a `CiFailureExcerpt` (one redacted `text`) for one pull request's exact head, or null. Null stands for every case where no excerpt may go back, a failed read included, so the send-back can fall back to the count and never waits for a log ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws nothing. Nothing calls it yet: the send-back still carries only the count, and delivery to the Developer is part 2 of #4674.
+`Plugin/Forge/Contract/CiFailureExcerpts::excerptOf(project, ChangeId, CommitId)` (plan task T57, issue #4787, part 1 of #4674) returns a `CiFailureExcerpt` (one redacted `text`) for one pull request's exact head, or null.
+
+Null stands for every case where no excerpt may go back, a failed read included, so the send-back can fall back to the count and never waits for a log ([Threat model](../design/05-architecture/14-threat-model.md#ci-log-excerpts)). It throws nothing. Nothing calls it yet: the send-back still carries only the count, and delivery to the Developer is part 2 of #4674.
 
 `Plugin/GitHubForge/Infrastructure/GitHubCiFailureExcerpts` implements it in this order:
 
-1. **The workflow gate.** It reads the head's, main's and the merged workflows from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`. A workflow that cannot be read (a link, a merge that conflicts, or a form the strict reader refuses, such as a key a clean merge put in a file twice) is a finding too. The caller must have fetched main and the head into the mirror first: a head missing there throws `CommitNotRead`, which gives null.
+1. **The workflow gate.** It reads the head's, main's and the merged workflows from the project's mirror (`Core/Git/Contract/BuildCheckout::mirrorOf()`) with `MirrorWorkflows::of()` and scans them with `CiScan`. Any finding gives null, also on a workflow the head left unchanged, so it asks `isRisky()`, never `holdsThePush()`.
+
+   A workflow that cannot be read (a link, a merge that conflicts, or a form the strict reader refuses, such as a key a clean merge put in a file twice) is a finding too. The caller must have fetched main and the head into the mirror first: a head missing there throws `CommitNotRead`, which gives null.
 2. **The failed jobs.** Only then is GitHub asked: `GitHubFailedJobs::failedJobsOf()` lists the failed jobs exactly as `countOf()` counts them ([Counting failed CI jobs](#counting-failed-ci-jobs)), a rerun between the run and the job listing included, which fails the read.
 3. **The logs.** For at most `MAX_JOBS` (3) of them, `CiLogExcerpt::of()` picks the failed step. Only a job with a failed step has its log read, by `GitHubJobLogs::linesOf()`: `GET .../actions/jobs/<id>/logs` with the installation token and `max_redirects` 0, which must answer `302` with an `https` `Location` without user info, then a download of that address with no token.
 
