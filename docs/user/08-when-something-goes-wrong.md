@@ -4,7 +4,7 @@
 
 ## A review that will not finish
 
-It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running. This chapter lists common surprises.
+It is Friday afternoon. A review started half an hour ago, and one reviewer still shows as running.
 
 ## First steps
 
@@ -95,13 +95,19 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** pages take seconds to load.
 - **Why:** the server is busy, or GitHub answers slowly: about once a minute, loading the board checks the GitHub App connection and can wait up to 15 seconds, even when the server's figures look fine.
-- **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. A figure that reads `down` says why it could not be read. Inside the container, `php bin/console intakt:server:status` shows the server's figures; `php bin/console intakt:doctor` checks the forge and says what to fix.
+- **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. Inside the container, `php bin/console intakt:server:status` shows the server's figures; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
 ## A check before a push stops with one error line
 
 - **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
 - **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, fix the reason in the message (for example a full disk) and run it again.
+
+## Main does not boot: "Operation not permitted"
+
+- **What you see:** the boot gate says main does not boot; its log shows `exec: ... Operation not permitted`.
+- **Why:** the review image was built before Intakt removed file capabilities, or a program on its `PATH` carries one.
+- **What to do:** rebuild it with `intakt:job:build-image --kind=review` and run the boot again ([details](../reference/user-manual.md#job-images)).
 
 ## A step stops because the disk is low
 
@@ -138,7 +144,7 @@ With another published port, say 8080, use it in all three places: `http://local
 After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. File names are only in the install's log. The model call reason means a review in your ledger (of another project, or of another recording you played) already has a model call id this recording uses, so the review list has no run of it.
+- **Why:** the reason says it. The model call reason means a review in your ledger (of another project, or of another recording you played) already has a model call id this recording uses, so the review list has no run of it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** wait until it has ended, reload the page and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
@@ -169,9 +175,9 @@ bin/install-check .                   # the repository you are in, for trying a 
 It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys, the MCP owner token, and any user, password, query or fragment in an address shown as `[redacted]` (from an address's `?` or `#` the rest of that line is hidden with it). It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
 A check that could not run still exits 2 and writes `report.json`, with one failed step `could not run`, so a reporting run files a task for it too. A later run that gets as far as the install commands closes that task, even when one of them fails.
 
-When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again. An install command is known by its place in the README block; after adding or removing one, the next run in which every install command passes closes the tasks of steps it no longer has.
+When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again.
 
-The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as (for example `github-actions[bot]`); without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
+The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as; without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
 
 The `install-check` workflow also runs it daily and by hand.
 
