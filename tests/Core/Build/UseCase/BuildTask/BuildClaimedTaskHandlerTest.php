@@ -55,6 +55,10 @@ use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -371,6 +375,29 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
     }
 
+    // Forced order: the step after the clone is refused and the ledger read that classifies the failure throws too (GPT 1 on c4234a55b in PR 4578), so the run counts as started: marked, failed for good, clone removed.
+    public function testABuildWhoseFailureCannotBeClassifiedIsMarkedAndItsCloneRemoved(): void
+    {
+        $ledger = new InMemoryLedger(3);
+        $reads = 0;
+        $stepsRead = self::createStub(Ledger::class);
+        $stepsRead->method('readOfKindsMentioning')->willReturnCallback(static function (Mentions $texts, LedgerEventKind ...$kinds) use (&$reads, $ledger): RecordedEvents {
+            if (2 === ++$reads) {
+                throw new RuntimeException('Ledger read failed');
+            }
+
+            return $ledger->readOfKindsMentioning($texts, ...$kinds);
+        });
+        $claimed = new BuildClaimedTask('alpha', 7, 1, $this->claimedAt());
+
+        $thrown = $this->failureOf($this->handler($ledger, $stepsRead), $claimed);
+
+        self::assertInstanceOf(UnrecoverableExceptionInterface::class, $thrown);
+        self::assertCount(1, $this->clonedInto);
+        self::assertDirectoryDoesNotExist($this->clonedInto[0][1]);
+        self::assertTrue(new FinishedClaims($this->finishedClaims, new MockClock())->finished($claimed));
+    }
+
     // Forced order, because only a copy that arrives while the running build holds the task's lock shows it is not acknowledged.
     public function testACopyHandedOutAgainWhileTheBuildStillRunsComesBackLaterWithoutAStep(): void
     {
@@ -608,7 +635,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         self::fail('The handler did not fail.');
     }
 
-    private function handler(InMemoryLedger $ledger): BuildClaimedTaskHandler
+    private function handler(InMemoryLedger $ledger, ?Ledger $stepsRead = null): BuildClaimedTaskHandler
     {
         $repositories = self::createStub(ConfiguredRepositories::class);
         $repositories->method('nameOf')->willReturn($this->configuredRepository);
@@ -620,7 +647,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
             return $standing ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
         });
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($ledger), $this->files);
+        return new BuildClaimedTaskHandler($this->buildTask($ledger, $repositories), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), $this->files);
     }
 
     private function claimedAt(): DateTimeImmutable

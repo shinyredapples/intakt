@@ -132,7 +132,7 @@ final readonly class BuildClaimedTaskHandler
         return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
     }
 
-    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, an issue changed since the claim check, a refused first append) leaves no mark and goes back to the queue, which retries it. A refused push stays a stop for good, because a retry is refused the same way.
+    // Marked when the build returned, or stopped or failed after it recorded a step, because the queue never retries a build: a run that stopped stays stopped until the lane claims the task again. A failure before the first step (a transient read in admission, an issue changed since the claim check, a refused first append) leaves no mark and goes back to the queue, which retries it, unless the ledger cannot be read to tell. A refused push stays a stop for good, because a retry is refused the same way.
     private function run(BuildClaimedTask $claimed, BuildTaskRequest $request): void
     {
         $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
@@ -146,7 +146,7 @@ final readonly class BuildClaimedTaskHandler
         }
         // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
         catch (Throwable $failure) {
-            if ($newestBefore === $this->steps->of($claimed->project, $claimed->issue)) {
+            if ($this->recordedNoStep($claimed, $newestBefore, $failure)) {
                 $this->removeClone($request);
 
                 throw $failure;
@@ -159,6 +159,20 @@ final readonly class BuildClaimedTaskHandler
 
         // Outside the try, so a mark that could not be written is never taken for a failure of the build.
         $this->markFinished($claimed, $request, null);
+    }
+
+    // A ledger that cannot be read after the failure counts as a run that started, because a retry of a run that did record a step would build the task twice: it is marked and fails for good, and its clone is removed with the mark.
+    private function recordedNoStep(BuildClaimedTask $claimed, ?string $newestBefore, Throwable $failure): bool
+    {
+        try {
+            return $newestBefore === $this->steps->of($claimed->project, $claimed->issue);
+        }
+        // Boundary: the ledger read, whatever it threw, because the build's own failure is the one the handler reports.
+        catch (Throwable $unread) {
+            $this->logger->warning('The ledger could not be read after the build of issue {issue} of project "{project}" failed, so the build counts as started and is not retried: {reason}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'reason' => $unread->getMessage(), 'exception' => $unread, 'failure' => $failure->getMessage()]);
+
+            return false;
+        }
     }
 
     // A mark that cannot be written fails for good with the reason, so the message goes to the failed queue and is not retried: a retry would build the task again. The clone is removed only after the mark, so a worker that dies or throws in the removal leaves a finished build marked.

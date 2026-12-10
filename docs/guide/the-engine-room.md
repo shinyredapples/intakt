@@ -33,7 +33,7 @@ Developers on one machine share its processors. What keeps them apart today is e
 
 To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. It builds fresh tasks only.
 
-A pause or a drain stops new slot assignments, urgent ones too; an occupied slot keeps its task until its build ends.
+A pause or a drain stops new slot assignments, urgent ones too. An occupied slot keeps its task, also after its build ends, until freeing slots is built; automatic rework is planned too.
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 

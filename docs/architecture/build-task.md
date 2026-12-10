@@ -188,7 +188,7 @@ So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the l
 
 A copy handed out while the build still runs finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
 
-A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, which a cleared cache leaves in place) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried.
+A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, which a cleared cache leaves in place) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; one whose ledger read fails too counts as started.
 
 Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the work source still lists the task by the pick's rule, write access included; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
 
