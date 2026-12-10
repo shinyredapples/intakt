@@ -1798,7 +1798,7 @@ The script a review job runs is `docker/job/review.sh`. Before it starts the rev
 
 - the checkout must be a real folder, not a link;
 - every file and folder of it must be read-only;
-- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine);
+- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine, and so is the one file Intakt adds for the rest of a cut diff, described under the proof of an approval);
 - and with no repository setting or local attributes file beyond what a fresh clone writes.
 
 A folder the commit holds as a submodule must be empty, as a fresh clone leaves it, so nothing can hide there or run from there; a submodule whose path has a control character, a double quote or a backslash is refused.
