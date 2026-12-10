@@ -110,6 +110,20 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertStringContainsString('gates_cache="$RUNNER_TEMP/gates-cache"', $run);
     }
 
+    // Because a step timeout signals only the docker client, the analysers must be stopped before the cache is archived.
+    public function testAFailedGatesStepStopsItsNamedContainerBeforeTheCacheIsSaved(): void
+    {
+        $names = array_map(static fn (array $step): string => $step['name'] ?? '', $this->checkJob()['steps']);
+        $stop = $this->step('Stop the gates container');
+        $container = '"intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"';
+
+        self::assertStringContainsString('docker run --rm --name '.$container.' ', $this->step('Run the gates')['run'] ?? '');
+        self::assertSame("\${{ !cancelled() && steps.gates.outcome == 'failure' }}", $stop['if'] ?? null);
+        self::assertStringStartsWith('docker rm --force '.$container, $stop['run'] ?? '');
+        self::assertLessThan(array_search('Save the gates cache', $names, true), array_search('Stop the gates container', $names, true));
+        self::assertGreaterThan(array_search('Run the gates', $names, true), array_search('Stop the gates container', $names, true));
+    }
+
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
     {
         foreach (['Name the gates cache', 'Restore the gates cache', 'Save the gates cache'] as $name) {

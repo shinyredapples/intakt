@@ -238,7 +238,7 @@ jobs:
           gates_cache="$RUNNER_TEMP/gates-cache"
           mkdir -p "$gates_cache"
           chmod -R a+rwX "$gates_cache"
-          docker run --rm --user 1000:1000 \
+          docker run --rm --name "intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --user 1000:1000 \
             --security-opt seccomp=.github/ci/seccomp-userns.json \
             --security-opt systempaths=unconfined \
             $apparmor \
@@ -254,6 +254,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/composer-cache
           key: ${{ steps.composer-cache.outputs.cache-primary-key }}
+      # A step timeout signals the docker client, not the container, whose PID 1 (sh) ignores it, so the analysers could
+      # still write to the gates cache while it is saved. The container is stopped first.
+      - name: Stop the gates container
+        if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
+        run: docker rm --force "intakt-gates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > /dev/null 2>&1 || true
       - name: Save the gates cache
         if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

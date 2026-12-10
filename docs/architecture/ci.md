@@ -189,6 +189,8 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   Such a run on main also saves when its `Run the gates` step (id `gates`) failed, not only when it passed: the save step's condition is `!cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure')` and the main-only condition above. A step timeout ends that step as `failure`, so a cold run that does not finish still saves what the analysers finished, with time left in the job, and the next run starts warmer. A run cancelled by a newer one saves nothing. Saving a partial run is safe because each analyser's cache folder or file is named after its own code, config and lock (above).
 
+  A timeout signals only the `docker run` client, not the container, so the analysers could still write while the cache is archived. The gates container is therefore named after the run, and after a failed step `Stop the gates container` removes it before the save.
+
   An Actions cache entry cannot be overwritten, so the key's `<commit>` is followed by `-<run id>-<run attempt>`: a later run on the same commit saves what it added under a key of its own, and every run restores through the fallback. Setup counts against the job's 20 minutes, so the job's first step notes its start, and `Time the gates` sets the gates step's `timeout-minutes`: on the nightly and manual runs (`needs.ref.outputs.main == 'true'`) the whole minutes left until 16 minutes after that start (at most 15, at least 1), leaving about 4 for the save; 20 on every other run. `tests/Gates/GatesCacheWorkflowTest.php` pins these steps and runs their scripts.
 
   The cache holds no secret and no token. The `persistence` and `journeys` jobs run no analyser and do not restore it.
