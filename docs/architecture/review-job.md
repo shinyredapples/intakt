@@ -11,7 +11,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Login:** one input file, for `claude_code` or `codex`, put into the CLI's environment (`claude_code`) or its own `CODEX_HOME` (`codex`) and redacted from all that is stored or posted.
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
-- **Reads:** `readFiles` comes from the CLI's own events, never from the model's text.
+- **Reads:** `readFiles` (every successful read) and `completelyReadFiles` (a read whose own result shows the whole file, uncut) come from the CLI's own events, never from the model's text.
 - **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
@@ -69,11 +69,15 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      For `codex` it is such an event stream, whose answer is the text of the last completed `agent_message` item, and only when the turn holding that item ended with `turn.completed` (a `turn.failed`, a new `turn.started` or the end of the stream before it refuses the answer, and a later turn's `turn.completed` does not count). Anything else is `The reviewer's CLI <provider> gave no answer the review job can read.`
 
-     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, and `usage`.
+     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read.
 
      `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
 
      `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
+
+     A successful `Read` may show only part of a file (an `offset` or `limit`, or a page the CLI cut at its token cap), so `completelyReadFiles` (`ClaudeCodeJobEvents::completelyReadFiles()`, #4795) holds only the `readFiles` calls whose result proves a whole, uncut read. That proof is the CLI's own `tool_use_result` on the user event that holds the call's `tool_result`, in the shape of the pinned Claude Code: `type` `text` and a `file` whose `filePath` is the call's path, whose `content` is text, whose `startLine` is 1, whose `numLines` is an integer equal to `totalLines`, and whose `truncatedByTokenCap` is missing or `false`.
+
+     The event must hold that one `tool_result` alone, and the call must get exactly one `tool_result` in the stream. A missing, failed or doubled result, a result of another file, a value of another type and several partial reads that add up to the whole file prove nothing. Nothing counts these paths yet: an approval still needs only a `readFiles` path that is a regular file of the head. `ReviewJobAnswerTest` covers each case.
 
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
