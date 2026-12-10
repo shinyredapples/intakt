@@ -9,11 +9,11 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/';
+    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/';
     // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
     private const string WHOLE_SECOND_FRACTION = '000';
     private const string BOM = "\u{FEFF}";
-    private const string ZERO_OFFSET = '/^[+-]00:00$/';
+    private const string ZERO_OFFSET = '/^[+-]00:00\z/';
 
     public function __construct(private GitHubMoments $moments)
     {
@@ -184,12 +184,12 @@ final readonly class CiLogExcerpt
         return is_string($text) ? $this->moment($text) : throw new ForgeReadFailed(sprintf('GitHub answered a job step with a %s that is no text.', $key));
     }
 
-    // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.
     /**
      * @param array<mixed> $step
      *
      * @throws ForgeReadFailed
      */
+    // Left out, because GitHub gives a skipped step moments but prints no echo and no output for it.
     private function wasSkipped(array $step): bool
     {
         return 'skipped' === $this->conclusionOf($step);
