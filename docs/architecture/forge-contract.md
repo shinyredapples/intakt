@@ -129,15 +129,15 @@ When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/Decidi
 
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included, because an unreplaced one makes the head red), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 
-In a cancelled run it counts the jobs with such a conclusion, and at least 1: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure, and is counted as the one job that did not pass (decision 2 of the second round of #4792).
+In a cancelled run it counts the jobs with such a conclusion: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure (decision 2 of the second round of #4792), and counts 0.
 
-The lane would send a count of 0 back too; the floor only keeps a head the watcher made red from reading as zero failed jobs. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
+The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a cancelled run from a failed test without an invented job. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
 An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
 
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
-An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`, among them an older failed run before a newer cancelled one (only the failed run's jobs are read) and a cancelled run with an empty job listing (a count of 1).
+An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`, among them an older failed run before a newer cancelled one (only the failed run's jobs are read) and a cancelled run with an empty job listing (a count of 0).
 
 ### Forge budget
 

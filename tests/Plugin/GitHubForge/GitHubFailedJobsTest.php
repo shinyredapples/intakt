@@ -212,21 +212,21 @@ final class GitHubFailedJobsTest extends TestCase
         self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
     }
 
-    public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsAsOneFailedJob(): void
+    public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsZeroJobsInsteadOfFailingTheRead(): void
     {
         $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]), 'jobs/702' => '{"total_count":0,"jobs":[]}'];
 
-        self::assertSame(1, $this->countOfPullRequestSeven());
+        self::assertSame(0, $this->countOfPullRequestSeven());
     }
 
-    public function testACancelledRunWhoseJobsAllPassedStillCountsAsOneFailedJob(): void
+    public function testACancelledRunWhoseJobsAllPassedCountsZeroJobs(): void
     {
         $this->answers = [
             'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
             'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'success']]),
         ];
 
-        self::assertSame(1, $this->countOfPullRequestSeven());
+        self::assertSame(0, $this->countOfPullRequestSeven());
     }
 
     public function testAnUnreplacedCancelledRunCountsItsCancelledJobsAndNotItsPassedOnes(): void

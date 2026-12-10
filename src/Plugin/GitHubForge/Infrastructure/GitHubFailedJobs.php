@@ -128,9 +128,9 @@ final readonly class GitHubFailedJobs implements FailedJobs
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
         $cancelled = self::CANCELLED === $this->text($run, 'conclusion');
-        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final.
+        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0, and the send-back's cause says the run was cancelled.
         if ([] === $jobs) {
-            return $cancelled ? 1 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            return $cancelled ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
         $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
 
@@ -138,8 +138,8 @@ final readonly class GitHubFailedJobs implements FailedJobs
             return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
         }
 
-        // At least one, because the review lane sends a cancelled head back by this count and a run cancelled between its jobs left none of them failed.
-        return max(1, count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED))));
+        // The actual count, 0 for a run cancelled between its jobs: the review lane sends a head back with any count, and the send-back's cause, not this number, says the run was cancelled.
+        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED)));
     }
 
     /**

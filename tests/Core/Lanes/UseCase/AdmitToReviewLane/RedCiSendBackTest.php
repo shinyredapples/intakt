@@ -206,6 +206,18 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame([null, 0], [$this->queued(), $this->sendBacks()[0]['failed_jobs'] ?? null]);
     }
 
+    public function testACancelledHeadWithNoCountedJobIsSentBackWithACountOfZeroAndTheCancelledCause(): void
+    {
+        $this->push('1');
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willReturn(0);
+        $this->jobs = $jobs;
+
+        $this->admit(self::CANCELLED, 1);
+
+        self::assertSame([null, [[0, 'ci_cancelled']]], [$this->queued(), array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks())]);
+    }
+
     public function testASendBackRecordsTheRequestsForChangesPublishedBeforeIt(): void
     {
         $this->push('1');
