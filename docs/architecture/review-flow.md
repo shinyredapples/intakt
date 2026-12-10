@@ -103,7 +103,7 @@ Any other `changes` verdict counts as `changes` when one of its findings is on t
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
-That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back. A refuted finding is different, because the checkout proved its claim wrong. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
+That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back. A refuted finding differs: the checkout proved it wrong. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
 A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares (the `search_target` kind and value among them), because the ledger gives a new finding an id of its own.
 
@@ -137,7 +137,8 @@ The other tests:
 - `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
 - `LedgerRoundsTest`: the page counts the recorded vote, and an older row without votes decides as given.
 - `RoundLedgerPayloadsTest` and `RoundLedgerReadingTest`: the `votes` written and read back.
-- `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept, unless each such finding claims a name is missing: an unread `changes` whose only P1 has a `search_target` of kind `name` is refused, since the checkout may refute it into an approval (`VerdictTest`).
+- `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept.
+- `VerdictTest`: an unread `changes` whose only P1 has a `search_target` of kind `name` is refused, since the checkout may refute it into an approval.
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
