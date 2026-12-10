@@ -89,19 +89,30 @@ final class ReadmeRoadmapPictureTest extends TestCase
         }
     }
 
-    public function testTheRoadmapPictureAltPutsWeAreHereAtM6AfterM5Done(): void
+    public function testTheRoadmapPictureAltPutsWeAreHereAtM7AfterM6Done(): void
     {
         $alt = $this->imgAttribute('alt');
 
-        $m5 = strpos($alt, 'M5 Demo');
-        $here = strpos($alt, 'we are here');
         $m6 = strpos($alt, 'M6 Reviewer for the loop');
+        $here = strpos($alt, 'we are here');
+        $m7 = strpos($alt, 'M7 Builder half');
 
-        self::assertIsInt($m5);
-        self::assertIsInt($here);
         self::assertIsInt($m6);
-        self::assertLessThan($here, $m5);
-        self::assertLessThan($m6, $here);
+        self::assertIsInt($here);
+        self::assertIsInt($m7);
+        self::assertLessThan($here, $m6);
+        self::assertLessThan($m7, $here);
+    }
+
+    public function testBothRoadmapImagesDescribeM6AsDoneAndM7AsCurrent(): void
+    {
+        foreach (['light', 'dark'] as $theme) {
+            $svg = (string) file_get_contents($this->root().'/docs/assets/roadmap-'.$theme.'.svg');
+
+            self::assertStringContainsString('M6 Reviewer for the loop, done 9 Dec', $svg);
+            self::assertStringContainsString('We are here: M7 Builder half', $svg);
+            self::assertStringNotContainsString('ackathon', $svg);
+        }
     }
 
     public function testBothRoadmapImagesNameM6ReviewerForTheLoopAndNoStaleLabel(): void
@@ -118,21 +129,24 @@ final class ReadmeRoadmapPictureTest extends TestCase
     }
 
     // Each row's label sits 6 units below its circle's center, so a shared center line ties a label to its circle.
-    public function testBothRoadmapImagesPutTheMarkerOnM6AndM5InTheDoneColumn(): void
+    public function testBothRoadmapImagesPutTheMarkerOnM7AndM5AndM6InTheDoneColor(): void
     {
         foreach (['light', 'dark'] as $theme) {
             $svg = (string) file_get_contents($this->root().'/docs/assets/roadmap-'.$theme.'.svg');
 
             [$markerX, $markerY] = $this->pair('/<circle cx="(\d+)" cy="(\d+)" r="15"[^>]*stroke="#F2A541"/', $svg);
-            [$m6X, $m6Y] = $this->pair('/<text x="(\d+)" y="(\d+)"><tspan class="id">M6<\/tspan>/', $svg);
-            self::assertSame((int) $m6Y, (int) $markerY + 6);
-            self::assertLessThan((int) $m6X, (int) $markerX);
+            [$m7X, $m7Y] = $this->pair('/<text x="(\d+)" y="(\d+)"><tspan class="id">M7<\/tspan>/', $svg);
+            self::assertSame((int) $m7Y, (int) $markerY + 6);
+            self::assertLessThan((int) $m7X, (int) $markerX);
+            self::assertSame(1, preg_match_all('/r="15"/', $svg));
 
             [$m0X, $m0Y] = $this->pair('/<text x="(\d+)" y="(\d+)"><tspan class="id">M0<\/tspan>/', $svg);
             [$m5X, $m5Y] = $this->pair('/<text x="(\d+)" y="(\d+)"><tspan class="id">M5<\/tspan> Demo<\/text>/', $svg);
             self::assertSame($m0X, $m5X);
             [$doneX, $doneFill] = $this->pair('/<circle cx="(\d+)" cy="'.((int) $m0Y - 6).'" r="8" fill="(#[0-9A-F]{6})"\/>/', $svg);
             self::assertStringContainsString('<circle cx="'.$doneX.'" cy="'.((int) $m5Y - 6).'" r="8" fill="'.$doneFill.'"/>', $svg);
+            [$m6X, $m6Y] = $this->pair('/<text x="(\d+)" y="(\d+)"><tspan class="id">M6<\/tspan>/', $svg);
+            self::assertStringContainsString('<circle cx="'.((int) $m6X - 22).'" cy="'.((int) $m6Y - 6).'" r="8" fill="'.$doneFill.'"/>', $svg);
         }
     }
 

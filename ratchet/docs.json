@@ -2,8 +2,7 @@
   "cleanup": "#4053",
   "paragraphs": {
     "README.md": {
-      "14b2a816f801eb36": 98,
-      "9645701a79ecf1c1": 81
+      "14b2a816f801eb36": 98
     },
     "docs/architecture/ai-providers.md": {
       "04adec915e7b1f98": 1438,
@@ -1956,7 +1955,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1663,
-    "docs/user/08-when-something-goes-wrong.md": 2664,
+    "docs/user/08-when-something-goes-wrong.md": 2659,
     "docs/user/README.md": 2455
   }
 }

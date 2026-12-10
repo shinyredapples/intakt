@@ -25,6 +25,7 @@ final readonly class GeneratedDockerfile
             sprintf('COPY --from=%s /usr/bin/install-php-extensions /usr/local/bin/install-php-extensions', self::EXTENSION_INSTALLER),
             ...JobTools::steps(),
             ...self::extensionStep($php->extensions),
+            ...JobTools::withoutFileCapabilities(),
             '',
         ]);
     }
