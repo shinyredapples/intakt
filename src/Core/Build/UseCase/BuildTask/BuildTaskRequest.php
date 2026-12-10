@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
 
@@ -18,6 +19,8 @@ final readonly class BuildTaskRequest
         public string $image,
         // Only in a rework: the accepted sent-back head the clone must hold, because its feedback must not reach a later head.
         public ?string $head = null,
+        // Only from a lane's claim: the update time of the issue revision the claim check vouched for, so admission refuses any other.
+        public ?DateTimeImmutable $revision = null,
     ) {
     }
 

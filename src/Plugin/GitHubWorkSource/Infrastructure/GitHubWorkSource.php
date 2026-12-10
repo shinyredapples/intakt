@@ -5,22 +5,19 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
-use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
-use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
 use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
-use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemNotAsPlanned;
 use Intakt\Plugin\GitHubWorkSource\Domain\OpenPullRequestWork;
 use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
-use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
@@ -38,9 +35,7 @@ final readonly class GitHubWorkSource implements WorkSource
 {
     public function __construct(
         private CompleteListing $listing,
-        private IssueHistories $histories,
-        private SteeringAccounts $accounts,
-        private IssueReferences $references,
+        private SteeringCheck $steering,
         private IntakeStore $store,
         private PullRequestsOfTasks $pullRequests,
         private OpenWorkOfPlan $openWork,
@@ -142,6 +137,30 @@ final readonly class GitHubWorkSource implements WorkSource
 
         // Only a draft is left out, because a draft is how the owner parks a pull request; whoever opened one and whatever its branch, it is a head in flight.
         return count(array_filter($open, static fn (BranchPullRequest $pull): bool => !$pull->draft));
+    }
+
+    // Through the pick's own steps, so a queued build is refused whatever the pick now refuses: unlisted, unsteered, an open pull request, a failure for good. A read that could not answer is a short listing; the listed update time, so the build reads no later revision.
+    public function stillLists(string $project, int $number): DateTimeImmutable|false|null
+    {
+        $plan = $this->listing->planOf($project);
+        if (!$plan instanceof IntakePlan) {
+            return null;
+        }
+
+        $issue = $plan->listed($number);
+        if (!$issue instanceof QueuedIssue) {
+            return false;
+        }
+
+        $steered = $this->stillSteeredOrEndOfTick($project, $issue);
+        $pick = true === $steered ? $this->pickWithRework($project, $issue, $plan) : $steered;
+
+        return match (true) {
+            !$pick instanceof WorkPick => false,
+            !$pick->task instanceof Task => null,
+            null !== $pick->task->reworkOf => false,
+            default => $issue->updatedAt(),
+        };
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
@@ -269,7 +288,7 @@ final readonly class GitHubWorkSource implements WorkSource
     private function stillSteeredOrEndOfTick(string $project, QueuedIssue $issue): bool|WorkPick
     {
         try {
-            return $this->isStillSteered($project, $issue);
+            return $this->steering->isStillSteered($project, $issue);
         } catch (ItemNotAsPlanned $changed) {
             return $this->readAgainOnTheNextListing($project, $issue, $changed);
         } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $failure) {
@@ -307,55 +326,23 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // Asked again before each pick, because access may have been withdrawn since the item was vouched. The history must still be of the planned item, because an edit in the second of the listing keeps the update time and may add a wait or change a label the plan does not hold. Its labels are vouched again too, because a label removed and applied again in that second by an account without write access leaves the label set as planned.
-    private function isStillSteered(string $project, QueuedIssue $issue): bool
-    {
-        $steers = $this->accessAskedOncePerAccount($project);
-        if (!$steers($issue->author())) {
-            return false;
-        }
-
-        $history = $this->histories->of($project, $issue->number(), $issue->updatedAt());
-        if (!$issue->isListedAs($history, $this->references)) {
-            throw ItemNotAsPlanned::listedOtherwise($issue->number());
-        }
-
-        $vouching = Vouching::of($issue->author(), $history, $steers);
-        if (!$vouching->trusted) {
-            return false;
-        }
-
-        if (!$issue->isVouchedAs($vouching)) {
-            throw ItemNotAsPlanned::vouchedOtherwise($issue->number());
-        }
-
-        return true;
-    }
-
-    // Nothing is picked even once the item is forgotten, because a task behind it would be picked out of order; a refused forget is only logged, because the tick is fail-closed either way.
+    // Nothing is picked even once the item is forgotten, because a task behind it would be picked out of order.
     private function readAgainOnTheNextListing(string $project, QueuedIssue $issue, ItemNotAsPlanned $changed): WorkPick
     {
         $this->logger->warning('Task #{number} of project {project} is not the item it was planned with, so nothing is picked and the next listing reads it again: {reason}', ['number' => $issue->number(), 'project' => $project, 'reason' => $changed->getMessage(), 'exception' => $changed]);
-        try {
-            $this->store->forgetVouchingOf($project, $issue->number());
-        } catch (ProjectHeldByAnotherWriter $held) {
-            $this->logger->warning('Task #{number} of project {project} could not be forgotten, so the next listing may plan it as before: {reason}', ['number' => $issue->number(), 'project' => $project, 'reason' => $held->getMessage(), 'exception' => $held]);
-        }
+        $this->forgetVouching($project, $issue->number());
 
         return WorkPick::nothing(NothingPicked::TrustNotChecked);
     }
 
-    // Remembered for one pick only, because the author is often the last editor and the one who applied the labels, and each ask is a forge call.
-    /**
-     * @return Closure(string): bool
-     */
-    private function accessAskedOncePerAccount(string $project): Closure
+    // A refused forget is only logged, because both callers wait either way.
+    private function forgetVouching(string $project, int $number): void
     {
-        $answers = [];
-
-        return function (string $account) use ($project, &$answers): bool {
-            return $answers[$account] ??= $this->accounts->steers($project, $account);
-        };
+        try {
+            $this->store->forgetVouchingOf($project, $number);
+        } catch (ProjectHeldByAnotherWriter $held) {
+            $this->logger->warning('Task #{number} of project {project} could not be forgotten, so the next listing may plan it as before: {reason}', ['number' => $number, 'project' => $project, 'reason' => $held->getMessage(), 'exception' => $held]);
+        }
     }
 
     // Null when the task failed for good, so the next one is tried; a refused read ends the tick, because a failure may be stored that it did not see. The pull requests were read before the failures, so a failure recorded during that forge read is still seen.

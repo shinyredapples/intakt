@@ -100,7 +100,7 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned, and so is Intakt building tasks itself. Part of the build lane is in place: Intakt saves where each task stands across restarts and gives each free build slot its next task. Nothing runs a build yet. [The plan](../plan.md) shows the order.
+Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts, gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
 
 ## The end of the day
 

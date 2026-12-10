@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception;
@@ -15,6 +16,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -117,7 +119,7 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
     private function admit(BuildSlots $slots, int $slot, int $task): void
     {
         $slots->lockAdmission();
-        $slots->claim($slot, Branch::of('demo', $task, null), $task);
+        $slots->claim(Branch::of('demo', $task, null), new SlotClaim('demo', $task, $slot, new DateTimeImmutable('2026-12-09T10:00:00Z')));
     }
 
     private function lost(Closure $admission): bool

@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger command sent after a commit, with a Lock held for the whole handler | a build slot's committed claim of a fresh task queues one `BuildClaimedTask` on the `async` transport; its handler holds a per-task lock for the whole build, so a copy handed out again meanwhile comes back later through `RecoverableMessageHandlingException`; a finished run is marked in a table so a late copy builds nothing, and a failure after the first ledger step fails for good through `UnrecoverableExceptionInterface` | in progress | T72 (#4501, part #4491), `src/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandler.php`, `src/Core/Build/UseCase/BuildTask/BuildClaimedTaskHandler.php` |

@@ -4,7 +4,7 @@ The orchestrator signs the commits of an accepted hand-back with its own key, pu
 
 The use case is `Core/Git/UseCase/PushBranch/PushBranch`; other modules call it through `Core/Git/Contract/BranchPush`: `push(BranchPushRequest)` (marked `#[NoDiscard]` on the interface and on `PushBranch::push`, because PHP reports a discarded result only for the method that runs) signs and pushes, and `openChange(BranchPushRequest, PushedBranch): ChangeId` opens or updates the pull request of a head `push()` pushed.
 
-`Core/Build`'s `PushStep` calls `push()` and its `PullRequestStep` calls `openChange()` (see [Build task](build-task.md#the-push-step)), and `intakt:build:task` runs these two steps last, in that order; the build lane (T56) will call the same use case later.
+`Core/Build`'s `PushStep` calls `push()` and its `PullRequestStep` calls `openChange()` (see [Build task](build-task.md#the-push-step)), and `intakt:build:task` runs these two steps last, in that order; the build lane calls the same use case once a slot's claim committed ([Build task](build-task.md#started-by-the-build-lane)).
 
 `BranchPushRequest` holds the project, the bare repository that holds the accepted head (the project's [mirror](mirror.md)), the remote's address, the task's branch, the `AcceptedHandBack` ([hand-back checks](hand-back.md)) and the builder's `ChangeText` (title and body).
 

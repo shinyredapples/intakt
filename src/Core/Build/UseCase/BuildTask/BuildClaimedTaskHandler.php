@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\BuildTask;
+
+use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
+use Intakt\Core\Lanes\Contract\ClaimStanding;
+use Intakt\Core\Lanes\Contract\HeldClaims;
+use Intakt\Core\Lanes\Contract\SlotClaim;
+use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\ReviewServices;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Throwable;
+
+// The same use case intakt:build:task runs, so a build the lane starts records its steps in the ledger exactly as one started by hand.
+#[AsCommandHandler(handles: BuildClaimedTask::class)]
+final readonly class BuildClaimedTaskHandler
+{
+    /**
+     * @param array<string, string> $images
+     */
+    public function __construct(
+        private BuildTask $buildTask,
+        private ConfiguredRepositories $repositories,
+        // The review job's image, because it is the project image with the job tools the build job runs too.
+        #[Autowire(param: ReviewServices::JOB_IMAGES)]
+        private array $images,
+        #[Autowire(param: BuildServices::CLONES_DIRECTORY)]
+        private string $clones,
+        private LockFactory $locks,
+        private LoggerInterface $logger,
+        private HeldClaims $claims,
+        private FinishedClaims $finished,
+        private NewestBuildStep $steps,
+        private Filesystem $files = new Filesystem(),
+    ) {
+    }
+
+    // A long build can outlast the transport's redeliver_timeout, and acknowledging the copy handed out then would delete the row the running worker needs if it dies. So the task's lock is held for the whole run, and a copy that finds it held comes back later.
+    public function __invoke(BuildClaimedTask $claimed): void
+    {
+        if (!$this->stillToBuild($claimed) instanceof DateTimeImmutable) {
+            return;
+        }
+
+        $lock = $this->locks->createLock(
+            self::runLockKeyOf($claimed),
+            ttl: null,
+            autoRelease: true,
+        );
+
+        if (!$lock->acquire(blocking: false)) {
+            throw ClaimedBuildStillRunning::of($claimed);
+        }
+
+        try {
+            // Read before the check, so none of this handler's reads sits between the check and the build.
+            $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
+            $revision = $this->stillToBuild($claimed);
+            if (!$revision instanceof DateTimeImmutable) {
+                return;
+            }
+
+            $this->run($claimed, $this->requestFor($claimed, $revision), $newestBefore);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Length-prefixed, so no project name can make the key of another project's task.
+    public static function runLockKeyOf(BuildClaimedTask $claimed): string
+    {
+        return 'build-claimed-task-'.hash('sha256', strlen($claimed->project).':'.$claimed->project.':'.$claimed->issue);
+    }
+
+    // A claim already built, released, or of a task no longer eligible builds nothing. Returns the vouched revision's update time; impure, because it is asked again under the lock.
+    /**
+     * @phpstan-impure
+     */
+    private function stillToBuild(BuildClaimedTask $claimed): ?DateTimeImmutable
+    {
+        $context = ['issue' => $claimed->issue, 'project' => $claimed->project, 'slot' => $claimed->slot];
+
+        if ($this->finished->finished($claimed)) {
+            $this->logger->info('The build of issue {issue} of project "{project}" in slot {slot} already ran for this claim, so this copy of its message builds nothing.', $context);
+
+            return null;
+        }
+
+        $standing = $this->claims->standingOf(new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt));
+        if (ClaimStanding::Unread === $standing) {
+            throw ClaimedTaskListingShort::of($claimed);
+        }
+
+        if (ClaimStanding::Released === $standing) {
+            $this->logger->info('Slot {slot} no longer holds this claim of issue {issue} of project "{project}", so its queued build is not started.', $context);
+        }
+
+        if (ClaimStanding::NoLongerEligible === $standing) {
+            $this->logger->info('Issue {issue} of project "{project}" is no longer eligible (not listed, or its author or last editor lost write access), so its build is not started; slot {slot} stays held.', $context);
+        }
+
+        return $standing instanceof DateTimeImmutable ? $standing : null;
+    }
+
+    private function requestFor(BuildClaimedTask $claimed, DateTimeImmutable $revision): BuildTaskRequest
+    {
+        $repository = $this->repositories->nameOf($claimed->project) ?? throw ClaimedTaskNotBuilt::withoutRepository($claimed);
+        $image = $this->images[$claimed->project] ?? throw ClaimedTaskNotBuilt::withoutImage($claimed);
+
+        return new BuildTaskRequest(
+            $claimed->project,
+            $claimed->issue,
+            'https://github.com/'.$repository,
+            $claimed->branch(),
+            $this->cloneFolderFor($claimed),
+            $image,
+            revision: $revision,
+        );
+    }
+
+    // A fresh folder per build, because the clone step refuses an existing one, which a dead worker may have left.
+    private function cloneFolderFor(BuildClaimedTask $claimed): string
+    {
+        return sprintf('%s/slot-%d-issue-%d-%s', $this->clones, $claimed->slot, $claimed->issue, bin2hex(random_bytes(6)));
+    }
+
+    // Marked when the build returned, or failed after a step, because the queue never retries a build. A failure before the first step leaves no mark and is retried; a refused push stops for good.
+    private function run(BuildClaimedTask $claimed, BuildTaskRequest $request, ?string $newestBefore): void
+    {
+        try {
+            (void) $this->buildTask->run($request);
+        } catch (PushRemoteRefused $refused) {
+            $this->markFinished($claimed, $request, $refused);
+
+            throw ClaimedTaskNotBuilt::stopped($claimed, $refused);
+        }
+        // Boundary: whatever the build threw, because only a step in the ledger tells a run that started from one that never did.
+        catch (Throwable $failure) {
+            $noStep = $this->recordedNoStep($claimed, $newestBefore);
+            if (true === $noStep) {
+                $this->removeClone($request);
+
+                throw $failure;
+            }
+
+            $this->markFinished($claimed, $request, $failure);
+
+            throw ClaimedTaskNotBuilt::stopped($claimed, $failure, $noStep instanceof Throwable ? $noStep : null);
+        }
+
+        // Outside the try, so a mark that could not be written is never taken for a failure of the build.
+        $this->markFinished($claimed, $request, null);
+    }
+
+    // An unwritten mark fails for good, because a retry would build again. The clone goes after the mark, so a worker dying in the removal leaves the build marked.
+    private function markFinished(BuildClaimedTask $claimed, BuildTaskRequest $request, ?Throwable $stop): void
+    {
+        try {
+            $this->finished->markFinished($claimed);
+        }
+        // Boundary: the database write of the mark, whatever it threw, because the build already ran and only the failed queue keeps it from running again.
+        catch (Throwable $failure) {
+            throw ClaimedTaskNotBuilt::unmarked($claimed, $failure, $stop);
+        } finally {
+            $this->removeClone($request);
+        }
+    }
+
+    // An unreadable ledger counts as a started run, because retrying one that recorded a step would build the task twice; its read failure is returned.
+    private function recordedNoStep(BuildClaimedTask $claimed, ?string $newestBefore): bool|Throwable
+    {
+        try {
+            return $newestBefore === $this->steps->of($claimed->project, $claimed->issue);
+        }
+        // Boundary: the ledger read, whatever it threw, because the build's failure is the one reported.
+        catch (Throwable $unread) {
+            $this->logger->warning('Unreadable ledger after the failed build of issue {issue} of project "{project}", so it is not retried: {reason}', ['issue' => $claimed->issue, 'project' => $claimed->project, 'reason' => $unread->getMessage(), 'exception' => $unread]);
+
+            return $unread;
+        }
+    }
+
+    // The pushed branch and the ledger keep what the build made; a folder that cannot be removed is only logged, because its name is random.
+    private function removeClone(BuildTaskRequest $request): void
+    {
+        try {
+            $this->files->remove($request->directory);
+        } catch (IOException $failure) {
+            $this->logger->warning('The clone folder {folder} of the build of issue {issue} of project "{project}" could not be removed: {reason}', ['folder' => $request->directory, 'issue' => $request->issue, 'project' => $request->project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+        }
+    }
+}

@@ -119,8 +119,12 @@ final readonly class HeadsInFlightCheck
     }
 
     // Called once the claim committed, so a claim rolled back leaves no line saying it started.
-    public function logStartOnExpiringRoom(FillBuildSlot $fill, int $task): void
+    public function logStartOnExpiringRoom(Claim $claim, FillBuildSlot $fill, int $task): void
     {
+        if (Claim::TakenOnExpiringRoom !== $claim) {
+            return;
+        }
+
         $this->logger->info('Task {task} of project {project} starts in build slot {slot} on expiring room, past its limit on heads in flight.', ['project' => $fill->project, 'task' => $task, 'slot' => $fill->slot]);
     }
 
