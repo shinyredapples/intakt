@@ -958,6 +958,7 @@ final class ProbeRunTest extends TestCase
         try {
             $result = $snapshots->withExportOf($snapshots->forgeFor(new ChangeSource($this->repository->path, 'main')), new CommitId($head), static function (string $export) use (&$exported): string {
                 $exported = $export;
+
                 return self::lockedDeepTreeIn($export.'-home');
             });
 
