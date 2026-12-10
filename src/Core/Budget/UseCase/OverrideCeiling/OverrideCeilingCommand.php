@@ -38,16 +38,31 @@ final readonly class OverrideCeilingCommand
     // Every owner control carries an expiry (docs/design/05-architecture/13-dashboard.md#controls), so the end is required.
     public function __invoke(SymfonyStyle $io, #[MapInput] OverrideCeilingInput $input): int
     {
-        $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
         try {
-            $override = new CeilingOverrideRecord($this->account($input->account), $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
-        } catch (OverrideNotUnderstood|CeilingOverrideAccountTooLong $refusal) {
+            $account = $this->account($input->account);
+        } catch (OverrideNotUnderstood $refusal) {
             $io->error($refusal->getMessage());
 
             return Command::FAILURE;
         }
 
-        $ended = $this->recordRelievingBudgetBackOff($override);
+        // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees. The placement instant is read once the lock is held, so a wait cannot leave an expiry behind it.
+        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $account->provider->value, $account->name));
+        $lock->acquire(true);
+        try {
+            $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
+            try {
+                $override = new CeilingOverrideRecord($account, $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
+            } catch (OverrideNotUnderstood|CeilingOverrideAccountTooLong $refusal) {
+                $io->error($refusal->getMessage());
+
+                return Command::FAILURE;
+            }
+
+            $ended = $this->recordRelievingBudgetBackOff($override);
+        } finally {
+            $lock->release();
+        }
 
         $io->success(sprintf(
             'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
@@ -118,22 +133,15 @@ final readonly class OverrideCeilingCommand
         return $expiry;
     }
 
-    // One lock per account, because two overrides of its windows judge the relief against the overrides in force: read side by side, each would see the other window still blocked and neither would end the back-off the pair frees.
     private function recordRelievingBudgetBackOff(CeilingOverrideRecord $override): int
     {
-        $lock = $this->locks->createLock(sprintf('intakt-budget-override-%s.%s', $override->provider->value, $override->account));
-        $lock->acquire(true);
-        try {
-            $heldUpTo = $this->overrides->latestHoldPosition();
-            if ($this->guard->relievedBy($override)) {
-                return $this->overrides->recordEndingBudgetBackOff($override, $heldUpTo);
-            }
-
-            $this->overrides->record($override);
-
-            return 0;
-        } finally {
-            $lock->release();
+        $decidedOn = $this->overrides->budgetBackOffsInEffect($override->placedAt);
+        if ($this->guard->relievedBy($override)) {
+            return $this->overrides->recordEndingBudgetBackOff($override, $decidedOn);
         }
+
+        $this->overrides->record($override);
+
+        return 0;
     }
 }

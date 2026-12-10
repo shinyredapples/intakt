@@ -32,21 +32,35 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->detach($override);
     }
 
-    // Read before the command decides whether the override frees the account, because a hold placed after this read has a higher position and the decision never saw it.
-    public function latestHoldPosition(): int
+    /**
+     * Read before the command decides whether the override frees the account. The identities are listed, not a highest position, because a sequence hands out positions before commit: a row with a lower position can still be uncommitted and invisible here, and it is a decision the command never saw.
+     *
+     * @return list<int>
+     */
+    public function budgetBackOffsInEffect(DateTimeImmutable $at): array
     {
-        return (int) $this->entities->createQuery('SELECT MAX(h.position) FROM '.SharedHoldRecord::class.' h')->getSingleScalarResult();
+        /** @var list<array{position: int}> $rows */
+        $rows = $this->entities->createQuery('SELECT h.position FROM '.SharedHoldRecord::class.' h WHERE h.hold = :hold AND h.until > :at ORDER BY h.position')
+            ->setParameter('hold', SharedHold::BudgetBackOff)
+            ->setParameter('at', $at, 'utc_datetime_immutable')
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): int => (int) $row['position'], $rows);
     }
 
-    // One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows up to the position the decision saw end, because a failure back-off has its own expiry and a later budget back-off is a new decision.
-    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, int $decidedAtPosition): int
+    /**
+     * One transaction, so no start sees the override without the release or the release without the override; only the budget back-off rows the decision saw end, because a failure back-off has its own expiry and a later budget back-off is a new decision.
+     *
+     * @param list<int> $decidedOn positions read by budgetBackOffsInEffect()
+     */
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $decidedOn): int
     {
         /** @var int $ended */
-        $ended = $this->entities->wrapInTransaction(function () use ($override, $decidedAtPosition): int {
-            $ended = $this->entities->createQuery('UPDATE '.SharedHoldRecord::class.' h SET h.until = :at WHERE h.hold = :hold AND h.until > :at AND h.position <= :position')
+        $ended = $this->entities->wrapInTransaction(function () use ($override, $decidedOn): int {
+            $ended = [] === $decidedOn ? 0 : $this->entities->createQuery('UPDATE '.SharedHoldRecord::class.' h SET h.until = :at WHERE h.hold = :hold AND h.until > :at AND h.position IN (:positions)')
                 ->setParameter('at', $override->placedAt, 'utc_datetime_immutable')
                 ->setParameter('hold', SharedHold::BudgetBackOff)
-                ->setParameter('position', $decidedAtPosition)
+                ->setParameter('positions', $decidedOn)
                 ->execute();
             $this->entities->persist($override);
 

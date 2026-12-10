@@ -185,7 +185,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         $decided = new SharedHoldRecord(SharedHold::BudgetBackOff, $this->at('+1 hour'), $this->at('-1 hour'));
         $this->entities->persist($decided);
         $this->entities->flush();
-        $upTo = $this->overrides->latestHoldPosition();
+        $upTo = $this->overrides->budgetBackOffsInEffect($this->at(self::NOW));
 
         $later = new SharedHoldRecord(SharedHold::BudgetBackOff, $this->at('+2 hours'), $this->at(self::NOW));
         $this->entities->persist($later);
