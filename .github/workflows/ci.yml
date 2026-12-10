@@ -253,11 +253,19 @@ jobs:
           path: ${{ runner.temp }}/composer-cache
           key: ${{ steps.composer-cache.outputs.cache-primary-key }}
       # A timeout stops only the docker client (the container's sh ignores the signal), so the analysers go first.
+      # A container still there could write into the folder while it is archived, so this step then fails and the save is skipped.
       - name: Stop the gates container
+        id: gates-stop
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
-        run: docker rm --force "$(cat "$RUNNER_TEMP/gates.cid")" > /dev/null 2>&1 || true
+        run: |
+          cid="$(cat "$RUNNER_TEMP/gates.cid" 2> /dev/null)" || exit 0
+          docker rm --force "$cid" > /dev/null 2>&1 || true
+          if docker container inspect "$cid" > /dev/null 2>&1; then
+            echo "::error::The gates container is still there, so the gates cache is not saved."
+            exit 1
+          fi
       - name: Save the gates cache
-        if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
+        if: ${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/gates-cache

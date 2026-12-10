@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -56,7 +57,7 @@ final class GatesCacheWorkflowTest extends TestCase
     {
         $save = $this->step('Save the gates cache');
 
-        self::assertSame("\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? null);
+        self::assertSame("\${{ !cancelled() && (steps.gates.outcome == 'success' || steps.gates.outcome == 'failure') && steps.gates-stop.outcome != 'failure' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}", $save['if'] ?? null);
         self::assertStringStartsWith('actions/cache/save@', $save['uses'] ?? '');
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $save['with']['key'] ?? null);
     }
@@ -105,9 +106,34 @@ final class GatesCacheWorkflowTest extends TestCase
         $stop = $this->step('Stop the gates container');
 
         self::assertStringContainsString('docker run --rm --cidfile "$RUNNER_TEMP/gates.cid" ', $this->step('Run the gates')['run'] ?? '');
-        self::assertSame("\${{ !cancelled() && steps.gates.outcome == 'failure' }}", $stop['if'] ?? null);
-        self::assertStringStartsWith('docker rm --force "$(cat "$RUNNER_TEMP/gates.cid")"', $stop['run'] ?? '');
+        self::assertSame(['gates-stop', "\${{ !cancelled() && steps.gates.outcome == 'failure' }}"], [$stop['id'] ?? null, $stop['if'] ?? null]);
         self::assertSame($order, array_values(array_intersect(array_column($this->checkJob()['steps'], 'name'), $order)));
+    }
+
+    // Because analysers still running would write into the folder while it is archived, a container that outlives its removal fails the step.
+    #[TestWith([true, 0, 1, 0])]
+    #[TestWith([true, 1, 1, 0])]
+    #[TestWith([true, 1, 0, 1])]
+    #[TestWith([false, 1, 0, 0])]
+    public function testStoppingTheGatesContainerFailsOnlyWhenItIsStillThere(bool $started, int $removal, int $inspection, int $exitCode): void
+    {
+        $filesystem = new Filesystem();
+        $directory = $filesystem->tempnam(sys_get_temp_dir(), 'gates-stop-');
+        $filesystem->remove($directory);
+        $filesystem->mkdir($directory.'/bin');
+
+        try {
+            $filesystem->dumpFile($directory.'/bin/docker', "#!/usr/bin/env bash\n[ \"\$1\" = rm ] && exit ".$removal."\nexit ".$inspection."\n");
+            $filesystem->chmod($directory.'/bin/docker', 0o755);
+            if ($started) {
+                $filesystem->dumpFile($directory.'/gates.cid', 'abc123');
+            }
+            $process = new Process(['bash', '-e', '-c', $this->step('Stop the gates container')['run'] ?? ''], null, ['RUNNER_TEMP' => $directory, 'PATH' => $directory.'/bin:'.getenv('PATH')]);
+
+            self::assertSame($exitCode, $process->run());
+        } finally {
+            $filesystem->remove($directory);
+        }
     }
 
     public function testNoSecretIsReadInTheGatesCacheSteps(): void
@@ -139,11 +165,11 @@ final class GatesCacheWorkflowTest extends TestCase
     }
 
     /**
-     * @return array{uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
+     * @return array{id?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}
      */
     private function step(string $name): array
     {
-        /** @var array{jobs: array{check: array{steps: list<array{name?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
+        /** @var array{jobs: array{check: array{steps: list<array{name?: string, id?: string, uses?: string, if?: string, run?: string, with?: array<string, string>, env?: array<string, string>}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
         $step = array_find($workflow['jobs']['check']['steps'], static fn (array $step): bool => $name === ($step['name'] ?? null));
         self::assertIsArray($step, 'The check job of ci.yml has no step named '.$name.'.');
