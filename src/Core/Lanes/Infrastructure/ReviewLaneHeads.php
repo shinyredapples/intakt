@@ -39,7 +39,7 @@ final readonly class ReviewLaneHeads
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
     private const string DUE_ORDER = 'look_again_at, id';
-    private const string COLUMNS ='id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
