@@ -19,6 +19,7 @@ use Intakt\Core\Job\Infrastructure\JobNetwork;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Intakt\Core\Job\UseCase\SweepJobContainers\SweepJobContainersCommand;
+use Intakt\Core\Job\UseCase\SweepJobContainers\SweepJobContainersInput;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -33,6 +34,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 
 // The sweep the entrypoint runs at every Docker-backed start, on the install's own ledger on SQLite and the file locks a live worker holds, so what it removes and keeps is shown where the dashboard reads it.
 #[CoversClass(SweepJobContainersCommand::class)]
+#[CoversClass(SweepJobContainersInput::class)]
 #[CoversClass(OrphanedJobs::class)]
 #[UsesClass(DockerEngine::class)]
 #[UsesClass(EngineAnswer::class)]
