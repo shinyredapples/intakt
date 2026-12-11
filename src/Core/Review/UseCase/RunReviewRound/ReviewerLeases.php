@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -134,7 +135,8 @@ final readonly class ReviewerLeases
     public function restartAfterLostSession(RoundReviewer $reviewer): ?RoundReviewer
     {
         // After the write lock, because the restart records the reviewer's start in the ledger within this transaction.
-        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction($this->afterTheWriteLock(function () use ($reviewer): ?RoundReviewer {
+        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction(function () use ($reviewer): ?RoundReviewer {
+            $this->takeTheWriteLockFirstOnSqlite();
             $stored = $this->lockedRow($reviewer->id());
             $now = $this->clock->now();
 
@@ -151,7 +153,7 @@ final readonly class ReviewerLeases
             $this->moves->restart($stored, $now);
 
             return $stored;
-        }), $reviewer->id()));
+        }, $reviewer->id()));
     }
 
     // Not counted as a restart, because only a stopped worker may use the one retry.
