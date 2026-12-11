@@ -81,13 +81,15 @@ final readonly class BootGate implements HeadGate
         $main = $this->mainCommit($project);
         $image = $this->imageOf($project);
 
-        $key = new BootKey($project->name, $main, $this->toolFingerprintOf($image));
+        $mainAt = new BootAt($project->name, $project->source, $main, $image);
+        $fingerprint = $this->toolFingerprintOf($image);
 
-        if (!$this->mainBoots($project, $key, $image)) {
+        if (!$this->mainBoots($mainAt, $fingerprint)) {
             return $green;
         }
 
-        $head = $this->results->ofHead(new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id), $main);
+        $headAt = new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id);
+        $head = $this->results->ofHead($headAt, $main);
 
         if (BootState::Failed === $head->state) {
             return $green->sentBackFor(new FailedBoot($head->reason));
@@ -95,7 +97,7 @@ final readonly class BootGate implements HeadGate
 
         // Only after a boot that passed, because the canary runs on the instance the boot proved.
         if (BootState::Booted === $head->state) {
-            $this->canaries->afterHeadBoot($project, $green, $key, $image);
+            $this->canaries->afterHeadBoot($headAt, $green, new BootKey($project->name, $main, $fingerprint));
         }
 
         return $green;
@@ -134,8 +136,8 @@ final readonly class BootGate implements HeadGate
         return self::BOOT_TOOLS.' '.hash('sha256', $image);
     }
 
-    private function mainBoots(WatchedProject $project, BootKey $key, string $image): bool
+    private function mainBoots(BootAt $main, string $toolFingerprint): bool
     {
-        return BootState::Booted === $this->results->ofMain($key, $project->source, $image, fn () => $this->canaries->afterMainBoot($key, $project->source, $image))->state;
+        return BootState::Booted === $this->results->ofMain($main, $toolFingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $main))->state;
     }
 }

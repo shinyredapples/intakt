@@ -7,7 +7,6 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootAt;
-use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeOutcome;
@@ -35,36 +34,36 @@ final readonly class ProbeCanaries
     }
 
     // A budget of its own, because main's canary serves every head of the project rather than one review.
-    public function afterMainBoot(BootKey $key, ChangeSource $source, string $image): void
+    public function afterMainBoot(BootKey $key, BootAt $main): void
     {
-        $this->guarded(function () use ($key, $source, $image): void {
-            $this->mainCanaryFails($key, $source, $image);
+        $this->guarded(function () use ($key, $main): void {
+            $this->mainCanaryFails($key, $main);
         });
     }
 
     // The head's review budget pays for its canary, because it runs on behalf of that review.
-    public function afterHeadBoot(WatchedProject $project, HeadDecision $green, BootKey $main, string $image): void
+    public function afterHeadBoot(BootAt $head, HeadDecision $green, BootKey $main): void
     {
-        $this->guarded(function () use ($project, $green, $main, $image): void {
-            $head = $this->canaryAt(new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id), $main->main, ProbeBudget::forOneReview());
-            $failure = $this->failureOf($head);
+        $this->guarded(function () use ($head, $green, $main): void {
+            $outcome = $this->canaryAt($head, $main->main, ProbeBudget::forOneReview());
+            $failure = $this->failureOf($outcome);
 
             if (null === $failure) {
                 return;
             }
 
-            $this->ledger->probesUnavailable($project->name, $green, $failure);
+            $this->ledger->probesUnavailable($head->project, $green, $failure);
 
-            if ($this->pathBroken($project->source, $main, $head, $image)) {
-                $this->ledger->probePathBrokenAtHead($project->name, $green, $failure);
+            if ($this->pathBroken($head, $main, $outcome)) {
+                $this->ledger->probePathBrokenAtHead($head->project, $green, $failure);
             }
         });
     }
 
     // Recorded either way, so a head compares with the stored result instead of running main's canary again.
-    private function mainCanaryFails(BootKey $key, ChangeSource $source, string $image): bool
+    private function mainCanaryFails(BootKey $key, BootAt $main): bool
     {
-        $failure = $this->failureOf($this->canaryAt(new BootAt($key->project, $source, $key->main, $image), $key->main, ProbeBudget::forOneReview()));
+        $failure = $this->failureOf($this->canaryAt($main, $key->main, ProbeBudget::forOneReview()));
 
         if (null === $failure) {
             $this->ledger->mainCanaryPassed($key);
@@ -111,12 +110,12 @@ final readonly class ProbeCanaries
     }
 
     // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; main's canary runs again only when none is stored for that main and tool fingerprint, as for a pass stored by a worker that stopped before its canary.
-    private function pathBroken(ChangeSource $source, BootKey $main, ProbeOutcome $head, string $image): bool
+    private function pathBroken(BootAt $head, BootKey $main, ProbeOutcome $outcome): bool
     {
-        return match ($head->state) {
+        return match ($outcome->state) {
             ProbeState::MainLockFailed => true,
             ProbeState::HeadLockFailed => false,
-            default => $this->ledger->mainCanaryFailed($main) ?? $this->mainCanaryFails($main, $source, $image),
+            default => $this->ledger->mainCanaryFailed($main) ?? $this->mainCanaryFails($main, new BootAt($head->project, $head->source, $main->main, $head->image)),
         };
     }
 }
