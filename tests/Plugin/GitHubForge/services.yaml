@@ -7,7 +7,11 @@ services:
     intakt.test.author_trust:
         alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust
         public: true
-    # Public, so the profiling test reaches the job log reader as the container wires it while no service reads a log yet (part 3 of #4787).
+    # Public, so the profiling test reaches the job log reader as the container wires it, because the container keeps it private.
     intakt.test.job_logs:
         alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs
+        public: true
+    # Public, so the evidence test reaches the gate evidence read as the container wires it while no service reads it yet (part 2 of #4882).
+    intakt.test.ci_gate_evidence:
+        alias: Intakt\Plugin\Forge\Contract\CiGateEvidence
         public: true
