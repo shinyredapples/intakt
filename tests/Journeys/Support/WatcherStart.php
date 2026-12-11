@@ -70,7 +70,7 @@ final readonly class WatcherStart
     {
         $recording = dirname($configuration).'/'.self::RECORDING;
         $this->filesystem->dumpFile($recording, json_encode([
-            'pulls' => [['number' => self::PULL_REQUEST,'head' => ['sha' => $head], 'updated_at' => self::RECORDED_AT]],
+            'pulls' => [['number' => self::PULL_REQUEST, 'head' => ['sha' => $head], 'updated_at' => self::RECORDED_AT]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $head, 'created_at' => self::RECORDED_AT, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
