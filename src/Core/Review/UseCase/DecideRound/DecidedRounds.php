@@ -10,7 +10,6 @@ use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
-use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
@@ -24,6 +23,7 @@ use Intakt\Core\Review\Infrastructure\ChangeText;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -33,6 +33,8 @@ use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
 
 final readonly class DecidedRounds
 {
+    private RoundDecision $roundDecision;
+
     public function __construct(
         private ReviewRounds $rounds,
         private StoredFindings $findings,
@@ -46,8 +48,9 @@ final readonly class DecidedRounds
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
-        private ChangeDecision $decision,
+        ChangeDecision $decision,
     ) {
+        $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
     }
 
     /**
@@ -168,14 +171,12 @@ final readonly class DecidedRounds
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }
 
-    // Decided as the loop's published verdict decides it, from the round's quorum and the counted votes, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
+    // Decided by the same RoundDecision the published verdict uses, over the votes this step is counting, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
     private function asksForChanges(ReviewRound $round, CountedVotes $counted): bool
     {
-        $quorum = $this->judgedRounds->quorumOf($round->id()->toRfc4122());
-        $votes = array_map(static fn (RoundReviewer $reviewer): PanelVerdict => new PanelVerdict($reviewer->tier(), new Verdict($counted->votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked, [], [], []), ReviewLane::ofRole($reviewer->roleName())), $round->reviewers());
+        $votes = $this->roundDecision->votesOf($round, $counted->votes);
 
-        return $quorum instanceof QuorumPolicy
-            && Decision::Changes === $this->decision->of($quorum, $votes)
+        return Decision::Changes === $this->roundDecision->of($round, $votes)
             && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
     }
 }

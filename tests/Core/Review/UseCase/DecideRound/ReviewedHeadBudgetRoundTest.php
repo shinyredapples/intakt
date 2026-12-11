@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\Verdict;
@@ -22,6 +23,8 @@ use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -39,6 +42,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(EscalationsOfChange::class)]
 #[CoversClass(TaskHandedOverAtReviewBudget::class)]
 #[CoversClass(BudgetHandOvers::class)]
+#[CoversClass(RoundDecision::class)]
+#[UsesClass(FlagProjectAsReplayHandler::class)]
+#[UsesClass(FlagProjectAsReplay::class)]
 #[UsesClass(ReviewedHeadBudget::class)]
 #[UsesClass(RoundLedgerReading::class)]
 final class ReviewedHeadBudgetRoundTest extends KernelTestCase
@@ -94,6 +100,16 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
 
         self::assertNull($this->budgetOf($this->judgedRoundAt(3, [])));
+    }
+
+    // Decided as the published verdict decides it, so a replay that the loop never counts as a review spends no budget either.
+    public function testAReplayRejectionOnTheThirdHeadSpendsNoBudget(): void
+    {
+        $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
+        new FlagProjectAsReplayHandler($this->fixture->entities)(new FlagProjectAsReplay('alpha'));
+
+        self::assertNull($this->budgetOf($this->judgedRoundAt(3, $this->rejection($this->finding(3)))));
     }
 
     public function testANewHeadAfterTheHandOverReleasesTheBuild(): void
