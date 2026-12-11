@@ -8,8 +8,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use SensitiveParameter;
 use stdClass;
 
-// Reads the summary line `bin/check` prints last (config/gates/src/CheckCommand.php), because a red job or step alone names no gate and several gates run in one step.
-// The log is untrusted text the change under test can write to, so a summary counts only where the runner's own lines vouch for it.
+// Only a summary the runner's own lines vouch for counts, because the change under test writes to the same log (config/gates/src/CheckCommand.php prints it).
 final readonly class CheckSummary
 {
     private const string STAMP = '/^\x{FEFF}?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2}) /u';
@@ -18,7 +17,7 @@ final readonly class CheckSummary
     private const string GATE_COMMAND = 'bin/check';
     private const string RUNNER_LINE = '##[';
     private const string RUNNER_ERROR = '##[error]';
-    // `bin/check` exits with 1 after it printed its summary; a kill, a timeout or a cancel ends the step with another line.
+    // Exact, because a kill, a timeout or a cancel after a forged summary ends the step with another line than the exit `bin/check` gives.
     private const string CHECK_FAILED = '##[error]Process completed with exit code 1.';
     private const string SUMMARY_START = '{"result":';
     private const string GATE = '/^[a-z][a-z0-9-]{0,63}\z/';
@@ -35,35 +34,48 @@ final readonly class CheckSummary
      */
     public function failedGatesIn(#[SensitiveParameter] iterable $log): array
     {
-        $inHeader = false;
-        $inGateStep = false;
-        $pending = null;
-        $vouched = null;
+        $state = [false, false, null, null];
         foreach ($log as $line) {
-            $text = $this->unstamped($line);
-            if (str_starts_with($text, self::STEP_START)) {
-                [$inHeader, $inGateStep, $pending] = [true, false, null];
-            } elseif ($inHeader) {
-                $inHeader = self::HEADER_END !== $text;
-                $inGateStep = $inGateStep || str_contains($text, self::GATE_COMMAND);
-            } elseif (!$inGateStep) {
-                continue;
-            } elseif (self::CHECK_FAILED === $text) {
-                // Only the summary right before the step's end, because the change under test can print one and then be killed or run out of time.
-                [$vouched, $pending] = [$pending, null];
-            } elseif (str_starts_with($text, self::RUNNER_ERROR)) {
-                [$vouched, $pending] = [null, null];
-            } elseif (!str_starts_with($text, self::RUNNER_LINE)) {
-                $pending = str_starts_with($text, self::SUMMARY_START) ? $text : null;
-            }
+            $state = $this->after($state, $this->unstamped($line));
         }
 
-        return null === $vouched ? [] : $this->failedGatesOf($vouched);
+        return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
     }
 
     private function unstamped(#[SensitiveParameter] string $line): string
     {
         return (string) preg_replace(self::STAMP, '', rtrim($line, "\r\n"));
+    }
+
+    /**
+     * @param array{bool, bool, ?string, ?string} $state in the step header, in the gate step, the pending summary, the vouched one
+     *
+     * @return array{bool, bool, ?string, ?string}
+     */
+    private function after(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
+    {
+        [$inHeader, $inGateStep, $pending, $vouched] = $state;
+
+        return match (true) {
+            str_starts_with($text, self::STEP_START) => [true, false, null, $vouched],
+            $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched],
+            $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched)],
+            default => $state,
+        };
+    }
+
+    // Only the summary right before the step's end, because the change under test can print one and then be killed or run out of time.
+    /**
+     * @return array{?string, ?string}
+     */
+    private function inGateStep(#[SensitiveParameter] string $text, #[SensitiveParameter] ?string $pending, #[SensitiveParameter] ?string $vouched): array
+    {
+        return match (true) {
+            self::CHECK_FAILED === $text => [null, $pending],
+            str_starts_with($text, self::RUNNER_ERROR) => [null, null],
+            str_starts_with($text, self::RUNNER_LINE) => [$pending, $vouched],
+            default => [str_starts_with($text, self::SUMMARY_START) ? $text : null, $vouched],
+        };
     }
 
     // Validated without exceptions from PHP's own functions and decoded to objects, because a trace or an associative decode would carry or reshape log text.
@@ -86,12 +98,12 @@ final readonly class CheckSummary
             throw new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.');
         }
 
-        /** @var list<string> $failed */
+        $gates = array_values(array_unique(array_filter($failed, is_string(...))));
         // Checked against each other, because `bin/check` never prints a pass that lists a gate or a failure that lists none.
-        if ([self::PASS, []] !== [$result, $failed] && (self::FAIL !== $result || [] === $failed)) {
+        if ([self::PASS, []] !== [$result, $gates] && (self::FAIL !== $result || [] === $gates)) {
             throw new ForgeReadFailed('GitHub logged a gate summary whose result does not match its failed gates.');
         }
 
-        return array_values(array_unique($failed));
+        return $gates;
     }
 }

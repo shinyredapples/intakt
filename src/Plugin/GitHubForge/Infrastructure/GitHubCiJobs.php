@@ -81,21 +81,6 @@ final readonly class GitHubCiJobs
     }
 
     /**
-     * @param array<mixed> $job
-     *
-     * @throws ForgeReadFailed
-     */
-    public function failedStep(array $job, string $name): bool
-    {
-        $steps = $job['steps'] ?? null;
-        if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
-            throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->idOf($job)));
-        }
-
-        return array_any($steps, static fn (array $step): bool => $name === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
-    }
-
-    /**
      * @param list<array<mixed>> $runs
      *
      * @return list<array<mixed>>

@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Override;
 
 // Reads the failed jobs' logs here and hands out only validated gate names, so no log text leaves the plugin.
@@ -60,13 +61,28 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
-            if (!$this->ci->failedStep($job, self::GATE_STEP)) {
+            if (!$this->failedTheGateStep($job)) {
                 continue;
             }
             $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)))];
         }
 
         return array_values(array_unique($gates));
+    }
+
+    /**
+     * @param array<mixed> $job
+     *
+     * @throws ForgeReadFailed
+     */
+    private function failedTheGateStep(array $job): bool
+    {
+        $steps = $job['steps'] ?? null;
+        if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
+            throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->ci->idOf($job)));
+        }
+
+        return array_any($steps, static fn (mixed $step): bool => is_array($step) && self::GATE_STEP === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
     }
 
     /**
