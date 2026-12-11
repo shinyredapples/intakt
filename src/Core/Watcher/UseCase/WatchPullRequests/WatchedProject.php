@@ -23,12 +23,10 @@ final readonly class WatchedProject
     ) {
     }
 
-    // A lazy ghost, because a head with no earlier round and no start must cost no title read; the first use reads it, and every later use of the same object sees that read.
+    // A lazy proxy, because a head with no earlier round and no start must cost no title read; the first use reads it, and every later use of the same object sees that read.
     public function taskAt(OpenChange $open): WatchedTask
     {
-        return new ReflectionClass(WatchedTask::class)->newLazyGhost(function (WatchedTask $task) use ($open): void {
-            $task->__construct($this->watchedTask($this->publishedTitleOf($open)));
-        });
+        return new ReflectionClass(WatchedTask::class)->newLazyProxy(fn (): WatchedTask => new WatchedTask($this->watchedTask($this->publishedTitleOf($open))));
     }
 
     public function startAt(OpenChange $open, WatchedTask $task, Labels $labels = new Labels()): StartReviewAtHead

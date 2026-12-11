@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\IdentityAtHead;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\Standing;
+use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadDecision;
@@ -36,7 +37,7 @@ final readonly class StaleVerdicts
     public function noteMovedHead(WatchedProject $project, OpenChange $open, WatchedTask $task): void
     {
         foreach ($this->rounds->openRoundsBefore($project->name, $open) as $round) {
-            $this->check($project, $open, $task, $round);
+            $this->check($round, $project->startAt($open, $task, $round->labels()));
         }
     }
 
@@ -75,9 +76,9 @@ final readonly class StaleVerdicts
         }
     }
 
-    private function check(WatchedProject $project, OpenChange $open, WatchedTask $task, StartedRound $round): void
+    private function check(StartedRound $round, StartReviewAtHead $start): void
     {
-        $current = $this->ask(new IdentityAtHead($project->startAt($open, $task, $round->labels()), new CommitId($round->head())), HeadIdentity::class);
+        $current = $this->ask(new IdentityAtHead($start, new CommitId($round->head())), HeadIdentity::class);
         $verdicts = $this->ask(new VerdictsOfRound($round->roundId(), $current->identity, $current->move), RoundVerdicts::class);
 
         if (Standing::Stale === $verdicts->standing->standing) {

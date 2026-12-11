@@ -155,7 +155,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`), which `WatchedProjects` hands to each `WatchedProject`. The body is not part of the task yet.
 
-The `WatchedTask` is a PHP lazy ghost (`ReflectionClass::newLazyGhost()`): it reads the title on its first use, so a head with no earlier round and no start reads none.
+The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it reads the title on its first use, so a head with no earlier round and no start reads none.
 
 A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 

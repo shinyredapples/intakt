@@ -256,8 +256,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private Labels $steering;
     private string $title = 'feat: add the thing';
     private int $titleReads = 0;
-    private bool $titleEditedOnEveryRead = false;
-    private ?ChangeTexts $unreadTitles = null;
+    private ?ChangeTexts $titleReader = null;
     // Read from its own ledger, because the in-memory one reads nothing back.
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
@@ -718,7 +717,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testTheStaleCheckAsksWithTheTaskTheNewRoundStartsWithWhenTheTitleIsEditedBetweenReads(): void
     {
         $this->startRoundOnGreenHead();
-        $this->titleEditedOnEveryRead = true;
+        $this->titleEditedOnEveryRead();
         $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
 
         $this->tick();
@@ -2539,18 +2538,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // Rebuilds the handler, because the watched projects take their title reader when it is built.
-    // Counted, and changed on every read when a test asks, so a test sees how often a tick reads the title and which read a task holds.
-    private function publishedText(): ChangeText
-    {
-        ++$this->titleReads;
-
-        return new ChangeText($this->titleEditedOnEveryRead ? sprintf('%s (read %d)', $this->title, $this->titleReads) : $this->title, 'The body.');
-    }
-
     private function titleCannotBeRead(): void
     {
-        $this->unreadTitles = self::createStub(ChangeTexts::class);
-        $this->unreadTitles->method('publishedOf')->willThrowException(new ForgeReadFailed('Title unavailable'));
+        $this->titleReader = self::createStub(ChangeTexts::class);
+        $this->titleReader->method('publishedOf')->willThrowException(new ForgeReadFailed('Title unavailable'));
+        $this->handler = $this->handler();
+    }
+
+    // Another title on every read, as when a person edits it while a tick settles the head, so a test sees which read a task holds.
+    private function titleEditedOnEveryRead(): void
+    {
+        $reads = 0;
+        $this->titleReader = self::createStub(ChangeTexts::class);
+        $this->titleReader->method('publishedOf')->willReturnCallback(function () use (&$reads): ChangeText {
+            return new ChangeText(sprintf('feat: add the thing (read %d)', ++$reads), 'The body.');
+        });
         $this->handler = $this->handler();
     }
 
@@ -2580,13 +2582,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts), $starts, $backOff);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->unreadTitles ?? $texts);
+        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->titleReader ?? $texts);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+    }
+
+    // Counted, so a test sees how often a tick reads the title.
+    private function publishedText(): ChangeText
+    {
+        ++$this->titleReads;
+
+        return new ChangeText($this->title, 'The body.');
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
