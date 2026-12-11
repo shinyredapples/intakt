@@ -144,14 +144,6 @@ final readonly class OnePerPlace
         return null === $kept->judgeNote() && null !== $note ? $merged->withJudgeNote($note) : $merged;
     }
 
-    // A developer P1 or P2 hidden in an owner entry still needs a rework, so the entry never reads as owner-only to the builder or the calling loop (issue #4872); a merged P3 never asks for one, so it does not take an owner entry over.
-    private function fixableBy(Finding $kept, Finding $other): FixableBy
-    {
-        $reworks = FixableBy::Developer === $other->fixable_by && (Severity::P3 !== $other->severity || Severity::P3 === $kept->severity);
-
-        return $reworks ? FixableBy::Developer : $kept->fixable_by;
-    }
-
     private function higher(Severity $one, Severity $other): Severity
     {
         $order = Severity::cases();
@@ -170,5 +162,13 @@ final readonly class OnePerPlace
         }
 
         return new FindingIds(...$ids);
+    }
+
+    // A developer P1 or P2 hidden in an owner entry still needs a rework, so the entry never reads as owner-only to the builder or the calling loop (issue #4872); a merged P3 never asks for one, so it does not take an owner entry over.
+    private function fixableBy(Finding $kept, Finding $other): FixableBy
+    {
+        $reworks = FixableBy::Developer === $other->fixable_by && (Severity::P3 !== $other->severity || Severity::P3 === $kept->severity);
+
+        return $reworks ? FixableBy::Developer : $kept->fixable_by;
     }
 }
