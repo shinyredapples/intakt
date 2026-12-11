@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Job;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobLedger;
@@ -29,6 +30,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(SweepJobContainersCommand::class)]
 #[UsesClass(OrphanedJobs::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(EngineAnswer::class)]
 #[UsesClass(JobContainer::class)]
@@ -91,7 +93,7 @@ final class SweepJobContainersCommandTest extends TestCase
 
     private function whenTheSweepRuns(string $socket = FakeDockerEngine::SOCKET): CommandTester
     {
-        $engine = new DockerEngine($this->engine->client(), $socket);
+        $engine = new DockerEngine($this->engine->client(), $socket, new JobInstall(FakeDockerEngine::INSTALL));
         $locks = new JobLocks(new LockFactory(new InMemoryStore()));
         $application = new Application();
         $application->addCommand(new SweepJobContainersCommand(new OrphanedJobs($engine, new JobOutputDirectories($this->root), $locks, new JobLedger($this->ledger))));

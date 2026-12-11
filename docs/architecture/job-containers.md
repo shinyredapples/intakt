@@ -31,7 +31,7 @@
 | `NetworkMode`, `NetworkDisabled` | `none`, `true` for `JobEgress::none()`; with an allowlist the job's own internal network `intakt-job-<id>`, `false` | no network at all, or one whose only way out is the job's proxy |
 | `CapDrop`, `SecurityOpt` | `ALL`, `no-new-privileges` | least privilege: a job needs no capability and cannot gain one. As a consequence the kernel refuses to exec a file with file capabilities, so the review and generated job images strip them at build ([Job images](job-images.md#the-generated-dockerfile), #4714). Like the proxy's tmpfs ids (#4659), this shows only on a real engine: the step ran on one for #4714, outside the tests, where `frankenphp version` of the release base failed under these options without it and ran with it |
 | `LogConfig` | `json-file`, `mode=blocking`, `max-size=10m`, `max-file=3` | the engine can read the start check's lines back and drops none of them, whatever log driver and mode the daemon defaults to; `10m` is the per-file rotation threshold and `3` the number of files kept, so a chatty job cannot fill the daemon's disk (a write can cross the threshold before rotation, so about 30 MB is the aim, not a strict maximum); a job that writes past it rotates the check's lines away, which counts as a failure |
-| `Labels` | `intakt.job=<id>` | finds the job's containers after a crash |
+| `Labels` | `intakt.job=<id>`, `intakt.install=<install id>` (added by `DockerEngine::create()`) | finds the job's containers after a crash, and only this install's ([Two installs on one engine](#two-installs-on-one-engine)) |
 
 The container is named `intakt-job-<id>`. Before it is created, the image is inspected (`GET /images/<name>/json`, the name URL-encoded into the path) and a job whose image declares volumes (`Config.Volumes`) is refused with `JobRefused::forImageVolumes()`, which takes the volumes as `ImageVolumes`: a volume the image declares stays writable under `ReadonlyRootfs`, so the job could write outside its work area and output directory. An absent or `null` `Config.Volumes` means none.
 
@@ -87,10 +87,14 @@ flowchart TD
 
 ## Egress
 
-A job with `JobEgress::none()` (a probe job, or a check job whose gate names no registry) gets `NetworkMode` `none` and no proxy. A job with an allowlist gets two things of its own, both labeled `intakt.job=<id>` (`Infrastructure/EgressProxy::open()`):
+A job with `JobEgress::none()` (a probe job, or a check job whose gate names no registry) gets `NetworkMode` `none` and no proxy. A job with an allowlist gets two things of its own, both labeled `intakt.job=<id>` and `intakt.install=<install id>`, for the time the job runs (`Infrastructure/EgressProxy::around()`, which `JobContainers::runToEnd()` runs the job's container in):
 
 - **An internal network** `intakt-job-<id>` (`POST /networks/create` with `Internal: true`, `EnableIPv6: false` and the bridge option `com.docker.network.bridge.inhibit_ipv4`), which the engine gives no route out, and which no other job is on. With `inhibit_ipv4` the host gets no address on the network's bridge, so a job cannot reach a service on the host through the gateway address past its proxy; the proxy and the job still reach each other on the bridge.
-- **A proxy container** `intakt-egress-<id>` from the image in the container parameter `JobServices::EGRESS_PROXY_IMAGE` (`intakt-egress-proxy`, built from `docker/egress-proxy/` on the engine's host: Debian's Squid, run as its `proxy` user), on the engine's default `bridge` network and on the job's network under the alias `egress-proxy` (`NetworkingConfig.EndpointsConfig`, two networks at create, which needs Engine API 1.44). It runs with a read-only root, a tmpfs at `/run/squid`, 256 MiB of memory without swap, no capabilities and `no-new-privileges`. It is started before the job's container, and that container is created only once the proxy is healthy: its health check (`bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128'`, every 250 ms during a 30-second start period, which needs Engine API 1.44) passes once Squid accepts connections. `EgressProxy::open()` reads `State.Health.Status` through `DockerEngine::health()` every 250 ms, measured with the `ClockInterface`; a proxy that stopped, is `unhealthy` or still `starting` after 30 seconds fails the run with `DockerEngineFailed::proxyNotReady()` (no job container, no `job_ended`), and a state without a health status with `DockerEngineFailed::unexpected()`. The proxy and the network are removed in both cases.
+- **A proxy container** `intakt-egress-<id>` from the image in the container parameter `JobServices::EGRESS_PROXY_IMAGE` (`intakt-egress-proxy`, built from `docker/egress-proxy/` on the engine's host: Debian's Squid, run as its `proxy` user), on the engine's default `bridge` network and on the job's network under the alias `egress-proxy` (`NetworkingConfig.EndpointsConfig`, two networks at create, which needs Engine API 1.44). It runs with a read-only root, a tmpfs at `/run/squid`, 256 MiB of memory without swap, no capabilities and `no-new-privileges`.
+
+The proxy is started before the job's container, and that container is created only once the proxy is healthy: its health check (`bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128'`, every 250 ms during a 30-second start period, which needs Engine API 1.44) passes once Squid accepts connections.
+
+`EgressProxy::around()` reads `State.Health.Status` through `DockerEngine::health()` every 250 ms, measured with the `ClockInterface`. A proxy that stopped, is `unhealthy` or still `starting` after 30 seconds fails the run with `DockerEngineFailed::proxyNotReady()` (no job container, no `job_ended`), and a state without a health status with `DockerEngineFailed::unexpected()`. The proxy and the network are removed in both cases.
 
 The proxy's tmpfs at `/run/squid` belongs to its `proxy` user with mode 0700 (`uid=13,gid=13,mode=0700`, from `EgressProxyDefinition::PROXY_UID` and `PROXY_GID`), because Docker otherwise creates it for root with mode 755 and the proxy could not write its config. The image runs as `USER 13:13` and checks at build that Debian's `proxy` user has these ids.
 
@@ -102,7 +106,9 @@ Only refused requests are logged (`access_log none` for the allowed tunnels and 
 1762855200.123      0 192.0.2.3 TCP_DENIED/403 3924 CONNECT outside.example:443 - HIER_NONE/- text/html
 ```
 
-Each distinct refusal (method and target, a target of printable ASCII, cut to 255 bytes) becomes one `job_egress_refused` event (`job`, `method`, `target`) before `job_ended`, at most 20 per job (`EgressLog::MAX_REFUSALS`). Then the proxy and the network are removed by name (`DELETE /containers/intakt-egress-<id>?force=true&v=true`, `DELETE /networks/intakt-job-<id>`, 404 accepted), also when the run failed, so a run that failed half-way through creating them leaves nothing behind.
+Each distinct refusal (method and target, a target of printable ASCII, cut to 255 bytes) becomes one `job_egress_refused` event (`job`, `method`, `target`) before `job_ended`, at most 20 per job (`EgressLog::MAX_REFUSALS`).
+
+Then the proxy and the network are removed by the ids their creates returned (`DELETE /containers/<id>?force=true&v=true`, `DELETE /networks/<id>`, 404 accepted), also when the run failed. Each is removed only once its create succeeded: a run that failed half-way leaves nothing behind, and a create the engine refuses because the name is taken (409) removes nothing, so a same-named proxy or network of another install stays.
 
 A container on an internal network gets no DNS answers for outside names from Docker Engine 25.0.5 on (the fix for CVE-2024-29018); an older engine forwards them, so a job could send data out in DNS queries.
 
@@ -143,15 +149,27 @@ Each run holds a lock named after its job (`intakt-job-<id>`, Symfony Lock on th
 
 `Infrastructure/OrphanedJobs::removeAll()` lists the containers labeled `intakt.job` (`GET /containers/json` with a label filter), tries each job's lock without waiting, and for each free lock removes the container and its output directory and records `job_container_removed` (`job`, `container`); a job's proxy carries the same label and goes the same way. It then lists the networks labeled `intakt.job` (`GET /networks` with a label filter) and removes each one whose lock is free, recording `job_network_removed` (`job`, `network`), after the containers, because the engine removes no network a container still uses. Last, it removes every `var/jobs/<id>` directory whose lock is free. A busy lock is skipped: that job is still running. A label that is not a valid job id is ignored, since Intakt did not write it.
 
-Every run calls it before it starts its own container, so the next job cleans up after a crash. The run passes its own job id (`removeAll(JobId)`): since it holds that job's lock and has not created its container yet, every container and network labeled with that id is a crashed run's and is removed without the lock (`job_container_removed` and `job_network_removed` as well); otherwise the engine would refuse the names `intakt-job-<id>` and `intakt-egress-<id>` with 409 Conflict and a retry of that job would fail. `php bin/console intakt:job:sweep` runs it on demand and lists the containers it removed (the networks it removed are in the ledger only).
+Every run calls it before it starts its own container, so the next job cleans up after a crash. The run passes its own job id (`removeAll(JobId)`): since it holds that job's lock and has not created its container yet, every container and network of this install labeled with that id is a crashed run's and is removed without the lock (`job_container_removed` and `job_network_removed` as well).
+
+Otherwise the engine would refuse the names `intakt-job-<id>` and `intakt-egress-<id>` with 409 Conflict and a retry of that job would fail. `php bin/console intakt:job:sweep` runs it on demand and lists the containers it removed (the networks it removed are in the ledger only).
 
 ### The sweep at start
 
 A restart, an update or a host reboot ends the workers before they can remove their jobs, and the next job of each id would only clean up when it runs. So `docker/entrypoint.sh` runs `intakt:job:sweep --no-interaction` once, in the foreground, after the migration and the container rebuild and before the web server and any consumer start, when `INTAKT_CONTAINER_ENGINE` (read as `bin/console` sees it, `.env` files included) is `docker` ([Container image](container-image.md)).
 
-A failed sweep ends the start with its reason; any other value skips the sweep. One Docker Engine serves one install, as before this sweep: the sweep every job runs before its container (`ContainerJobRunner`) already takes every resource labeled `intakt.job` and checks only its own install's locks, and job ids made from a head (`check-<sha>`) would give two installs the same `intakt-job-<id>` names. Scoping resources to one install is a change of its own.
+A failed sweep ends the start with its reason; any other value skips the sweep.
 
 The lock check above still applies, so a job another live process holds keeps its container, proxy and network. `tests/Core/Job/SweepJobContainersOnSqliteTest.php` shows an orphaned container, proxy and network removed and a held job's kept, with the removals in the install's SQLite ledger.
+
+### Two installs on one engine
+
+Locks are per install, so a lock alone cannot tell another install's live job from an orphan. Every job container, proxy and network therefore carries `intakt.install` with the install's id, and both sweeps (at start and before each job) take only resources labeled with this install's id or without the label. Another install's are never removed, also without any lock held and also when the job id is the one this run holds.
+
+The id is 32 hexadecimal digits from `random_bytes()`, kept in the file in `JobServices::INSTALL_ID_FILE` (`var/data/install-id`, beside the database on the image's volume, so it survives an update and a new container; `%kernel.share_dir%/install-id` in tests). `Infrastructure/JobInstall` makes it on first use, writing it aside and linking it into place, so of two first starts only one id lands. It is not a setting.
+
+A file that is unreadable or holds anything else fails every engine call that needs the id with `DockerEngineFailed::installUnknown()` and is never replaced: a new id would turn this install's leftovers into another install's, which no sweep removes. A resource without `intakt.install` predates the label, when one engine served one install, so it is still removed while its lock is free.
+
+Names stay `intakt-job-<id>` and `intakt-egress-<id>`. When two installs run a job of the same id at once, the engine refuses the second create with 409 and that run fails; nothing of the first install's is removed ([Egress](#egress)). `SweepJobContainersOnSqliteTest` keeps another install's container, proxy and network while no lock is held and removes an unlabeled orphan; `ContainerJobRunnerTest` covers the refused creates.
 
 ## The engine client
 

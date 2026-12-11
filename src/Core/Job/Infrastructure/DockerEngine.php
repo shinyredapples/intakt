@@ -19,6 +19,7 @@ final readonly class DockerEngine
     private const string API = 'http://docker/v1.44/';
     private const string CONTAINER_ID = '/^[A-Za-z0-9]{1,128}$/D';
     private const string IMAGE_ID = '/^sha256:[0-9a-f]{64}$/D';
+    private const string NETWORK_ID = '/^[A-Za-z0-9]{1,128}$/D';
     private const string NETWORK_NAME = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/D';
     // Generous, because a step such as compiling an extension may print nothing for minutes; a whole build gets an hour before it counts as stuck.
     private const float BUILD_IDLE_SECONDS = 600.0;
@@ -30,6 +31,7 @@ final readonly class DockerEngine
         HttpClientInterface $client,
         #[Autowire(param: JobServices::DOCKER_SOCKET)]
         private string $socket,
+        private JobInstall $install,
     ) {
         // Set as bindto, because the curl client connects through the Unix socket named there.
         $this->client = $client->withOptions(['base_uri' => self::API, 'bindto' => $socket]);
@@ -38,8 +40,11 @@ final readonly class DockerEngine
     /**
      * @param array<string, mixed> $definition
      */
+    // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by.
     public function create(string $name, array $definition): string
     {
+        $labels = is_array($definition['Labels'] ?? null) ? $definition['Labels'] : [];
+        $definition['Labels'] = [...$labels, JobServices::INSTALL_LABEL => $this->install->id()];
         $answer = $this->send('POST', 'containers/create', ['query' => ['name' => $name], 'json' => $definition])->accepting(201);
 
         return $this->containerIdOf($answer['Id'] ?? null, 'containers/create');
@@ -142,17 +147,18 @@ final readonly class DockerEngine
     }
 
     // Internal, so the engine gives the network no route out and only a container attached to it as well can reach outside; without an address of the host on its bridge and without IPv6, so a job cannot reach a service on the host past its proxy either.
-    public function createNetwork(string $name, JobId $job): void
+    public function createNetwork(string $name, JobId $job): string
     {
         $network = [
             'Name' => $name,
             'Internal' => true,
             'EnableIPv6' => false,
             'Options' => ['com.docker.network.bridge.inhibit_ipv4' => 'true'],
-            'Labels' => [JobServices::JOB_LABEL => $job->value],
+            'Labels' => [JobServices::JOB_LABEL => $job->value, JobServices::INSTALL_LABEL => $this->install->id()],
         ];
+        $id = $this->send('POST', 'networks/create', ['json' => $network])->accepting(201)['Id'] ?? null;
 
-        $this->send('POST', 'networks/create', ['json' => $network])->accepting(201);
+        return $this->networkIdOf($id, 'networks/create');
     }
 
     // Stopped wins over the health status, because the engine keeps the last status of a container that exited.
@@ -179,9 +185,9 @@ final readonly class DockerEngine
     }
 
     // A 404 is accepted, because it means the network is gone already, which is what the removal wanted.
-    public function removeNetwork(string $name): void
+    public function removeNetwork(string $id): void
     {
-        $this->send('DELETE', sprintf('networks/%s', $name))->accepting(204, 404);
+        $this->send('DELETE', sprintf('networks/%s', $id))->accepting(204, 404);
     }
 
     public function logs(string $container, int $lines): string
@@ -215,7 +221,9 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('networks');
         }
 
-        return array_values(array_filter(array_map($this->jobNetworkOf(...), $listed)));
+        $install = $this->install->id();
+
+        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $install), $listed)));
     }
 
     /**
@@ -230,7 +238,9 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('containers/json');
         }
 
-        return array_values(array_filter(array_map($this->jobContainerOf(...), $listed)));
+        $install = $this->install->id();
+
+        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $install), $listed)));
     }
 
     // The rest is never fetched, so a flood after the head costs no memory.
@@ -251,12 +261,11 @@ final readonly class DockerEngine
         return substr($head, 0, $bytes);
     }
 
-    private function jobNetworkOf(mixed $listed): ?JobNetwork
+    private function jobNetworkOf(mixed $listed, string $install): ?JobNetwork
     {
-        $job = is_array($listed) && is_array($listed['Labels'] ?? null) ? ($listed['Labels'][JobServices::JOB_LABEL] ?? null) : null;
+        $job = $this->ownJobOf($listed, $install);
 
-        // Skipped because only a label Intakt could have written names a job whose lock decides the network's fate.
-        if (!is_string($job) || !JobId::isValid($job)) {
+        if (null === $job || !is_array($listed)) {
             return null;
         }
 
@@ -266,19 +275,35 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('networks');
         }
 
-        return new JobNetwork($name, new JobId($job));
+        return new JobNetwork($this->networkIdOf($listed['Id'] ?? null, 'networks'), $name, $job);
     }
 
-    private function jobContainerOf(mixed $listed): ?JobContainer
+    private function jobContainerOf(mixed $listed, string $install): ?JobContainer
     {
-        $job = is_array($listed) && is_array($listed['Labels'] ?? null) ? ($listed['Labels'][JobServices::JOB_LABEL] ?? null) : null;
+        $job = $this->ownJobOf($listed, $install);
 
-        // Skipped because only a label Intakt could have written names a job whose lock decides the container's fate.
+        if (null === $job || !is_array($listed)) {
+            return null;
+        }
+
+        return new JobContainer($this->containerIdOf($listed['Id'] ?? null, 'containers/json'), $job);
+    }
+
+    // Only a label Intakt could have written names a job whose lock decides the resource's fate; one without an install label predates the label, when an engine served one install, and one with another install's id is never this install's to remove.
+    private function ownJobOf(mixed $listed, string $install): ?JobId
+    {
+        $labels = is_array($listed) && is_array($listed['Labels'] ?? null) ? $listed['Labels'] : [];
+        $job = $labels[JobServices::JOB_LABEL] ?? null;
+
         if (!is_string($job) || !JobId::isValid($job)) {
             return null;
         }
 
-        return new JobContainer($this->containerIdOf($listed['Id'] ?? null, 'containers/json'), new JobId($job));
+        if (array_key_exists(JobServices::INSTALL_LABEL, $labels) && $install !== $labels[JobServices::INSTALL_LABEL]) {
+            return null;
+        }
+
+        return new JobId($job);
     }
 
     /**
@@ -298,6 +323,15 @@ final readonly class DockerEngine
     private function containerIdOf(mixed $id, string $call): string
     {
         if (!is_string($id) || 1 !== preg_match(self::CONTAINER_ID, $id)) {
+            throw DockerEngineFailed::unexpected($call);
+        }
+
+        return $id;
+    }
+
+    private function networkIdOf(mixed $id, string $call): string
+    {
+        if (!is_string($id) || 1 !== preg_match(self::NETWORK_ID, $id)) {
             throw DockerEngineFailed::unexpected($call);
         }
 

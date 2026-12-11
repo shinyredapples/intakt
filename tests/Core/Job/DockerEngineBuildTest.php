@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Job;
 use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\ImageBuild;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -17,6 +18,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
 #[CoversClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[CoversClass(EngineAnswer::class)]
 #[CoversClass(ImageBuild::class)]
 #[UsesClass(DockerEngineFailed::class)]
@@ -104,7 +106,7 @@ final class DockerEngineBuildTest extends TestCase
 
     private function engineAnswering(MockResponse $response): DockerEngine
     {
-        return new DockerEngine(new MockHttpClient($response), FakeDockerEngine::SOCKET);
+        return new DockerEngine(new MockHttpClient($response), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
     }
 
     /**

@@ -20,6 +20,7 @@ use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\StartCheck;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\ImageBuild;
 use Intakt\Core\Job\UseCase\BuildJobImage\BuildContext;
@@ -65,6 +66,7 @@ use Symfony\Component\Process\Process;
 #[UsesClass(CliManifest::class)]
 #[UsesClass(Devcontainer::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(EngineAnswer::class)]
 #[UsesClass(GeneratedDockerfile::class)]
@@ -139,7 +141,7 @@ final class BuildJobImageCommandTest extends TestCase
             return new MockResponse('{"aux":{"ID":"'.($first ? self::IMAGE : self::OTHER_IMAGE).'"}}'."\n");
         });
         $files = new ProjectFiles();
-        $this->racing = new BuildJobImage(new JobImagePlanner($files), new BuildContext($files), new DockerEngine($client, $this->socket), new PhpInImage($runner));
+        $this->racing = new BuildJobImage(new JobImagePlanner($files), new BuildContext($files), new DockerEngine($client, $this->socket, new JobInstall(FakeDockerEngine::INSTALL)), new PhpInImage($runner));
 
         $this->racing->build($this->repository->path, 'intakt-job/demo:main');
 
@@ -339,7 +341,7 @@ final class BuildJobImageCommandTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile('php.json', $this->probe)), $this->failedStartChecks));
         $files = new ProjectFiles();
-        $build = new BuildJobImage(new JobImagePlanner($files), new BuildContext($files), new DockerEngine($client, $this->socket), new PhpInImage($runner));
+        $build = new BuildJobImage(new JobImagePlanner($files), new BuildContext($files), new DockerEngine($client, $this->socket, new JobInstall(FakeDockerEngine::INSTALL)), new PhpInImage($runner));
         $application = new Application();
         $application->addCommand(new BuildJobImageCommand($build));
         $tester = new CommandTester($application->find('intakt:job:build-image'));

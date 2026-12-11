@@ -1770,6 +1770,8 @@ Containers are removed when their job ends, with the job's proxy and network. If
 
 The Docker image also runs the sweep below at every start with `INTAKT_CONTAINER_ENGINE=docker` (in the environment or `.env.local`), before its workers start, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the restart policy tries again. With the variable empty, as on the demo, no sweep runs.
 
+Each job's container, proxy and network carry this install's id, which Intakt makes at its first start and keeps in `var/data/install-id`, so two installs that share one Docker Engine never remove each other's jobs. Jobs from before the id existed are still cleaned up. When both run a job of the same name at once, Docker refuses the second one and that job fails. Keep the file with the install's data; when it is damaged, the sweep at start and every job stop with a message naming it.
+
 To clean up at once, run:
 
 ```

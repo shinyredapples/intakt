@@ -14,6 +14,10 @@ final class FakeDockerEngine
 {
     // An empty file, because the engine client only checks that its socket exists before the mock answers.
     public const string SOCKET = __DIR__.'/Fixtures/docker.sock';
+    // A stored id, so an engine built over it never writes into the fixtures.
+    public const string INSTALL = __DIR__.'/Fixtures/install-id';
+    public const string INSTALL_ID = '0123456789abcdef0123456789abcdef';
+    public const string OTHER_INSTALL_ID = 'fedcba9876543210fedcba9876543210';
 
     /** @var array<string, FakeContainer> */
     private array $containers = [];
@@ -187,18 +191,20 @@ final class FakeDockerEngine
         $this->logs->breakFrames($job);
     }
 
-    public function leaveRunning(string $job, string $prefix = 'intakt-job-'): string
+    // An empty install leaves the install label out, as on a container made before the label existed.
+    public function leaveRunning(string $job, string $prefix = 'intakt-job-', string $install = self::INSTALL_ID): string
     {
         $id = $this->nextId();
         $this->containers[$id] = new FakeContainer($prefix.$job, $job, '');
         $this->containers[$id]->running = true;
+        $this->containers[$id]->labels = ['intakt.job' => $job, ...('' === $install ? [] : ['intakt.install' => $install])];
 
         return $id;
     }
 
-    public function leaveNetwork(string $job): void
+    public function leaveNetwork(string $job, string $install = self::INSTALL_ID): void
     {
-        $this->networks->leave($job);
+        $this->networks->leave($job, $install);
     }
 
     /**
@@ -321,6 +327,7 @@ final class FakeDockerEngine
         $id = $this->nextId();
         $this->containers[$id] = new FakeContainer($name, $job, $output);
         $this->containers[$id]->networks = $networks;
+        $this->containers[$id]->labels = $definition['Labels'];
         $this->containers[$id]->startCheckMark = $definition['Entrypoint'][4] ?? '';
         $this->definitions[$name] = $definition;
 
@@ -335,7 +342,7 @@ final class FakeDockerEngine
         $listing = [];
 
         foreach ($this->containers as $id => $container) {
-            $listing[] = ['Id' => $id, 'Names' => ['/'.$container->name], 'Labels' => ['intakt.job' => $container->job]];
+            $listing[] = ['Id' => $id, 'Names' => ['/'.$container->name], 'Labels' => $container->labels];
         }
 
         return $listing;

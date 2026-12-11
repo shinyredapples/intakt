@@ -9,6 +9,8 @@ use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\JobContainer;
+use Intakt\Core\Job\Infrastructure\JobInstall;
+use Intakt\Core\Job\Infrastructure\JobNetwork;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -20,8 +22,42 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[CoversClass(EngineAnswer::class)]
 #[UsesClass(JobContainer::class)]
 #[UsesClass(JobId::class)]
+#[UsesClass(JobInstall::class)]
+#[UsesClass(JobNetwork::class)]
 final class DockerEngineTest extends TestCase
 {
+    public function testOnlyContainersOfThisInstallOrWithoutAnInstallLabelAreListed(): void
+    {
+        $engine = $this->engineAnswering(json_encode([
+            ['Id' => 'abc123', 'Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]],
+            ['Id' => 'abc456', 'Labels' => ['intakt.job' => 'build-2']],
+            ['Id' => 'def456', 'Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]],
+            ['Id' => 'def789', 'Labels' => ['intakt.job' => 'build-4', 'intakt.install' => '']],
+        ], JSON_THROW_ON_ERROR));
+
+        self::assertEquals([new JobContainer('abc123', new JobId('build-1')), new JobContainer('abc456', new JobId('build-2'))], $engine->jobContainers());
+    }
+
+    public function testOnlyNetworksOfThisInstallOrWithoutAnInstallLabelAreListedWithTheirIds(): void
+    {
+        $engine = $this->engineAnswering(json_encode([
+            ['Id' => 'feed01', 'Name' => 'intakt-job-build-1', 'Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]],
+            ['Id' => 'feed02', 'Name' => 'intakt-job-build-2', 'Labels' => ['intakt.job' => 'build-2']],
+            ['Id' => 'feed03', 'Name' => 'intakt-job-build-3', 'Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]],
+        ], JSON_THROW_ON_ERROR));
+
+        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1')), new JobNetwork('feed02', 'intakt-job-build-2', new JobId('build-2'))], $engine->jobNetworks());
+    }
+
+    public function testAListedNetworkIdThatCouldLeaveTheApiPathIsRefused(): void
+    {
+        $engine = $this->engineAnswering(json_encode([['Id' => '../containers', 'Name' => 'intakt-job-build-1', 'Labels' => ['intakt.job' => 'build-1']]], JSON_THROW_ON_ERROR));
+
+        $this->expectExceptionObject(DockerEngineFailed::unexpected('networks'));
+
+        $engine->jobNetworks();
+    }
+
     public function testOnlyContainersLabeledWithAPlainJobIdAreListed(): void
     {
         $engine = $this->engineAnswering(json_encode([
@@ -176,7 +212,7 @@ final class DockerEngineTest extends TestCase
     public function testReadingTheStandardErrorLogStopsAtItsLimitAndKeepsTheStartOfACutFrame(): void
     {
         $answer = new MockResponse([pack('CxxxN', 2, 4).'one'."\n", pack('CxxxN', 2, 100).'two', str_repeat('x', 97)]);
-        $engine = new DockerEngine(new MockHttpClient($answer), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine(new MockHttpClient($answer), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
 
         self::assertSame("one\ntw", $engine->standardErrorHead('abc123', 22));
     }
@@ -199,7 +235,7 @@ final class DockerEngineTest extends TestCase
 
     public function testAWaitWithoutTheSocketFailsInsteadOfReadingAsADeadline(): void
     {
-        $engine = new DockerEngine(new MockHttpClient(new MockResponse('{"StatusCode":0}')), FakeDockerEngine::SOCKET.'.missing');
+        $engine = new DockerEngine(new MockHttpClient(new MockResponse('{"StatusCode":0}')), FakeDockerEngine::SOCKET.'.missing', new JobInstall(FakeDockerEngine::INSTALL));
 
         $this->expectExceptionObject(DockerEngineFailed::noSocket(FakeDockerEngine::SOCKET.'.missing'));
 
@@ -208,7 +244,7 @@ final class DockerEngineTest extends TestCase
 
     private function engineAnswering(string $body, int $status = 200): DockerEngine
     {
-        return new DockerEngine(new MockHttpClient(new MockResponse($body, ['http_code' => $status])), FakeDockerEngine::SOCKET);
+        return new DockerEngine(new MockHttpClient(new MockResponse($body, ['http_code' => $status])), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
     }
 
     private function engineRecording(string &$url, string $body, int $status = 200): DockerEngine
@@ -219,6 +255,6 @@ final class DockerEngineTest extends TestCase
             return new MockResponse($body, ['http_code' => $status]);
         });
 
-        return new DockerEngine($client, FakeDockerEngine::SOCKET);
+        return new DockerEngine($client, FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
     }
 }

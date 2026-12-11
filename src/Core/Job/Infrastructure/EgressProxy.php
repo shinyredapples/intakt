@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -25,43 +26,53 @@ final readonly class EgressProxy
     ) {
     }
 
-    public function open(JobSpec $spec): EgressRoute
+    // Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource.
+    /**
+     * @template T
+     *
+     * @param Closure(EgressRoute): T $run
+     *
+     * @return T
+     */
+    public function around(JobSpec $spec, Closure $run): mixed
     {
         if ($spec->egress->isNone()) {
-            return EgressRoute::none();
+            return $run(EgressRoute::none());
         }
 
         $network = $this->networkOf($spec->id);
+        $networkId = $this->engine->createNetwork($network, $spec->id);
+
+        try {
+            return $this->throughProxy($spec, $network, $run);
+        } finally {
+            $this->engine->removeNetwork($networkId);
+        }
+    }
+
+    // The refusals are read before the proxy is removed, because the engine keeps its log only as long as the proxy.
+    /**
+     * @template T
+     *
+     * @param Closure(EgressRoute): T $run
+     *
+     * @return T
+     */
+    private function throughProxy(JobSpec $spec, string $network, Closure $run): mixed
+    {
         $proxy = $this->proxyOf($spec->id);
-        $this->engine->createNetwork($network, $spec->id);
-        $this->engine->start($this->engine->create($proxy, $this->definition->of($spec, $network)));
-        $this->awaitHealthy($proxy);
+        $proxyId = $this->engine->create($proxy, $this->definition->of($spec, $network));
 
-        return EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT));
-    }
+        try {
+            $this->engine->start($proxyId);
+            $this->awaitHealthy($proxy);
+            $result = $run(EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT)));
+            $this->recordRefusals($spec, $proxy);
 
-    public function recordRefusals(JobSpec $spec): void
-    {
-        if ($spec->egress->isNone()) {
-            return;
+            return $result;
+        } finally {
+            $this->engine->remove($proxyId);
         }
-
-        $log = $this->engine->logs($this->proxyOf($spec->id), EgressLog::LINES);
-
-        foreach ($this->log->refusalsIn($log) as $refusal) {
-            $this->ledger->egressRefused($spec->id, $refusal);
-        }
-    }
-
-    // By name, with an absent one accepted, so a run that failed half-way through open() leaves nothing behind either.
-    public function close(JobSpec $spec): void
-    {
-        if ($spec->egress->isNone()) {
-            return;
-        }
-
-        $this->engine->remove($this->proxyOf($spec->id));
-        $this->engine->removeNetwork($this->networkOf($spec->id));
     }
 
     private function networkOf(JobId $job): string
@@ -95,6 +106,15 @@ final readonly class EgressProxy
 
         if (null !== $reason) {
             throw DockerEngineFailed::proxyNotReady($proxy, $reason);
+        }
+    }
+
+    private function recordRefusals(JobSpec $spec, string $proxy): void
+    {
+        $log = $this->engine->logs($proxy, EgressLog::LINES);
+
+        foreach ($this->log->refusalsIn($log) as $refusal) {
+            $this->ledger->egressRefused($spec->id, $refusal);
         }
     }
 }

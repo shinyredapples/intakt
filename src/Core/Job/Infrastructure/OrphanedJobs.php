@@ -43,7 +43,7 @@ final readonly class OrphanedJobs
     private function removeNetwork(JobNetwork $network, ?JobId $held): bool
     {
         return $this->whileFree($network->job, $held, function () use ($network): void {
-            $this->engine->removeNetwork($network->name);
+            $this->engine->removeNetwork($network->id);
             $this->ledger->networkRemoved($network);
         });
     }

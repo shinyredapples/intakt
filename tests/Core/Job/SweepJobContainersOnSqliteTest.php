@@ -11,6 +11,7 @@ use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\JobContainer;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobLedger;
 use Intakt\Core\Job\Infrastructure\JobLocks;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
@@ -36,6 +37,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 #[UsesClass(EngineAnswer::class)]
 #[UsesClass(JobContainer::class)]
 #[UsesClass(JobId::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(JobLedger::class)]
 #[UsesClass(JobLocks::class)]
 #[UsesClass(JobNetwork::class)]
@@ -80,6 +82,31 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testTheSweepKeepsAnotherInstallsContainerProxyAndNetworkAndRemovesAnUnlabeledOrphan(): void
+    {
+        $engine = new FakeDockerEngine();
+        $other = $engine->leaveRunning('build-7', install: FakeDockerEngine::OTHER_INSTALL_ID);
+        $otherProxy = $engine->leaveRunning('build-7', 'intakt-egress-', FakeDockerEngine::OTHER_INSTALL_ID);
+        $engine->leaveNetwork('build-7', FakeDockerEngine::OTHER_INSTALL_ID);
+        $unlabeled = $engine->leaveRunning('check-9', install: '');
+        $engine->leaveNetwork('check-9', '');
+
+        $tester = $this->whenTheSweepRunsOn($engine);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertStringContainsString(sprintf('removed %s (job check-9)', $unlabeled), $tester->getDisplay());
+        self::assertStringContainsString('1 orphaned job containers removed.', $tester->getDisplay());
+        self::assertSame([$other, $otherProxy], $engine->containerIds());
+        self::assertSame(['intakt-job-build-7'], $engine->networkNames());
+        self::assertSame(
+            [
+                ['kind' => 'job_container_removed', 'payload' => sprintf('{"job":"check-9","container":"%s"}', $unlabeled)],
+                ['kind' => 'job_network_removed', 'payload' => '{"job":"check-9","network":"intakt-job-check-9"}'],
+            ],
+            $this->manager()->getConnection()->fetchAllAssociative('SELECT kind, payload FROM ledger_event ORDER BY position'),
+        );
+    }
+
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir().'/intakt-sweep-on-sqlite-'.bin2hex(random_bytes(4));
@@ -107,7 +134,7 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
-        $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $application = new Application();
         $application->addCommand(new SweepJobContainersCommand(new OrphanedJobs($engine, new JobOutputDirectories($this->root.'/outputs'), $this->locks(), new JobLedger($ledger))));
         $tester = new CommandTester($application->find('intakt:job:sweep'));

@@ -11,6 +11,7 @@ use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxy;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
@@ -50,6 +51,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(JobSpec::class)]
 #[UsesClass(ContainerJobRunner::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(EgressLog::class)]
 #[UsesClass(EgressProxy::class)]
 #[UsesClass(EgressProxyDefinition::class)]
@@ -172,7 +174,7 @@ final class ReviewJobInContainerTest extends TestCase
 
     private function containerRunner(): ContainerJobRunner
     {
-        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $outputs = new JobOutputDirectories($this->folder.'/jobs');
         $locks = new JobLocks(new LockFactory(new InMemoryStore()));
         $ledger = new JobLedger($this->ledger);

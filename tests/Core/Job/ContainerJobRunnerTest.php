@@ -58,6 +58,7 @@ use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
 use Intakt\Core\Job\Infrastructure\JobContainerRequest;
 use Intakt\Core\Job\Infrastructure\JobContainers;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobLedger;
 use Intakt\Core\Job\Infrastructure\JobLocks;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
@@ -84,6 +85,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(JobLocks::class)]
 #[CoversClass(OrphanedJobs::class)]
 #[CoversClass(DockerEngine::class)]
+#[CoversClass(JobInstall::class)]
 #[CoversClass(EgressProxy::class)]
 #[CoversClass(EgressRoute::class)]
 #[CoversClass(ContainerHealth::class)]
@@ -752,7 +754,7 @@ final class ContainerJobRunnerTest extends TestCase
     public function testAJobWithAnAllowlistIsOnlyOnItsOwnInternalNetworkWithItsProxy(): void
     {
         $this->engine->behaveAs('build-1', function (string $output): array {
-            self::assertSame(['Name' => 'intakt-job-build-1', 'Internal' => true, 'EnableIPv6' => false, 'Options' => ['com.docker.network.bridge.inhibit_ipv4' => 'true'], 'Labels' => ['intakt.job' => 'build-1']], $this->engine->networkOf('intakt-job-build-1'));
+            self::assertSame(['Name' => 'intakt-job-build-1', 'Internal' => true, 'EnableIPv6' => false, 'Options' => ['com.docker.network.bridge.inhibit_ipv4' => 'true'], 'Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]], $this->engine->networkOf('intakt-job-build-1'));
 
             return [0, false];
         });
@@ -1081,6 +1083,69 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertSame(['intakt-job-build-0'], $this->engine->networkNames());
     }
 
+    public function testAJobLabelsItsContainerAndProxyWithItsInstall(): void
+    {
+        $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertSame(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID], $this->engine->definitionOf('build-1')['Labels']);
+        self::assertSame(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID], $this->engine->proxyDefinitionOf('build-1')['Labels']);
+    }
+
+    public function testAContainerOfAnotherInstallWithTheJobsNameIsLeftAloneAndTheJobIsRefused(): void
+    {
+        $other = $this->engine->leaveRunning('build-1', install: FakeDockerEngine::OTHER_INSTALL_ID);
+
+        try {
+            $this->whenJobRuns($this->spec('build-1'));
+            self::fail('A name another install uses must refuse the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringContainsString('is already in use', $failure->getMessage());
+            self::assertSame([$other], $this->engine->containerIds());
+            self::assertSame([], $this->ledger->kinds());
+        }
+    }
+
+    public function testTheProxyAndNetworkOfAnotherInstallWithTheJobsNamesAreLeftAloneAndTheJobIsRefused(): void
+    {
+        $proxy = $this->engine->leaveRunning('build-1', 'intakt-egress-', FakeDockerEngine::OTHER_INSTALL_ID);
+        $this->engine->leaveNetwork('build-1', FakeDockerEngine::OTHER_INSTALL_ID);
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+            self::fail('A network name another install uses must refuse the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringContainsString('already exists', $failure->getMessage());
+            self::assertSame([$proxy], $this->engine->containerIds());
+            self::assertSame(['intakt-job-build-1'], $this->engine->networkNames());
+            self::assertSame(FakeDockerEngine::OTHER_INSTALL_ID, $this->engine->networkOf('intakt-job-build-1')['Labels']['intakt.install']);
+        }
+    }
+
+    public function testAProxyOfAnotherInstallWithTheJobsProxyNameIsLeftAloneAndTheJobsOwnNetworkRemoved(): void
+    {
+        $proxy = $this->engine->leaveRunning('build-1', 'intakt-egress-', FakeDockerEngine::OTHER_INSTALL_ID);
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+            self::fail('A proxy name another install uses must refuse the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringContainsString('is already in use', $failure->getMessage());
+            self::assertSame([$proxy], $this->engine->containerIds());
+            self::assertSame([], $this->engine->networkNames());
+        }
+    }
+
+    public function testALeftoverWithoutAnInstallLabelFromBeforeTheLabelIsStillRemoved(): void
+    {
+        $orphan = $this->engine->leaveRunning('build-0', install: '');
+        $this->engine->leaveNetwork('build-0', '');
+
+        $this->whenJobRuns($this->spec('build-1'));
+
+        self::assertNotContains($orphan, $this->engine->containerIds());
+        self::assertSame([], $this->engine->networkNames());
+    }
+
     public function testTheNetworkOfAGoneRunIsRemoved(): void
     {
         $this->engine->leaveNetwork('build-0');
@@ -1238,7 +1303,7 @@ final class ContainerJobRunnerTest extends TestCase
 
     private function whenJobRuns(JobSpec $spec, string $startCheck = self::START_CHECK, ?JobWatcher $watcher = null): JobResult
     {
-        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $outputs = new JobOutputDirectories($this->root);
         $locks = new JobLocks(new LockFactory($this->locks));
         $ledger = new JobLedger($this->ledger);
