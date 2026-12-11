@@ -108,6 +108,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'a case word after the last part' => ['The call to `Status` uses a missing `Closed` case.', 'Status::Closed'];
         yield 'an error as the subject' => ['The error references an undefined class `Thing`.', 'Thing'];
         yield 'nothing as the subject' => ['Nothing calls a missing class `Thing`.', 'Thing'];
+        yield 'a condition as the subject' => ['`if ($guest)` calls a missing class `Thing`.', 'Thing'];
     }
 
     /**
