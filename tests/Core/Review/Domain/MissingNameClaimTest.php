@@ -95,6 +95,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'a member\'s last part without its owner' => ['The handler calls a missing method `save`.', 'Thing::save()'];
         yield 'another allegation in a relative clause of the subject' => ['The handler that skips authorization calls a missing class `Thing`.', 'Thing'];
         yield 'a subject of several words before the verb' => ['The handler for guests calls a missing class `Thing`.', 'Thing'];
+        yield 'a test calling a missing method' => ['The test calls a missing method `Cart::save()`.', 'Cart::save()'];
+        yield 'a fixture class calling a missing class' => ['`CartFixture` uses a missing class `Thing`.', 'Thing'];
+        yield 'a mock subject in plain words' => ['The mock references an undefined class `Thing`.', 'Thing'];
     }
 
     /**

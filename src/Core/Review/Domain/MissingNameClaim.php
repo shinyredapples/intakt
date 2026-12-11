@@ -21,8 +21,8 @@ final readonly class MissingNameClaim
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
-    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls").
-    private const string USING_VERB = '/^\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|implements?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so such a subject is no claim.
+    private const string USING_VERB = '/^(?![\s\S]*(?:\b(?:tests?|fixtures?|mocks?|stubs?|fakes?|specs?|doubles?|examples?|samples?|snippets?|demos?)\b|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
@@ -86,7 +86,7 @@ final readonly class MissingNameClaim
         return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.$called.'`?';
     }
 
-    // Each pattern with the only words its clause may open with (null: the pattern opens the clause itself), because an attributive "a missing class `X`" or "no class named `X`" is an absence claim only after a verb that uses the name in code or with the head as subject: "The test only simulates a missing class" and "The release artifact has no class named" are not, and an unlisted wording yields no claim.
+    // Each pattern with the words its clause must open with (null: it opens the clause itself), so an unlisted wording yields no claim.
     /**
      * @return array<string, ?string>
      */
