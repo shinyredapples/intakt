@@ -135,7 +135,7 @@ final class DeployDrainTest extends TestCase
         $deploy = $this->runADeploy('+3 hours');
 
         self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
-        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running: .* for the whole two-second wait/', $deploy->getOutput());
+        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running: .* for the whole wait/', $deploy->getOutput());
         self::assertNotNull($this->owner);
         self::assertTrue($this->owner->isRunning(), 'The owner should still hold the lock.');
         self::assertSame($placed, $this->drainEnd());

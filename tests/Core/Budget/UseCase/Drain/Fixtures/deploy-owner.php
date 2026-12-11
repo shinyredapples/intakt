@@ -8,8 +8,7 @@ use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Kernel;
-use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Clock\MonotonicClock;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
 
@@ -46,56 +45,7 @@ if (array_key_exists('lift', $options)) {
 }
 
 if (array_key_exists('deploy', $options)) {
-    // Reports its first sleep, which only a lock held by another process causes, so the test knows the deploy is inside its wait. With --hold-clock it then stops until told on stdin that the lock was given back and keeps a manual time that only its sleeps advance, so no scheduler delay can spend the two seconds.
-    $clock = new class(array_key_exists('hold-clock', $options)) implements ClockInterface {
-        private bool $reported = false;
-
-        private int $elapsedMicroseconds = 0;
-
-        private readonly MonotonicClock $clock;
-
-        private readonly DateTimeImmutable $start;
-
-        public function __construct(private readonly bool $manual)
-        {
-            $this->clock = new MonotonicClock();
-            $this->start = $this->clock->now();
-        }
-
-        public function now(): DateTimeImmutable
-        {
-            if (!$this->manual) {
-                return $this->clock->now();
-            }
-
-            return $this->start->modify(sprintf('+%d microseconds', $this->elapsedMicroseconds));
-        }
-
-        public function sleep(float|int $seconds): void
-        {
-            if (!$this->reported) {
-                $this->reported = true;
-                echo "waiting\n";
-
-                if ($this->manual) {
-                    fgets(STDIN);
-                }
-            }
-
-            if ($this->manual) {
-                $this->elapsedMicroseconds += (int) round($seconds * 1_000_000);
-
-                return;
-            }
-
-            $this->clock->sleep($seconds);
-        }
-
-        public function withTimeZone(DateTimeZone|string $timezone): static
-        {
-            return $this;
-        }
-    };
+    $clock = new ReportingClock(array_key_exists('hold-clock', $options));
     assert(is_string($options['deploy']));
     $end = new NativeClock('UTC')->now()->modify($options['deploy']);
 
