@@ -168,40 +168,6 @@ final readonly class ReviewerLeases
         }, $reviewer->id());
     }
 
-    // Read outside the transaction, so the answer only chooses whether the start waits for the write lock; the decision itself is made again on the locked row.
-    private function isFinished(Uuid $reviewerId): bool
-    {
-        $this->entities->clear();
-
-        return true === $this->entities->find(RoundReviewer::class, $reviewerId)?->isFinished();
-    }
-
-    /**
-     * @template T
-     *
-     * @param Closure(): T $work
-     *
-     * @return Closure(): T
-     */
-    private function afterTheWriteLock(Closure $work): Closure
-    {
-        return function () use ($work): mixed {
-            $this->takeTheWriteLockFirstOnSqlite();
-
-            return $work();
-        };
-    }
-
-    // An empty write as the transaction's first statement, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read: a start that read its row first and then appended reviewer_started while another connection wrote was refused at once with "database is locked".
-    private function takeTheWriteLockFirstOnSqlite(): void
-    {
-        $connection = $this->entities->getConnection();
-
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE 1 = 0');
-        }
-    }
-
     /**
      * @template T
      *
@@ -323,6 +289,40 @@ final readonly class ReviewerLeases
         $heldUntil = $reviewer->heldUntil();
 
         return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
+    }
+
+    // Read outside the transaction, so the answer only chooses whether the start waits for the write lock; the decision itself is made again on the locked row.
+    private function isFinished(Uuid $reviewerId): bool
+    {
+        $this->entities->clear();
+
+        return true === $this->entities->find(RoundReviewer::class, $reviewerId)?->isFinished();
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return Closure(): T
+     */
+    private function afterTheWriteLock(Closure $work): Closure
+    {
+        return function () use ($work): mixed {
+            $this->takeTheWriteLockFirstOnSqlite();
+
+            return $work();
+        };
+    }
+
+    // An empty write as the transaction's first statement, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read: a start that read its row first and then appended reviewer_started while another connection wrote was refused at once with "database is locked".
+    private function takeTheWriteLockFirstOnSqlite(): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE 1 = 0');
+        }
     }
 
     /**

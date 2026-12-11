@@ -107,6 +107,22 @@ final class ReviewerStartOnSqliteTest extends KernelTestCase
         self::assertSame('delete', $connection->fetchOne('PRAGMA journal_mode=DELETE'));
     }
 
+    private function workerEntities(FirstStatementOfATransaction $statements): EntityManager
+    {
+        $connection = DriverManager::getConnection($this->fixture->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([new Middleware($statements)]));
+
+        return new EntityManager($connection, $this->fixture->entities->getConfiguration());
+    }
+
+    // The worker's own entity manager writes the ledger, as on an install, so the start and its event share one transaction.
+    private function ledgerOn(EntityManager $entities): Ledger
+    {
+        $registry = self::createStub(ManagerRegistry::class);
+        $registry->method('getManager')->willReturn($entities);
+
+        return new DoctrineLedger($registry, $this->fixture->clock);
+    }
+
     // The holder releases the lock a moment after the worker's first transaction sent its first statement, so the worker meets the held lock and must wait for it.
     /**
      * @param Closure(FirstStatementOfATransaction): void $work
@@ -147,22 +163,6 @@ final class ReviewerStartOnSqliteTest extends KernelTestCase
         return $holder;
     }
 
-    private function workerEntities(FirstStatementOfATransaction $statements): EntityManager
-    {
-        $connection = DriverManager::getConnection($this->fixture->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([new Middleware($statements)]));
-
-        return new EntityManager($connection, $this->fixture->entities->getConfiguration());
-    }
-
-    // The worker's own entity manager writes the ledger, as on an install, so the start and its event share one transaction.
-    private function ledgerOn(EntityManager $entities): Ledger
-    {
-        $registry = self::createStub(ManagerRegistry::class);
-        $registry->method('getManager')->willReturn($entities);
-
-        return new DoctrineLedger($registry, $this->fixture->clock);
-    }
-
     /**
      * @return list<string>
      */
@@ -170,6 +170,11 @@ final class ReviewerStartOnSqliteTest extends KernelTestCase
     {
         $started = iterator_to_array($this->fixture->ledger()->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round), false);
 
-        return array_map(static fn (RecordedEvent $event): string => json_decode($event->event->payload, true, flags: JSON_THROW_ON_ERROR)['reviewer'], $started);
+        return array_map(static function (RecordedEvent $event): string {
+            /** @var array{reviewer: string} $payload */
+            $payload = json_decode($event->event->payload, true, flags: JSON_THROW_ON_ERROR);
+
+            return $payload['reviewer'];
+        }, $started);
     }
 }
