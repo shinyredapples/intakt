@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\Domain;
+
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Domain\MissingNameClaim;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(MissingNameClaim::class)]
+#[UsesClass(Finding::class)]
+#[UsesClass(SearchTarget::class)]
+final class MissingNameClaimTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function claimsThatTheNameIsAbsent(): iterable
+    {
+        yield 'does not exist' => ['Thing does not exist.', 'Thing', ''];
+        yield 'not declared, with the kind after the name' => ['The `Thing` class is not declared.', 'Thing', 'class'];
+        yield 'missing from the head' => ['The class `Thing` is missing from the head, so the call fails.', 'Thing', 'class'];
+        yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing', 'class'];
+        yield 'no class named' => ['There is no class named Thing.', 'Thing', 'class'];
+        yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
+        yield 'qualified as the target' => ['`App\Thing` is undefined.', '\App\Thing', ''];
+        yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
+        yield 'a member with its kind' => ['The method `Thing::total` is missing, so computing the total fails.', 'Thing::total', 'method'];
+        yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function wordingsThatAreNoAbsenceClaim(): iterable
+    {
+        yield 'a bypass in the named class' => ['The `Thing` class skips the authorization check, so any user may save.', 'Thing'];
+        yield 'missing inside the named class' => ['The authorization check in `Thing` is missing.', 'Thing'];
+        yield 'missing something else' => ['`Thing` is missing an authorization check.', 'Thing'];
+        yield 'missing from a path' => ['The class `Thing` is missing from the authorization path.', 'Thing'];
+        yield 'another owner of the name' => ['`Other\Thing` does not exist.', 'Thing'];
+        yield 'a bypass in the named method' => ['Authorization bypass in `Thing::save()`: any user may save another user\'s order.', 'Thing::save()'];
+        yield 'the member\'s last part as a plain word' => ['`Thing::save()` skips the ownership check and returns before the missing save.', 'Thing::save()'];
+        yield 'the member\'s last part opening a clause' => ['`Thing::save()` writes before it checks the owner; save is missing.', 'Thing::save()'];
+        yield 'an error quoted by the finding' => ['The loader fails with "missing interface `Thing`." The namespace it passes is wrong.', 'Thing'];
+        yield 'a diagnostic the finding reports' => ['The factory reports a missing class `Thing`, but the factory is using the wrong namespace.', 'Thing'];
+        yield 'a name the finding says exists' => ['The handler calls a missing class `Thing`, though `Thing` exists in another namespace.', 'Thing'];
+        yield 'a name called not implemented' => ['The `Thing` class is not implemented: it holds no method.', 'Thing'];
+        yield 'a name missing its implementation' => ['`Thing::save()` is missing, its implementation was dropped.', 'Thing::save()'];
+    }
+
+    /**
+     * @return iterable<string, array{SearchTargetKind}>
+     */
+    public static function targetsThatAreNoName(): iterable
+    {
+        yield 'a file' => [SearchTargetKind::File];
+        yield 'a test' => [SearchTargetKind::Test];
+    }
+
+    #[DataProvider('claimsThatTheNameIsAbsent')]
+    public function testAFindingSayingTheNameIsAbsentClaimsItWithTheStatedKind(string $text, string $target, string $kind): void
+    {
+        $claim = MissingNameClaim::of($this->finding($text, new SearchTarget(SearchTargetKind::Name, $target)));
+
+        self::assertEquals(new MissingNameClaim($target, $kind), $claim);
+    }
+
+    #[DataProvider('wordingsThatAreNoAbsenceClaim')]
+    public function testAWordingThatDoesNotSayTheNameIsAbsentYieldsNoClaim(string $text, string $target): void
+    {
+        self::assertNull(MissingNameClaim::of($this->finding($text, new SearchTarget(SearchTargetKind::Name, $target))));
+    }
+
+    #[DataProvider('targetsThatAreNoName')]
+    public function testASearchTargetOtherThanANameYieldsNoClaim(SearchTargetKind $kind): void
+    {
+        self::assertNull(MissingNameClaim::of($this->finding('`Thing` does not exist.', new SearchTarget($kind, 'Thing'))));
+    }
+
+    public function testAFindingWithoutASearchTargetYieldsNoClaim(): void
+    {
+        self::assertNull(MissingNameClaim::of($this->finding('`Thing` does not exist.', null)));
+    }
+
+    private function finding(string $text, ?SearchTarget $target): Finding
+    {
+        return new Finding('A', Severity::P1, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null, search_target: $target);
+    }
+}

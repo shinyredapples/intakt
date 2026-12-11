@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\Domain;
+
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+// A finding's claim that a name is missing, with the kind word its text gives the name ("class", "method"; empty when it gives none), because the kind decides which declaration disproves the claim; a value built per finding, not a service.
+#[Exclude]
+final readonly class MissingNameClaim
+{
+    private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
+    private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
+    // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing.
+    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)\b)';
+    private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged)\b/i';
+    private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
+
+    public function __construct(
+        public string $name,
+        public string $kind,
+    ) {
+    }
+
+    // Null for any wording this does not recognize, so an unrecognized finding stays for the verdict step: the parser may only fail closed. A declaration proves only that a name exists, so a finding that calls the name not implemented, unimplemented or lacking an implementation makes no claim here.
+    public static function of(Finding $finding): ?self
+    {
+        $target = $finding->search_target;
+
+        if (!$target instanceof SearchTarget || SearchTargetKind::Name !== $target->kind || self::callsItUnimplemented($finding->text)) {
+            return null;
+        }
+
+        return self::claimedIn($finding->text, $target->value);
+    }
+
+    private static function callsItUnimplemented(string $text): bool
+    {
+        return 1 === preg_match('/implement/i', $text);
+    }
+
+    // Only when the text itself says the name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save"). Quoted text, a claim after a diagnostic word ("the factory reports a missing class Foo") and a text that also says the name exists are a reported error, not the reviewer's own claim.
+    private static function claimedIn(string $text, string $target): ?self
+    {
+        $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
+        $full = self::spelledAsCode($value);
+        $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
+        $own = preg_replace('/"[^"]*"|“[^”]*”/u', '""', $text) ?? '';
+
+        if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
+            return null;
+        }
+
+        foreach (self::absencePatterns($full, $last) as $pattern) {
+            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1]))) {
+                return new self($target, self::kindWordOf($match));
+            }
+        }
+
+        return null;
+    }
+
+    private static function spelledAsCode(string $name): string
+    {
+        return '`?(?<![\w\\\\:])'.preg_quote($name, '/').'(?![\w\\\\:])(?:\(\))?`?';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function absencePatterns(string $full, string $last): array
+    {
+        $name = '(?:(?:'.self::kind('before').'\s+)?'.$full.'(?:\s+'.self::kind('after').')?|'.self::kind('beforeLast').'\s+'.$last.'|'.$last.'\s+'.self::kind('afterLast').')';
+
+        return [
+            '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i',
+            '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.self::END.'/i',
+        ];
+    }
+
+    private static function kind(string $group): string
+    {
+        return '(?<'.$group.'>'.self::KINDS.')';
+    }
+
+    /**
+     * @param array<int|string, array{string, int}> $match
+     */
+    private static function kindWordOf(array $match): string
+    {
+        $words = array_filter(
+            array_map(static fn (string $group): string => $match[$group][0] ?? '', self::KIND_GROUPS),
+            static fn (string $word): bool => '' !== $word,
+        );
+
+        return strtolower(array_first($words) ?? '');
+    }
+}
