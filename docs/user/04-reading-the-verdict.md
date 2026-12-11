@@ -63,9 +63,9 @@ A rejected finding is also remembered, when the project memory has an embedding 
 
 ## When the change is too long
 
-A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note saying so. A Claude or Codex subscription reviewer in a review job also gets the whole change as a file in its copy of the code, and the note names it. Claude reads it with its own file tool. Codex gets one tool that reads only that file, in numbered parts, and nothing else.
+A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note saying so. A Claude or Codex subscription reviewer in a review job also gets the whole change as a file in its copy of the code, and the note names it.
 
-An approval counts only when the job's record shows the reviewer read all of that file, uncut: one whole read for Claude, every part from the first to the last for Codex. A Codex approval must also still cite a changed line. Otherwise it is `blocked` with `cut-approval`.
+An approval counts only when the job's record shows the reviewer read all of that file, uncut; otherwise it is `blocked` with `cut-approval`.
 
 ## The next pass keeps the ids
 

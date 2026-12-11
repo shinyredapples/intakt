@@ -114,7 +114,9 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
 
-Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`, except for a `claude_code` or `codex` job whose cut input is only the diff and whose own events show a whole read of the diff file: one whole `Read` for `claude_code`, every part from its diff reader for `codex` (`ReviewerInJob::stillCut()`).
+Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
+
+A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`, except for a `claude_code` or `codex` job whose cut input is only the diff and whose own events show a whole read of the diff file: one whole `Read` for `claude_code`, every part from its diff reader for `codex` (`ReviewerInJob::stillCut()`).
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
@@ -202,7 +204,9 @@ The output limit above and its retry at twice the limit are only for providers t
 
 An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`. On the first try that refusal is not returned: the same reviewer is asked once more, told to read first, and only a second unread approval is returned (`ApprovalWithoutRead::askedAgainIfFirst()`, see [Vendor](vendor.md)).
 
-One from a `codex` reviewer in a review job, which has no tool that reads a file of the checkout (only, for a cut diff, one that reads the diff file), counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
+One from a `codex` reviewer in a review job counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
+
+Such a reviewer has no tool that reads a file of the checkout; for a cut diff, its one tool reads only the diff file.
 
 The rule below is for a reviewer in the app's own process.
 

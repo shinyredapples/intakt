@@ -1847,9 +1847,13 @@ If any check fails, the reviewer never starts, and the job's `review.log` says w
 
 When the diff of a Claude Code or Codex reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A review whose task alone is cut gets no such file.
 
-Claude Code reads that file with its `Read` tool. Codex gets one tool and no other file tool: `read_diff_part`, served by `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into the job. The tool reads only the file the script names to it, never a path the model sends: its one argument is a part number. It returns that file in numbered parts of at most 8000 bytes each, so each part fits the tool's output budget of 4000 tokens and reaches the model uncut. Codex's shell, web search and the other tools stay switched off.
+Claude Code reads that file with its `Read` tool. Codex gets one tool and no other file tool: `read_diff_part`, served by `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into the job.
 
-The script allows that one regular file, with exactly that name. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before. For Codex it also needs the diff reader (`a diff file is given to codex only with its diff reader`), refuses a diff reader for Claude Code (`a diff reader is given to codex alone`), and refuses a reader it cannot read (`the diff reader cannot be read`) or an image without `node` (`the image has no node for the diff reader`).
+The tool reads only the file the script names to it, never a path the model sends: its one argument is a part number. It returns that file in numbered parts of at most 8000 bytes each, so each part fits the tool's output budget of 4000 tokens and reaches the model uncut. Codex's shell, web search and the other tools stay switched off.
+
+The script allows that one regular file, with exactly that name. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+
+For Codex it also needs the diff reader (`a diff file is given to codex only with its diff reader`), refuses a diff reader for Claude Code (`a diff reader is given to codex alone`), and refuses a reader it cannot read (`the diff reader cannot be read`) or an image without `node` (`the image has no node for the diff reader`).
 
 An `approve` of a review whose diff was cut counts only when the job's own record, never the model's text, shows that the reviewer read the whole file, uncut:
 

@@ -20,11 +20,15 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
-`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file of the checkout; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`), and, when the prompt cut that diff, one tool that reads the diff file alone ([The cut diff as a file](#the-cut-diff-as-a-file)). Its events show no read of the head, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
+`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file of the checkout; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`), and, when the prompt cut that diff, one tool that reads the diff file alone ([The cut diff as a file](#the-cut-diff-as-a-file)).
+
+Its events show no read of the head, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
 For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
 
-When the prompt names a diff file (`JobPrompt::textOf()`'s `$diffFile`), the sentence on tools instead names its one tool, `read_diff_part`, which returns that file in numbered parts, asks for every part from 1 to the last, and says it has no other tool that reads a file. The advice to read a cut text becomes one to read the cut part with that tool, and the refusal of a cut approval becomes one that is lifted only after every part of that file was read.
+When the prompt names a diff file (`JobPrompt::textOf()`'s `$diffFile`), the sentence on tools instead names its one tool, `read_diff_part`, which returns that file in numbered parts, asks for every part from 1 to the last, and says it has no other tool that reads a file.
+
+The advice to read a cut text becomes one to read the cut part with that tool, and the refusal of a cut approval becomes one that is lifted only after every part of that file was read.
 
 A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 
@@ -112,7 +116,9 @@ Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise 
 
 When the log cannot be opened or the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
-The start line is the last step before the CLI. After the checks below and before it, the script refuses a job without `HOME` (`the job has no HOME`), opens the prompt, enters the checkout (`the checkout cannot be entered`), looks for `claude` or `codex` (`the image has no <cli>`), for a `codex` job with a diff file prepares the diff reader ([The cut diff as a file](#the-cut-diff-as-a-file)), sends errors to the log (`the log cannot be written`) and opens `answer` (`the answer cannot be written`).
+The start line is the last step before the CLI. After the checks below and before it, the script refuses a job without `HOME` (`the job has no HOME`), opens the prompt and enters the checkout (`the checkout cannot be entered`).
+
+It then looks for `claude` or `codex` (`the image has no <cli>`), for a `codex` job with a diff file prepares the diff reader ([The cut diff as a file](#the-cut-diff-as-a-file)), sends errors to the log (`the log cannot be written`) and opens `answer` (`the answer cannot be written`).
 
 The prompt and `answer` are opened once, and the CLI gets what was opened; the script appends to the log for each of its lines.
 
@@ -169,16 +175,24 @@ For `codex`, `ReviewJob` also mounts `docker/job/read-review-diff.mjs`, read fro
 
 Before the checkout checks, the script refuses a seventh argument without an eighth for `codex` (`a diff file is given to codex only with its diff reader`), an eighth for `claude_code` (`a diff reader is given to codex alone`), and any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file. A review whose task alone is cut gets no file.
 
-For `codex`, after entering the checkout, the script makes the reader's path absolute and refuses one it cannot read (`the diff reader cannot be read`), an image without `node` (`the image has no node for the diff reader`), and a `node`, reader or diff file path with a single quote or a line end (`a path of the diff reader cannot be given to codex`), because the paths reach Codex as TOML literal strings, which have no escapes. It then adds to the `codex exec` command:
+For `codex`, after entering the checkout, the script makes the reader's path absolute and refuses one it cannot read (`the diff reader cannot be read`) and an image without `node` (`the image has no node for the diff reader`).
+
+It refuses a `node`, reader or diff file path with a single quote or a line end (`a path of the diff reader cannot be given to codex`), because the paths reach Codex as TOML literal strings, which have no escapes. It then adds to the `codex exec` command:
 
 - `mcp_servers.intakt_diff.command` (the `node` it found) and `args` (the reader and the diff file's absolute path), so the model never names a path;
 - `enabled_tools=["read_diff_part"]`, so the server's one tool is the only one Codex offers;
 - `tools.read_diff_part.approval_mode="approve"`, because no one answers a question in a job;
 - `tools.read_diff_part.output_token_limit=4000`, the tool's own output budget.
 
-The reader is a stdio MCP server in plain Node (no package). It reads the file named on its command line once, at start, and splits it into parts of at most `CodexDiffParts::PART_BYTES` (8000) bytes, each ended after a line end where the part has one and never inside a UTF-8 character. Its one tool takes only `{"part": <n>}` and answers two text blocks, `Part <n> of <count>.` and the part's text, with no structured content; any other tool name, argument or number is an error answer.
+The reader is a stdio MCP server in plain Node (no package). It reads the file named on its command line once, at start, and splits it into parts of at most `CodexDiffParts::PART_BYTES` (8000) bytes, each ended after a line end where the part has one and never inside a UTF-8 character.
 
-Codex logs a tool's whole answer in its `mcp_tool_call` item but hands the model at most the tool's output budget, which it counts as 4 bytes a token (16000 bytes), so the parts are half that budget. `CodexDiffParts::wholeText()` reads the `item.completed` events whose item is an `mcp_tool_call` of server `intakt_diff` and tool `read_diff_part` with status `completed`, no `error` and a `result.content` of exactly those two text blocks, each with only `type` and `text`. A part over 8000 bytes, an empty part or another label does not count. It returns the parts put together in order only when every part from 1 to the count all of them name was answered, each always with the same text; otherwise null. The model's text and its citations never count.
+Its one tool takes only `{"part": <n>}` and answers two text blocks, `Part <n> of <count>.` and the part's text, with no structured content; any other tool name, argument or number is an error answer.
+
+Codex logs a tool's whole answer in its `mcp_tool_call` item but hands the model at most the tool's output budget, which it counts as 4 bytes a token (16000 bytes), so the parts are half that budget.
+
+`CodexDiffParts::wholeText()` reads the `item.completed` events whose item is an `mcp_tool_call` of server `intakt_diff` and tool `read_diff_part` with status `completed`, no `error` and a `result.content` of exactly those two text blocks, each with only `type` and `text`.
+
+A part over 8000 bytes, an empty part or another label does not count. It returns the parts put together in order only when every part from 1 to the count all of them name was answered, each always with the same text; otherwise null. The model's text and its citations never count.
 
 `ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and the file was not read whole (`readWhole()`): for `claude_code` the file Intakt named is not in `ReviewJobAnswer::$completelyReadFiles`, for `codex` `ReviewJobAnswer::$diffReadInParts` is not exactly the fenced whole diff Intakt wrote into that file. A `codex` approval that read the file whole still needs its citation of a changed line (`Verdict::uncitedApproval()` otherwise).
 
@@ -192,17 +206,25 @@ These are decided by the runner's issue (part 2 of #1650), not here: whether `--
 
 `tests/Core/Review/ReviewScriptTest.php` runs the real `docker/job/review.sh` with `sh -c` on a temporary clone made read-only by removing every write permission bit (skipped for the superuser, who ignores them), with scripted `claude` and `codex` on the path. It covers the CLI's arguments, folder, input and answer for each provider (the Codex features compared with `IsolatedCodexCli`'s list), each refusal above with the CLI not running, a stand-in `git` reporting 2.39.5, 1.50.0 or no version (refused) and 2.40.0 or 3.0.1 (allowed), a writable tracked file and a writable folder inside a read-only checkout, a link to a read-only checkout holding a writable tracked file, `* ident` in `info/attributes`, carriage returns under `* text eol=lf` in `$XDG_CONFIG_HOME/git/attributes` and a changed `$Id: ... $` under `* ident` in `$HOME/.config/git/attributes`, executable `post-index-change` and `post-checkout` hooks in `.git/hooks` that never run (the review allowed), a changed `$Id: ... $` under the head's own `* ident` and carriage returns under its own `eol=lf` (an unchanged checkout under `eol=lf` allowed, one under `* ident` refused), a replace ref for the head pointing at a commit whose tree matches a changed checkout, `*` in `info/exclude` with a planted untracked file, a planted self-ignoring `.gitignore`, a `skip-worktree` flag hiding a change, a head with a submodule (an unchanged clone allowed, also with a space and a non-ASCII letter in the submodule's path; refused: a repository planted in the submodule folder, whose fsmonitor command never runs, a planted file, a link in place of the folder, a missing folder, and a path git quotes), an fsmonitor whose command never runs, exported git variables that do not reach git, and the CLI's environment without `GIT_*` variables (but the three settings), `NODE_OPTIONS` or a proxy bypass.
 
-For the diff file it covers the file read by the CLI, also with a login before it and under a head whose `.gitignore` hides `*.diff`. For `codex` it covers the diff reader as the one MCP server with every other feature still off, a relative reader path made absolute, and the real reader, talked to as Codex does (`DiffReaderSession`): it returns the named file in parts that put together are the file, and refuses another tool, a `path` or other argument, and a part out of range.
+For the diff file it covers the file read by the CLI, also with a login before it and under a head whose `.gitignore` hides `*.diff`.
 
-It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a file for `codex` without the diff reader, a diff reader for `claude_code`, a reader that cannot be read, an image without `node`, a reader path with a quote, a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
+For `codex` it covers the diff reader as the one MCP server with every other feature still off, a relative reader path made absolute, and the real reader, talked to as Codex does (`DiffReaderSession`): it returns the named file in parts that put together are the file, and refuses another tool, a `path` or other argument, and a part out of range.
+
+It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a file for `codex` without the diff reader, a diff reader for `claude_code`, a reader that cannot be read, an image without `node` and a reader path with a quote.
+
+It also refuses a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
-It runs a `codex` review over the ceiling with scripted Codex events: an approval that cites a changed line counts after the log shows every part of the named file, built by the real reader; it is `Verdict::cutApproval()` when the last part is missing, when the logged last part is over the part size, when it only cites a changed line, and with a cut task too; one read whole without a citation stays `Verdict::uncitedApproval()`. Its prompt names the file and the one tool.
+It runs a `codex` review over the ceiling with scripted Codex events: an approval that cites a changed line counts after the log shows every part of the named file, built by the real reader. Its prompt names the file and the one tool.
+
+That approval is `Verdict::cutApproval()` when the last part is missing, when the logged last part is over the part size, when it only cites a changed line, and with a cut task too; one read whole without a citation stays `Verdict::uncitedApproval()`.
 
 A diff at the ceiling and a cut task alone get no file, and a `codex` diff at the ceiling no reader.
 
-`HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command, `ReviewJobTest` the reader's mount for `codex` with a diff file only. `CodexDiffPartsTest` covers the event proof: parts in order, a repeated part, the real reader's parts, missing first, middle or last parts, another block shape, differing counts, a part of exactly and over the part size, and calls that are not a completed answer of the reader.
+`HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command, `ReviewJobTest` the reader's mount for `codex` with a diff file only.
+
+`CodexDiffPartsTest` covers the event proof: parts in order, a repeated part, the real reader's parts, missing first, middle or last parts, another block shape, differing counts, a part of exactly and over the part size, and calls that are not a completed answer of the reader.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt (for a cut diff, see the `codex` cases above).
 
