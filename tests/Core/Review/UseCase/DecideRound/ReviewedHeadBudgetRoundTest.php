@@ -294,7 +294,7 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $rows = array_filter([...$this->fixture->ledger()->readMentioning(new Mentions($roundId))], static fn (RecordedEvent $recorded): bool => LedgerEventKind::JudgeDone === $recorded->event->kind);
         self::assertCount(1, $rows);
 
-        /** @var array<string, mixed> */
+        /* @var array<string, mixed> */
         return json_decode(array_first($rows)->event->payload, true, flags: JSON_THROW_ON_ERROR);
     }
 }

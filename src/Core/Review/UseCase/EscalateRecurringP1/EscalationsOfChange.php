@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -95,7 +96,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 
         $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
 
-        return null !== $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change);
+        return $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change) instanceof TaskHandedOverAtReviewBudget;
     }
 
     // What the ledger holds for the key in that round, so a redelivered or busy message neither asks a model again nor records its outcome twice.
