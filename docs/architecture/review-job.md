@@ -22,7 +22,9 @@ The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the che
 
 `ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
-For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given. A `claude_code` job's prompt keeps both.
+For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
+
+A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 
 `ReviewerInJob` reads a `codex` answer in that form only: an answer without `cited`, with a line below 1, or with a citation whose `side` is missing or unknown, is unreadable. It sets `JobVerdict::$citedAChangedLine` through `CitingVerdict::citesALineOf()`, which keeps the two sides of the diff apart, because each side numbers its own file:
 
@@ -179,7 +181,9 @@ For the diff file it covers the file read by the CLI, also with a login before i
 
 It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a file for `codex`, a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval after a confirmed read is still `Verdict::cutApproval()`; a diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
+
+A diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
