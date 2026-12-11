@@ -42,4 +42,4 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.
 
-Tests: `ReworkPullRequestCommandTest` covers the cause on the notice and none on a later refusal. `PublishVerdictTest` covers it on the owner ask. `AdmitToReviewLaneTest` covers it on the review lane's hand-over, in the install's SQLite ledger. `OutcomeCauseTest` pins the stored values.
+Tests: `ReworkPullRequestCommandTest` covers the cause on the notice, none on a later refusal and `review_budget` on the budget hand-over. `PublishVerdictTest` covers it on the owner ask. `AdmitToReviewLaneTest` covers it on the review lane's hand-over, in the install's SQLite ledger. `OutcomeCauseTest` pins the stored values.
