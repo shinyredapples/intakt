@@ -25,7 +25,9 @@ Red CI goes back to the Developer with a log excerpt only when the workflows tha
 
 A repository whose `HEAD` names no branch, a failed git call, a git that cannot start or times out, an unknown current directory and a refused repository (`RepositoryAttributesRefused`) refuse too. `MirrorCommits::run()` turns the Symfony Process exception of a git that cannot start or times out into `CommitNotRead`. `MirrorWorkflows` runs its git calls through it as well, so `intakt:forge:ci-scan` and the push gate report such a git as a commit not read.
 
-The forge's exact-head result calls the check before it asks for any log, with the run's head, its listed base and the pull request's merge, and also requires that merge to be written no later than the run's creation and the base, the head and the merge to hold the same `.github/workflows` tree, because the run's own merge cannot be told apart from another merge of the same parents ([Forge contract](forge-contract.md#the-ci-excerpt-of-a-red-head)). Fencing and the send-back record are a later part, so a red-CI rework still carries only the count. Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHistoryTest.php`, `MirrorCommitsTest.php` and `MirrorWorkflowsTest.php`, over local git repositories.
+The forge's exact-head result calls the check before it asks for any log, with the run's head, its listed base and the pull request's merge, and also requires that merge to be written no later than the run's creation and the base, the head and the merge to hold the same `.github/workflows` tree, because the run's own merge cannot be told apart from another merge of the same parents ([Forge contract](forge-contract.md#the-ci-excerpt-of-a-red-head)).
+
+Fencing and the send-back record are a later part, so a red-CI rework still carries only the count. Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHistoryTest.php`, `MirrorCommitsTest.php` and `MirrorWorkflowsTest.php`, over local git repositories.
 
 ## Holding the push
 
