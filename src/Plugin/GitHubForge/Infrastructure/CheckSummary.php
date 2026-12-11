@@ -34,6 +34,7 @@ final readonly class CheckSummary
      */
     public function failedGatesIn(#[SensitiveParameter] iterable $log): array
     {
+        // In the step header, in the gate step, the pending summary, the vouched one: a tuple, because the step's lines are read once as they stream in.
         $state = [false, false, null, null];
         foreach ($log as $line) {
             $state = $this->after($state, $this->unstamped($line));
@@ -48,7 +49,7 @@ final readonly class CheckSummary
     }
 
     /**
-     * @param array{bool, bool, ?string, ?string} $state in the step header, in the gate step, the pending summary, the vouched one
+     * @param array{bool, bool, ?string, ?string} $state
      *
      * @return array{bool, bool, ?string, ?string}
      */
