@@ -22,7 +22,6 @@ use Override;
 final readonly class GitHubFailedJobs implements FailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped'];
-    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts when the cancellation, not a failure, turned the head red, because then the send-back's cause says the run was cancelled.
     private const string CANCELLED = 'cancelled';
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
@@ -42,10 +41,9 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
-        // The watcher's fold over the whole head, because a failure elsewhere makes the send-back's cause a failed run, and then a cancelled job is no failed job.
-        $cancelMadeItRed = CiRunState::Cancelled === new CiState($head, array_map(fn (array $run): CiRun => $this->ciRunOf(['origin' => $this->origins->workflowOriginOf($repository, $run), 'run' => $run]), $runs))->decidingState();
+        $headState = $this->headStateOf($repository, $head, $runs);
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $cancelMadeItRed), $failedRuns));
+        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $headState), $failedRuns));
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -127,26 +125,29 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     /**
+     * @param list<array<mixed>> $runs
+     */
+    private function headStateOf(RepositoryAddress $repository, CommitId $head, array $runs): ?CiRunState
+    {
+        return new CiState($head, array_map(fn (array $run): CiRun => $this->ciRunOf(['origin' => $this->origins->workflowOriginOf($repository, $run), 'run' => $run]), $runs))->decidingState();
+    }
+
+    /**
      * @param array<mixed> $run
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run, bool $cancelMadeItRed): int
+    private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): int
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        $cancelled = self::CANCELLED === $this->text($run, 'conclusion');
         // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0, and the send-back's cause says the run was cancelled.
         if ([] === $jobs) {
-            return $cancelled ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
         $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
+        $passed = DecidingWorkflowRun::countsCancelledJobs($this->stateOf($run), $headState) ? self::PASSED : [...self::PASSED, self::CANCELLED];
 
-        if (!$cancelled || !$cancelMadeItRed) {
-            return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
-        }
-
-        // Cancelled jobs count here because the cancellation made the head red; no floor of 1, because the lane sends a head back with a count of 0 and the send-back's cause says the run was cancelled.
-        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, self::PASSED)));
+        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
     }
 
     /**
