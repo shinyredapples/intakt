@@ -27,8 +27,6 @@ final readonly class WatcherStart
     // A recording instead of a forge, because the test environment binds the forge's listing and CI reads to tests/Core/Watcher/RecordedPullRequests.php, which reads this variable.
     private const string RECORDING_VARIABLE = 'WATCHER_RECORDING';
     private const int PULL_REQUEST = 1;
-    // Kept in the recording, because a recorded pull request marked trusted without a title fails the watched start; this one marks no author trusted, so its round gets the sample task alone.
-    private const string PULL_REQUEST_TITLE = 'feat: add the sample feature';
     // The sample commits' own moment, so the recording describes the same pull request on every install.
     private const string RECORDED_AT = '2026-11-01T00:00:00+00:00';
     private const int COMMAND_SECONDS = 60;
@@ -72,7 +70,7 @@ final readonly class WatcherStart
     {
         $recording = dirname($configuration).'/'.self::RECORDING;
         $this->filesystem->dumpFile($recording, json_encode([
-            'pulls' => [['number' => self::PULL_REQUEST, 'title' => self::PULL_REQUEST_TITLE, 'head' => ['sha' => $head], 'updated_at' => self::RECORDED_AT]],
+            'pulls' => [['number' => self::PULL_REQUEST,'head' => ['sha' => $head], 'updated_at' => self::RECORDED_AT]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $head, 'created_at' => self::RECORDED_AT, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
