@@ -72,7 +72,7 @@ final readonly class GitHubJobLogs
             throw new ForgeReadFailed(sprintf('GitHub answered %d instead of a redirect to the log of job %d.', $status, $job), previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
         }
 
-        return $this->safe($locations, $job);
+        return $this->validatedDownloadAddress($locations, $job);
     }
 
     /**
@@ -99,7 +99,7 @@ final readonly class GitHubJobLogs
      *
      * @throws ForgeReadFailed
      */
-    private function safe(#[SensitiveParameter] array $locations, int $job): string
+    private function validatedDownloadAddress(#[SensitiveParameter] array $locations, int $job): string
     {
         $address = 1 === count($locations) ? Uri::parse($locations[0]) : null;
         if (!$address instanceof Uri || 'https' !== $address->getScheme() || '' === (string) $address->getHost() || null !== $address->getUserInfo()) {
