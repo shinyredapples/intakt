@@ -1770,7 +1770,11 @@ Containers are removed when their job ends, with the job's proxy and network. If
 
 The Docker image also runs the sweep below at every start with `INTAKT_CONTAINER_ENGINE=docker` (in the environment or `.env.local`), before its workers start, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the restart policy tries again. With the variable empty, as on the demo, no sweep runs.
 
-Each job's container, proxy and network carry this install's id, made at its first start and kept in `var/data/install-id`, so two installs on one Docker Engine never remove each other's jobs. Jobs from before the id existed carry no id, so no automatic cleanup touches them: during an update another install on the same engine may still be running such a job. Once every install on the engine runs this version, remove them once with `php bin/console intakt:job:sweep --legacy`, which takes them as well, still only while no running job holds them. When both run a job of the same name at once, Docker refuses the second one. Keep the file: when it is damaged, the sweep at start and every job stop with a message naming it.
+Each job's container, proxy and network carry this install's id, made at its first start and kept in `var/data/install-id`, so two installs on one Docker Engine never remove each other's jobs.
+
+Jobs from before the id existed carry no id, so no automatic cleanup touches them: during an update another install on the same engine may still be running such a job. Once every install on the engine runs this version, remove them once with `php bin/console intakt:job:sweep --legacy`, which takes them as well, still only while no running job holds them.
+
+When two installs run a job of the same name at once, Docker refuses the second one. Keep the file: when it is damaged, the sweep at start and every job stop with a message naming it.
 
 To clean up at once, run:
 

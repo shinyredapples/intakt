@@ -12,6 +12,7 @@ use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
+use Intakt\Core\Job\Infrastructure\SweepScope;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +39,7 @@ final class DockerEngineTest extends TestCase
         ], JSON_THROW_ON_ERROR);
 
         self::assertEquals([new JobContainer('abc123', new JobId('build-1'))], $this->engineAnswering($listing)->jobContainers());
-        self::assertEquals([new JobContainer('abc123', new JobId('build-1')), new JobContainer('abc456', new JobId('build-2'))], $this->engineAnswering($listing)->jobContainers(legacy: true));
+        self::assertEquals([new JobContainer('abc123', new JobId('build-1')), new JobContainer('abc456', new JobId('build-2'))], $this->engineAnswering($listing)->jobContainers(SweepScope::WithUnlabeled));
     }
 
     public function testOnlyNetworksOfThisInstallAreListedWithTheirIdsAndUnlabeledOnesOnlyWhenLegacyIsAsked(): void
@@ -50,7 +51,7 @@ final class DockerEngineTest extends TestCase
         ], JSON_THROW_ON_ERROR);
 
         self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1'))], $this->engineAnswering($listing)->jobNetworks());
-        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1')), new JobNetwork('feed02', 'intakt-job-build-2', new JobId('build-2'))], $this->engineAnswering($listing)->jobNetworks(legacy: true));
+        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1')), new JobNetwork('feed02', 'intakt-job-build-2', new JobId('build-2'))], $this->engineAnswering($listing)->jobNetworks(SweepScope::WithUnlabeled));
     }
 
     public function testAListedNetworkIdThatCouldLeaveTheApiPathIsRefused(): void
@@ -59,7 +60,7 @@ final class DockerEngineTest extends TestCase
 
         $this->expectExceptionObject(DockerEngineFailed::unexpected('networks'));
 
-        $engine->jobNetworks(legacy: true);
+        $engine->jobNetworks(SweepScope::WithUnlabeled);
     }
 
     public function testOnlyContainersLabeledWithAPlainJobIdAreListed(): void
@@ -70,7 +71,7 @@ final class DockerEngineTest extends TestCase
             ['Id' => 'fed789', 'Labels' => []],
         ], JSON_THROW_ON_ERROR));
 
-        self::assertEquals([new JobContainer('abc123', new JobId('build-1'))], $engine->jobContainers(legacy: true));
+        self::assertEquals([new JobContainer('abc123', new JobId('build-1'))], $engine->jobContainers(SweepScope::WithUnlabeled));
     }
 
     public function testAContainerIdThatCouldLeaveTheApiPathIsRefused(): void

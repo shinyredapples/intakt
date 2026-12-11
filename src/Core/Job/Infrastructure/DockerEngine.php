@@ -211,7 +211,7 @@ final readonly class DockerEngine
     /**
      * @return list<JobNetwork>
      */
-    public function jobNetworks(bool $legacy = false): array
+    public function jobNetworks(SweepScope $scope = SweepScope::ThisInstall): array
     {
         $filters = json_encode(['label' => [JobServices::JOB_LABEL]], JSON_THROW_ON_ERROR);
         $listed = $this->send('GET', 'networks', ['query' => ['filters' => $filters]])->accepting(200);
@@ -222,13 +222,13 @@ final readonly class DockerEngine
 
         $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $labels, $legacy), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $labels, $scope), $listed)));
     }
 
     /**
      * @return list<JobContainer>
      */
-    public function jobContainers(bool $legacy = false): array
+    public function jobContainers(SweepScope $scope = SweepScope::ThisInstall): array
     {
         $filters = json_encode(['label' => [JobServices::JOB_LABEL]], JSON_THROW_ON_ERROR);
         $listed = $this->send('GET', 'containers/json', ['query' => ['all' => 'true', 'filters' => $filters]])->accepting(200);
@@ -239,7 +239,7 @@ final readonly class DockerEngine
 
         $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $labels, $legacy), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $labels, $scope), $listed)));
     }
 
     // The rest is never fetched, so a flood after the head costs no memory.
@@ -260,9 +260,9 @@ final readonly class DockerEngine
         return substr($head, 0, $bytes);
     }
 
-    private function jobNetworkOf(mixed $listed, InstallLabels $labels, bool $legacy): ?JobNetwork
+    private function jobNetworkOf(mixed $listed, InstallLabels $labels, SweepScope $scope): ?JobNetwork
     {
-        $job = $labels->jobOf($listed, $legacy);
+        $job = $labels->jobOf($listed, $scope);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;
@@ -277,9 +277,9 @@ final readonly class DockerEngine
         return new JobNetwork($this->engineIdOf($listed['Id'] ?? null, 'networks'), $name, $job);
     }
 
-    private function jobContainerOf(mixed $listed, InstallLabels $labels, bool $legacy): ?JobContainer
+    private function jobContainerOf(mixed $listed, InstallLabels $labels, SweepScope $scope): ?JobContainer
     {
-        $job = $labels->jobOf($listed, $legacy);
+        $job = $labels->jobOf($listed, $scope);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;

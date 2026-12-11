@@ -1137,7 +1137,7 @@ final class ContainerJobRunnerTest extends TestCase
         }
     }
 
-    // During an upgrade such a resource may be a live job of an older install on the same engine, which takes none of this install's locks.
+    // Kept, because during an upgrade such a resource may be a live job of an older install on the same engine, which takes none of this install's locks.
     public function testALeftoverWithoutAnInstallLabelIsLeftToTheOwnersLegacySweep(): void
     {
         $orphan = $this->engine->leaveRunning('build-0', install: '');

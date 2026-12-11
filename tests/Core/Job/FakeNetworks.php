@@ -56,7 +56,7 @@ final class FakeNetworks
         return $this->made[$name];
     }
 
-    // As the engine takes either an id or a name wherever a network is named.
+    // Resolved, because the engine takes either an id or a name wherever a network is named.
     public function nameOf(string $idOrName): string
     {
         $name = array_search($idOrName, $this->ids, true);
