@@ -249,15 +249,17 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class.
+Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class (unless the kernel's boot loads routes, below).
 
-The hook boots the kernel untouched. When the router (Symfony's own or the routing component's `Router`) holds no collection yet, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes.
+The hook boots the kernel untouched (it never calls `preBoot()`). When the router is Symfony's own or the routing component's `Router`, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes.
+
+When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. Only then does it load twice, so a PHP route file that declares a function or class fails that second load, and the gate fails with its read error (a known limit).
 
 Each wrapped load records its route names, its route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
 
 Only a named class that a file of Symfony's installed routing package declares is wrapped (the package directory holding `AttributeClassLoader` itself, compared by real path). So neither an `AttributeClassLoader` subclass of the application (which may merge any route into its load), under whatever namespace, also `Symfony\`, nor an anonymous one (named after its Symfony parent) is. A route a loader outside Symfony returns never counts as recorded, so one under a name a wrapped load recorded is a replacement.
 
-The imported classes are those whose `ReflectionClassResource` both a wrapped load recorded and the final collection holds, so a loader that drops a class resource leaves that class unverified, as on a router boot already loaded. An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that makes its own) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
+The imported classes are those whose `ReflectionClassResource` both a wrapped load recorded and the final collection holds, so a loader that drops a class resource leaves that class unverified. An attribute import that reaches no wrapped `AttributeClassLoader` (a loader that makes its own) records nothing, so its routes count as configured and the gate refuses them: it fails closed.
 
 Because a config route could replace such a route under a name no wrapped load recorded, the hook also answers each class whose `ReflectionClassResource` the final collection holds but no wrapped load recorded. The gate refuses each with `Routes of <class> were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.`
 
@@ -267,7 +269,11 @@ A final route under a recorded name whose object is none of the recorded ones, a
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
 ```
 
-When boot already loaded a collection, or the router is no routing component's `Router` (Symfony's own extends it), nothing is wrapped: the imported classes come from the collection's `ReflectionClassResource`s and no replacement is answered.
+A route of the collection boot loaded is a replacement too when a wrapped load recorded its name, it has a `_controller` default, and it differs in any value (path, host, defaults, requirements, options, schemes, methods or condition; an object compared by identity) from the recorded route the reload kept under that name. The debug listing and the check for controllers that name no class read that collection, since it is the one the router serves.
+
+So a config route that only the boot's first load registers, and that equals the attribute route it replaces in every value, passes: it serves exactly what the attribute route serves, and telling it apart would mean recording that first load, which would change the boot. This is a documented limit. A config route the reload registers again is refused by the identity rule above, also when it repeats the attribute exactly.
+
+When the router is no routing component's `Router` (Symfony's own extends it), nothing is wrapped: the imported classes come from the collection's `ReflectionClassResource`s and no replacement is answered.
 
 A class that is not among them, such as an abstract one, is answered with no routes, so a config route that copies an attribute nobody imports is a finding.
 
@@ -302,7 +308,7 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-On the first route load, a config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import; only where boot already loaded the routes does an exact repeat still pass.
+A config route under an imported attribute route's name is refused as a replacement, also when it repeats the attribute exactly or keeps the attribute's own path under a `prefix` import; only an exact repeat that the boot's first load alone registers still passes (see above).
 
 An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
