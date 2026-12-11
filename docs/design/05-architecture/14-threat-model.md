@@ -76,6 +76,8 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
+  The write-access rule for steering text does not gate the title, because the title steers nothing: it picks no task, sets no label and starts no build. Its author already writes the diff and the checkout every reviewer reads as untrusted input, so the title gives them no reach they lack. Counting the title only from an author with write access is a separate decision, not part of #4762.
+
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
