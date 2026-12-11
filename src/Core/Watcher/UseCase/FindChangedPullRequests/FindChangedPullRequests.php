@@ -38,7 +38,7 @@ final readonly class FindChangedPullRequests
     /**
      * @template T
      *
-     * @param Closure(Closure(): Closure(): list<OpenChange>): T $work
+     * @param Closure(Closure(): (Closure(): list<OpenChange>)): T $work
      *
      * @return T
      *
