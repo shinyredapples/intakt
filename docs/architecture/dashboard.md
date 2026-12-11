@@ -224,7 +224,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Columns (#2219, part 1 of #2207): the same publish also pushes the board's In review and Done columns as `replace` streams of the targets `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
 
-  So a pushed column is the markup of the column on a page loaded after it at its first page (the random tooltip ids aside): `cardBoard()` reads `new BoardPages()`, so the partial renders at most `Board::PAGE_LIMIT` (12) cards and the same Show more link as the page (Crowded column, below); its count stays `Board::countOf()`.
+  So a pushed column is the markup of the column on a page loaded after it at its first page (the random tooltip ids aside): `cardBoard()` reads `new BoardPages()`, so the partial renders at most `Board::PAGE_LIMIT` (12) cards and the same Show more link as the page (Crowded column, below), which the shell script gives the tab's chosen project again after the push; its count stays `Board::countOf()`.
 
   So each push to every page on the shell topic stays bounded however many rounds the install has judged, and a column paged further with Show more falls back to its first page at the next push (#2418; test `LiveBoardHeadlineTest`). So a started round shows its card in In review at once and a judged one moves it to Done.
 
@@ -439,7 +439,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The notices are read only once the board is at rest. Tests: `BoardPhoneLandingTest`. The setup redirect comes before this check, so a phone on a demo install with no review still reaches the Ready step. Every answer of `/` (the board, every redirect) sends `Vary: Sec-CH-UA-Mobile, User-Agent`.
 
-  The dashboard's own Board links carry the flag (`path(SHOW_BOARD, {board: 1})`, so `/?board=1`). They are the rail's and bottom bar's Now entry (its `rail_items` entry has `params`, which `_rail.html.twig` passes to `path()`), "Back to the board" of `error.html.twig`, "Show <n> more" of `_board_column.html.twig` and the board fallback link of a Waiting on you item.
+  The dashboard's own Board links carry the flag (`path(SHOW_BOARD, {board: 1})`, so `/?board=1`). They are the rail's and bottom bar's Now entry (its `rail_items` entry has `params`, which `_rail.html.twig` passes to `path()`), "Back to the board" of `error.html.twig`, "Show <n> more" and "Show the <n> newest" of `_board_column.html.twig` and the board fallback link of a Waiting on you item.
 
   The "Intakt home" brand links stay `/`, because on a phone home is Waiting on you (or the newest review on a quiet install). The review list stays at `/reviews`, linked from the board.
 
