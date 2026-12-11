@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
 use Symfony\Component\Dotenv\Dotenv;
@@ -75,6 +78,37 @@ printf("queries %d, on review_round %d (%.1f ms), selecting diff %d\n", count($q
 
 foreach (array_unique(array_map(static fn (array $query): string => (string) $query['sql'], $review)) as $sql) {
     echo '  ', $sql, "\n";
+}
+
+// Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
+$controller = $kernel->getContainer()->get(ShowBoardController::class);
+assert($controller instanceof ShowBoardController);
+$ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
+$pages = new ReflectionProperty($controller, 'reviewPages')->getValue($controller);
+assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
+$events = $ledger->readInOrder();
+printf("ledger read %.0f ms\n", median(static fn () => $ledger->readInOrder()));
+
+// The card read first, so a warmer process cannot favor it.
+if (method_exists($pages, 'cardBoardOf')) {
+    printf("card reviews %.0f ms\n", median(static fn () => $pages->cardBoardOf($events)));
+}
+
+printf("full reviews %.0f ms\n", median(static fn () => $pages->boardOf($events)));
+
+function median(Closure $read): float
+{
+    $times = [];
+
+    for ($run = 0; $run < RUNS; ++$run) {
+        $started = hrtime(true);
+        $read();
+        $times[] = (hrtime(true) - $started) / 1e6;
+    }
+
+    sort($times);
+
+    return $times[intdiv(count($times), 2)];
 }
 
 function seed(Connection $connection): void
