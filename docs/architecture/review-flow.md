@@ -178,11 +178,11 @@ That read fails closed, as the recurring-P1 check does: when the latest round's 
 
 A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
 
-Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
+Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
 `ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, also under a majority approval with a P1 to act on. A demonstrated tagged P1 records `hand_over` on the fifth and refuses the build (also after a later approving round on that head).
 
-In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over.
+In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over. An unreadable latest head, or an undecodable `judge_done` on it, leaves the rework pending; one on an older head does not.
 
 `ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
 
@@ -650,7 +650,7 @@ Beside the standing recurring-P1 hand-over, a judged round on the latest head wi
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)). When none does, `BudgetHandOvers` looks in the same read for a `judge_done` with `budget` `hand_over` on a round of the latest head ([The round budget](#the-round-budget)).
+Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)). When none does, `BudgetHandOvers` looks in the same read for a `judge_done` with `budget` `hand_over` on a round of the latest head ([The round budget](#the-round-budget)); a `judge_done` of such a round that does not decode throws `Contract\EscalationStillPending`.
 
 Then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
 
