@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckSummary;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+
+// The log is text the change under test writes to, so each case is a log it could print or a runner end it could not.
+#[CoversClass(CheckSummary::class)]
+final class CheckSummaryTest extends TestCase
+{
+    private const string SUMMARY = '2026-12-11T09:03:10.0010000Z {"result":"fail","failed":["audit"]}';
+    private const string CHECK_FAILED = '2026-12-11T09:03:10.5000000Z ##[error]Process completed with exit code 1.';
+
+    public function testTheSummaryRightBeforeTheGateStepsExitNamesItsFailedGates(): void
+    {
+        self::assertSame(['audit'], new CheckSummary()->failedGatesIn([...$this->gateStep(), 'cs: pass', self::SUMMARY, self::CHECK_FAILED, 'Cleaning up orphan processes']));
+    }
+
+    public function testRunnerLinesBetweenTheSummaryAndTheExitKeepTheSummary(): void
+    {
+        self::assertSame(['audit'], new CheckSummary()->failedGatesIn([...$this->gateStep(), self::SUMMARY, '2026-12-11T09:03:10.2000000Z ##[debug]Finishing', self::CHECK_FAILED]));
+    }
+
+    public function testASummaryPrintedByTheCodeUnderTestNamesNoGateWhenTheStepIsKilledBeforeTheCheckPrintsItsOwn(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), 'cs: pass', self::SUMMARY, '2026-12-11T09:30:00.0000000Z ##[error]Process completed with exit code 137.']));
+    }
+
+    public function testASummaryFollowedByAForgedExitNamesNoGateWhenTheStepThenTimesOut(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, "2026-12-11T09:15:41.0000000Z ##[error]The action 'Run the gates' has timed out after 15 minutes."]));
+    }
+
+    public function testASummaryFollowedByOtherOutputBeforeTheExitNamesNoGate(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), self::SUMMARY, 'tests: fail', self::CHECK_FAILED]));
+    }
+
+    public function testASummaryPrintedByAnotherStepNamesNoGate(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn(['2026-12-11T09:00:00Z ##[group]Run a different command', '2026-12-11T09:00:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED]));
+    }
+
+    public function testASummaryInAStepAfterTheGateStepNamesNoGate(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), 'cs: pass', '2026-12-11T09:04:00Z ##[group]Run docker stop gates', '2026-12-11T09:04:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED]));
+    }
+
+    public function testAFailedListThatIsAJsonObjectFailsTheRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.'));
+
+        (void) new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":{"0":"audit"}}', self::CHECK_FAILED]);
+    }
+
+    public function testAMalformedSummaryLeavesNoLogTextInTheTraceOfItsFailure(): void
+    {
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+        try {
+            (void) new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":["private-log-marker"', self::CHECK_FAILED]);
+            self::fail('A summary that is not JSON fails the read.');
+        } catch (ForgeReadFailed $failure) {
+            self::assertNull($failure->getPrevious());
+            self::assertStringNotContainsString('private-log-marker', var_export($failure->getTrace(), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function gateStep(): array
+    {
+        return [
+            '2026-12-11T09:00:41.1000000Z ##[group]Run set -eu',
+            '2026-12-11T09:00:41.1010000Z set -eu',
+            '2026-12-11T09:00:41.1020000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"',
+            '2026-12-11T09:00:41.1030000Z ##[endgroup]',
+        ];
+    }
+}

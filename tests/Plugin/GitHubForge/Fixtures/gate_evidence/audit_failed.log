@@ -1,6 +1,7 @@
 ﻿2026-12-11T09:00:00.3141590Z Current runner version: '2.330.0'
 2026-12-11T09:00:41.1000000Z ##[group]Run set -eu
 2026-12-11T09:00:41.1010000Z set -eu
+2026-12-11T09:00:41.1015000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
 2026-12-11T09:00:41.1020000Z shell: /usr/bin/bash -e {0}
 2026-12-11T09:00:41.1030000Z ##[endgroup]
 2026-12-11T09:00:42.0000000Z cs: pass

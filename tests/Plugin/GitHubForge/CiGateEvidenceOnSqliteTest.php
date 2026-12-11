@@ -63,6 +63,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
     private const string WORKFLOW = '10';
     private const string LOGS = 'https://logs.example.test/job/';
+    private const string MAIN_RUNS = 'runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
 
     /** @var array<string, string> */
     private array $answers = [];
@@ -90,7 +91,56 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $evidence = $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
 
         self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null))], $evidence);
-        self::assertSame(['runs?head_sha='.self::MAIN_HEAD.'&branch=main&event=push&per_page=100', 'jobs/802', 'logs/9802'], $this->requests);
+        self::assertSame([self::MAIN_RUNS, 'jobs/802', 'logs/9802'], $this->requests);
+    }
+
+    public function testTheNightlyAndAManualRunFailingOnMainsPinnedHeadAreNamedWithTheirOwnOrigins(): void
+    {
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [
+                $this->workflowRun(861, self::MAIN_HEAD, 'success'),
+                [...$this->workflowRun(862, self::MAIN_HEAD, 'failure'), 'event' => 'schedule'],
+                [...$this->workflowRun(863, self::MAIN_HEAD, 'failure'), 'event' => 'workflow_dispatch'],
+            ]),
+            'jobs/862' => $this->listing('jobs', [$this->job(9862, 862, 'failure')]),
+            'jobs/863' => $this->listing('jobs', [$this->job(9863, 863, 'failure')]),
+            'log/9862' => $this->fixture('audit_failed.log'),
+            'log/9863' => $this->summaryLog('{"result":"fail","failed":["audit","tests"]}'),
+        ];
+
+        self::assertEquals([
+            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'schedule', null)),
+            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null)),
+            new FailedCiGate('tests', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null)),
+        ], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
+    }
+
+    public function testAFailedJobWhoseGateStepDidNotFailNamesNoGateAndItsLogIsNotRead(): void
+    {
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(871, self::MAIN_HEAD, 'failure')]),
+            'jobs/871' => $this->listing('jobs', [[...$this->job(9871, 871, 'failure'), 'steps' => [
+                ['name' => 'Time the gates', 'number' => 9, 'status' => 'completed', 'conclusion' => 'failure'],
+                ['name' => 'Run the gates', 'number' => 10, 'status' => 'completed', 'conclusion' => 'skipped'],
+            ]]]),
+        ];
+
+        self::assertSame([], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
+        self::assertSame([self::MAIN_RUNS, 'jobs/871'], $this->requests);
+    }
+
+    public function testAFailedJobListedWithoutItsStepsFailsTheRead(): void
+    {
+        $job = $this->job(9881, 881, 'failure');
+        unset($job['steps']);
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(881, self::MAIN_HEAD, 'failure')]),
+            'jobs/881' => $this->listing('jobs', [$job]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9881 without its steps.'));
+
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }
 
     public function testARunOfAnotherBranchOrOfAPullRequestOnMainsHeadIsNoEvidenceForMain(): void
@@ -101,7 +151,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         ])];
 
         self::assertSame([], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
-        self::assertSame(['runs?head_sha='.self::MAIN_HEAD.'&branch=main&event=push&per_page=100'], $this->requests);
+        self::assertSame([self::MAIN_RUNS], $this->requests);
     }
 
     public function testAGateFailingOnlyOnOnePullRequestsHeadStaysWithThatChangeAndNeverReachesMainOrTheOtherChange(): void
@@ -261,7 +311,9 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
      */
     private function job(int $id, int $run, string $conclusion): array
     {
-        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'gates', 'status' => 'completed', 'conclusion' => $conclusion];
+        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion];
+
+        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
     }
 
     private function fixture(string $name): string
@@ -345,7 +397,9 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
     private function summaryLog(string ...$summaries): string
     {
-        $log = '';
+        $log = "2026-12-11T08:59:00.0000000Z ##[group]Run set -eu\n"
+            ."2026-12-11T08:59:00.0010000Z   \"\$CI_IMAGE\" sh /workspace/.github/ci/run-on-copy.sh bin/check \"\$@\"\n"
+            ."2026-12-11T08:59:00.0020000Z ##[endgroup]\n";
         foreach (array_values($summaries) as $minute => $summary) {
             $log .= sprintf("2026-12-11T09:0%d:00.0000000Z %s\n", $minute, $summary);
         }

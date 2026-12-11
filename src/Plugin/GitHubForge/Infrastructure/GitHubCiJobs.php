@@ -17,7 +17,7 @@ final readonly class GitHubCiJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped', 'cancelled'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
-    private const string PUSH = 'push';
+    private const array NESTED_LISTS = ['pull_requests', 'steps'];
 
     public function __construct(
         private PartIssueCalls $calls,
@@ -71,12 +71,28 @@ final readonly class GitHubCiJobs
     // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
     /**
      * @param array<mixed> $run
+     * @param list<string> $events
      *
      * @throws ForgeReadFailed
      */
-    public function isPushTo(array $run, string $branch): bool
+    public function ranOn(array $run, string $branch, array $events): bool
     {
-        return self::PUSH === $this->text($run, 'event') && $branch === $this->text($run, 'head_branch');
+        return in_array($this->text($run, 'event'), $events, true) && $branch === $this->text($run, 'head_branch');
+    }
+
+    /**
+     * @param array<mixed> $job
+     *
+     * @throws ForgeReadFailed
+     */
+    public function failedStep(array $job, string $name): bool
+    {
+        $steps = $job['steps'] ?? null;
+        if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
+            throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->idOf($job)));
+        }
+
+        return array_any($steps, static fn (array $step): bool => $name === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
     }
 
     /**
@@ -189,7 +205,7 @@ final readonly class GitHubCiJobs
         $shape = json_decode($body, false);
         $entries = is_object($shape) ? (get_object_vars($shape)[$key] ?? null) : null;
 
-        return is_array($entries) && array_all($entries, static fn (mixed $entry): bool => !is_object($entry) || !array_key_exists('pull_requests', get_object_vars($entry)) || is_array(get_object_vars($entry)['pull_requests']));
+        return is_array($entries) && array_all($entries, static fn (mixed $entry): bool => !is_object($entry) || array_all(self::NESTED_LISTS, static fn (string $list): bool => !array_key_exists($list, get_object_vars($entry)) || is_array(get_object_vars($entry)[$list])));
     }
 
     /**

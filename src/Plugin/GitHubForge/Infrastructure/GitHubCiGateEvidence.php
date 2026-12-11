@@ -15,7 +15,10 @@ use Override;
 // Reads the failed jobs' logs here and hands out only validated gate names, so no log text leaves the plugin.
 final readonly class GitHubCiGateEvidence implements CiGateEvidence
 {
-    private const string PUSH = 'push';
+    // Every event that runs the gates on a branch's own head: the nightly or a manual run may be the first to meet a new advisory, because a push can reuse a pull request's pass.
+    private const array BRANCH_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
+    // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
+    private const string GATE_STEP = 'Run the gates';
 
     public function __construct(
         private GitHubCiJobs $ci,
@@ -29,8 +32,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function failedGatesOnBranch(string $project, ForgeBranch $branch): array
     {
         $repository = $this->repositories->addressOf($project);
-        $listed = $this->ci->runsOf($repository, $branch->head, ['branch' => $branch->name, 'event' => self::PUSH]);
-        $runs = array_values(array_filter($listed, fn (array $run): bool => $this->ci->isPushTo($run, $branch->name)));
+        $listed = $this->ci->runsOf($repository, $branch->head, ['branch' => $branch->name]);
+        $runs = array_values(array_filter($listed, fn (array $run): bool => $this->ci->ranOn($run, $branch->name, self::BRANCH_EVENTS)));
         $failed = array_map(fn (array $run): array => [$this->ci->originOf($run, null), $this->failedGatesOfRun($repository, $run)], $this->ci->newestFailed($runs));
 
         return $this->evidenceAt($branch->head, $failed);
@@ -57,6 +60,9 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
+            if (!$this->ci->failedStep($job, self::GATE_STEP)) {
+                continue;
+            }
             $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)))];
         }
 
