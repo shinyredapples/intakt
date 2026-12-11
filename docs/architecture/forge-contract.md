@@ -125,7 +125,7 @@ A run of another pull request on the same head thus neither hides nor adds a fai
 
 It groups the kept runs by the watcher's origin, which `GitHubCiRuns::workflowOriginOf()` maps for both (`workflow_id`, `event` and the first listed pull request), so the count and the watcher put the same runs in one group. They do not apply the same rule within a group: the watcher drops only a replaced queued or cancelled run, so an older failure stays and makes the head red, while the count lets the newest run decide.
 
-The newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus decides the count over an older failure that lists only 7 (the count reads no failed job of that group, while the watcher still makes the head red for the failure), and a newer run that GitHub lists first for 83 (83, then 7) is in another group and leaves the failure to decide.
+The newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus decides the count over an older failure that lists only 7 (no failed job is counted there, while the watcher still makes the head red), and a newer run that GitHub lists first for 83 (83, then 7) is in another group and leaves the failure to decide.
 
 When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/DecidingWorkflowRun` folds the group's runs with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, so an older failure followed by a newer cancelled run counts the failure's jobs, as the watcher made the head red for it.
 
