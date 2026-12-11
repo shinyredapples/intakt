@@ -36,6 +36,11 @@ assert($connection instanceof Connection);
 $seed = new LedgerSeed($connection, str_repeat("+ a line of the change under review\n", intdiv(DIFF_BYTES, 36)));
 
 if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
+    // Seeding writes synthetic reviews, so it needs the caller to say the database is a scratch one.
+    if ('1' !== ($_SERVER['MEASURE_BOARD_SEED'] ?? null)) {
+        throw new RuntimeException('The ledger is empty. Set MEASURE_BOARD_SEED=1 to seed it, only on a scratch database (for example the one bin/instance creates).');
+    }
+
     $seed->all();
 }
 

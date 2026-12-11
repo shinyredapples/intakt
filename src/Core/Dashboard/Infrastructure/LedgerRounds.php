@@ -388,7 +388,7 @@ final class LedgerRounds
         return $this->roundMarks[$round->round] ??= $this->marks->ofRound($round->round, $round->project);
     }
 
-    // The one place that decides a round's outcomes, findings, ending and state, so the review list and the review page never decide them apart.
+    // Decides a round's outcomes, findings, ending and state for a review page; decidedForTheCard() applies the same placement and vote rules without the findings, so the two never decide a column apart.
     private function decidedAsOnThePage(ReviewedRound $round): ReviewedRound
     {
         $completed = $this->reporters->onto($this->withOutcomesOf($round));

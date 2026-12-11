@@ -34,7 +34,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $reads = $this->storedRoundReadsIn($queries);
         self::assertCount(2, $reads);
         foreach ($reads as $sql) {
-            self::assertDoesNotMatchRegularExpression('/\bdiff\b/i', $sql);
+            // Exactly the replay mark's one column, so a wildcard or a second column fails.
+            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
         }
     }
 
