@@ -55,7 +55,7 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // One INSERT ... SELECT that finds no row of the change, so an entry of any commit, the same one included, stays untouched; a concurrent insert that wins between the check and the write meets the unique key, and the failure reaches the caller, whose next attempt finds the winner and changes nothing.
+    // The existence check and the insert are one statement, so no other write can land between them; an entry of any commit, the same one included, stays untouched, and a concurrent insert that wins meets the unique key and fails the caller.
     public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $entry = new StartingEntry($pushed, $at);
@@ -466,8 +466,9 @@ final readonly class ReviewLaneHeads
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
         $entry = new StartingEntry($pushed, $at);
-        [$expressions, $params, $types] = $entry->expressions(['project', 'change_id']);
-        $assignments = array_map(static fn (string $column, string $expression): string => $column.' = '.$expression, $entry->columns(['project', 'change_id']), $expressions);
+        $identity = ['project', 'change_id'];
+        [$expressions, $params, $types] = $entry->expressions($identity);
+        $assignments = array_map(static fn (string $column, string $expression): string => $column.' = '.$expression, $entry->columns($identity), $expressions);
 
         return 0 < $this->connection()->executeStatement(
             'UPDATE review_lane_head SET '.implode(', ', $assignments).' WHERE project = ? AND change_id = ? AND head <> ?',

@@ -85,6 +85,7 @@ final class QueuePushedHeadTest extends KernelTestCase
         $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
         $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
         $newer = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame(self::NEXT, ($newer ?? self::fail('the newer head is queued'))->head);
         $this->clock->sleep(90);
 
         $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
