@@ -8,7 +8,7 @@ namespace Intakt\Core\Dashboard\Domain;
 final readonly class BoardColumnPage
 {
     /**
-     * @param list<Review>           $cards
+     * @param list<Review>          $cards
      * @param array<array-key, int> $projectCounts
      */
     public function __construct(
