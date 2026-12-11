@@ -903,11 +903,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return $this->lane($this->recordedPerCommit($answers))->admit($project);
     }
 
-    private function lane(HeadChecks $forge): ReviewLaneAdmission
-    {
-        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
-    }
-
     // Keyed by commit, because one project's changes differ only by their heads; the recorded runs belong to HEAD, so the answer is mapped for HEAD and handed back as the asked head's. Each read's project is kept, so a test sees which projects' CI was read.
     /**
      * @param array<string, string> $answers
@@ -922,6 +917,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         });
 
         return $forge;
+    }
+
+    private function lane(HeadChecks $forge): ReviewLaneAdmission
+    {
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
     }
 
     /**
