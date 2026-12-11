@@ -154,6 +154,20 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
+<a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome as `VerdictForTheLoop` does (`ChangeDecision` over the quorum from `review_started` and the counted votes). Only `changes` with at least one Code vote that is not `blocked` spends the budget; an approval, a blocked round and a head no Code reviewer judged record nothing.
+
+For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when any judged finding of the round (`DecidedFindings::$findings`: the act list and the deferred ones, with the tags a repeat inherits) is tagged.
+
+At or past the budget it gives `Contract\BudgetOutcome::HandOver` when a P1 on the act list is tagged and has `evidence`, else `Merge`. The tag and the evidence must be on the same P1.
+
+Evidence means the finding's `evidence` field (a probe file and its output): the probe is the reviewer's test or script run against the head, so it is the failing test or reproducing input the design asks for, and the verdict schema keeps its shape. A finding without it was only read.
+
+`CountedVotes::withBudget()` carries the outcome, and `RoundLedger::judgeDone()` records it as `budget` (`merge` or `hand_over`) in `judge_done`, under the round's and the change's locks with the votes. A null budget is left out of the row (`SKIP_NULL_VALUES`), so the rows a release before #4610 wrote and reads stay byte for byte the same.
+
+A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+
+Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, and a tag and evidence on two different P1s. `ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, a demonstrated tagged P1 records `hand_over` on the fifth and refuses the build, a second round on one head and a head every Code reviewer was blocked on spend nothing, an approval records nothing, and a newer head releases the hand-over. `ChooseBuildModelCommandTest`: no model is chosen or recorded.
+
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
 The class and test names in this section are the ones in the code: #4458 and #4625 renamed the verdict step's types to `Contract\DecidedFindings`, `Contract\VerdictStepDone`, `Infrastructure\VerdictStepAgent` and `UseCase\DecideRound\DecideRoundHandler` (with `DecidedRounds` and `DecideRoundTest`). Stored values such as `judge_done` keep their names.
