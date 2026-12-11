@@ -743,7 +743,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([], $this->queries->identitiesAsked);
-        self::assertSame(LedgerEventKind::HeadFailed, $this->ledger->kinds()[array_key_last($this->ledger->kinds())]);
+        self::assertSame(LedgerEventKind::HeadFailed, array_last($this->ledger->kinds()));
     }
 
     public function testTheSteeringLabelsOfThePullRequestReachTheRoundItStarts(): void

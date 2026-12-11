@@ -137,7 +137,10 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     public function testATickOverARecordedPullRequestWithoutATitleStoresNoRoundAndBacksOffTheHead(): void
     {
-        $this->recordPullRequest(trusted: false, title: null);
+        $this->recordPullRequest(
+            trusted: false,
+            title: null,
+        );
 
         $this->tick();
 
