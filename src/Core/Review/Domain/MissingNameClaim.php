@@ -21,6 +21,8 @@ final readonly class MissingNameClaim
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
+    private const string USING_VERB = '/\b(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|implements?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
     public function __construct(
@@ -61,7 +63,7 @@ final readonly class MissingNameClaim
             return null;
         }
 
-        foreach (self::absencePatterns($full, $last) as $pattern) {
+        foreach (self::absencePatterns($full, $last) as $pattern => $lead) {
             if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
                 continue;
             }
@@ -69,7 +71,7 @@ final readonly class MissingNameClaim
             $before = substr($own, 0, $match[0][1]);
             $after = substr($own, $match[0][1] + strlen($match[0][0]));
 
-            if (self::isAsserted($before, $after) && !self::namesAnotherOwner($before, $value, $match[0][0])) {
+            if (self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::namesAnotherOwner($before, $value, $match[0][0])) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -83,17 +85,24 @@ final readonly class MissingNameClaim
         return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.$called.'`?';
     }
 
+    // Each pattern with the only words its clause may open with (null: the pattern opens the clause itself), because an attributive "a missing class `X`" or "no class named `X`" is an absence claim only after a verb that uses the name in code or with the head as subject: "The test only simulates a missing class" and "The release artifact has no class named" are not, and an unlisted wording yields no claim.
     /**
-     * @return list<string>
+     * @return array<string, ?string>
      */
     private static function absencePatterns(string $full, string $last): array
     {
         $name = '(?:(?:'.self::kind('before').'\s+)?'.$full.'(?:\s+'.self::kind('after').')?|'.self::kind('beforeLast').'\s+'.$last.'|'.$last.'\s+'.self::kind('afterLast').')';
 
         return [
-            '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i',
-            '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.self::END.'/i',
+            '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i' => null,
+            '/\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.self::END.'/i' => self::USING_VERB,
+            '/\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.')'.self::END.'/i' => self::HEAD_SUBJECT,
         ];
+    }
+
+    private static function isLedBy(?string $lead, string $before): bool
+    {
+        return null === $lead || 1 === preg_match($lead, self::clauseEnding($before));
     }
 
     private static function kind(string $group): string

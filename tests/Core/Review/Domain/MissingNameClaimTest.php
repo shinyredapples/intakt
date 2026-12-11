@@ -37,6 +37,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
         yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
+        yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
+        yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
     }
 
@@ -84,6 +86,10 @@ final class MissingNameClaimTest extends TestCase
         yield 'a quoted qualifier after the claim' => ['`Thing` is undefined, "in the generated client".', 'Thing'];
         yield 'a curly-quoted qualifier after the claim' => ['`Thing` is undefined, ‘in the generated client’.', 'Thing'];
         yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
+        yield 'no class in a release artifact' => ['The release artifact has no class named `Thing`.', 'Thing'];
+        yield 'a missing class a test simulates' => ['The test only simulates a missing class `Thing`.', 'Thing'];
+        yield 'a check for a missing class' => ['The handler checks for a missing class `Thing`.', 'Thing'];
+        yield 'a missing class a test asserts' => ['The test asserts a missing class `Thing`.', 'Thing'];
     }
 
     /**
