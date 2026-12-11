@@ -34,8 +34,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'qualified as the target' => ['`App\Thing` is undefined.', '\App\Thing', ''];
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
-        yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
+        yield 'the owner named in plain words before the last part' => ['The call to Cart uses a missing method `save`.', 'Cart::save()', 'method'];
+        yield 'a code name as the subject' => ['`Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
         yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
@@ -90,6 +91,10 @@ final class MissingNameClaimTest extends TestCase
         yield 'a missing class a test simulates' => ['The test only simulates a missing class `Thing`.', 'Thing'];
         yield 'a check for a missing class' => ['The handler checks for a missing class `Thing`.', 'Thing'];
         yield 'a missing class a test asserts' => ['The test asserts a missing class `Thing`.', 'Thing'];
+        yield 'another owner opening the clause before the last part' => ['OtherCart uses a missing method `save`.', 'Cart::save()'];
+        yield 'a member\'s last part without its owner' => ['The handler calls a missing method `save`.', 'Thing::save()'];
+        yield 'another allegation in a relative clause of the subject' => ['The handler that skips authorization calls a missing class `Thing`.', 'Thing'];
+        yield 'a subject of several words before the verb' => ['The handler for guests calls a missing class `Thing`.', 'Thing'];
     }
 
     /**

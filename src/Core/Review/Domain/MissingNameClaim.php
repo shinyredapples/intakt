@@ -21,7 +21,8 @@ final readonly class MissingNameClaim
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
-    private const string USING_VERB = '/\b(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|implements?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls").
+    private const string USING_VERB = '/^\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|implements?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
@@ -71,7 +72,7 @@ final readonly class MissingNameClaim
             $before = substr($own, 0, $match[0][1]);
             $after = substr($own, $match[0][1] + strlen($match[0][0]));
 
-            if (self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::namesAnotherOwner($before, $value, $match[0][0])) {
+            if (self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -122,8 +123,8 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::CONDITIONAL, $clause);
     }
 
-    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, any other code name in its clause ("The call to `OtherCart` or OtherCart uses") may be the owner it means.
-    private static function namesAnotherOwner(string $before, string $value, string $matched): bool
+    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means.
+    private static function leavesTheOwnerOpen(string $before, string $value, string $matched): bool
     {
         $owner = preg_replace('/(?:::|\\\\)[^:\\\\]*$/', '', $value) ?? '';
 
@@ -135,6 +136,12 @@ final readonly class MissingNameClaim
 
         $short = preg_replace('/^.*\\\\/', '', $owner) ?? '';
         $plain = preg_replace('/`[^`]*`/', '', self::clauseEnding($before)) ?? '';
+        $namedInCode = array_any($spans[1], static fn (string $span): bool => $span === $owner || $span === $short);
+        $namedInWords = 1 === preg_match('/(?<![\w\\\\])'.preg_quote($short, '/').'(?![\w\\\\])/', $plain);
+
+        if (!$namedInCode && !$namedInWords) {
+            return true;
+        }
 
         if (1 === preg_match('/(?<!^)(?<!\.\s)\b(?!'.preg_quote($short, '/').'\b)\w*[A-Z]\w*/', ltrim($plain))) {
             return true;
