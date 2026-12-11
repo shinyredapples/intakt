@@ -309,7 +309,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The state is not stored: each load starts both collapsed, except that Done starts open while every other column is empty (#2208, part 2 of #2183, decision D2): `Board::startsCollapsed(column)` returns `false` for `Done` when `Board::countOf()` is 0 for each other column (so also on a board without cards) and `BoardColumn::startsCollapsed()` otherwise.
 
-  `_board_column.html.twig` reads it for the `collapsed` class and the strip's `aria-expanded`, while the strip and Hide are rendered on every column `BoardColumn::startsCollapsed()` names, also when it starts open, because a pushed column comes in its server start state.
+  `_board_column.html.twig` reads it for the `collapsed` class and the strip's `aria-expanded` (a column showing a later page starts open, see Crowded column), while the strip and Hide are rendered on every column `BoardColumn::startsCollapsed()` names, also when it starts open, because a pushed column comes in its server start state.
 
   The layout's `turbo:before-stream-render` handler then puts this tab's own fold back on it (the `collapsed` class, and the strip's `aria-expanded` to match) and, for a card that had keyboard focus, focuses the pushed card with the same link without scrolling (`preventScroll`).
 
@@ -642,11 +642,11 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The shell script, an inline script at the end of the body, wires it. Collapse toggles `data-rail` on `<html>`, stores `collapsed` or `open` under `intakt-rail` and sets the button's `aria-expanded` and title (Collapse menu or Expand menu). Every `data-theme-toggle` swaps `data-theme` and stores it under `intakt-theme`. On a Mac the hint reads `⌘K` (Ctrl K and Cmd K themselves are answered by `assets/search.js`, Search overlay, below).
 
-  The project filter takes the first option the server marked selected (`linked_project`, when the install lists exactly that name), sets the select to it and stores it under `intakt-project`, so the shown and the stored choice are one. Else it takes the project stored there when it is still one of its options, else All projects.
+  The project filter takes the first option the server marked selected (`linked_project`, when the install lists exactly that name), sets the select to it and stores it under `intakt-project`, so the shown and the stored choice are one. Else a board page link (`column` and `page`, see Crowded column) shows All projects; else it takes the project stored there when it is still one of its options, else All projects.
 
   It then hides (`hidden`) every `data-project` element of another project, and shows each `data-project-empty` element only while no `data-project` element inside its parent is shown (#1214). It keeps its `title` at the chosen option's name, then dispatches `intakt:project-shown` on the document (for `assets/column-more.js`, Crowded column above).
 
-  On a change it stores the choice, filters again and drops `project` from the address with `history.replaceState()` (keeping Turbo's state), so a reload keeps the choice, all in the browser without a request. Storage that refuses access is ignored, so the rail, the theme and the filter still work for the page.
+  On a change it stores the choice, filters again and drops `project` (on a board page link also `column` and `page`) from the address with `history.replaceState()` (keeping Turbo's state), so a reload keeps the choice, all in the browser without a request. Storage that refuses access is ignored, so the rail, the theme and the filter still work for the page.
 
   It listens for keys on the body, which Turbo replaces on a visit (the components page and a running review load it) and where it runs the script again, so no listener is added twice. The shell's rules are in `assets/styles/components.css` (from tokens only, under the checks of `ComponentStylesTest`); `[data-project][hidden]` keeps a filtered card hidden despite its own `display`.
 
