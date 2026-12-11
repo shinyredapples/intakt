@@ -116,7 +116,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
 
         $card = $done->filter('article[data-project]')->first();
 
-        self::assertSame([['', $card->attr('data-project')], false], [json_decode($card->attr('data-scopes'), true), $card->attr('data-off-page') !== null]);
+        self::assertSame([['', $card->attr('data-project')], false], [json_decode((string) $card->attr('data-scopes'), true), null !== $card->attr('data-off-page')]);
     }
 
     public function testAPushedDoneColumnStillCountsEveryCard(): void
