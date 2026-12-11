@@ -16,10 +16,8 @@ final readonly class MissingNameClaim
     private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
     private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
-    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project)(?=\s*(?:[.,;!)]|$)))';
+    private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
-    // After the match only a source named for the claim counts, because "so the call fails" states a consequence of the absence.
-    private const string ATTRIBUTION = '/\b(?:according to|as (?:reported|flagged|shown) by|per|diagnostics?|errors?|warnings?|messages?|reports?|reported|says|said)\b/i';
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
@@ -101,40 +99,28 @@ final readonly class MissingNameClaim
         return '(?<'.$group.'>'.self::KINDS.')';
     }
 
-    // Because a reported diagnostic, before or after the match, or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical is not the reviewer saying the name is absent.
+    // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical ("if the loader meets a missing class") is not the reviewer saying the name is absent.
     private static function isAsserted(string $before, string $after): bool
     {
-        return self::isAloneInText($before, $after)
+        $clause = self::clauseEnding($before);
+
+        return self::isAloneInText($before, $clause, $after)
             && 1 !== preg_match(self::DIAGNOSTIC, $before)
-            && 1 !== preg_match(self::ATTRIBUTION, self::sentenceStart($after))
-            && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
-            && !self::isConditional($before, $after);
+            && 1 !== preg_match(self::NEGATION, $clause)
+            && 1 !== preg_match(self::CONDITIONAL, $clause);
     }
 
-    // Because finding a declaration disproves only the absence claim, a finding that also alleges something else ("The handler also skips authorization.") must stay for the verdict step.
-    private static function isAloneInText(string $before, string $after): bool
+    // Because finding a declaration disproves only the absence claim, a finding that says anything more must stay for the verdict step: another sentence ("The handler also skips authorization."), the rest of the claim's own sentence (", and the handler skips authorization", ", so the call fails", ", on `OtherCart`") or the source it names (", according to the analyzer").
+    private static function isAloneInText(string $before, string $clause, string $after): bool
     {
-        $outside = substr($before, 0, strlen($before) - strlen(self::clauseEnding($before))).substr($after, strlen(self::sentenceStart($after)));
+        $outside = substr($before, 0, strlen($before) - strlen($clause)).$after;
 
         return 1 !== preg_match('/\w/u', $outside);
-    }
-
-    private static function sentenceStart(string $after): string
-    {
-        return preg_replace('/[.;:!?](?:\s.*)?$/s', '', $after) ?? '';
     }
 
     private static function clauseEnding(string $before): string
     {
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
-    }
-
-    // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the sentence around the match counts, before it and after it ("a missing class Foo, if the fallback is enabled").
-    private static function isConditional(string $before, string $after): bool
-    {
-        $sentence = self::clauseEnding($before).' '.self::sentenceStart($after);
-
-        return 1 === preg_match(self::CONDITIONAL, $sentence);
     }
 
     /**
