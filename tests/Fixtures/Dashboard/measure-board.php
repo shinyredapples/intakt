@@ -103,13 +103,19 @@ $board = $pages->cardBoardOf($events);
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
-// Opt-in and after the measurement, so the measured data stays the same as before: a quieter project whose reviews are all older than the busy one's, then its first and next board pages as the browser gets them.
+// Opt-in and after the measurement: a quieter project whose reviews are all older than the busy one's, then its first and next board pages as the browser gets them. Rolled back, so a later measurement on the same install reads the same data as this one.
 if (in_array('--verify-project-pages', (array) ($_SERVER['argv'] ?? []), true)) {
-    $seed->quieterProject();
-    $first = shownDoneColumn($kernel, 'http://localhost:'.$port.'/?board=1&project='.QUIET_PROJECT);
-    printf("%s first page: %s\n", QUIET_PROJECT, $first['summary']);
-    $next = shownDoneColumn($kernel, 'http://localhost:'.$port.$first['next']);
-    printf("%s next page: %s\n", QUIET_PROJECT, $next['summary']);
+    $connection->beginTransaction();
+
+    try {
+        $seed->quieterProject();
+        $first = shownDoneColumn($kernel, 'http://localhost:'.$port.'/?board=1&project='.QUIET_PROJECT);
+        printf("%s first page: %s\n", QUIET_PROJECT, $first['summary']);
+        $next = shownDoneColumn($kernel, 'http://localhost:'.$port.$first['next']);
+        printf("%s next page: %s\n", QUIET_PROJECT, $next['summary']);
+    } finally {
+        $connection->rollBack();
+    }
 }
 
 /**
@@ -204,13 +210,9 @@ final class LedgerSeed
         $this->connection->commit();
     }
 
-    // A day before the busy project's first round, so the first Done page across every project holds none of these; kept once, so a second run measures the same data.
+    // A day before the busy project's first round, so the first Done page across every project holds none of these.
     public function quieterProject(): void
     {
-        if (0 < $this->number("SELECT COUNT(*) FROM ledger_event WHERE payload LIKE '%\"project\":\"".QUIET_PROJECT."\"%'")) {
-            return;
-        }
-
         $this->at = new DateTimeImmutable('2026-11-30 08:00:00', new DateTimeZone('UTC'));
 
         for ($change = 1; $change <= QUIET_CHANGES; ++$change) {

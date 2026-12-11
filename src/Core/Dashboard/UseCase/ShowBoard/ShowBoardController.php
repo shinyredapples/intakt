@@ -143,10 +143,12 @@ final readonly class ShowBoardController
     private function columnPagesOf(Board $board, ?string $project, Request $request): array
     {
         $paged = $request->query->getString('column');
+        // Read before the columns, so a malformed page answers 400 whichever column the link names.
+        $page = $request->query->getInt('page', 1);
         $pages = [];
 
         foreach ($board->shownColumns() as $column) {
-            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $request->query->getInt('page', 1) : 1);
+            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $page : 1);
         }
 
         return $pages;
