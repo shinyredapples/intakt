@@ -47,13 +47,26 @@ final readonly class Board
     {
         $cards = $this->cardsIn($column);
         $byProject = $this->byProject($cards);
-        $selected = [
-            ...array_slice($cards, 0, self::PAGE_LIMIT),
-            ...array_merge(...array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), array_values($byProject))),
-            ...array_slice(null === $project ? [] : $byProject[$project] ?? [], max(0, $page - 1) * self::PAGE_LIMIT, self::PAGE_LIMIT),
-        ];
+        $boardFirstPage = array_slice($cards, 0, self::PAGE_LIMIT);
+        $projectFirstPages = array_merge([], ...array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), array_values($byProject)));
+        $requestedProjectPage = $this->requestedPage($byProject[$project ?? ''] ?? [], $page);
 
-        return new BoardColumnPage($this->inBoardOrder($cards, $selected), count($cards), array_map(count(...), $byProject));
+        return new BoardColumnPage($this->inBoardOrder($cards, [...$boardFirstPage, ...$projectFirstPages, ...$requestedProjectPage]), count($cards), array_map(count(...), $byProject));
+    }
+
+    // A page past the end is empty, checked before the offset is multiplied so a huge page number cannot overflow it.
+    /**
+     * @param list<Review> $own
+     *
+     * @return list<Review>
+     */
+    private function requestedPage(array $own, int $page): array
+    {
+        if ($page < 2 || $page - 1 > intdiv(count($own), self::PAGE_LIMIT)) {
+            return [];
+        }
+
+        return array_slice($own, ($page - 1) * self::PAGE_LIMIT, self::PAGE_LIMIT);
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
