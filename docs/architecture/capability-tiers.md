@@ -71,9 +71,13 @@ That verdict is the decision, except that an `approve` whose act list holds a P1
 
 `LoopReviewComment` writes the comment in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 hex of the head>)`, a blank line, under an approval the `Follow-ups:` line, one `[P1|P2|P3] file:line: text` line per finding of the verdict step's act list (the same list `intakt:review` prints), a blank line when there are findings, then a fenced `json` block.
 
-The block holds `{"verdict":"approve"|"changes","head":"<40 hex>","summary":"<a> of <n> reviewers approve; findings to act on: <k>."}`. A finding without a line is written `file: text`, one without a file `(no file): text`, and every run of whitespace in the place and text becomes one space, so a model's line break can open neither a fence nor a finding line.
+The block holds `{"verdict":"approve"|"changes","head":"<40 hex>","summary":"<a> of <n> reviewers approve; findings to act on: <k>.","findings":[...]}`. A finding without a line is written `file: text`, one without a file `(no file): text`, and every run of whitespace in the place and text becomes one space, so a model's line break can open neither a fence nor a finding line.
 
 Then the whole finding line, and only it, is run through the shared `Redaction` with no job credentials, because a header can start in the place and end in the text. A redaction that finds no end, such as an unclosed `Authorization: [`, takes the rest of its text, which must not be the verdict block.
+
+`findings` holds one `{"id":"<act list id>","severity":"P1|P2|P3","fixable_by":"developer|owner"}` per finding line, in their order (`[]` when the act list is empty), with each `Finding`'s `Severity` and `FixableBy` values. An entry `OnePerPlace` merged is `owner` only when no P1 or P2 in it is a developer's. The `id` is kept on one line, goes through `Redaction` and has `<!--` written `&lt;!--`, as the finding lines do.
+
+So a loop that holds the owner's approval of the head can tell an owner-only `changes` from one a rework settles; the verdict itself ignores `fixable_by` (issue #4872).
 
 After the redaction every `<!--` in the finding line becomes `&lt;!--` (#1415), because GitHub hides everything after an HTML comment opener, the verdict block too, and a finding that quotes another round's marker must not carry it into the App's comment. The heading, the `Follow-ups:` line and the block hold no reviewer text and are not redacted.
 
@@ -97,7 +101,7 @@ It reads no head first: the status and the comment name the head they judge. A f
 
 The App needs write access to commit statuses (`statuses:write`) and to pull requests. **Rollback:** the loop switches back to its own Claude reviewer, and the project's mode goes back to `live` (which publishes nothing on the loop's own pull requests; a pull request handed to Intakt still gets its review published, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
-Tests: `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (group `persistence`) decides a real round on SQLite through the application's workflow and publishes it through `GitHubForge` over `tests/Plugin/GitHubForge/ScriptedGitHub.php`. It asserts the exact comment and status requests for approve, an approval with a P2 filed as a follow-up, an approval with a P1 published as changes, changes with finding lines, and a blocked round.
+Tests: `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (group `persistence`) decides a real round on SQLite through the application's workflow and publishes it through `GitHubForge` over `tests/Plugin/GitHubForge/ScriptedGitHub.php`. It asserts the exact comment and status requests for approve, an approval with a P2 filed as a follow-up, an approval with a P1 published as changes, an owner-only P1 still published as changes with `"fixable_by":"owner"` in the block, changes with finding lines, and a blocked round.
 
 It also covers a round whose verdict step failed for good (and none queued while it will be retried), a round whose reviewer messages were all parked, a comment that trips the scan, an approved round of a replay project, a live project, a round reviewed before its project switched to `reviewer-for-loop`, a verdict step delivered again, a local branch, and a refused status and its retry, which posts no second comment.
 
@@ -105,7 +109,7 @@ There the loop's `LoopReviewReader` reads the published comment as the verdict o
 
 `tests/Plugin/GitHubForge/PostedCommentsTest.php`: also a marker in a person's or another App's comment, and one quoted in a finding of this App's comment of another round. `tests/Plugin/GitHubForge/GitHubForgeVerdictDeliveriesTest.php`: two deliveries that both reach the read post one comment; a failed post frees the lock.
 
-`tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker.
+`tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list.
 
 Since #4609, an approval on a split vote (see [Review flow](review-flow.md)) also carries its open P2s (`PublishedVerdict::$openFindings`), scanned for secrets with the comment. `PullRequestOpenFindings` writes them into the pull request text between the comment and the status, only while the pull request's head is the verdict's head (see [Forge contract](forge-contract.md)). That write reads the head first; the comment and the status still read none, as they name the head they judge.
 
