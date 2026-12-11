@@ -14,7 +14,7 @@ use Symfony\Component\Process\Process;
 #[CoversNothing]
 final class HealthcheckScriptTest extends TestCase
 {
-    // Past the old 4 second cap and inside Docker's 10 second timeout, because a large ledger renders the board that slowly.
+    // Past the old 4 second cap and inside the 10 second request limit, because a large ledger renders the board that slowly.
     private const int SLOW_BOARD_SECONDS = 5;
 
     private const string PUBLISHED_PORT = '8080';

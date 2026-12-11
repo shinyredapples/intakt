@@ -7,7 +7,7 @@ admin=${CADDY_ADMIN:-localhost:2019}
 [[ $admin == :* ]] && admin="localhost${admin}"
 export FRANKENPHP_ADMIN_URL="http://${admin}"
 php bin/console intakt:server:health --no-ansi
-# The board renders the whole ledger, so a slow but working page must not turn the container red: curl waits as long as Docker's own 10 second timeout, and only a dashboard that does not answer in that time fails.
+# The board renders the whole ledger, so a slow but working page must not turn the container red: curl waits 10 seconds, and the Docker timeout of 20 seconds leaves room for the server health command before it, so only a dashboard that does not answer in that time fails.
 curl --fail --silent --show-error --max-time 10 --output /dev/null -H "Host: localhost:${DASHBOARD_PORT:-7781}" "http://localhost:${SERVER_PORT:-7781}/"
 
 if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} && ! -e var/sample-ready ]]; then
