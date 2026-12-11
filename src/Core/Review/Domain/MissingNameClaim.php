@@ -16,8 +16,9 @@ final readonly class MissingNameClaim
     private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
     private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing.
-    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)\b)';
+    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)(?=\s*(?:[.,;!)]|$)))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged)\b/i';
+    private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
     public function __construct(
@@ -56,12 +57,20 @@ final readonly class MissingNameClaim
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern) {
-            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1]))) {
+            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1])) && !self::isConditional(substr($own, 0, $match[0][1]))) {
                 return new self($target, self::kindWordOf($match));
             }
         }
 
         return null;
+    }
+
+    // A hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the clause before the match counts.
+    private static function isConditional(string $before): bool
+    {
+        $clause = preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '';
+
+        return 1 === preg_match(self::CONDITIONAL, $clause);
     }
 
     private static function spelledAsCode(string $name): string
