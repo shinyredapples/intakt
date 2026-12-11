@@ -148,7 +148,9 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### The CI excerpt of a red head
 
-`FailedJobs::resultOf(project, ChangeId, CommitId)` (plan task T57, issue #4814, part 3 of #4787) returns a `Plugin/Forge/Contract/FailedJobsResult`: the `count` exactly as `countOf()` reads it, with the same reads, checks and failures, and an `excerpt`, a `Plugin/Forge/Contract/CiExcerpt` (the failed step's name and its lines joined by `\n`) or null. `countOf()` stays count-only: it reads no pull request and no log. Nothing in the review lane calls `resultOf()` yet: delivery through the send-back record and the builder prompt, with fencing and the one-line count, is a later part.
+`FailedJobs::resultOf(project, ChangeId, CommitId)` (plan task T57, issue #4814, part 3 of #4787) returns a `Plugin/Forge/Contract/FailedJobsResult`: the `count` exactly as `countOf()` reads it, with the same reads, checks and failures, and an `excerpt`, a `Plugin/Forge/Contract/CiExcerpt` (the failed step's name and its lines joined by `\n`) or null.
+
+`countOf()` stays count-only: it reads no pull request and no log. Nothing in the review lane calls `resultOf()` yet: delivery through the send-back record and the builder prompt, with fencing and the one-line count, is a later part.
 
 `GitHubFailedJobs` takes the first failed job of the first failed run as GitHub lists them (builder's choice: one job, because the count already says how many failed) and hands it to `Infrastructure/GitHubCiExcerpt`, which answers null at the first step that does not hold:
 
@@ -158,7 +160,9 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 4. Only then is the log asked for (`GitHubJobLogs::linesOf()`), and `CiLogExcerpt::of()` picks the failed step's lines.
 5. The step name and each line go through `Core/Platform/Contract/Redactor` before the result leaves the forge.
 
-A pull request read that fails, a missing base, a project without a mirror, a git that cannot run, a risky or unreadable workflow and a refused scan give the count with a null excerpt and no log request. A log that cannot be read or a job without a failed step gives a null excerpt with the count. A rerun started between the run and the job listing fails the whole read, as for `countOf()`, before any log is asked for.
+A pull request read that fails, a missing base, a project without a mirror, a git that cannot run, a risky or unreadable workflow and a refused scan give the count with a null excerpt and no log request.
+
+A log that cannot be read or a job without a failed step gives a null excerpt with the count. A rerun started between the run and the job listing fails the whole read, as for `countOf()`, before any log is asked for.
 
 Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php`, over recorded GitHub answers, a local git repository as the mirror and a held clock (`RecordedFailedJobs`).
 
