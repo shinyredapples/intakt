@@ -119,9 +119,11 @@ Every column on the board without a card, on a new install and after, says in on
 
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
-A column with more than 12 cards shows its first 12 and a **Show 28 more** button (the number is the cards left) under them, which shows the rest. With a project chosen, the 12 and the number count only that project's cards, the button disappears when 12 or fewer are left, and choosing a project never folds an opened column back.
+A column with more than 12 cards shows its newest 12 (by their latest round's start) and a **Show 12 more** link under them (fewer when fewer are left), which opens the board with one more page of 12 cards of that column (`/?board=1&column=done&pages=2`, then `pages=3`, and so on) and every other column at its first page. The board reads and shows only those cards; the counts stay the totals.
 
-When a column changes while the board is open (a review starts or is judged), the live update brings only its first 12 cards. The button is then a **Show 3 more** link that reloads the board, where **Show more** shows the rest. Its number counts the cards left out of every project, also with a project chosen; a column you opened with **Show more** shows its first 12 again.
+The pages are cut over every project, so with a project chosen a page shows only that project's cards among them, and **Show more** reaches its older ones; the link's number counts cards of every project. An address with a column or page count the board does not know opens the first page.
+
+When a column changes while the board is open (a review starts or is judged), the live update brings its first 12 cards and the same link, also to a column you paged further with **Show more**.
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
