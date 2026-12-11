@@ -55,7 +55,7 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // The existence check and the insert are one statement, so no other write can land between them; an entry of any commit, the same one included, stays untouched, and a concurrent insert that wins meets the unique key and fails the caller.
+    // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry.
     public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $entry = new StartingEntry($pushed, $at);

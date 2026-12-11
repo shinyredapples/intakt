@@ -93,6 +93,20 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertEquals($newer, $this->heads()->queued('alpha', new ChangeId('7')));
     }
 
+    public function testAStaleRoundsHeadRequeuedForTheSameChangeNumberInAnotherProjectInsertsAndLeavesTheFirstProjectsEntry(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $first = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('beta', new ChangeId('7'), new CommitId(self::NEXT));
+
+        $second = $this->heads()->queued('beta', new ChangeId('7'));
+        self::assertSame([self::NEXT, '10:01:30'], [$second?->head, $second?->lookAgainAt->format('H:i:s')]);
+        self::assertEquals($first, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
     public function testAHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
     {
         $unwritable = self::createStub(EntityManagerInterface::class);
