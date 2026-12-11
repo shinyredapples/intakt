@@ -115,6 +115,9 @@ use Throwable;
 #[UsesClass(DiffPaths::class)]
 final class ReviewerInJobTest extends TestCase
 {
+    // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
+    private const string DIFF_FILE = '@diff-file@';
+
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
 
     // Because CI runs as a user without a git identity, and git refuses a commit without one.
@@ -223,14 +226,52 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'], $this->seen['prompt']);
     }
 
-    // Kept until the proof of a complete read of the file decides otherwise (#4796), because the prompt still cut the diff.
-    public function testAnApprovalOfADiffOverTheCeilingAfterAReadOfTheCheckoutIsStillACutApproval(): void
+    public function testAnApprovalOfADiffOverTheCeilingCountsAfterTheCliShowedAWholeReadOfTheNamedFile(): void
     {
-        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php')), request: $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1)));
+        $reads = [...$this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE, whole: true), ...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php', id: 'toolu_2')];
+
+        $answer = $this->jobVerdictOf($this->approving($reads), request: $this->oversizedRequest());
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertTrue($answer->readTheCheckout);
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
+    }
+
+    public function testAnApprovalOfADiffOverTheCeilingAfterAPartialReadOfTheNamedFileIsACutApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE)), request: $this->oversizedRequest());
+
         self::assertEquals(Verdict::cutApproval(), $answer->verdict());
-        self::assertEquals(Verdict::cutApproval(), $answer->counted($answer->verdict(), Provider::ClaudeCode));
+    }
+
+    public function testAnApprovalOfADiffOverTheCeilingAfterAWholeReadOfAnotherFileIsACutApproval(): void
+    {
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php', whole: true)), request: $this->oversizedRequest());
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testAnApprovalOfACutTaskStaysACutApprovalAfterAWholeReadOfTheDiffFile(): void
+    {
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', str_repeat('a', PromptCut::CEILING_BYTES + 1), $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1);
+
+        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE, whole: true)), request: $this->requestIn(ReviewLane::Code, brief: $brief));
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testACodexApprovalOfADiffOverTheCeilingStaysACutApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->oversizedRequest());
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testAJobsPromptTellsItThatReadingTheNamedFileWholeLetsAnApprovalCount(): void
+    {
+        $this->jobVerdictOf($this->approving(), request: $this->oversizedRequest());
+
+        self::assertStringContainsString('unless the job\'s own record shows that you read that whole file in one read', $this->seen['prompt']);
     }
 
     public function testAClaudeCodeJobWithADiffOfExactlyTheCeilingGetsNoDiffFile(): void
@@ -743,6 +784,11 @@ final class ReviewerInJobTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
+    private function oversizedRequest(): ReviewRequest
+    {
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1));
+    }
+
     private function commit(string $file, string $content): string
     {
         $source = $this->folder.'/source';
@@ -819,7 +865,7 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['root'] = implode("\n", array_diff((array) scandir($clone), ['.', '..', '.git', 'src']));
             $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            file_put_contents($this->folder.'/answer.txt', implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n");
+            file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n"));
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
             $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
             $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; cat "$RECORD/answer.txt"');
@@ -900,11 +946,13 @@ final class ReviewerInJobTest extends TestCase
     /**
      * @return list<array<string, mixed>>
      */
-    private function readOf(string $path): array
+    private function readOf(string $path, bool $whole = false, string $id = 'toolu_1'): array
     {
+        $whole = $whole ? ['tool_use_result' => ['type' => 'text', 'file' => ['filePath' => $path, 'content' => "<?php\n", 'numLines' => 1, 'startLine' => 1, 'totalLines' => 1]]] : [];
+
         return [
-            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
-            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => "1\t<?php\n"]]]],
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => $id, 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => $id, 'content' => "1\t<?php\n"]]], ...$whole],
         ];
     }
 
