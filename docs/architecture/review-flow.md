@@ -634,11 +634,15 @@ Re-review tests, same file: the started command, no start after a confirmation o
 Tests for the limits and failures, in the same file: a busy account and a rate limit retried with `forceRetry` on, a transient failure after forced retries still retried, a busy account after the transient retries ran out still retried, a vendor that keeps failing transiently or rejects the key ending in one `escalation_failed`, and a record that finds the round and key settled or the key's lock held.
 
 `EscalationsOfChange` implements `Contract\ChangeEscalations::outcomeAtLatestHead(project, change)` for the build routing (issue #3287, see [Model choice](model-choice.md)).
+
 It reads only the change's own spellings (`ReviewRounds::ofEverySpelling()`: an exact match on the stored address, or for a GitHub pull request a substring search for `/pull/<n>` in SQL (not `LIKE`, whose SQLite form stops at a NUL byte) followed by the match by canonical form in PHP, which drops `/pull/123` for `/pull/12`), takes the latest (the canonical sequence's highest number, else the highest number left under an old spelling) and every round on that round's head.
+
 It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws `Contract\EscalationStillPending`.
 A `recurring_p1_found` of those rounds without an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for its round and key throws `Contract\EscalationStillPending`.
+
 Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed, else the first verdict's outcome, else null (no recurrence, or only failed escalations).
 Beside the standing recurring-P1 hand-over, a judged round on the latest head with budget `hand_over` throws `Contract\TaskHandedOverAtReviewBudget` (`BudgetHandOvers::refusalIn()`, [the round budget](#the-round-budget)); a later round on that head keeps it, and only a round on a newer head releases it, whatever that round finds.
+
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 

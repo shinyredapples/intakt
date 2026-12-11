@@ -51,13 +51,13 @@ Until a dashboard button exists, the labels are the control.
 
 ## Checking which reviewers a change would get
 
-You can ask Intakt which reviewers a change would get, before any review runs and without spending anything on a model. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from the rules in your configuration file. For now you type the size, paths and labels in yourself: Intakt does not yet read them from a pull request.
+Ask which reviewers a change would get, without model cost. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now you type the size, paths and labels: Intakt does not yet read them from a pull request.
 
 ## Checking which model tier a build would get
 
 Ask which tier (strong, standard or light) a build would start on, without model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints tier and reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label.
 
-After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. It also prints an error when the change's latest head used its review budget with a proven tagged P1 (the task then goes to the Maintainer), until a review starts on a newer head, whatever it later finds. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
+After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1. After the review budget handed the task to the Maintainer, it does until a review starts on a newer head. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
 First builds and reworks use the labels' tier; no setback or escalation raises it yet.
 

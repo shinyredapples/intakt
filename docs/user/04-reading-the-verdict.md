@@ -75,9 +75,9 @@ In the second pass, every reviewer is shown the findings still open, with their 
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 
-From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged a security, data loss or concurrency risk; the open P2s are listed.
+From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five with a tagged finding open. At that budget, a tagged P1 a test proved goes to the Maintainer instead of a rework; anything else is marked ready to merge (planned: merged with one follow-up task).
+A change gets three reviewed commits, five with a tagged finding open. At that budget, a tagged P1 a test proved goes to the Maintainer instead of rework; anything else is marked ready to merge (planned: with one follow-up task).
 
 ## The rest of the page
 
