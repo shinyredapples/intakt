@@ -30,7 +30,7 @@ final readonly class GitHubCiExcerpt
 
         $excerpt = $this->selected($failed);
 
-        return null === $excerpt ? null : $this->redacted($excerpt);
+        return $excerpt instanceof FailedStepExcerpt ? $this->redacted($excerpt) : null;
     }
 
     // The excerpt only adds to the count, so a log that cannot be read leaves the count to go back alone.
