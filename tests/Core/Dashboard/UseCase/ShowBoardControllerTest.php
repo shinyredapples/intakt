@@ -806,6 +806,25 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(24, $column->filter('.col-cards > article'));
     }
 
+    // A phone reads the scope again after each Turbo visit (assets/column-more.js), so every column names the one its request linked to.
+    public function testEachColumnNamesTheProjectItsRequestLinkedTo(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2');
+
+        self::assertSame(['quiet'], array_values(array_unique($page->filter('.col-cards')->each(static fn (Crawler $cards): ?string => $cards->attr('data-scope')))));
+    }
+
+    public function testEachColumnOfTheWholeBoardNamesEveryProject(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame([''], array_values(array_unique($page->filter('.col-cards')->each(static fn (Crawler $cards): ?string => $cards->attr('data-scope')))));
+    }
+
     public function testALinkToAProjectWithoutCardsFallsBackToEveryProject(): void
     {
         $this->busyAndQuietReviews();
@@ -831,6 +850,15 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $this->startRoundsOf(13);
 
         $this->browser->request('GET', '/?board=1&column=in-review&page=two');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_BAD_REQUEST);
+    }
+
+    public function testAPageThatIsNotANumberIsRefusedForAColumnTheBoardDoesNotShow(): void
+    {
+        $this->startRoundsOf(13);
+
+        $this->browser->request('GET', '/?board=1&column=elsewhere&page=two');
 
         self::assertResponseStatusCodeSame(Response::HTTP_BAD_REQUEST);
     }

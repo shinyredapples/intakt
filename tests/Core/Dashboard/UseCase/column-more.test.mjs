@@ -12,7 +12,7 @@ globalThis.matchMedia = (query) => {
     return { matches: phone };
 };
 
-// A card or page link as the board renders it: the scopes whose page holds it, '' being every project.
+// A card or page link as the board renders it: the scopes whose page holds it, '' being every project, in a column that names the scope its request linked to, or none (null) when pushed.
 function paged(name, scopes, requested = '') {
     const item = new FakeElement(name);
     item.dataset = { scopes: JSON.stringify(scopes) };
@@ -44,8 +44,8 @@ class FakePage {
     }
 
     querySelector(selector) {
-        assert.equal(selector, '.col-cards[data-scope]:not([data-scope=""])');
-        const linked = this.items.map((item) => item.closest('.col-cards').dataset.scope).find((scope) => '' !== scope);
+        assert.equal(selector, '.col-cards[data-scope]');
+        const linked = this.items.map((item) => item.closest('.col-cards').dataset.scope).find((scope) => null !== scope);
 
         return undefined === linked ? null : { dataset: { scope: linked } };
     }
@@ -138,8 +138,30 @@ test('a phone keeps the linked project when a live replacement carries no scope'
     const page = new FakePage([paged('quiet older', ['quiet'], 'quiet')]);
     showMoreCards(page);
 
-    page.items = [paged('pushed newest', ['', 'quiet']), paged('pushed other', [''])];
+    page.items = [paged('pushed newest', ['', 'quiet'], null), paged('pushed other', [''], null)];
     page.showProject('');
 
     assert.deepEqual(page.shown(), ['pushed newest']);
+});
+
+test('a phone shows every project after a visit from a project page to the whole board', () => {
+    phone = true;
+    const page = new FakePage([paged('quiet older', ['quiet'], 'quiet')]);
+    showMoreCards(page);
+
+    page.items = [paged('busy newest', ['', 'busy']), paged('quiet newest', ['', 'quiet'])];
+    page.showProject('');
+
+    assert.deepEqual(page.shown(), ['busy newest', 'quiet newest']);
+});
+
+test('a phone shows the linked project after a visit from the whole board to a project page', () => {
+    phone = true;
+    const page = new FakePage([paged('busy newest', ['', 'busy'])]);
+    showMoreCards(page);
+
+    page.items = [paged('busy newest', ['', 'busy'], 'quiet'), paged('quiet older', ['quiet'], 'quiet')];
+    page.showProject('');
+
+    assert.deepEqual(page.shown(), ['quiet older']);
 });
