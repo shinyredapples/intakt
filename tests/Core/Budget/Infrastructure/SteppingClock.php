@@ -9,7 +9,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Symfony\Component\Clock\ClockInterface;
 
-// A clock that moves only when the deploy claim sleeps, and gives the other holder's lock back once it moved far enough.
+// Moves only when the deploy claim sleeps, because the test must reach the wait's deadline exactly, and gives the other holder's lock back once it moved far enough.
 final class SteppingClock implements ClockInterface
 {
     private int $slept = 0;

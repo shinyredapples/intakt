@@ -16,7 +16,7 @@ final readonly class DeployOwnership
 {
     private const string FILE = 'intakt-deploy.lock';
 
-    // Long enough for an undrain's delete to finish, short enough that a second deploy is refused while its owner still watches.
+    // Two seconds, because an undrain holds the lock only through one delete, while a second deploy should still be refused while its owner watches.
     private const string WAIT = '+2 seconds';
 
     private const float RETRY_SECONDS = 0.05;
@@ -105,11 +105,6 @@ final readonly class DeployOwnership
         return $lock;
     }
 
-    private function lockFile(): string
-    {
-        return $this->directory.'/'.self::FILE;
-    }
-
     /**
      * @param resource $lock
      */
@@ -124,6 +119,11 @@ final readonly class DeployOwnership
         }
 
         throw DeployLockUnreadable::at($this->lockFile(), error_get_last()['message'] ?? 'unknown reason');
+    }
+
+    private function lockFile(): string
+    {
+        return $this->directory.'/'.self::FILE;
     }
 
     /**

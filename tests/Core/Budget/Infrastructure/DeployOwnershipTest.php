@@ -54,14 +54,14 @@ final class DeployOwnershipTest extends TestCase
     {
         $clock = $this->clockThatGivesTheLockBackAfter(1);
 
-        $this->expectException(DeployInProgress::class);
-        $this->expectExceptionMessage('A deploy is running');
-
         try {
             new DeployOwnership($this->directory, $clock)->whileOwned(static fn (): bool => true);
-        } finally {
-            self::assertSame(0, $clock->sleptMicroseconds());
+            self::fail('The undrain should have been refused.');
+        } catch (DeployInProgress $refused) {
+            self::assertStringContainsString('A deploy is running', $refused->getMessage());
         }
+
+        self::assertSame(0, $clock->sleptMicroseconds());
     }
 
     protected function setUp(): void

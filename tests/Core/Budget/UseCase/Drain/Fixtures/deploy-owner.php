@@ -10,6 +10,7 @@ use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Kernel;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
 
 // A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does.
@@ -76,7 +77,8 @@ if (array_key_exists('deploy', $options)) {
             return $this;
         }
     };
-    $end = new DateTimeImmutable((string) $options['deploy'], new DateTimeZone('UTC'));
+    assert(is_string($options['deploy']));
+    $end = new NativeClock('UTC')->now()->modify($options['deploy']);
 
     try {
         new DeployOwnership($kernel->getContainer()->getParameter('kernel.share_dir').'/deploy', $clock)->claim(static function () use ($services, $end, $holdTheClaim): void {

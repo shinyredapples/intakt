@@ -259,12 +259,6 @@ final class DeployDrainTest extends TestCase
         self::assertSame(1, $this->drainsInTheDatabase());
     }
 
-    private function migrateTheInstall(): void
-    {
-        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
-        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
-    }
-
     /**
      * @param list<string> $arguments
      */
@@ -275,30 +269,6 @@ final class DeployDrainTest extends TestCase
         if (1 === preg_match('/^child (\d+)$/m', $this->owner->getOutput(), $match)) {
             $this->child = (int) $match[1];
         }
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    private function start(array $arguments, string $ready, ?InputStream $input = null): Process
-    {
-        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT);
-        $this->processes[] = $process;
-        $process->start();
-        $process->waitUntil(static fn (): bool => 1 === preg_match($ready, $process->getOutput()));
-        self::assertMatchesRegularExpression($ready, $process->getOutput(), $process->getErrorOutput());
-
-        return $process;
-    }
-
-    private function drainEnd(): string
-    {
-        $end = new PDO('sqlite:'.$this->directory.'/intakt.db')->query("SELECT until FROM budget_owner_hold WHERE hold = 'drain'");
-        self::assertNotFalse($end);
-        $until = $end->fetchColumn();
-        self::assertIsString($until);
-
-        return $until;
     }
 
     /**
@@ -326,9 +296,25 @@ final class DeployDrainTest extends TestCase
         return (int) $count->fetchColumn();
     }
 
+    private function migrateTheInstall(): void
+    {
+        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
+        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+    }
+
     private function startADeploy(string $end, string $ready): Process
     {
         return $this->start(['--deploy='.$end], $ready);
+    }
+
+    private function drainEnd(): string
+    {
+        $end = new PDO('sqlite:'.$this->directory.'/intakt.db')->query("SELECT until FROM budget_owner_hold WHERE hold = 'drain'");
+        self::assertNotFalse($end);
+        $until = $end->fetchColumn();
+        self::assertIsString($until);
+
+        return $until;
     }
 
     private function killTheOwner(): void
@@ -343,6 +329,20 @@ final class DeployDrainTest extends TestCase
     {
         $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--deploy='.$end], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
         $process->run();
+
+        return $process;
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function start(array $arguments, string $ready, ?InputStream $input = null): Process
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT);
+        $this->processes[] = $process;
+        $process->start();
+        $process->waitUntil(static fn (): bool => 1 === preg_match($ready, $process->getOutput()));
+        self::assertMatchesRegularExpression($ready, $process->getOutput(), $process->getErrorOutput());
 
         return $process;
     }
