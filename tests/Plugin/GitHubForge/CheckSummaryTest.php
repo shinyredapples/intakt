@@ -55,14 +55,14 @@ final class CheckSummaryTest extends TestCase
     {
         $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.'));
 
-        (void) new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":{"0":"audit"}}', self::CHECK_FAILED]);
+        new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":{"0":"audit"}}', self::CHECK_FAILED]);
     }
 
     public function testAMalformedSummaryLeavesNoLogTextInTheTraceOfItsFailure(): void
     {
         $ignored = ini_set('zend.exception_ignore_args', '0');
         try {
-            (void) new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":["private-log-marker"', self::CHECK_FAILED]);
+            new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"fail","failed":["private-log-marker"', self::CHECK_FAILED]);
             self::fail('A summary that is not JSON fails the read.');
         } catch (ForgeReadFailed $failure) {
             self::assertNull($failure->getPrevious());
