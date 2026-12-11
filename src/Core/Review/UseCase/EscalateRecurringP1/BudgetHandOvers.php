@@ -30,23 +30,29 @@ final readonly class BudgetHandOvers
     public function refusalIn(array $rounds, RecordedEvents $read, string $change): ?TaskHandedOverAtReviewBudget
     {
         foreach ($read as $recorded) {
-            if (LedgerEventKind::JudgeDone !== $recorded->event->kind) {
-                continue;
-            }
-
-            $done = $this->payloads->of($recorded, VerdictStepDone::class);
-
-            // Pending, never no hand-over, because the row that cannot be read may be the one that handed the head over.
-            if (!$done instanceof VerdictStepDone && $this->namesOneOf($recorded, $rounds)) {
-                throw EscalationStillPending::of($change);
-            }
-
-            if ($done instanceof VerdictStepDone && isset($rounds[$done->round]) && BudgetOutcome::HandOver === $done->budget) {
+            if (LedgerEventKind::JudgeDone === $recorded->event->kind && BudgetOutcome::HandOver === $this->budgetIn($recorded, $rounds, $change)) {
                 return TaskHandedOverAtReviewBudget::of($change);
             }
         }
 
         return null;
+    }
+
+    // Pending, never no hand-over, because the row that cannot be read may be the one that handed the head over.
+    /**
+     * @param array<string, true> $rounds
+     *
+     * @throws EscalationStillPending
+     */
+    private function budgetIn(RecordedEvent $recorded, array $rounds, string $change): ?BudgetOutcome
+    {
+        $done = $this->payloads->of($recorded, VerdictStepDone::class);
+
+        if (!$done instanceof VerdictStepDone) {
+            return $this->namesOneOf($recorded, $rounds) ? throw EscalationStillPending::of($change) : null;
+        }
+
+        return isset($rounds[$done->round]) ? $done->budget : null;
     }
 
     // By its round when that still reads, else by any of the rounds named in the row, because a row whose round cannot be read cannot show that it is on an older head.
