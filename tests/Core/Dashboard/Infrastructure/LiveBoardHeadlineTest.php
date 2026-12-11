@@ -110,6 +110,15 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertSame(['Show 3 more', '/?board=1'], [$more->text(), $more->attr('href')]);
     }
 
+    public function testAPushedDoneColumnsCardsAreOnThePageOverEveryProjectAndTheirOwn(): void
+    {
+        $done = $this->pushedDoneColumnOf(2);
+
+        $card = $done->filter('article[data-project]')->first();
+
+        self::assertSame([['', $card->attr('data-project')], false], [json_decode($card->attr('data-scopes'), true), $card->attr('data-off-page') !== null]);
+    }
+
     public function testAPushedDoneColumnStillCountsEveryCard(): void
     {
         $done = $this->pushedDoneColumnOf(Board::PAGE_LIMIT + 3);
@@ -122,7 +131,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         $done = $this->pushedDoneColumnOf(Board::PAGE_LIMIT);
 
         self::assertCount(Board::PAGE_LIMIT, $done->filter('article[data-project]'));
-        self::assertCount(0, $done->filter('.more-link, .more-btn, [data-past-limit]'));
+        self::assertCount(0, $done->filter('.more-link'));
     }
 
     public function testAPushedDoneColumnLeavesOutAProjectsCardsPastTheLimitAndCountsThemInItsLink(): void

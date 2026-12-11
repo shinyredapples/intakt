@@ -13,9 +13,14 @@ globalThis.matchMedia = (query) => {
 };
 
 // A card or page link as the board renders it: the scopes whose page holds it, '' being every project.
-function paged(name, scopes) {
+function paged(name, scopes, requested = '') {
     const item = new FakeElement(name);
     item.dataset = { scopes: JSON.stringify(scopes) };
+    item.closest = (selector) => {
+        assert.equal(selector, '.col-cards');
+
+        return { dataset: { scope: requested } };
+    };
 
     return item;
 }
@@ -110,4 +115,13 @@ test('a page without the project filter shows the page over every project', () =
     showMoreCards(page);
 
     assert.deepEqual(page.shown(), ['busy newest']);
+});
+
+test('a phone keeps the project scope its page link requested', () => {
+    phone = true;
+    const page = new FakePage([paged('busy newest', ['', 'busy'], 'quiet'), paged('quiet older', ['quiet'], 'quiet')]);
+
+    showMoreCards(page);
+
+    assert.deepEqual(page.shown(), ['quiet older']);
 });

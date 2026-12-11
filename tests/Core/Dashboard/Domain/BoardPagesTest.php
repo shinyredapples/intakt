@@ -39,7 +39,7 @@ final class BoardPagesTest extends TestCase
     {
         $pages = new BoardPages($this->busyAndQuiet(), '', null, 0);
 
-        $cards = $pages->cardsIn(BoardColumn::InReview);
+        $cards = $pages->cardsIn(BoardColumn::InReview, $pages->pagesOf(BoardColumn::InReview));
 
         self::assertCount(24, $cards);
         self::assertSame(['', 'busy'], $cards[0]->scopes);
@@ -104,7 +104,7 @@ final class BoardPagesTest extends TestCase
         $page = $pages->pagesOf(BoardColumn::Done);
 
         self::assertSame([['', 0, 0, null]], array_map(static fn (BoardPage $page): array => [$page->scope, $page->offset, $page->total, $page->nextOffset()], $page));
-        self::assertSame([], $pages->cardsIn(BoardColumn::Done));
+        self::assertSame([], $pages->cardsIn(BoardColumn::Done, $pages->pagesOf(BoardColumn::Done)));
     }
 
     // Thirty busy reviews newer than twenty quiet ones, all in review, so the first page over every project holds no quiet card.

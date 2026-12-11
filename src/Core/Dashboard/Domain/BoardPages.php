@@ -22,22 +22,27 @@ final readonly class BoardPages
     public function pagesOf(BoardColumn $column): array
     {
         $cards = $this->board->cardsIn($column);
-        $projects = array_values(array_unique(array_map(static fn (Review $card): string => $card->project, $cards)));
+        $byProject = [];
+        foreach ($cards as $card) {
+            $byProject[$card->project][] = $card;
+        }
 
         return [
             $this->pageOf($column, '', $cards),
-            ...array_map(fn (string $project): BoardPage => $this->pageOf($column, $project, $this->cardsOfProject($cards, $project)), $projects),
+            ...array_map(fn (string $project, array $own): BoardPage => $this->pageOf($column, $project, $own), array_keys($byProject), $byProject),
         ];
     }
 
-    // Each card once, because the page over every project and a project's page often share a card, and a column must not show it twice.
+    // Each card once, because the page over every project and a project's page often share a card, and a column must not show it twice. Takes the column's pages so a request builds them once.
     /**
+     * @param list<BoardPage> $pages
+     *
      * @return list<PagedCard>
      */
-    public function cardsIn(BoardColumn $column): array
+    public function cardsIn(BoardColumn $column, array $pages): array
     {
         $scopes = [];
-        foreach ($this->pagesOf($column) as $page) {
+        foreach ($pages as $page) {
             foreach ($page->cards as $card) {
                 $scopes[spl_object_id($card)][] = $page->scope;
             }
@@ -61,15 +66,5 @@ final readonly class BoardPages
         $offset = $column === $this->paged && $scope === $this->scope ? $this->offset : 0;
 
         return new BoardPage($scope, $offset, $cards);
-    }
-
-    /**
-     * @param list<Review> $cards
-     *
-     * @return list<Review>
-     */
-    private function cardsOfProject(array $cards, string $project): array
-    {
-        return array_values(array_filter($cards, static fn (Review $card): bool => $card->project === $project));
     }
 }
