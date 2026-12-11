@@ -75,7 +75,7 @@ In the second pass, every reviewer is shown the findings still open, with their 
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 
-From the second reviewed commit, one approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged a security, data loss or concurrency risk; a pull request reviewed for a loop lists the open P2s. Rounds run out after three reviewed commits (five with a tagged finding open): a tagged P1 proved by a test or input then goes to the Maintainer.
+From the second reviewed commit, one approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged a security, data loss or concurrency risk; a pull request reviewed for a loop lists the open P2s. A change has a budget of three reviewed commits (five with a tagged finding open). When a commit at that budget still gets a request for changes, Intakt records the outcome and sends the change back as before. If a tagged P1 is proved by a test or input, `intakt:build:tier` and `intakt:build:model` given `--change` choose no model until a review starts on a newer commit. Otherwise the outcome is recorded as ready to merge. Planned: the Maintainer takes over the first case, and the second merges with one follow-up task.
 
 ## The rest of the page
 
