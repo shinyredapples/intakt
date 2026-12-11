@@ -97,15 +97,21 @@ function queriesOf(Profiler $profiler, Response $response): array
 {
     $collector = $profiler->loadProfileFromResponse($response)?->getCollector('db');
     $logged = $collector instanceof DoctrineDataCollector ? $collector->getQueries()['default'] ?? [] : [];
-    $queries = [];
 
-    foreach (is_array($logged) ? $logged : [] as $query) {
-        if (is_array($query) && is_string($query['sql'] ?? null)) {
-            $queries[] = [$query['sql'], is_numeric($query['executionMS'] ?? null) ? 1000 * (float) $query['executionMS'] : 0.0];
-        }
+    return array_values(array_filter(array_map(queryOf(...), is_array($logged) ? array_values($logged) : [])));
+}
+
+/**
+ * @return array{string, float}|null
+ */
+// Null for a logged entry without its SQL, because the profile is read untyped and such an entry cannot be counted.
+function queryOf(mixed $query): ?array
+{
+    if (!is_array($query) || !is_string($query['sql'] ?? null)) {
+        return null;
     }
 
-    return $queries;
+    return [$query['sql'], is_numeric($query['executionMS'] ?? null) ? 1000 * (float) $query['executionMS'] : 0.0];
 }
 
 function median(Closure $read): float
@@ -193,6 +199,14 @@ final class LedgerSeed
         $this->connection->insert('review_round', $row, ['id' => 'uuid']);
     }
 
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function append(string $kind, array $payload, ?string $subject = null): void
+    {
+        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => $kind, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'recorded_at' => $this->at, 'subject' => $subject], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+    }
+
     private function reviewers(string $id): void
     {
         for ($reviewer = 1; $reviewer <= REVIEWERS; ++$reviewer) {
@@ -210,13 +224,5 @@ final class LedgerSeed
             $this->append('usage_recorded', ['call' => $callId, 'phase' => 'started', 'project' => 'widgets', 'tier' => 'standard', 'round' => $id, 'model' => 'model-a']);
             $this->append('usage_recorded', ['call' => $callId, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 4000, 'completion' => 600, 'total' => 4600]]]);
         }
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function append(string $kind, array $payload, ?string $subject = null): void
-    {
-        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => $kind, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'recorded_at' => $this->at, 'subject' => $subject], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 }
