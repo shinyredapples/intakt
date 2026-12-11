@@ -39,7 +39,7 @@ final class WatchedProjectTest extends TestCase
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
 
-        $start = $project->startAt(self::open(), $project->taskAt(self::open()), new Labels('review:full'));
+        $start = $project->startAt($this->open(), $project->taskAt($this->open()), new Labels('review:full'));
 
         self::assertTrue($start->start->labels->contains('review:full'));
     }
@@ -48,7 +48,7 @@ final class WatchedProjectTest extends TestCase
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
 
-        $start = $project->startAt(self::open(), $project->taskAt(self::open()));
+        $start = $project->startAt($this->open(), $project->taskAt($this->open()));
 
         self::assertFalse($start->start->labels->contains('review:full'));
     }
@@ -57,7 +57,7 @@ final class WatchedProjectTest extends TestCase
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak'));
 
-        $start = $project->startAt(self::open(), $project->taskAt(self::open()));
+        $start = $project->startAt($this->open(), $project->taskAt($this->open()));
 
         self::assertSame("fix: stop the leak\n\nReview it.", $start->start->task);
     }
@@ -68,7 +68,7 @@ final class WatchedProjectTest extends TestCase
         $texts->expects($this->once())->method('publishedOf')->with('alpha', new ChangeId('7'))->willReturn(new ChangeText('feat: seven', ''));
 
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
-        $project->startAt(self::open(), $project->taskAt(self::open()));
+        $project->startAt($this->open(), $project->taskAt($this->open()));
     }
 
     public function testATaskThatIsNeverUsedReadsNoTitle(): void
@@ -76,7 +76,7 @@ final class WatchedProjectTest extends TestCase
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->never())->method('publishedOf');
 
-        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts)->taskAt(self::open());
+        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts)->taskAt($this->open());
     }
 
     public function testOneTaskUsedForTwoStartsReadsTheTitleOnce(): void
@@ -84,15 +84,15 @@ final class WatchedProjectTest extends TestCase
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->once())->method('publishedOf')->willReturn(new ChangeText('feat: seven', ''));
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
-        $task = $project->taskAt(self::open());
+        $task = $project->taskAt($this->open());
 
-        $first = $project->startAt(self::open(), $task, new Labels('review:full'));
-        $second = $project->startAt(self::open(), $task);
+        $first = $project->startAt($this->open(), $task, new Labels('review:full'));
+        $second = $project->startAt($this->open(), $task);
 
         self::assertSame($first->start->task, $second->start->task);
     }
 
-    private static function open(): OpenChange
+    private function open(): OpenChange
     {
         return new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
     }
