@@ -1,8 +1,10 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
-# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
+# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name>]]
 # Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
+# The one exception to "differs from it": with a diff file name (Claude Code only, the login slot may then be empty), the checkout's root holds that one plain,
+# regular, untracked file with the whole diff of a review whose prompt cut it; any other name, a link, a folder or a path the head holds is refused.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -58,8 +60,8 @@ refuse() {
     exit 1
 }
 
-if [ "$#" -ne 5 ] && [ "$#" -ne 6 ]; then
-    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]'
+if [ "$#" -lt 5 ] || [ "$#" -gt 7 ]; then
+    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name>]]'
 fi
 
 checkout="$1"
@@ -68,6 +70,7 @@ prompt="$3"
 provider="$4"
 model="$5"
 login="${6:-}"
+diff_file="${7:-}"
 index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
@@ -208,8 +211,12 @@ require_no_change() {
         refuse 'the checkout differs from the head'
     fi
     untracked="$(checkout_git ls-files --others --exclude-per-directory=.gitignore 2>> "$log")" || refuse 'the untracked files cannot be listed'
-    if [ -n "$untracked" ]; then
+    # Empty without a diff file, so then any untracked file refuses; with one, it alone may be listed, or nothing when the head's .gitignore hides it.
+    if [ -n "$untracked" ] && [ "$untracked" != "$diff_file" ]; then
         refuse 'the checkout has untracked files'
+    fi
+    if [ -n "$diff_file" ]; then
+        require_the_diff_file
     fi
     ignored="$(checkout_git ls-files --others --ignored --directory --exclude-per-directory=.gitignore 2>> "$log")" || refuse 'the ignored files cannot be listed'
     printf '%s\n' "$ignored" | grep -Eq '(^|/)\.gitignore"?$'
@@ -219,6 +226,37 @@ require_no_change() {
         *) refuse 'the ignored files cannot be searched' ;;
     esac
     rm -f -- "$index"
+}
+
+# Only the name Intakt gives (intakt-diff-, 32 lowercase hex digits, .diff), so the name holds no slash, no dot folder and no character git quotes,
+# and the file sits at the checkout's root, where nothing of the head can lead it elsewhere.
+require_a_diff_file_name() {
+    if [ "$provider" != claude_code ]; then
+        refuse 'a diff file is given to claude_code alone'
+    fi
+    digits="${diff_file#intakt-diff-}"
+    digits="${digits%.diff}"
+    case "$diff_file" in
+        intakt-diff-*.diff) ;;
+        *) refuse 'the diff file name is not one Intakt gives' ;;
+    esac
+    case "$digits" in
+        *[!0-9a-f]* | '') refuse 'the diff file name is not one Intakt gives' ;;
+    esac
+    if [ "${#digits}" -ne 32 ]; then
+        refuse 'the diff file name is not one Intakt gives'
+    fi
+}
+
+# Listing with no ignore rule tells a diff copy a .gitignore hides from a path the head holds.
+require_the_diff_file() {
+    if [ -L "$checkout/$diff_file" ] || [ ! -f "$checkout/$diff_file" ]; then
+        refuse 'the diff file is not a regular file'
+    fi
+    other="$(checkout_git ls-files --others -- "$diff_file" 2>> "$log")" || refuse 'the untracked files cannot be listed'
+    if [ "$other" != "$diff_file" ]; then
+        refuse 'the diff file is a path the head holds'
+    fi
 }
 
 # Read before the CLI starts, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
@@ -312,8 +350,12 @@ esac
 if [ ! -f "$prompt" ] || [ ! -r "$prompt" ]; then
     refuse 'the prompt cannot be read'
 fi
-if [ "$#" -eq 6 ] && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
+# An empty login slot only in front of a diff file name, so a login file that went missing never turns into a review without a login.
+if { [ "$#" -eq 6 ] || [ -n "$login" ]; } && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
+fi
+if [ "$#" -eq 7 ]; then
+    require_a_diff_file_name
 fi
 require_a_recent_git
 prepare_empty_git_files

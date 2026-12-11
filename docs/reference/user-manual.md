@@ -47,7 +47,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is partly in place: a task that takes a build slot is built, and freeing the slot afterwards is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
-  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
+  Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
@@ -664,7 +664,8 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
   When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler, `scheduler_resume` for the resume worker).
 
   A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
-- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back. The image has a health check (`intakt-healthcheck`) that runs `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)) and asks the dashboard every 30 seconds and, in the demo, also waits for the seed; read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
+- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
+- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy; in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ### Behind a reverse proxy
 
@@ -753,7 +754,9 @@ unhealthy: the hub reports unhealthy
 
 `php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds two the board cannot report about itself: the `web server` and the background `workers`. It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers` and `forge`: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. It changes nothing and calls no model. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>` (the same `Host` header the container's health check sends, though the health check asks `/` and the doctor asks `/status`), and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+
+The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it.
 
 Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
 
@@ -1703,7 +1706,7 @@ The same command also creates the tables where Intakt will keep what it read fro
 
 Intakt uses SQLite unless you set `DATABASE_URL` (in `.env.local` or the real environment) to another database; MySQL, MariaDB and PostgreSQL are tested too, for example `DATABASE_URL="postgresql://intakt@localhost:5432/intakt"`. Intakt finds out the MySQL or MariaDB server version itself on the first connection. For PostgreSQL it does not ask the server and always uses its support for PostgreSQL 12 and later, the newest it has.
 
-An SQLite database keeps the journal mode it has: Intakt does not convert it. Opening a review round, or recording a round's verdicts, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
+An SQLite database keeps the journal mode it has: Intakt does not convert it. Opening a review round, starting a reviewer (also starting one over after its agent session was lost), or recording a round's verdicts, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
 
 The test environment appends `_test` to the database name, so tests against `intakt` use the database `intakt_test`. In CI, a pull request runs the tests on MySQL, MariaDB and PostgreSQL only when it touches persistence (the ledger, migrations, Doctrine's configuration, the Composer files or the CI definition under `.github/workflows/` and `.github/ci/`, or adds a line naming Doctrine in `src/`).
 
@@ -1827,7 +1830,7 @@ The script a review job runs is `docker/job/review.sh`. Before it starts the rev
 
 - the checkout must be a real folder, not a link;
 - every file and folder of it must be read-only;
-- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine);
+- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine, and so is the one diff file described below);
 - and with no repository setting or local attributes file beyond what a fresh clone writes.
 
 A folder the commit holds as a submodule must be empty, as a fresh clone leaves it, so nothing can hide there or run from there; a submodule whose path has a control character, a double quote or a backslash is refused.
@@ -1839,6 +1842,12 @@ No hook in the checkout's `.git/hooks` runs during the checks, and no attributes
 The checks need git 2.40 or later in the review image: Debian 12 and Ubuntu 22.04 install an older git, so with one of them as your image's last stage every review is refused (`refused: the checkout checks need git 2.40 or later, found: git version 2.39.5`, say); Debian 13 and Ubuntu 24.04 are fine.
 
 If any check fails, the reviewer never starts, and the job's `review.log` says why, for example `refused: the checkout differs from the head`. Only when `review.log` itself cannot be opened does the job end with exit 1 and no reason.
+
+When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A Codex reviewer, or a review whose task alone is cut, gets no such file.
+
+The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+
+An `approve` of a review whose diff was cut counts only when the job's own record (the Claude Code CLI's result for the `Read` call, never the model's text) shows one whole, uncut read of that file: the result must show the file from its first line through its last, and partial reads never add up. Without that read, for a Codex reviewer, or when the task was cut too, it stays `blocked` with `cut-approval`.
 
 ### The review size limit
 
@@ -2188,6 +2197,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **A rate-limited sample review** ends the same way at once, without waiting for the judging, when the provider limited a reviewer of the sample project. The reason reads `no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for`.
 - **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
   - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
+  - `read the checkout` needs one successful read, which may show only part of a file (in a review job; an in-process reviewer's cut answer still blocks an approval). A review job also records which of its reads its CLI showed as a whole file, uncut; for a cut diff, that record decides whether the approval counts (see `cut-approval`), but it never replaces this read of the checkout.
   - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
   - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
 

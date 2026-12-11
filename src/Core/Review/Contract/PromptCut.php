@@ -22,6 +22,17 @@ final readonly class PromptCut
         return $this->cuts($text) ? $fenced->cut(strlen($this->head($text)), strlen($text)) : $fenced;
     }
 
+    // The file is named by Intakt, never by the text, so the note outside the fence holds no untrusted byte.
+    public function fencedWithCopyIn(UntrustedSource $source, string $text, string $file): FencedText
+    {
+        if (!$this->cuts($text)) {
+            return $this->fenced($source, $text);
+        }
+        $head = $this->head($text);
+
+        return $this->fence->wrap($source, $head)->cutWithCopyIn(strlen($head), strlen($text), $file);
+    }
+
     public function cuts(string $text): bool
     {
         return strlen($text) > self::CEILING_BYTES;
