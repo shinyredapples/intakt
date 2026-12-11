@@ -30,7 +30,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
 
-    // One more than fits on Done's first page twice over: fourteen judged changes, the first with a second round started last, and one change still in review.
+    // Two more than Done's first page holds, so its second page has cards; the first change gets a second round started last, and one change stays in review.
     private const int JUDGED = Board::PAGE_LIMIT + 2;
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
@@ -74,7 +74,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $shown = $this->latestRoundsIn($this->pages()->cardBoard(), BoardColumn::Done);
 
         self::assertSame(array_slice($this->latestRoundsIn($this->pages()->board(), BoardColumn::Done), 0, Board::PAGE_LIMIT), $shown);
-        self::assertSame($changes['second round'], $shown[0]);
+        self::assertSame($changes['second'], $shown[0]);
     }
 
     public function testACrowdedBoardReadsTheReplayMarksOfItsShownCardsOnlyAndNoDiff(): void
@@ -86,7 +86,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $this->pages()->cardBoard();
 
         $shownRounds = array_sum(array_map(static fn (Review $card): int => count($card->rounds), [...$board->cardsIn(BoardColumn::Done), ...$board->cardsIn(BoardColumn::InReview)]));
-        // Thirteen cards with fourteen rounds, of the sixteen rounds the ledger holds.
+        // Fourteen of the sixteen rounds, because the two Done cards past the first page must stay unmarked.
         self::assertSame(Board::PAGE_LIMIT + 2, $shownRounds);
         $reads = $this->storedRoundReadsIn($queries);
         self::assertCount($shownRounds, $reads);
@@ -105,7 +105,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $done = $board->cardsIn(BoardColumn::Done);
         self::assertSame([self::JUDGED, self::JUDGED], [count($done), $board->countOf(BoardColumn::Done)]);
-        $oldest = array_last($done)->latest()->round;
+        $last = array_last($done);
+        self::assertInstanceOf(Review::class, $last);
+        $oldest = $last->latest()->round;
         self::assertSame($changes['oldest'], $oldest);
         self::assertSame([$oldest], $this->roundsOf($pages->reviewOf($oldest)));
     }
@@ -120,7 +122,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
     // Each round starts a minute after the last, so the order by latest round start is the only order that puts the first change on top.
     /**
-     * @return array{second round: string, oldest: string}
+     * @return array{second: string, oldest: string}
      */
     private function aCrowdedBoard(): array
     {
@@ -139,7 +141,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $second = $this->startedLater($fixture, 1, $diff);
         $this->judge($second);
 
-        return ['second round' => $second, 'oldest' => $rounds[2]];
+        return ['second' => $second, 'oldest' => $rounds[2]];
     }
 
     private function startedLater(RoundFixture $fixture, int $change, string $diff): string
@@ -177,17 +179,6 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds ?? []);
     }
 
-    /**
-     * @param list<string> $reads
-     */
-    private function assertOnlyReplayMarksAreRead(array $reads): void
-    {
-        foreach ($reads as $sql) {
-            // Exactly the replay mark's one column, so a wildcard or a second column fails.
-            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
-        }
-    }
-
     private function queries(): DebugDataHolder
     {
         $queries = self::getContainer()->get('doctrine.debug_data_holder');
@@ -219,5 +210,16 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         }
 
         return $reads;
+    }
+
+    /**
+     * @param list<string> $reads
+     */
+    private function assertOnlyReplayMarksAreRead(array $reads): void
+    {
+        foreach ($reads as $sql) {
+            // Exactly the replay mark's one column, so a wildcard or a second column fails.
+            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
+        }
     }
 }

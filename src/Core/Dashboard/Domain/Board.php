@@ -42,7 +42,7 @@ final readonly class Board
         return array_slice($this->everyCardIn($column), 0, $this->pages->shownIn($column));
     }
 
-    // The page a column's Show more opens, which shows the cards of every page up to it.
+    // The page a column's Show more opens, which shows the cards of every page up to it, so the reader keeps the cards they already scrolled past.
     public function nextPageOf(BoardColumn $column): int
     {
         return $this->pages->nextPageOf($column);

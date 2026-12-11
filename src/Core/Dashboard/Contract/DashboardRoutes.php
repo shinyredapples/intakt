@@ -11,7 +11,7 @@ final readonly class DashboardRoutes
     public const string SHOW_BOARD = self::PREFIX.'show_board';
     // The query flag that opens the board itself on a phone, which otherwise lands on Waiting on you.
     public const string BOARD_FLAG = 'board';
-    // The column (its slug) whose Show more was followed, and how many of its pages the board then shows.
+    // The column (its slug) whose Show more was followed, and how many of its pages the board then shows, because the board reads only the cards it shows.
     public const string BOARD_COLUMN = 'column';
     public const string BOARD_PAGES = 'pages';
     public const string RUN_SETUP = self::PREFIX.'run_setup';

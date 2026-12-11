@@ -188,7 +188,7 @@ final class LedgerRounds
             $cards[$key] = $this->cardOn($rounds, $costs);
         }
 
-        return $cards;
+        return array_values($cards);
     }
 
     // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
