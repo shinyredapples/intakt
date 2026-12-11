@@ -83,7 +83,7 @@ final class RecordedTrust
     /**
      * @param array<mixed> $options
      */
-    private function answer(string $url, array $options): ResponseInterface
+    public function answer(string $url, array $options): ResponseInterface
     {
         $this->requested[] = $url;
         $this->credentials[$url] = $this->bearerOf($options);

@@ -14,7 +14,7 @@ A project's new tasks wait while its open pull requests reach its in-flight limi
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
 
-An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Nothing calls the step yet ([The review lane's queue](#the-review-lanes-queue)).
+An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Other modules reach the step per project through `Contract\ReviewLaneAdmission`, and nothing calls it yet ([The review lane's queue](#the-review-lanes-queue)).
 
 A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen.
 
@@ -491,6 +491,12 @@ Every head the look found `Pending` that the lane did not choose gets `look_agai
 
 A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
+**Admitting a project's heads through the contract.** Built in issue #4855 (part 2 of #4752). Other modules reach the step only through `Contract\ReviewLaneAdmission`, which `AdmitToReviewLane` implements. `admit(project)` reads only that project's due heads (`ReviewLaneHeads::dueIn(project, now)`, narrowed in the query before any look), so no other project's CI is read, and runs the turn above with one slot for each due head, because no review slot count exists yet.
+
+It returns `Contract\AdmittedReviewHead` values: the project, the change and the commit, nothing of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
+
+`takeAdmitted(AdmittedReviewHead)` hands the head to `ReviewLaneHeads::takeAdmitted()` on the install's connection, so the transaction check and the guard above decide: a take outside an open transaction throws, and one whose entry a push replaced returns false. An object this chooser did not return from `admit()`, a copy included, is refused with `Domain\AdmittedHeadMustComeFromTheLane`. Nothing outside the tests calls the contract yet; part 3 of #4752 connects the watcher's round starts.
+
 ### The review cycle limit
 
 Built in issue #4590 (part 2 of #4427). A round runs at most the configured review cycles, then its head goes to the Maintainer. The limit is the container parameter `intakt.lanes.review_cycle_limit` (`LanesServices::REVIEW_CYCLE_LIMIT`, 4 by default: the rework run limit's three runs push four heads, and the fourth still gets its review), held by `Domain\ReviewCycleLimit`, which refuses a limit below 1 when the container builds the service (`ReviewCycleLimitMustBePositive`).
@@ -606,6 +612,8 @@ Tests, on SQLite:
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
+- Also in `AdmitToReviewLaneTest.php`, through `Contract\ReviewLaneAdmission` (recorded GitHub runs, a `MockClock`): a project's admission reads only its own heads' CI and leaves another project's due head unlooked; a project without a due head reads no CI; a finished head comes before an aged pending one in the same call.
+- Also there, through the contract: an admitted head stays queued until a take in a transaction removes it; a push that replaces the entry makes the take return false and the replacement stays queued; a take outside a transaction, or of an object `admit()` did not return (a copy too), is refused and leaves the head queued.
 - `tests/Core/Lanes/Infrastructure/ReviewLaneLostTransactionTest.php` (group `persistence`): the take is refused when PDO ended the transaction DBAL still counts (no round stored, the head still queued); a start that committed past DBAL leaves the head due; a start suppressed by a stale round that still owes its queued line takes nothing (`testTheHeadStaysQueuedWhileItsStaleRoundStillOwesItsQueuedLine`).
 
   The take is also refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is neither PDO nor `pgsql`), and outside any transaction. The two PDO cases skip on a driver that is not PDO.

@@ -8,7 +8,7 @@ The review page stops moving. The owl's card reads "Changes needed", with "5 to 
 
 One meerkat stands for each reviewer, labelled with its model's AI lab (or the model's id when Intakt does not know the lab) and marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words.
 
-Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened files of the change, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
+Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened a file of the change, even in part, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
@@ -65,7 +65,7 @@ A rejected finding is also remembered, when the project memory has an embedding 
 
 A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note saying so. A Claude subscription reviewer in a review job also gets the whole change as a file in its copy of the code, and the note names it.
 
-Reading that file does not make an approval count yet: approving a cut change is still `blocked` with `cut-approval`. Split a change that large when you can.
+An approval counts only when the job's record shows one whole read of that file; otherwise it is `blocked` with `cut-approval`.
 
 ## The next pass keeps the ids
 

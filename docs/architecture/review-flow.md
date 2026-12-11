@@ -114,7 +114,7 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
 
-Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`.
+Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`, except for a `claude_code` job whose cut diff is only the diff and whose own events show a whole read of the diff file (`ReviewerInJob::stillCut()`).
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
@@ -186,7 +186,7 @@ Each finding also records its `file` and `line`, and its `title` and `kind` as t
 
 The review page shows the entry as one card named by its own id, with the merged ids as secondary text (`Also reported as F4`), and no card for a finding it merged (see [Dashboard](dashboard.md)).
 
-Tests: `ReviewChangeTest` (one entry naming both ids, a rejected P3 apart and a rejected P1 joined at one place, different lines), `OnePerPlaceTest` (also a link into an entry from the place of another, in either panel order, a chain within five lines, and a chain of links past five lines that keeps the far finding apart), `ReviewReportTest` (the joined ids) and `ReviewOutputTest` (the `merged` field).
+Tests: `ReviewChangeTest` (one entry naming both ids, a rejected P3 apart and a rejected P1 joined at one place, different lines), `OnePerPlaceTest` (also a link into an entry from the place of another, in either panel order, a chain within five lines, and a chain of links past five lines that keeps the far finding apart, an owner entry a developer P1 or P2 turns `developer`), `ReviewReportTest` (the joined ids) and `ReviewOutputTest` (the `merged` field).
 
 `RoundLedgerPayloadsTest` covers the recorded entry, its survivor's title and kind, and an older row read with null for both. `tests/Core/Mcp/Contract/FindingTitleAndKindContractTest.php` covers title and kind in `review_verdicts`, `review_act_list`, the findings resource and the `judge_done` event read back from SQLite.
 
@@ -240,7 +240,9 @@ For a `claude_code` reviewer whose diff the prompt cuts, it first writes the who
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 
-**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing.
+**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
+
+`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole. That untracked diff file does not replace this check: the approval also needs a read of a regular file of the head.
 
 It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 
