@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\UseCase\DecideRound;
+
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BudgetOutcome;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Evidence;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingKind;
+use Intakt\Core\Review\Contract\FindingTag;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\ReviewedHeadBudget;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+
+#[Group('persistence')]
+#[CoversClass(DecidedRounds::class)]
+#[CoversClass(CountedVotes::class)]
+#[CoversClass(RoundLedger::class)]
+#[CoversClass(VerdictStepDone::class)]
+#[CoversClass(EscalationsOfChange::class)]
+#[CoversClass(TaskHandedOverAtReviewBudget::class)]
+#[UsesClass(ReviewedHeadBudget::class)]
+#[UsesClass(RoundLedgerReading::class)]
+final class ReviewedHeadBudgetRoundTest extends KernelTestCase
+{
+    private const string CHANGE = 'https://github.com/acme/widgets/pull/7';
+
+    private RoundFixture $fixture;
+
+    public function testOnlyTheThirdReviewedHeadOfAnUntaggedP1RejectionIsMergeEligible(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head))), [1, 2, 3]);
+
+        self::assertSame([null, null, BudgetOutcome::Merge], array_map($this->budgetOf(...), $rounds));
+        self::assertNull($this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE));
+    }
+
+    public function testATaggedP1WithAReproducingInputHandsTheFifthReviewedHeadToTheMaintainer(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe()))), [1, 2, 3, 4, 5]);
+
+        self::assertSame([null, null, null, null, BudgetOutcome::HandOver], array_map($this->budgetOf(...), $rounds));
+
+        $this->expectException(TaskHandedOverAtReviewBudget::class);
+
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    public function testATaggedP1WithoutEvidenceMakesTheFifthReviewedHeadMergeEligible(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::DataLoss]))), [1, 2, 3, 4, 5]);
+
+        self::assertSame([null, null, null, null, BudgetOutcome::Merge], array_map($this->budgetOf(...), $rounds));
+    }
+
+    public function testASecondRoundOnTheSameHeadDoesNotSpendAReviewedHead(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head))), [1, 2, 2]);
+
+        self::assertSame([null, null, null], array_map($this->budgetOf(...), $rounds));
+    }
+
+    public function testAHeadOnWhichEveryCodeReviewerWasBlockedDoesNotSpendAReviewedHead(): void
+    {
+        $this->judgedRoundAt(1, ['Look at part 1.' => Verdict::unreadApproval(), 'Look at part 2.' => Verdict::unreadApproval()]);
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head))), [2, 3]);
+
+        self::assertSame([null, null], array_map($this->budgetOf(...), $rounds));
+    }
+
+    public function testAnApprovalOnTheThirdReviewedHeadRecordsNoBudgetOutcome(): void
+    {
+        $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
+
+        self::assertNull($this->budgetOf($this->judgedRoundAt(3, [])));
+    }
+
+    public function testANewHeadAfterTheHandOverReleasesTheBuild(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Concurrency], $this->probe())));
+        }
+
+        $this->fixture->startAtHead(self::CHANGE, $this->head(6));
+
+        self::assertNull($this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE));
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // Every reviewer approves unless the test names its verdict; only this round's messages are delivered and judged.
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function judgedRoundAt(int $head, array $verdicts): string
+    {
+        $vendor = new VerdictPerRole($verdicts);
+        $sent = count($this->fixture->bus->messages);
+        $judged = count($this->fixture->judgings());
+        $roundId = $this->fixture->startAtHead(self::CHANGE, $this->head($head));
+
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+
+        return $roundId;
+    }
+
+    private function head(int $number): string
+    {
+        return str_repeat(dechex($number), 40);
+    }
+
+    // The first reviewer approves and the second asks for changes with a proof that it read the change.
+    /**
+     * @return array<string, Verdict>
+     */
+    private function rejection(Finding $finding): array
+    {
+        return ['Look at part 2.' => new Verdict(Decision::Changes, [$finding], [], [])->provedBy(ApprovalProof::CheckoutRead)];
+    }
+
+    // A new id, text and file on each head, so no P1 recurs in one place and the recurring-P1 route stays out of the way.
+    /**
+     * @param list<FindingTag> $tags
+     */
+    private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
+    {
+        return new Finding('N'.$head, Severity::P1, sprintf('src/Part%d.php', $head), 3, null, sprintf('Part %d loses the order.', $head), FixableBy::Developer, false, 'The task asks for the order.', $evidence, kind: FindingKind::Logic, tags: $tags);
+    }
+
+    private function probe(): Evidence
+    {
+        return new Evidence('tests/OrderProbeTest.php', 'FAILURES! Tests: 1, Assertions: 1, Failures: 1.');
+    }
+
+    private function budgetOf(string $roundId): ?BudgetOutcome
+    {
+        $done = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]))->judgeDoneOf($roundId);
+        self::assertInstanceOf(VerdictStepDone::class, $done);
+
+        return $done->budget;
+    }
+}

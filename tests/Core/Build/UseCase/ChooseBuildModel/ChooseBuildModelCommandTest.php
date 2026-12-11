@@ -25,6 +25,7 @@ use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\PathGlob;
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -45,6 +46,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(ConfiguredBuildRouting::class)]
 #[UsesClass(EscalationStillPending::class)]
 #[UsesClass(TaskHandedOverOnRecurringP1::class)]
+#[UsesClass(TaskHandedOverAtReviewBudget::class)]
 #[UsesClass(BuildRoutingNotConfigured::class)]
 #[UsesClass(ModelRouting::class)]
 #[UsesClass(RoutingRules::class)]
@@ -154,6 +156,16 @@ final class ChooseBuildModelCommandTest extends TestCase
         self::assertStringContainsString('handed over to the Maintainer', $tester->getDisplay());
     }
 
+    public function testItChoosesAndRecordsNoModelForAChangeHandedOverAtTheReviewBudget(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $tester = $this->execute($ledger, ['project' => 'alpha', 'task' => 'T61', 'attempt' => '5', '--change' => 'feat/budget']);
+
+        self::assertSame([Command::FAILURE, 0], [$tester->getStatusCode(), $ledger->count()]);
+        self::assertStringContainsString('used its reviewed heads', $tester->getDisplay());
+    }
+
     public function testItReportsATierOnAProviderABuildCannotRunOnWithoutRecording(): void
     {
         $ledger = new InMemoryLedger();
@@ -178,6 +190,7 @@ final class ChooseBuildModelCommandTest extends TestCase
         $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => match ($change) {
             'feat/pending' => throw EscalationStillPending::of($change),
             'feat/handed-over' => throw TaskHandedOverOnRecurringP1::of($change),
+            'feat/budget' => throw TaskHandedOverAtReviewBudget::of($change),
             default => EscalationOutcome::tryFrom(substr($change, strlen('feat/'))),
         });
         $application->addCommand(new ChooseBuildModelCommand(new ChooseBuildModel($routing, $tiers, $ledger), $escalations));

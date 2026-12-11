@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
@@ -20,7 +21,9 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
@@ -64,14 +67,15 @@ final readonly class EscalationsOfChange implements ChangeEscalations
             }
 
             $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
-            $events = $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange), $mentions);
-            $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
+            $atLatestHead = $this->roundsAtTheHeadOf($latest, $ofChange);
+            $events = $this->eventsOf($atLatestHead, $mentions);
+            $refusal = $this->handOvers->refusalStandingIn($ofChange, $change) ?? $this->budgetHandOverIn($atLatestHead, $mentions, $change);
             $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
             $reread = $this->rounds->ofEverySpelling($project, $change);
 
             // Only when nothing naming the change's rounds was appended, because the refusal and the outcome must come from one state.
             if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
-                return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
+                return null === $refusal ? $this->outcomeIn($events, $change) : throw $refusal;
             }
 
             $ofChange = $reread;
@@ -186,6 +190,23 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         }
 
         return $events;
+    }
+
+    // Any judged round on the latest head that the budget handed over, because a later round on that head reviews the same code; a newer head releases it, since the Maintainer or a person pushed it.
+    /**
+     * @param array<string, true> $rounds
+     */
+    private function budgetHandOverIn(array $rounds, RecordedEvents $read, string $change): ?TaskHandedOverAtReviewBudget
+    {
+        foreach ($read as $recorded) {
+            $done = LedgerEventKind::JudgeDone === $recorded->event->kind ? $this->payloads->of($recorded, VerdictStepDone::class) : null;
+
+            if ($done instanceof VerdictStepDone && isset($rounds[$done->round]) && BudgetOutcome::HandOver === $done->budget) {
+                return TaskHandedOverAtReviewBudget::of($change);
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -29,7 +30,14 @@ final readonly class CountedVotes
         public FindingIds $openP2s = new FindingIds(),
         // The ids of the round's reviewers outside the Code lane, so the split also sees one that failed before it gave a verdict; not recorded.
         private array $otherReviewers = [],
+        // Null while the change has reviewed heads left or the round is no rejection.
+        public ?BudgetOutcome $budget = null,
     ) {
+    }
+
+    public function withBudget(?BudgetOutcome $budget): self
+    {
+        return clone ($this, ['budget' => $budget]);
     }
 
     // Approved from the second reviewed head and only on a dissent with a proof that it read the change, because that dissent stands in for the second approval, and because a split that holds only untagged P2 and P3 findings would otherwise send the change round after round (docs/design/05-architecture/07-reviews.md#review-convergence); the verdicts are as given, by reviewer id, with the proof the ledger recorded, null where a Code reviewer gave none.

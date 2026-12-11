@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
+use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
@@ -43,6 +46,7 @@ final readonly class DecidedRounds
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
+        private ChangeDecision $decision,
     ) {
     }
 
@@ -144,7 +148,21 @@ final readonly class DecidedRounds
             }
         }
 
-        return new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...)), $codeVerdicts, $judged);
+        $reviewedHead = $this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...));
+        $counted = new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($reviewedHead, $codeVerdicts, $judged);
+
+        return $this->asksForChanges($round, $counted) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
+    }
+
+    // Decided as the loop's published verdict decides it, from the round's quorum and the counted votes, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
+    private function asksForChanges(ReviewRound $round, CountedVotes $counted): bool
+    {
+        $quorum = $this->judgedRounds->quorumOf($round->id()->toRfc4122());
+        $votes = array_map(static fn (RoundReviewer $reviewer): PanelVerdict => new PanelVerdict($reviewer->tier(), new Verdict($counted->votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked, [], [], []), ReviewLane::ofRole($reviewer->roleName())), $round->reviewers());
+
+        return $quorum instanceof QuorumPolicy
+            && Decision::Changes === $this->decision->of($quorum, $votes)
+            && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
     }
 
     // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
