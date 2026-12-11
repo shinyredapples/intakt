@@ -78,7 +78,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
-  On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
+  On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. The check asks about the author, not about whoever last set the title, so a title a collaborator set before losing write access still counts; that is an accepted risk, because the title stays fenced task text and can only steer a reviewer as any task text can. A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
