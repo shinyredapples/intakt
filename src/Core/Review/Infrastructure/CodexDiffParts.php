@@ -62,9 +62,10 @@ final readonly class CodexDiffParts
         return $this->labelled($this->textOf($content[0]), $this->textOf($content[1]));
     }
 
+    // Exactly a type and a text in either order, because JSON members have no order and Codex may reserialize the reader's answer.
     private function textOf(mixed $block): ?string
     {
-        $plain = is_array($block) && [self::TYPE, self::TEXT] === array_keys($block) && self::TEXT === $block[self::TYPE];
+        $plain = is_array($block) && 2 === count($block) && array_key_exists(self::TYPE, $block) && array_key_exists(self::TEXT, $block) && self::TEXT === $block[self::TYPE];
 
         return $plain && is_string($block[self::TEXT]) ? $block[self::TEXT] : null;
     }

@@ -198,7 +198,6 @@ final readonly class ReviewJob
         return new IOException($reason, path: $file);
     }
 
-    // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
     /**
      * @return list<JobInput>
      */
@@ -213,6 +212,7 @@ final readonly class ReviewJob
         return null !== $request->diffFile && Provider::Codex === $request->model->provider;
     }
 
+    // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
     private function idOf(#[SensitiveParameter] ReviewJobRequest $request): JobId
     {
         $parts = [$request->project, $request->head, $request->reviewer, $request->model->provider->value];

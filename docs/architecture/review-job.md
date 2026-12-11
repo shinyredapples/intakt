@@ -190,7 +190,7 @@ Its one tool takes only `{"part": <n>}` and answers two text blocks, `Part <n> o
 
 Codex logs a tool's whole answer in its `mcp_tool_call` item but hands the model at most the tool's output budget, which it counts as 4 bytes a token (16000 bytes), so the parts are half that budget.
 
-`CodexDiffParts::wholeText()` reads the `item.completed` events whose item is an `mcp_tool_call` of server `intakt_diff` and tool `read_diff_part` with status `completed`, no `error` and a `result.content` of exactly those two text blocks, each with only `type` and `text`.
+`CodexDiffParts::wholeText()` reads the `item.completed` events whose item is an `mcp_tool_call` of server `intakt_diff` and tool `read_diff_part` with status `completed`, no `error` and a `result.content` of exactly those two text blocks, each with only `type` and `text` (in either order, since JSON members have no order).
 
 A part over 8000 bytes, an empty part or another label does not count. It returns the parts put together in order only when every part from 1 to the count all of them name was answered, each always with the same text; otherwise null. The model's text and its citations never count.
 
@@ -224,7 +224,7 @@ A diff at the ceiling and a cut task alone get no file, and a `codex` diff at th
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command, `ReviewJobTest` the reader's mount for `codex` with a diff file only.
 
-`CodexDiffPartsTest` covers the event proof: parts in order, a repeated part, the real reader's parts, missing first, middle or last parts, another block shape, differing counts, a part of exactly and over the part size, and calls that are not a completed answer of the reader.
+`CodexDiffPartsTest` covers the event proof: parts in order, a repeated part, the real reader's parts, missing first, middle or last parts, another block shape, a block with its `text` before its `type`, differing counts, a part of exactly and over the part size, that the part size matches the reader's `PART_BYTES`, and calls that are not a completed answer of the reader.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt (for a cut diff, see the `codex` cases above).
 

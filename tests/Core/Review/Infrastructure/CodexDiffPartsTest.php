@@ -43,6 +43,24 @@ final class CodexDiffPartsTest extends TestCase
         self::assertSame($text, new CodexDiffParts($events)->wholeText());
     }
 
+    // JSON members have no order, so Codex may log a block's text before its type.
+    public function testABlockWithItsTextBeforeItsTypeStillCounts(): void
+    {
+        $event = $this->part(1, 1, 'a');
+        $event['item']['result']['content'] = [['text' => 'Part 1 of 1.', 'type' => 'text'], ['text' => 'a', 'type' => 'text']];
+
+        self::assertSame('a', new CodexDiffParts([$event])->wholeText());
+    }
+
+    // The reader is JavaScript and cannot read the PHP constant, so this keeps the two part sizes from drifting apart.
+    public function testThePartSizeIsTheOneTheReaderCutsTo(): void
+    {
+        $reader = (string) file_get_contents(dirname(__DIR__, 4).'/docker/job/read-review-diff.mjs');
+
+        self::assertSame(1, preg_match('/^const PART_BYTES = (\d+);$/m', $reader, $size));
+        self::assertSame(CodexDiffParts::PART_BYTES, (int) $size[1]);
+    }
+
     public function testNoPartReadLeavesTheDiffUnread(): void
     {
         self::assertNull(new CodexDiffParts([['type' => 'turn.completed']])->wholeText());
