@@ -115,7 +115,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             }
             $routes = $router->getRouteCollection();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
-            $final = $classOf($routes->getResources());
+            // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
+            $final = $classOf(($booted ?? $routes)->getResources());
             // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that is no routing component's keeps the collection's own resources and answers no replacement.
             $classes = null === $loads ? $final : array_values(array_intersect($final, $classOf(array_merge([], ...array_column($loads->getArrayCopy(), 'resources')))));
             // Because a config route may replace a route an attribute load past the wrapped loaders produced, under a name no wrapped load recorded, such a load is answered so the gate fails closed.

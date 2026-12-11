@@ -193,6 +193,23 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAConfigRouteOnlyTheReloadRegistersFailsTheGateEvenWhileTheBootServesTheAttributeRoute(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', '');
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "        if (!\$this->routesLoaded) {\n", "        if (\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/later-load/*.yaml', 'glob');\n        }\n        if (!\$this->routesLoaded) {\n");
+        $sandbox->write('config/later-load/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults: {source: config}\n");
+
+        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAClassOnlyTheBootsFirstLoadImportsFailsTheGateAsUnobserved(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "        \$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n", '');
+
+        self::assertContains(self::UNOBSERVED, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testRoutesOfAnAttributeImportThatReachesNoWrappedLoaderCountAsConfigured(): void
     {
         $sandbox = $this->attributeSandbox();
