@@ -255,6 +255,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private bool $trustCheckDown = false;
     private Labels $steering;
     private string $title = 'feat: add the thing';
+    private ?ForgeReadFailed $titleUnread = null;
     // Read from its own ledger, because the in-memory one reads nothing back.
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
@@ -710,6 +711,39 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame("feat: add the thing and its docs\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
+    }
+
+    public function testAGreenHeadWhoseTitleCannotBeReadStartsNoRound(): void
+    {
+        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+    }
+
+    public function testAGreenHeadWhoseTitleCannotBeReadBacksOffWithTheFailedRead(): void
+    {
+        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadFailed], $this->ledger->kinds());
+        self::assertSame(['change' => '7', 'cause' => ForgeReadFailed::class.': Title unavailable', 'failures' => 1], array_intersect_key($this->ledger->payloads()[0], array_flip(['change', 'cause', 'failures'])));
+    }
+
+    public function testAMovedHeadWhoseTitleCannotBeReadBacksOffWithoutAskingTheVerdictIdentity(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->queries->identitiesAsked);
+        self::assertSame(LedgerEventKind::HeadFailed, $this->ledger->kinds()[array_key_last($this->ledger->kinds())]);
     }
 
     public function testTheSteeringLabelsOfThePullRequestReachTheRoundItStarts(): void
@@ -2416,7 +2450,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
         $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => new ChangeText($this->title, 'The body.'));
+        $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => $this->titleUnread instanceof ForgeReadFailed ? throw $this->titleUnread : new ChangeText($this->title, 'The body.'));
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $texts);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);

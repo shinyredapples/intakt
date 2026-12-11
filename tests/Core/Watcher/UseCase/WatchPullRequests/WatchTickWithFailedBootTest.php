@@ -135,6 +135,19 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame(["fix: keep the kernel booting\n\nReview the change against its title."], $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round'));
     }
 
+    public function testATickOverARecordedPullRequestWithoutATitleStoresNoRoundAndBacksOffTheHead(): void
+    {
+        $this->recordPullRequest(trusted: false, title: null);
+
+        $this->tick();
+
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        self::assertSame([], $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round'));
+        self::assertSame('LogicException: The recorded pull request 12 has no title.', $this->payloadsOf(LedgerEventKind::HeadFailed)[0]['cause'] ?? null);
+        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -184,11 +197,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $container->set(StatusLabels::class, $this->labels);
     }
 
-    private function recordPullRequest(bool $trusted): void
+    private function recordPullRequest(bool $trusted, ?string $title = 'fix: keep the kernel booting'): void
     {
         $at = '2026-11-01T00:00:00+00:00';
+        $pull = ['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted];
         new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [['number' => 12, 'title' => 'fix: keep the kernel booting', 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted]],
+            'pulls' => [null === $title ? $pull : ['title' => $title, ...$pull]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR));
     }
