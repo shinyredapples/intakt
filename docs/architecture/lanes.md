@@ -525,7 +525,7 @@ A later look that started during the count read (a rerun found green or running)
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs` and `Rework::$redCiCause`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
 
-For a row with the cause `ci_cancelled` the part reads instead "The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), not because a test failed; the number of CI jobs that were cancelled or failed:".
+For a row with the cause `ci_cancelled` the part reads instead "The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:".
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. As for admission, nothing calls the step outside its tests yet (#4475).
 

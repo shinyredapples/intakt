@@ -65,7 +65,7 @@ After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInpu
 
 `Rework` carries the act list, the published text, `failedChecks`, `otherReviews`, `failedJobs` and `redCiCause`; no CI excerpt. A `failedJobs` count adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced under `UntrustedSource::CheckResult`, since a prompt lead stays Intakt's own literal. `BuilderPrompt` fences the reviews under `UntrustedSource::OtherReviews` and the check names under `CheckNames`, through `PromptCut::fenced()`, beside the act list and the published text.
 
-With `RedCiCause::CiCancelled` the count's lead says instead that the CI run was cancelled and no newer run replaced it, not that a test failed ([Sending red CI back](lanes.md#sending-red-ci-back)).
+With `RedCiCause::CiCancelled` the count's lead says instead that the CI run was cancelled and no newer run replaced it, so the cancel triggered the send-back, and that jobs which finished before it may still have failed ([Sending red CI back](lanes.md#sending-red-ci-back)).
 
 The command prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; with `-v` it prints the rendered prompt too (of `ReworkInput::brief()`: the task's title, a blank line, its body, the `TaskKind` of its labels and the `Rework`, the brief the build job gets), as raw output (`OutputInterface::OUTPUT_RAW`, so a reviewer's `<info>` stays text) with each control byte other than a line break or tab shown as `\xNN` and each C1 control as `\u{NN}`.
 

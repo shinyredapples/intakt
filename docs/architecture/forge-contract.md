@@ -133,7 +133,7 @@ For each deciding run that is `completed` with a conclusion other than `success`
 
 In a cancelled run it counts the jobs with such a conclusion: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure (decision 2 of the second round of #4792), and counts 0.
 
-The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a cancelled run from a failed test without an invented job. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
+The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a send-back the cancel triggered from a plain red run without an invented job, while the count still includes jobs that failed before the cancel. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
 An unfinished run is not read. A newer passed or unfinished run of the same origin decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure. The lane sends a head back with a count of 0 as well.
 
