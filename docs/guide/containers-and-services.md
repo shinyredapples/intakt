@@ -60,7 +60,7 @@ On some machines (some desktop container setups), a command can't get a limit of
 
 ## When Intakt restarts
 
-This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start first throws away the boxes and networks a restart or reboot left behind. Boxes a running Intakt still owns stay.
+This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start first throws away the boxes and networks a restart or reboot left behind. Boxes a running Intakt still owns stay. Boxes from before an update to this version are the exception: remove them once, as the [manual](../reference/user-manual.md#job-containers) shows.
 
 ## Services your tests need
 

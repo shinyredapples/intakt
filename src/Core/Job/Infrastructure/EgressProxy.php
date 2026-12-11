@@ -9,6 +9,7 @@ use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobSpec;
 use Symfony\Component\Clock\ClockInterface;
+use Throwable;
 
 // One internal network and one proxy per job, so a job reaches only its own allowlist and never another job.
 final readonly class EgressProxy
@@ -43,9 +44,24 @@ final readonly class EgressProxy
         $networkId = $this->engine->createNetwork($this->networkOf($spec->id), $spec->id);
 
         try {
-            return $this->throughProxy($spec, $networkId, $run);
-        } finally {
+            $result = $this->throughProxy($spec, $networkId, $run);
+        } catch (Throwable $failure) {
+            $this->removeNetworkAfterFailure($networkId);
+
+            throw $failure;
+        }
+
+        $this->engine->removeNetwork($networkId);
+
+        return $result;
+    }
+
+    // A proxy the engine refused to remove stays attached, so the engine refuses the network too; the first failure is the cause and stays the one reported.
+    private function removeNetworkAfterFailure(string $networkId): void
+    {
+        try {
             $this->engine->removeNetwork($networkId);
+        } catch (DockerEngineFailed) {
         }
     }
 

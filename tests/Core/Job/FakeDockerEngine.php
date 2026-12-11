@@ -61,6 +61,9 @@ final class FakeDockerEngine
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
 
+    /** @var array<string, true> */
+    private array $unremovable = [];
+
     private int $next = 0;
     private bool $down = false;
     private bool $garbledState = false;
@@ -165,6 +168,12 @@ final class FakeDockerEngine
     public function hasCreatedProxy(string $job): bool
     {
         return isset($this->definitions['intakt-egress-'.$job]);
+    }
+
+    // The engine answers the removal of this job's proxy with an error and keeps it attached to the job's network.
+    public function refuseProxyRemoval(string $job): void
+    {
+        $this->unremovable['intakt-egress-'.$job] = true;
     }
 
     // What the job's proxy wrote to its standard output, so a test plays the requests the proxy refused.
@@ -526,6 +535,10 @@ final class FakeDockerEngine
 
         if (!isset($this->containers[$id])) {
             return $this->json(['message' => 'No such container: '.$idOrName], 404);
+        }
+
+        if (isset($this->unremovable[$this->containers[$id]->name])) {
+            return $this->json(['message' => 'could not remove container: device or resource busy'], 500);
         }
 
         unset($this->containers[$id]);

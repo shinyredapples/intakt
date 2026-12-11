@@ -946,6 +946,20 @@ final class ContainerJobRunnerTest extends TestCase
         }
     }
 
+    public function testAProxyTheEngineDoesNotRemoveStaysTheReportedFailureWhenItsNetworkCannotGoEither(): void
+    {
+        $this->engine->refuseProxyRemoval('build-1');
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+            self::fail('A proxy the engine does not remove must fail the run.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringStartsWith('The Docker Engine refused containers/', $failure->getMessage());
+            self::assertStringContainsString('device or resource busy', $failure->getMessage());
+            self::assertSame(['intakt-job-build-1'], $this->engine->networkNames());
+        }
+    }
+
     public function testAnUnhealthyProxyFailsTheRunBeforeTheJobIsCreated(): void
     {
         $this->engine->proxyHealth('build-1', 'unhealthy');
