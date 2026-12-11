@@ -9,6 +9,7 @@ use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,6 +27,9 @@ const REVIEWERS = 5;
 const CALLS_PER_ROUND = 18;
 const DIFF_BYTES = 256 * 1024;
 const RUNS = 3;
+const QUIET_PROJECT = 'gadgets';
+// More than one page, so the quieter project has a next page to follow.
+const QUIET_CHANGES = 14;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -99,6 +103,36 @@ $board = $pages->cardBoardOf($events);
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
+// Opt-in and after the measurement, so the measured data stays the same as before: a quieter project whose reviews are all older than the busy one's, then its first and next board pages as the browser gets them.
+if (in_array('--verify-project-pages', $argv, true)) {
+    $seed->quieterProject();
+    $first = shownDoneColumn($kernel, 'http://localhost:'.$port.'/?board=1&project='.QUIET_PROJECT);
+    printf("%s first page: %s\n", QUIET_PROJECT, $first['summary']);
+    $next = shownDoneColumn($kernel, 'http://localhost:'.$port.$first['next']);
+    printf("%s next page: %s\n", QUIET_PROJECT, $next['summary']);
+}
+
+/**
+ * @return array{summary: string, next: string}
+ */
+// Only the cards and links not marked off the page, because those are what the project filter shows for the linked project.
+function shownDoneColumn(Kernel $kernel, string $address): array
+{
+    $request = Request::create($address);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $response = $kernel->handle($request);
+    $kernel->terminate($request, $response);
+    $column = new Crawler((string) $response->getContent())->filter('#col-done');
+    $cards = $column->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
+    $links = $column->filter('.col-cards > a.more-link:not([data-off-page])')->each(static fn (Crawler $link): array => [$link->text(), (string) $link->attr('href')]);
+    $more = array_values(array_filter($links, static fn (array $link): bool => str_ends_with($link[0], ' more')));
+
+    return [
+        'summary' => sprintf('status %d, count %s, %d cards shown (%s ... %s), links %s', $response->getStatusCode(), $column->filter('.col-head .count')->text(), count($cards), $cards[0] ?? '-', array_last($cards) ?? '-', implode('; ', array_map(static fn (array $link): string => $link[0].' -> '.$link[1], $links))),
+        'next' => $more[0][1] ?? '/?board=1',
+    ];
+}
+
 /**
  * @return list<array{string, float}>
  */
@@ -168,6 +202,23 @@ final class LedgerSeed
         }
 
         $this->connection->commit();
+    }
+
+    // A day before the busy project's first round, so the first Done page across every project holds none of these; kept once, so a second run measures the same data.
+    public function quieterProject(): void
+    {
+        if (0 < $this->number("SELECT COUNT(*) FROM ledger_event WHERE payload LIKE '%\"project\":\"".QUIET_PROJECT."\"%'")) {
+            return;
+        }
+
+        $this->at = new DateTimeImmutable('2026-11-30 08:00:00', new DateTimeZone('UTC'));
+
+        for ($change = 1; $change <= QUIET_CHANGES; ++$change) {
+            $this->at = $this->at->modify('+1 minute');
+            $id = Uuid::v7()->toRfc4122();
+            $this->append('review_started', ['round' => $id, 'project' => QUIET_PROJECT, 'reviewers' => REVIEWERS, 'change' => 'https://github.com/acme/'.QUIET_PROJECT.'/pull/'.$change, 'number' => 1, 'task' => 'Quiet task '.$change]);
+            $this->append('judge_done', ['round' => $id, 'act' => [], 'follow_ups' => [], 'findings' => [], 'dropped' => [], 'fallback' => false]);
+        }
     }
 
     // The last round of every tenth change stays unjudged, so In review holds cards too.
