@@ -159,7 +159,9 @@ A failed read of the title fails the start like any other forge read: the head b
 
 `RoundStarts` and `StaleVerdicts` both build their `StartReview` through `startAt()`, so the same title and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity). A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
 
-In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`. It answers a recorded pull request's `title`, and a recorded pull request without one fails the start. Tests: `WatchedProjectTest`, `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, and a failed title read that starts no round, asks no identity and backs the head off) and `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
+In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`. It answers a recorded pull request's `title`, and a recorded pull request without one fails the start.
+
+Tests: `WatchedProjectTest`, `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, and a failed title read that starts no round, asks no identity and backs the head off) and `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
 
 ### Open issue listing
 
