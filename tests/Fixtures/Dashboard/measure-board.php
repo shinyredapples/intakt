@@ -8,6 +8,7 @@ use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Profiler\Profiler;
 use Symfony\Component\Uid\Uuid;
 
-// Seeds a scratch install with a large ledger and stored rounds with large diffs, then requests the board and reports its time and the review queries it ran, so the board's reads can be measured before and after a change on the same data. Run it in a development install (APP_ENV=dev) whose database is migrated, for example through bin/instance.
+// Seeds a scratch install with a large ledger and stored rounds with large diffs, then requests the board and reports its time and the review queries it ran, so the board's reads can be measured before and after a change on the same data. Run it in a development install (APP_ENV=dev) whose database is migrated, for example through bin/instance. With --paging it also seeds a quieter project whose reviews are all older than the busy one's, and requests that project's first and next page of Done the way the board's links do.
 require dirname(__DIR__, 3).'/vendor/autoload.php';
 
 const CHANGES = 100;
@@ -25,6 +26,8 @@ const REVIEWERS = 5;
 const CALLS_PER_ROUND = 18;
 const DIFF_BYTES = 256 * 1024;
 const RUNS = 3;
+const QUIET_PROJECT = 'gadgets';
+const QUIET_CHANGES = 15;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -44,6 +47,12 @@ if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
     $seed->all();
 }
 
+$paging = in_array('--paging', $argv, true);
+
+if ($paging && 0 === $seed->number("SELECT COUNT(*) FROM review_round WHERE project = '".QUIET_PROJECT."'")) {
+    $seed->quietProject();
+}
+
 printf("events %d, stored rounds %d, diff bytes %d\n", $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number('SELECT COUNT(*) FROM review_round'), $seed->number('SELECT SUM(LENGTH(diff)) FROM review_round'));
 
 $port = $_SERVER['DASHBOARD_PORT'] ?? null;
@@ -57,14 +66,9 @@ $queries = [];
 
 // The first request warms the container's caches, so it is left out of the times.
 for ($run = 0; $run <= RUNS; ++$run) {
-    $container->get('doctrine')->getManager()->clear();
-    $request = Request::create('http://localhost:'.$port.'/?board');
-    // In memory, because this script has already printed and PHP's own session refuses to start after output.
-    $request->setSession(new Session(new MockArraySessionStorage()));
     $started = hrtime(true);
-    $response = $kernel->handle($request);
+    $response = boardAt($kernel, 'http://localhost:'.$port.'/?board');
     $elapsed = (hrtime(true) - $started) / 1e6;
-    $kernel->terminate($request, $response);
 
     if (0 < $run) {
         $times[] = $elapsed;
@@ -94,6 +98,40 @@ printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrd
 // The card read first, so a warmer process cannot favor it.
 printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
+
+if ($paging) {
+    $first = 'http://localhost:'.$port.'/?project='.QUIET_PROJECT;
+    $next = showDone($first, boardAt($kernel, $first));
+
+    if (null !== $next) {
+        showDone($next, boardAt($kernel, 'http://localhost:'.$port.$next));
+    }
+}
+
+// In memory, because this script has already printed and PHP's own session refuses to start after output.
+function boardAt(Kernel $kernel, string $address): Response
+{
+    $kernel->getContainer()->get('doctrine')->getManager()->clear();
+    $request = Request::create($address);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $response = $kernel->handle($request);
+    $kernel->terminate($request, $response);
+
+    return $response;
+}
+
+// Prints what a reader with the quieter project chosen sees of Done before the filter script runs: the cards and links not marked off the page. Returns the address of its Show more link, if any.
+function showDone(string $address, Response $response): ?string
+{
+    $done = new Crawler((string) $response->getContent())->filter('#col-done');
+    printf("GET %s: status %d, Done count %s\n", $address, $response->getStatusCode(), $done->filter('.col-head .count')->text());
+    printf("  cards %s\n", implode(' ', $done->filter('.col-cards > article:not([data-off-page]) .top .num')->each(static fn (Crawler $number): string => basename($number->text()))));
+    $links = $done->filter('.col-cards > a.more-link:not([data-off-page])');
+    $links->each(static fn (Crawler $link): int => printf("  link \"%s\" %s\n", $link->text(), $link->attr('href')));
+    $more = $links->reduce(static fn (Crawler $link): bool => str_ends_with($link->text(), 'more'));
+
+    return 0 < $more->count() ? $more->attr('href') : null;
+}
 
 /**
  * @return list<array{string, float}>
@@ -139,6 +177,8 @@ final class LedgerSeed
 {
     private DateTimeImmutable $at;
 
+    private string $project = 'widgets';
+
     public function __construct(
         private readonly Connection $connection,
         private readonly string $diff,
@@ -166,6 +206,20 @@ final class LedgerSeed
         $this->connection->commit();
     }
 
+    // A month before the busy project's rounds and one judged round per change, so its whole Done column is older than the busy project's first page.
+    public function quietProject(): void
+    {
+        $this->project = QUIET_PROJECT;
+        $this->at = new DateTimeImmutable('2026-11-01 08:00:00', new DateTimeZone('UTC'));
+        $this->connection->beginTransaction();
+
+        for ($change = 1; $change <= QUIET_CHANGES; ++$change) {
+            $this->round($change, 1);
+        }
+
+        $this->connection->commit();
+    }
+
     // The last round of every tenth change stays unjudged, so In review holds cards too.
     private function round(int $change, int $number): void
     {
@@ -173,9 +227,9 @@ final class LedgerSeed
         $judged = 0 !== $change % 10 || ROUNDS_PER_CHANGE !== $number;
         $round = Uuid::v7();
         $id = $round->toRfc4122();
-        $address = 'https://github.com/acme/widgets/pull/'.$change;
+        $address = 'https://github.com/acme/'.$this->project.'/pull/'.$change;
         $this->store($round, ['state' => $judged ? 'judged' : 'reviewing', 'change_ref' => $address, 'round_number' => $number]);
-        $this->append('review_started', ['round' => $id, 'project' => 'widgets', 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/widgets', 'base' => 'main', 'quorum' => 'majority']);
+        $this->append('review_started', ['round' => $id, 'project' => $this->project, 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/'.$this->project, 'base' => 'main', 'quorum' => 'majority']);
         $this->reviewers($id);
         $this->calls($id);
 
@@ -191,7 +245,7 @@ final class LedgerSeed
     // Every other column of the stored round gets an empty value of its type when it has no default, because the migrations add one now and then and an insert must fill each of them.
     private function store(Uuid $round, array $row): void
     {
-        $row += ['id' => $round, 'project' => 'widgets', 'checkout_root' => '/checkouts/widgets', 'task' => 'Task', 'diff' => $this->diff];
+        $row += ['id' => $round, 'project' => $this->project, 'checkout_root' => '/checkouts/'.$this->project, 'task' => 'Task', 'diff' => $this->diff];
 
         foreach ($this->connection->createSchemaManager()->introspectTableColumnsByUnquotedName('review_round') as $column) {
             $name = $column->getObjectName()->toString();
@@ -226,7 +280,7 @@ final class LedgerSeed
     {
         for ($call = 1; $call <= CALLS_PER_ROUND; ++$call) {
             $callId = Uuid::v7()->toRfc4122();
-            $this->append('usage_recorded', ['call' => $callId, 'phase' => 'started', 'project' => 'widgets', 'tier' => 'standard', 'round' => $id, 'model' => 'model-a']);
+            $this->append('usage_recorded', ['call' => $callId, 'phase' => 'started', 'project' => $this->project, 'tier' => 'standard', 'round' => $id, 'model' => 'model-a']);
             $this->append('usage_recorded', ['call' => $callId, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 4000, 'completion' => 600, 'total' => 4600]]]);
         }
     }
