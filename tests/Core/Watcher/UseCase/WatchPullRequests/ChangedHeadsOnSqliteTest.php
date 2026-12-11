@@ -36,7 +36,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Throwable;
 
-// Two processes on one database file, as the watcher and a worker of an install: the worker holds the write lock from before the watcher pass reaches its first statement until the pass has had time to fail.
+// Two processes on one database file, as the watcher and a worker of an install, because the lock holder must commit independently while the pass is blocked: the worker holds the write lock from before the watcher pass reaches its first statement until the pass has had time to fail.
 #[CoversClass(ChangedHeads::class)]
 #[UsesClass(FindChangedPullRequests::class)]
 #[UsesClass(SeenListings::class)]
