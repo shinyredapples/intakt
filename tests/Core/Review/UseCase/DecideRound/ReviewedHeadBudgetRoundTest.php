@@ -152,7 +152,20 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
      */
     private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
     {
-        return new Finding('N'.$head, Severity::P1, sprintf('src/Part%d.php', $head), 3, null, sprintf('Part %d loses the order.', $head), FixableBy::Developer, false, 'The task asks for the order.', $evidence, kind: FindingKind::Logic, tags: $tags);
+        return new Finding(
+            'N'.$head,
+            Severity::P1,
+            sprintf('src/Part%d.php', $head),
+            3,
+            null,
+            sprintf('Part %d loses the order.', $head),
+            FixableBy::Developer,
+            false,
+            'The task asks for the order.',
+            $evidence,
+            kind: FindingKind::Logic,
+            tags: $tags,
+        );
     }
 
     private function probe(): Evidence

@@ -123,7 +123,20 @@ final class ReviewedHeadBudgetTest extends TestCase
      */
     private function finding(string $id, Severity $severity, array $tags = [], ?Evidence $evidence = null): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', $evidence, kind: FindingKind::Logic, tags: $tags);
+        return new Finding(
+            $id,
+            $severity,
+            'src/A.php',
+            1,
+            null,
+            'Broken.',
+            FixableBy::Developer,
+            false,
+            'A requirement of the task.',
+            $evidence,
+            kind: FindingKind::Logic,
+            tags: $tags,
+        );
     }
 
     private function probe(): Evidence
