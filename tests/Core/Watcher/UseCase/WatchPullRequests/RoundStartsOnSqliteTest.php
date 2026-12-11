@@ -56,7 +56,7 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
                 $peer->exec('ROLLBACK');
                 $busyWhileReading = false;
             } catch (PDOException $failure) {
-                $busyWhileReading = self::SQLITE_BUSY === (int) ($failure->errorInfo[1] ?? 0);
+                $busyWhileReading = self::SQLITE_BUSY === ($failure->errorInfo[1] ?? null);
             }
 
             return new ChangeText('fix: keep the watched title in the task', '');
