@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
@@ -47,6 +48,7 @@ final readonly class ChangedHeads
      */
     private function recordListing(string $project, Closure $listChanged): void
     {
+        $this->takeTheWriteLockFirstOnSqlite();
         $changed = $listChanged();
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
@@ -55,6 +57,14 @@ final readonly class ChangedHeads
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
         $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
+    }
+
+    // An empty write before the listing's first read, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read, and this transaction writes the listing's record after reading its validator; without it the tick fails at once with "database is locked" and the message is dropped.
+    private function takeTheWriteLockFirstOnSqlite(): void
+    {
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $this->connection->executeStatement('UPDATE watcher_seen_change SET queued_head = queued_head WHERE 1 = 0');
+        }
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
