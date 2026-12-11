@@ -301,7 +301,7 @@ The claim is refuted only when the head holds exactly one declaration at that fu
 
 A declaration proves that a name exists, not that it works, so `DecideRoundHandler` does not search for a finding whose text holds `implement` (in any letter case, such as "not implemented"); it goes to the verdict step.
 
-The target alone proves nothing about the claim, so `DecideRoundHandler::kindSaidAbsent()` also needs the finding's text to say that the target is absent: a clause that starts with the name and ends on its absence ("`Foo` is not declared.", "The class `Foo` is missing from the head"), or the name called missing ("a missing class `Foo`", "no class named Foo"). It returns the kind word of that phrase for the search.
+The target alone proves nothing about the claim, so `DecideRoundHandler::claimOf()` also needs the finding's text to say that the target is absent: a clause that starts with the name and ends on its absence ("`Foo` is not declared.", "The class `Foo` is missing from the head"), or the name called missing ("a missing class `Foo`", "no class named Foo"). It returns a `Domain\MissingNameClaim` with the target and the kind word of that phrase (empty for none), which `DecidedRounds::declarationOf()` hands to the search.
 
 The name is the target as written, or its last part beside a kind ("method `save`"), never with another owner. Any other wording, such as "`Foo` is missing an authorization check", an authorization bypass in `Foo::save`, or "returns before the missing save", keeps the finding for the verdict step.
 
