@@ -7,10 +7,11 @@ namespace Intakt\Core\Dashboard\Domain;
 // The counts come from every card of the column, so the selected cards never lower a column's or a project's number. A scope is a project, or '' for every project.
 final readonly class BoardColumnPage
 {
+    // The card scopes are keyed by object id, because they belong to the very Review objects of this one board read, which the template asks about.
     /**
      * @param list<Review>                       $cards
      * @param array<array-key, int>              $projectCounts
-     * @param array<int, non-empty-list<string>> $cardScopes    the scopes whose shown page holds a card, by the card's object id
+     * @param array<int, non-empty-list<string>> $cardScopes
      */
     public function __construct(
         public array $cards,

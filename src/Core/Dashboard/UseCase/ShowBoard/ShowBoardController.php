@@ -35,10 +35,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
-    // The query parameters of a column's Show more link, which also names the project.
-    public const string COLUMN = 'column';
-    public const string PAGE = 'page';
-
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -140,17 +136,17 @@ final readonly class ShowBoardController
         return $known ? $project : null;
     }
 
-    // Only the column a Show more link names gets its later page, by the slug its id carries; every other column shows its first pages.
+    // Only the column a Show more link names gets its later page, because a link pages one column (#4875); it is named by the slug its id carries.
     /**
      * @return array<string, BoardColumnPage>
      */
     private function columnPagesOf(Board $board, ?string $project, Request $request): array
     {
-        $paged = $request->query->getString(self::COLUMN);
+        $paged = $request->query->getString('column');
         $pages = [];
 
         foreach ($board->shownColumns() as $column) {
-            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $request->query->getInt(self::PAGE, 1) : 1);
+            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $request->query->getInt('page', 1) : 1);
         }
 
         return $pages;

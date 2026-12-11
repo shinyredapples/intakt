@@ -745,7 +745,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('40', $column->filter('.col-head .count')->text());
     }
 
-    // The link once said "Show the 24 newest" on the third page, yet it opens the first page, which holds twelve.
+    // Twelve and not the 24 cards before the third page, because the link opens the first page, which holds twelve (#4875).
     public function testTheLinkBackFromALaterPageNamesTheNewestTwelveItOpens(): void
     {
         $this->startRoundsOf(40);

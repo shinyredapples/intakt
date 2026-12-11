@@ -104,7 +104,7 @@ $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
 // Opt-in and after the measurement, so the measured data stays the same as before: a quieter project whose reviews are all older than the busy one's, then its first and next board pages as the browser gets them.
-if (in_array('--verify-project-pages', $argv, true)) {
+if (in_array('--verify-project-pages', (array) ($_SERVER['argv'] ?? []), true)) {
     $seed->quieterProject();
     $first = shownDoneColumn($kernel, 'http://localhost:'.$port.'/?board=1&project='.QUIET_PROJECT);
     printf("%s first page: %s\n", QUIET_PROJECT, $first['summary']);
