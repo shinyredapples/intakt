@@ -12,7 +12,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` (every successful read) and `completelyReadFiles` (a read whose own result shows the whole file, uncut) come from the CLI's own events, never from the model's text.
-- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
+- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no tool that reads a file of the checkout, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
 
@@ -204,7 +204,7 @@ A diff at the ceiling and a cut task alone get no file, and a `codex` diff at th
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command, `ReviewJobTest` the reader's mount for `codex` with a diff file only. `CodexDiffPartsTest` covers the event proof: parts in order, a repeated part, the real reader's parts, missing first, middle or last parts, another block shape, differing counts, a part of exactly and over the part size, and calls that are not a completed answer of the reader.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt (for a cut diff, see the `codex` cases above).
 
 For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), and an unchanged line cited or named by a finding under the number of a removed line (not counted).
 

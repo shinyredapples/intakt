@@ -96,7 +96,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Each kind gives its own proof that it read the change, checked by plain code. A `claude_code` job's approval needs its CLI's own events to show a read of a regular file of the head.
 
-  A `codex` job has its shell off and reads no file, so the diff in its prompt, fenced, is all it sees of the change. Its answer form adds a typed `cited` list of places: a file, a line and the side of the diff (added or removed).
+  A `codex` job has its shell off and reads no file of the checkout, so the diff in its prompt, fenced, is all it sees of the change, and, when that diff was cut, the same fenced diff through its diff reader (see the cut diff as a file above). Its answer form adds a typed `cited` list of places: a file, a line and the side of the diff (added or removed).
 
   Its approval counts only when a cited place is a line that diff adds or removes on that side, or a finding's file and line is a line it adds; otherwise it is `unread-approval`. The sides are matched apart, so an unchanged line never counts under a removed line's number.
 
