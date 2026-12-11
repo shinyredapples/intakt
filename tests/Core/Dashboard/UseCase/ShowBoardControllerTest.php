@@ -806,23 +806,33 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(24, $column->filter('.col-cards > article'));
     }
 
-    // A phone reads the scope again after each Turbo visit (assets/column-more.js), so every column names the one its request linked to.
-    public function testEachColumnNamesTheProjectItsRequestLinkedTo(): void
+    // A phone reads the scope again after each Turbo visit (assets/column-more.js), so the board names the one its request linked to.
+    public function testTheBoardNamesTheProjectItsRequestLinkedTo(): void
     {
         $this->busyAndQuietReviews();
 
         $page = $this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2');
 
-        self::assertSame(['quiet'], array_values(array_unique($page->filter('.col-cards')->each(static fn (Crawler $cards): ?string => $cards->attr('data-scope')))));
+        self::assertSame('quiet', $page->filter('.board')->attr('data-scope'));
     }
 
-    public function testEachColumnOfTheWholeBoardNamesEveryProject(): void
+    public function testTheWholeBoardNamesEveryProject(): void
     {
         $this->busyAndQuietReviews();
 
         $page = $this->browser->request('GET', '/?board=1');
 
-        self::assertSame([''], array_values(array_unique($page->filter('.col-cards')->each(static fn (Crawler $cards): ?string => $cards->attr('data-scope')))));
+        self::assertSame('', $page->filter('.board')->attr('data-scope'));
+    }
+
+    // A live update replaces columns, so a column names no scope and the pushed one is the same markup as the loaded one.
+    public function testNoColumnNamesAScopeOfItsOwn(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=quiet');
+
+        self::assertCount(0, $page->filter('.col [data-scope], .col[data-scope]'));
     }
 
     public function testALinkToAProjectWithoutCardsFallsBackToEveryProject(): void
@@ -832,7 +842,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/?board=1&project=retired');
         $column = $this->column($page, 'In review');
 
-        self::assertSame(['', 'b30'], [$column->filter('.col-cards')->attr('data-scope'), $this->shownChangesIn($column)[0]]);
+        self::assertSame(['', 'b30'], [$page->filter('.board')->attr('data-scope'), $this->shownChangesIn($column)[0]]);
         self::assertCount(0, $page->filter('#projfilter option[selected][value="retired"]'));
     }
 

@@ -62,7 +62,8 @@
     </span></div>
     <div class="board-wrap"{% if board.startsScrolledToDone %} data-scroll-to-end{% endif %}>
     {# Focusable, because a board with no card (a fresh install, or a phone that hides the column buttons) scrolls sideways with nothing in it the keyboard could reach. #}
-    <div class="board" tabindex="0">
+    {# The board, not a column, names the scope the request linked to, because a live update replaces only columns and a phone reads the scope from here (assets/column-more.js). #}
+    <div class="board" tabindex="0" data-scope="{{ scope }}">
     {% for column in columns %}
         {{ include('dashboard/_board_column.html.twig', {board: board, page: pages[column.value], scope: scope, column: column, limit: limit}, with_context = false) }}
     {% endfor %}

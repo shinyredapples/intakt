@@ -12,25 +12,22 @@ globalThis.matchMedia = (query) => {
     return { matches: phone };
 };
 
-// A card or page link as the board renders it: the scopes whose page holds it, '' being every project, in a column that names the scope its request linked to, or none (null) when pushed.
-function paged(name, scopes, requested = '') {
+// A card or page link as the board renders it: the scopes whose page holds it, '' being every project.
+function paged(name, scopes) {
     const item = new FakeElement(name);
     item.dataset = { scopes: JSON.stringify(scopes) };
-    item.closest = (selector) => {
-        assert.equal(selector, '.col-cards');
-
-        return { dataset: { scope: requested } };
-    };
 
     return item;
 }
 
+// A page whose board names the scope its request linked to, or a page without a board (null).
 class FakePage {
     listeners = new Map();
     filter = { value: '' };
 
-    constructor(items) {
+    constructor(items, scope = '') {
         this.items = items;
+        this.scope = scope;
     }
 
     addEventListener(type, listener) {
@@ -44,10 +41,9 @@ class FakePage {
     }
 
     querySelector(selector) {
-        assert.equal(selector, '.col-cards[data-scope]');
-        const linked = this.items.map((item) => item.closest('.col-cards').dataset.scope).find((scope) => null !== scope);
+        assert.equal(selector, '.board[data-scope]');
 
-        return undefined === linked ? null : { dataset: { scope: linked } };
+        return null === this.scope ? null : { dataset: { scope: this.scope } };
     }
 
     querySelectorAll(selector) {
@@ -126,19 +122,19 @@ test('a page without the project filter shows the page over every project', () =
 
 test('a phone keeps the project scope its page link requested', () => {
     phone = true;
-    const page = new FakePage([paged('busy newest', ['', 'busy'], 'quiet'), paged('quiet older', ['quiet'], 'quiet')]);
+    const page = new FakePage([paged('busy newest', ['', 'busy']), paged('quiet older', ['quiet'])], 'quiet');
 
     showMoreCards(page);
 
     assert.deepEqual(page.shown(), ['quiet older']);
 });
 
-test('a phone keeps the linked project when a live replacement carries no scope', () => {
+test('a phone keeps the linked project when a live column replaces the cards', () => {
     phone = true;
-    const page = new FakePage([paged('quiet older', ['quiet'], 'quiet')]);
+    const page = new FakePage([paged('quiet older', ['quiet'])], 'quiet');
     showMoreCards(page);
 
-    page.items = [paged('pushed newest', ['', 'quiet'], null), paged('pushed other', [''], null)];
+    page.items = [paged('pushed newest', ['', 'quiet']), paged('pushed other', [''])];
     page.showProject('');
 
     assert.deepEqual(page.shown(), ['pushed newest']);
@@ -146,10 +142,11 @@ test('a phone keeps the linked project when a live replacement carries no scope'
 
 test('a phone shows every project after a visit from a project page to the whole board', () => {
     phone = true;
-    const page = new FakePage([paged('quiet older', ['quiet'], 'quiet')]);
+    const page = new FakePage([paged('quiet older', ['quiet'])], 'quiet');
     showMoreCards(page);
 
     page.items = [paged('busy newest', ['', 'busy']), paged('quiet newest', ['', 'quiet'])];
+    page.scope = '';
     page.showProject('');
 
     assert.deepEqual(page.shown(), ['busy newest', 'quiet newest']);
@@ -160,8 +157,18 @@ test('a phone shows the linked project after a visit from the whole board to a p
     const page = new FakePage([paged('busy newest', ['', 'busy'])]);
     showMoreCards(page);
 
-    page.items = [paged('busy newest', ['', 'busy'], 'quiet'), paged('quiet older', ['quiet'], 'quiet')];
+    page.items = [paged('busy newest', ['', 'busy']), paged('quiet older', ['quiet'])];
+    page.scope = 'quiet';
     page.showProject('');
 
     assert.deepEqual(page.shown(), ['quiet older']);
+});
+
+test('a phone shows every project on a page without a board', () => {
+    phone = true;
+    const page = new FakePage([paged('busy newest', ['', 'busy']), paged('quiet older', ['quiet'])], null);
+
+    showMoreCards(page);
+
+    assert.deepEqual(page.shown(), ['busy newest']);
 });

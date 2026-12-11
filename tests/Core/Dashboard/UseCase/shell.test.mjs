@@ -223,6 +223,39 @@ test('choosing a project drops the project link from the address, so a reload ke
     assert.equal(browser.open().projectFilter.value, 'beta');
 });
 
+test('a board page link without a project shows every project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=2#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.equal(page.projectFilter.value, '');
+    assert.equal(browser.storage.get('intakt-project'), 'alpha');
+});
+
+test('a board page link of a project still chooses its project', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta&column=done&page=2#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'beta');
+});
+
+test('choosing all projects on a project board page drops its page from the address, so a reload opens the first page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+
+    browser.open().chooseProject('');
+
+    assert.equal(browser.address, 'http://localhost/?board=1#col-done');
+});
+
+test('choosing a project on the board page over every project drops its page from the address', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=2#col-done' });
+
+    browser.open().chooseProject('beta');
+
+    assert.equal(browser.address, 'http://localhost/?board=1#col-done');
+});
+
 test('choosing a project leaves an address without a project link alone', () => {
     const browser = new Browser('light');
     const page = browser.open();

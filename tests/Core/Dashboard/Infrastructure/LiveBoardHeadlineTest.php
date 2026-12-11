@@ -125,10 +125,10 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertSame([['', $card->attr('data-project')], false], [json_decode((string) $card->attr('data-scopes'), true), null !== $card->attr('data-off-page')]);
     }
 
-    // Only the page names the scope its request linked to, so a phone keeps that scope when a pushed column replaces one of its columns (assets/column-more.js).
+    // Only the board around the columns names the scope its request linked to, so a phone keeps that scope when a pushed column replaces one of its columns (assets/column-more.js).
     public function testAPushedDoneColumnNamesNoLinkedScope(): void
     {
-        self::assertNull($this->pushedDoneColumnOf(2)->filter('.col-cards')->attr('data-scope'));
+        self::assertCount(0, $this->pushedDoneColumnOf(2)->filter('[data-scope]'));
     }
 
     public function testAPushedDoneColumnStillCountsEveryCard(): void

@@ -8,9 +8,14 @@ use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BoardColumnPage;
+use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Domain\RoundPlace;
+use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\DomCrawler\Crawler;
 use Twig\Environment;
 
 #[CoversClass(Board::class)]
@@ -33,5 +38,53 @@ final class BoardColumnTemplateTest extends KernelTestCase
         ]);
 
         self::assertStringContainsString('class="col-fold" aria-expanded="true"', $html);
+    }
+
+    // Done starts folded beside other cards, but a Show more link opens its later page, so the reader sees the page without opening the column again.
+    public function testTheDonePageAShowMoreLinkOpenedStartsOpenBesideOtherCards(): void
+    {
+        $board = $this->boardWithThirteenDoneCardsAndOneInReview();
+
+        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done, null, 2));
+
+        self::assertCount(1, $html->filter('#col-done:not(.collapsed)'));
+        self::assertCount(1, $html->filter('#col-done .col-fold[aria-expanded="true"]'));
+        self::assertCount(1, $html->filter('#col-done article:not([data-off-page])'));
+    }
+
+    public function testTheFirstDonePageStillStartsFoldedBesideOtherCards(): void
+    {
+        $board = $this->boardWithThirteenDoneCardsAndOneInReview();
+
+        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done));
+
+        self::assertCount(1, $html->filter('#col-done.collapsed'));
+    }
+
+    private function rendered(Board $board, BoardColumnPage $page): Crawler
+    {
+        $twig = self::getContainer()->get('twig');
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new Crawler($twig->render('dashboard/_board_column.html.twig', [
+            'board' => $board,
+            'page' => $page,
+            'scope' => '',
+            'column' => BoardColumn::Done,
+            'limit' => Board::PAGE_LIMIT,
+        ]));
+    }
+
+    private function boardWithThirteenDoneCardsAndOneInReview(): Board
+    {
+        $now = new DateTimeImmutable('2026-10-28T12:00:00+00:00');
+        $reviews = [];
+
+        foreach (range(1, 14) as $number) {
+            $round = new ReviewedRound(new RoundStart('round-'.$number, 'alpha', 2), new RoundPlace((string) $number, 1), $now, null);
+            $reviews[] = new Review([$number < 14 ? $round->judgedWith([], $now) : $round]);
+        }
+
+        return new Board($now, $reviews);
     }
 }
