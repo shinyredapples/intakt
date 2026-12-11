@@ -131,18 +131,18 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $replaced = array_filter($routes->all(), static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route) && $route->hasDefault('_controller'), ARRAY_FILTER_USE_BOTH);
-            // Because the boot's first load went past every wrapped loader, a route it held under a recorded name is a replacement unless it equals in every value the attribute route the reload kept; an exact repeat only that load registered serves what the attribute route serves, and objects compare by identity.
-            $valuesOf = static function (Route $route): array {
+            // Because the boot's first load went past every wrapped loader, a route it held under a recorded name is a replacement unless it equals in every value, its priority among them, the attribute route the reload kept; an exact repeat only that load registered serves what the attribute route serves, and objects compare by identity.
+            $valuesOf = static function (Route $route, ?int $priority): array {
                 [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
                 ksort($defaults);
                 ksort($requirements);
                 ksort($options);
 
-                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition()];
+                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
             };
             foreach (null === $booted ? [] : $booted->all() as $name => $route) {
                 $attribute = $routes->get((string) $name);
-                if (isset($recordedNames[(string) $name]) && $route->hasDefault('_controller') && (null === $attribute || !$recorded->offsetExists($attribute) || $valuesOf($route) !== $valuesOf($attribute))) {
+                if (isset($recordedNames[(string) $name]) && $route->hasDefault('_controller') && (null === $attribute || !$recorded->offsetExists($attribute) || $valuesOf($route, $booted->getPriority((string) $name)) !== $valuesOf($attribute, $routes->getPriority((string) $name)))) {
                     $replaced[$name] = $route;
                 }
             }
