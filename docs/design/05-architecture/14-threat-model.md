@@ -174,7 +174,7 @@ The Security engineer (#864; team names in #862) covers the security of the prod
 The model call of the Code reviewers' verdict step (formerly the judge), which marks the findings of a round.
 - **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion.
 
-  For a round the watcher starts, the task opens with the pull request's title, fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)).
+  For a round the watcher starts, the task opens with the pull request's title only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
