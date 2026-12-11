@@ -72,11 +72,12 @@ final readonly class ShowBoardController
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
+        $project = $this->knownProject($board, $page->project);
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
-            'pages' => new BoardPages($board, $page->project ?? '', $this->columnOf($page->column), $page->offset),
-            'linked_project' => $page->project,
+            'pages' => new BoardPages($board, $project ?? '', $this->columnOf($page->column), $page->offset),
+            'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($events),
@@ -125,6 +126,21 @@ final readonly class ShowBoardController
         }
 
         return $this->redirectTo(DashboardRoutes::SHOW_REVIEW, ['round' => $newest->latest()->round]);
+    }
+
+    // A link to a project that has no card any more shows every project, because a scope no card carries would hide every card.
+    private function knownProject(Board $board, ?string $project): ?string
+    {
+        if (null === $project) {
+            return null;
+        }
+
+        $known = array_any(
+            BoardColumn::cases(),
+            static fn (BoardColumn $column): bool => array_any($board->cardsIn($column), static fn (Review $card): bool => $card->project === $project),
+        );
+
+        return $known ? $project : null;
     }
 
     // By the slug the column's id carries, so a link names the column the way the page does; an unknown one pages no column.

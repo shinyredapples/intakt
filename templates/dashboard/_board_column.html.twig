@@ -1,4 +1,4 @@
-{# One board column, shared by the page and by the columns LiveBoardHeadline pushes. The page passes pages (BoardPages): the column's first page over every project and the first page of each project, each card marked with the scopes whose page holds it, and per scope a link to its next page and, past the first, one back to the newest. A pushed column carries only the first limit cards across every project, even under the project filter, and a link to the board for the rest. #}
+{# One board column, shared by the page and by the columns LiveBoardHeadline pushes. #}
 {% set pushed = pushed|default(false) %}
 {% if pushed %}
     {# A pushed column carries at most limit cards, because it goes to every page on the shell topic and Done grows with the install's history; a load of the board shows the rest. #}
@@ -33,6 +33,9 @@
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
+    {% if cards is not empty and cards|filter(card => scope in card.scopes) is empty %}
+        {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
+    {% endif %}
     {# Each link carries its scope like a card, so assets/column-more.js shows only those of the project the filter shows. The newest page link names the cards it opens. #}
     {%- for page in column_pages -%}
         {%- set off_page = page.scope != scope -%}

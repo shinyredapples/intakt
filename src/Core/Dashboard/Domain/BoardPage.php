@@ -39,6 +39,8 @@ final readonly class BoardPage
 
     public function nextCount(): int
     {
-        return min(Board::PAGE_LIMIT, max(0, $this->total - $this->offset - Board::PAGE_LIMIT));
+        $next = $this->nextOffset();
+
+        return null === $next ? 0 : min(Board::PAGE_LIMIT, $this->total - $next);
     }
 }

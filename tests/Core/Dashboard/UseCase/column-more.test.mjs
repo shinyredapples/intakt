@@ -43,6 +43,13 @@ class FakePage {
         return this.filter;
     }
 
+    querySelector(selector) {
+        assert.equal(selector, '.col-cards[data-scope]:not([data-scope=""])');
+        const linked = this.items.map((item) => item.closest('.col-cards').dataset.scope).find((scope) => '' !== scope);
+
+        return undefined === linked ? null : { dataset: { scope: linked } };
+    }
+
     querySelectorAll(selector) {
         assert.equal(selector, '.col-cards > [data-scopes]');
 
@@ -124,4 +131,15 @@ test('a phone keeps the project scope its page link requested', () => {
     showMoreCards(page);
 
     assert.deepEqual(page.shown(), ['quiet older']);
+});
+
+test('a phone keeps the linked project when a live replacement carries no scope', () => {
+    phone = true;
+    const page = new FakePage([paged('quiet older', ['quiet'], 'quiet')]);
+    showMoreCards(page);
+
+    page.items = [paged('pushed newest', ['', 'quiet']), paged('pushed other', [''])];
+    page.showProject('');
+
+    assert.deepEqual(page.shown(), ['pushed newest']);
 });

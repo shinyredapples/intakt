@@ -797,6 +797,18 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(24, $column->filter('.col-cards > article'));
     }
 
+    public function testALinkToAProjectWithNoCardFallsBackToEveryProject(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=retired');
+        $column = $this->column($page, 'In review');
+
+        self::assertSame('', $column->filter('.col-cards')->attr('data-scope'));
+        self::assertSame(['b30', 'b29', 'b28', 'b27', 'b26', 'b25', 'b24', 'b23', 'b22', 'b21', 'b20', 'b19'], $this->shownChangesIn($column));
+        self::assertCount(0, $page->filter('#projfilter option[selected][value="retired"]'));
+    }
+
     public function testAnOffsetBelowZeroIsRefused(): void
     {
         $this->startRoundsOf(13);
