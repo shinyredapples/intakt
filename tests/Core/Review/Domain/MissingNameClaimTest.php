@@ -98,6 +98,11 @@ final class MissingNameClaimTest extends TestCase
         yield 'a test calling a missing method' => ['The test calls a missing method `Cart::save()`.', 'Cart::save()'];
         yield 'a fixture class calling a missing class' => ['`CartFixture` uses a missing class `Thing`.', 'Thing'];
         yield 'a mock subject in plain words' => ['The mock references an undefined class `Thing`.', 'Thing'];
+        yield 'a test method named in lower camel case' => ['`testHandlesUnavailableMethod` calls a missing method `Cart::save()`.', 'Cart::save()'];
+        yield 'a test function named in snake case' => ['`cart_test` uses a missing class `Thing`.', 'Thing'];
+        yield 'the owner as the caller of the last part' => ['`Cart` calls a missing method `save`.', 'Cart::save()'];
+        yield 'the owner in plain words as the caller of the last part' => ['Cart calls a missing method `save`.', 'Cart::save()'];
+        yield 'the owner in another letter case as the receiver' => ['The call to cart uses a missing method `save`.', 'Cart::save()'];
     }
 
     /**

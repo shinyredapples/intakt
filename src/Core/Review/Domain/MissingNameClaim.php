@@ -21,8 +21,8 @@ final readonly class MissingNameClaim
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
-    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so such a subject is no claim.
-    private const string USING_VERB = '/^(?![\s\S]*(?:\b(?:tests?|fixtures?|mocks?|stubs?|fakes?|specs?|doubles?|examples?|samples?|snippets?|demos?)\b|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim.
+    private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
@@ -57,27 +57,37 @@ final readonly class MissingNameClaim
         $full = self::spelledAsCode($value, $called);
         // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
-        // A word stands in for quoted text, so a quoted qualifier after the claim ("is undefined, ‘in the generated client’") still counts as more text.
-        $own = preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
+        $own = self::withoutQuotedText($text);
 
         if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
             return null;
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern => $lead) {
-            if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
-                continue;
-            }
-
-            $before = substr($own, 0, $match[0][1]);
-            $after = substr($own, $match[0][1] + strlen($match[0][0]));
-
-            if (self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
+            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && self::isTheReviewersClaim($own, $match[0], $lead, $value)) {
                 return new self($target, self::kindWordOf($match));
             }
         }
 
         return null;
+    }
+
+    // A word stands in for quoted text, so a quoted qualifier after the claim ("is undefined, ‘in the generated client’") still counts as more text.
+    private static function withoutQuotedText(string $text): string
+    {
+        return preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
+    }
+
+    /**
+     * @param array{string, int} $matched
+     */
+    private static function isTheReviewersClaim(string $own, array $matched, ?string $lead, string $value): bool
+    {
+        [$words, $offset] = $matched;
+        $before = substr($own, 0, $offset);
+        $after = substr($own, $offset + strlen($words));
+
+        return self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::leavesTheOwnerOpen($before, $value, $words);
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
@@ -86,7 +96,7 @@ final readonly class MissingNameClaim
         return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.$called.'`?';
     }
 
-    // Each pattern with the words its clause must open with (null: it opens the clause itself), so an unlisted wording yields no claim.
+    // The same absence words also describe what a test simulates, a check looks for or a release lacks, so only a listed clause opener makes them the reviewer's claim about the head.
     /**
      * @return array<string, ?string>
      */
@@ -123,7 +133,7 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::CONDITIONAL, $clause);
     }
 
-    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means.
+    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner as the receiver of the call ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means; an owner as the subject ("`Cart` calls") is the caller, and the receiver may be any dependency.
     private static function leavesTheOwnerOpen(string $before, string $value, string $matched): bool
     {
         $owner = preg_replace('/(?:::|\\\\)[^:\\\\]*$/', '', $value) ?? '';
@@ -136,10 +146,9 @@ final readonly class MissingNameClaim
 
         $short = preg_replace('/^.*\\\\/', '', $owner) ?? '';
         $plain = preg_replace('/`[^`]*`/', '', self::clauseEnding($before)) ?? '';
-        $namedInCode = array_any($spans[1], static fn (string $span): bool => $span === $owner || $span === $short);
-        $namedInWords = 1 === preg_match('/(?<![\w\\\\])'.preg_quote($short, '/').'(?![\w\\\\])/', $plain);
+        $receiver = '(?:`\\\\?)?(?<![\w\\\\])(?-i:'.preg_quote($owner, '/').'|'.preg_quote($short, '/').')(?![\w\\\\])`?';
 
-        if (!$namedInCode && !$namedInWords) {
+        if (1 !== preg_match('/\bcalls?\s+to\s+'.$receiver.'\s/i', self::clauseEnding($before))) {
             return true;
         }
 
