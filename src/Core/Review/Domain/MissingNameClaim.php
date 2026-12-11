@@ -50,14 +50,14 @@ final readonly class MissingNameClaim
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
         $full = self::spelledAsCode($value);
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
-        $own = preg_replace('/"[^"]*"|“[^”]*”/u', '""', $text) ?? '';
+        $own = preg_replace('/"[^"]*"|“[^”]*”|(?<!\w)\'[^\']*\'(?!\w)/u', '""', $text) ?? '';
 
         if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
             return null;
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern) {
-            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1])) && !self::isConditional(substr($own, 0, $match[0][1]))) {
+            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1])) && !self::isConditional(substr($own, 0, $match[0][1]), substr($own, $match[0][1] + strlen($match[0][0])))) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -88,12 +88,12 @@ final readonly class MissingNameClaim
         return '(?<'.$group.'>'.self::KINDS.')';
     }
 
-    // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the clause before the match counts.
-    private static function isConditional(string $before): bool
+    // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the sentence around the match counts, before it and after it ("a missing class Foo, if the fallback is enabled").
+    private static function isConditional(string $before, string $after): bool
     {
-        $clause = preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '';
+        $sentence = (preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '').' '.(preg_replace('/[.;:!?](?:\s.*)?$/s', '', $after) ?? '');
 
-        return 1 === preg_match(self::CONDITIONAL, $clause);
+        return 1 === preg_match(self::CONDITIONAL, $sentence);
     }
 
     /**

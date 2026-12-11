@@ -48,6 +48,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'missing from a path' => ['The class `Thing` is missing from the authorization path.', 'Thing'];
         yield 'missing from the project configuration' => ['The class `Thing` is missing from the project configuration.', 'Thing'];
         yield 'a hypothetical failure path' => ['If the loader encounters a missing class `Thing`, it skips authorization.', 'Thing'];
+        yield 'a condition after the claim' => ['The loader skips authorization for a missing class `Thing`, if the fallback is enabled.', 'Thing'];
+        yield 'a single-quoted error' => ['The loader fails with \'missing interface `Thing`.\' The namespace it passes is wrong.', 'Thing'];
         yield 'another owner of the name' => ['`Other\Thing` does not exist.', 'Thing'];
         yield 'a bypass in the named method' => ['Authorization bypass in `Thing::save()`: any user may save another user\'s order.', 'Thing::save()'];
         yield 'the member\'s last part as a plain word' => ['`Thing::save()` skips the ownership check and returns before the missing save.', 'Thing::save()'];
