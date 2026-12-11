@@ -90,11 +90,12 @@ final class HealthcheckScriptTest extends TestCase
 
         $request = $this->accept($dashboard);
         sleep(self::SLOW_BOARD_SECONDS);
-        fwrite($request, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        fwrite($request, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nboard");
         fclose($request);
         $process->wait();
 
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertSame('', $process->getOutput());
         self::assertSame('Host: localhost:'.self::PUBLISHED_PORT, $this->receivedHost);
     }
 
