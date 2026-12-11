@@ -255,7 +255,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private bool $trustCheckDown = false;
     private Labels $steering;
     private string $title = 'feat: add the thing';
-    private ?ForgeReadFailed $titleUnread = null;
+    private ?ChangeTexts $unreadTitles = null;
     // Read from its own ledger, because the in-memory one reads nothing back.
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
@@ -715,7 +715,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAGreenHeadWhoseTitleCannotBeReadStartsNoRound(): void
     {
-        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->titleCannotBeRead();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
 
         $this->tick();
@@ -725,7 +725,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAGreenHeadWhoseTitleCannotBeReadBacksOffWithTheFailedRead(): void
     {
-        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->titleCannotBeRead();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
 
         $this->tick();
@@ -737,7 +737,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAMovedHeadWhoseTitleCannotBeReadBacksOffWithoutAskingTheVerdictIdentity(): void
     {
         $this->startRoundOnGreenHead();
-        $this->titleUnread = new ForgeReadFailed('Title unavailable');
+        $this->titleCannotBeRead();
         $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
 
         $this->tick();
@@ -2426,6 +2426,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
+    // Rebuilds the handler, because the watched projects take their title reader when it is built.
+    private function titleCannotBeRead(): void
+    {
+        $this->unreadTitles = self::createStub(ChangeTexts::class);
+        $this->unreadTitles->method('publishedOf')->willThrowException(new ForgeReadFailed('Title unavailable'));
+        $this->handler = $this->handler();
+    }
+
     private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
     {
         $locks = new LockFactory($this->locks);
@@ -2450,8 +2458,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
         $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => $this->titleUnread instanceof ForgeReadFailed ? throw $this->titleUnread : new ChangeText($this->title, 'The body.'));
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $texts);
+        $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => new ChangeText($this->title, 'The body.'));
+        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->unreadTitles ?? $texts);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
