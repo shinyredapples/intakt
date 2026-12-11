@@ -14,7 +14,7 @@ The dashboard's **Add a project** (on the Projects page, or "add" in the search)
 
 The release image ships `claude`, not `codex`; job containers need folders [at the same path](../reference/user-manual.md#running-intakt-in-docker-with-job-containers).
 
-This chapter's commands run on an install from a clone with PHP, not in the demo container, which sees only its data volume, not your repository.
+This chapter's commands run on an install from a clone with PHP, not in the demo container.
 
 1. Copy `config/intakt.example.yaml` to `config/intakt.yaml`, or to the file `INTAKT_CONFIG` names.
 2. Under `projects:`, give your project a name and map its three tiers to models ([chapter 7](07-keys-providers-and-costs.md#tiers-how-a-project-picks-its-models)).
@@ -100,7 +100,7 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts, gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
+Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
 
 ## The end of the day
 
