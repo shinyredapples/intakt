@@ -11,7 +11,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Login:** one input file, for `claude_code` or `codex`, put into the CLI's environment (`claude_code`) or its own `CODEX_HOME` (`codex`) and redacted from all that is stored or posted.
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
-- **Reads:** `readFiles` comes from the CLI's own events, never from the model's text.
+- **Reads:** `readFiles` (every successful read) and `completelyReadFiles` (a read whose own result shows the whole file, uncut) come from the CLI's own events, never from the model's text.
 - **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
@@ -22,7 +22,9 @@ The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the che
 
 `ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
-For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given. A `claude_code` job's prompt keeps both.
+For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
+
+A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 
 `ReviewerInJob` reads a `codex` answer in that form only: an answer without `cited`, with a line below 1, or with a citation whose `side` is missing or unknown, is unreadable. It sets `JobVerdict::$citedAChangedLine` through `CitingVerdict::citesALineOf()`, which keeps the two sides of the diff apart, because each side numbers its own file:
 
@@ -69,11 +71,17 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      For `codex` it is such an event stream, whose answer is the text of the last completed `agent_message` item, and only when the turn holding that item ended with `turn.completed` (a `turn.failed`, a new `turn.started` or the end of the stream before it refuses the answer, and a later turn's `turn.completed` does not count). Anything else is `The reviewer's CLI <provider> gave no answer the review job can read.`
 
-     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, and `usage`.
+     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read.
 
      `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
 
      `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
+
+     A successful `Read` may show only part of a file (an `offset` or `limit`, or a page the CLI cut at its token cap), so `completelyReadFiles` (`ClaudeCodeJobEvents::completelyReadFiles()`, #4795) holds only the `readFiles` calls whose result proves a whole, uncut read.
+
+     That proof (`ClaudeCodeWholeFileResults`) is the CLI's own `tool_use_result` on the user event that holds the call's `tool_result`, in the shape of the pinned Claude Code: `type` `text` and a `file` whose `filePath` is the call's path, whose `content` is text, whose `startLine` is 1, whose `numLines` is an integer equal to `totalLines`, and whose `truncatedByTokenCap` is missing or `false`.
+
+     The event must hold that one `tool_result` alone, and the call must get exactly one `tool_result` in the stream. Any other result, and partial reads that add up, prove nothing. `ReviewerInJob::readWhole()` looks for the named diff file here, and a hit lifts the cut-diff refusal. The checkout-read check still needs a regular file of the head. `ReviewJobAnswerTest` covers each case.
 
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
@@ -157,7 +165,9 @@ The prompt is built after that, through `ReviewerPrompt::withTheDiffIn()`: its d
 
 Before the checkout checks, the script refuses a seventh argument for any provider but `claude_code` (`a diff file is given to claude_code alone`) and any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file. A `codex` reviewer and a review whose task alone is cut get no file.
 
-The cut rule is unchanged: `ReviewerInJob::checked()` still turns an approval into `Verdict::cutApproval()` whenever `ReviewerPrompt::cutsInputOf()` holds, also after a read of the file.
+`ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and the file Intakt named is not in `ReviewJobAnswer::$completelyReadFiles` (`readWhole()`). A Codex review has no file, so its cut diff stays refused.
+
+The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies.
 
 ## Open
 
@@ -171,7 +181,9 @@ For the diff file it covers the file read by the CLI, also with a login before i
 
 It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a file for `codex`, a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval after a confirmed read is still `Verdict::cutApproval()`; a diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
+
+A diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
