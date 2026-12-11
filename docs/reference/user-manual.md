@@ -1812,7 +1812,7 @@ A `review_job` section without an `image` stops Intakt from starting. The same i
 
 A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs for Claude Code and Codex reviewers; a reviewer on an API key reviews inside Intakt.
 
-A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
+A Codex reviewer in a review job reads no file of the checkout: it is given the diff of the change in its prompt (and, when that diff was cut, one tool that reads the rest of it, described below) and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
 
 Its `approve` (or `changes` with only P3 findings) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
@@ -1828,7 +1828,7 @@ A job whose tool exits cleanly without an answer Intakt can read is tried once m
 
 With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes, and the review's output says so on its `probes:` line ([Reading a verdict](#reading-a-verdict)). Any other value is refused when a review starts, and the reviewer is recorded as failed.
 
-The script a review job runs is `docker/job/review.sh`. Before it starts the reviewer's tool (Claude Code with file reads only, or Codex with its shell and other tools switched off), it checks that the reviewer gets exactly the commit under review and cannot change it:
+The script a review job runs is `docker/job/review.sh`. Before it starts the reviewer's tool (Claude Code with file reads only, or Codex with its shell and other tools switched off and, for a cut diff, only the diff reader described below), it checks that the reviewer gets exactly the commit under review and cannot change it:
 
 - the checkout must be a real folder, not a link;
 - every file and folder of it must be read-only;
@@ -1845,11 +1845,18 @@ The checks need git 2.40 or later in the review image: Debian 12 and Ubuntu 22.0
 
 If any check fails, the reviewer never starts, and the job's `review.log` says why, for example `refused: the checkout differs from the head`. Only when `review.log` itself cannot be opened does the job end with exit 1 and no reason.
 
-When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A Codex reviewer, or a review whose task alone is cut, gets no such file.
+When the diff of a Claude Code or Codex reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A review whose task alone is cut gets no such file.
 
-The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+Claude Code reads that file with its `Read` tool. Codex gets one tool and no other file tool: `read_diff_part`, served by `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into the job. The tool reads only the file the script names to it, never a path the model sends: its one argument is a part number. It returns that file in numbered parts of at most 8000 bytes each, so each part fits the tool's output budget of 4000 tokens and reaches the model uncut. Codex's shell, web search and the other tools stay switched off.
 
-An `approve` of a review whose diff was cut counts only when the job's own record (the Claude Code CLI's result for the `Read` call, never the model's text) shows one whole, uncut read of that file: the result must show the file from its first line through its last, and partial reads never add up. Without that read, for a Codex reviewer, or when the task was cut too, it stays `blocked` with `cut-approval`.
+The script allows that one regular file, with exactly that name. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before. For Codex it also needs the diff reader (`a diff file is given to codex only with its diff reader`), refuses a diff reader for Claude Code (`a diff reader is given to codex alone`), and refuses a reader it cannot read (`the diff reader cannot be read`) or an image without `node` (`the image has no node for the diff reader`).
+
+An `approve` of a review whose diff was cut counts only when the job's own record, never the model's text, shows that the reviewer read the whole file, uncut:
+
+- for Claude Code, the CLI's result for one `Read` call must show the file from its first line through its last; partial reads never add up;
+- for Codex, the CLI's log must show a completed `read_diff_part` answer for every part from the first to the last, each in the reader's own form and no larger than a part can be, and those parts put together must be exactly the bytes of the file. A missing, failed, oversized or differing part, or a citation alone, proves nothing. A Codex approval must still also cite a line the change adds or removes.
+
+Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`.
 
 ### The review size limit
 
@@ -2200,7 +2207,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
   - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
   - `read the checkout` needs one successful read, which may show only part of a file (in a review job; an in-process reviewer's cut answer still blocks an approval). A review job also records which of its reads its CLI showed as a whole file, uncut; for a cut diff, that record decides whether the approval counts (see `cut-approval`), but it never replaces this read of the checkout.
-  - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
+  - A `codex` reviewer in a review job, which has no tool that reads a file of the checkout: `cited the change`. When its diff was cut, it also needs the logged read of every part of the diff file (see `cut-approval`).
   - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
 
   The JSON names the proof as `proof` on the verdict's row (`checkout-read` or `change-cited`), and the review page shows the same words under the reviewer's face on the verdict card, beside its outcome in the round's Reviewers table and in the Now box.
