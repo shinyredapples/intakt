@@ -9,6 +9,7 @@ use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
@@ -89,6 +90,8 @@ final readonly class ReviewerPrompt
 
     public const string NAME_FINDINGS_OR_APPROVE = 'An earlier answer to this review gave no approval but its "findings" list was empty. A changes verdict must put every problem that must change into "findings", one object per problem with its file, line and rule, for example: '.self::EXAMPLE_FINDING.'. If nothing must change, answer approve.';
 
+    public const string READ_BEFORE_APPROVING = 'An earlier answer to this review approved without reading the change through the review tools, so Intakt refused that approval. Read the files of the head the change touches with the review tools before you answer, or the files that used what it deletes: an approval counts only after such a read.';
+
     public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
 
     public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
@@ -103,7 +106,15 @@ final readonly class ReviewerPrompt
         private ?ReviewerMemory $memory = null,
         // Defaulted because the assembly has no state or settings to wire, so every place that builds the prompt gets the same one.
         private PromptAssembly $assembly = new PromptAssembly(),
+        // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
+        private ?string $diffFile = null,
     ) {
+    }
+
+    // A copy, because the service the container shares must keep no file of one review.
+    public function withTheDiffIn(string $file): self
+    {
+        return clone ($this, ['diffFile' => $file]);
     }
 
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
@@ -113,7 +124,7 @@ final readonly class ReviewerPrompt
         $messages = [
             $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
-            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->cut->fenced(UntrustedSource::Diff, $brief->change->diff)),
+            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
@@ -133,17 +144,23 @@ final readonly class ReviewerPrompt
 
         array_push($messages, ...$this->checkResultOf($brief->check));
 
-        // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
-        if ($conversation->askedToNameFindings) {
-            $messages[] = $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE);
-        }
+        return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
+    }
 
-        return MessageBag::forId($conversation->id, ...$messages);
+    // The whole diff in the same fence the prompt wraps its excerpt in, because the file reaches the model through its Read tool as data too.
+    public function fencedWholeDiffOf(ReviewBrief $brief): string
+    {
+        return $this->fence->wrap(UntrustedSource::Diff, $brief->change->diff)->rendered();
     }
 
     public function cutsInputOf(ReviewBrief $brief): bool
     {
-        return $this->cut->cuts($brief->change->task) || $this->cut->cuts($brief->change->diff);
+        return $this->cut->cuts($brief->change->task) || $this->cutsTheDiffOf($brief);
+    }
+
+    public function cutsTheDiffOf(ReviewBrief $brief): bool
+    {
+        return $this->cut->cuts($brief->change->diff);
     }
 
     // The tool answers are prompt input too, so they reach the model through the same fence as the task.
@@ -162,6 +179,13 @@ final readonly class ReviewerPrompt
             // The contract class in the refusal, because its message reaches VerdictUnreadable and must stay the same.
             return $answer instanceof ReviewerAnswer ? $answer->toVerdict() : throw new UnexpectedResultTypeException(Verdict::class, get_debug_type($answer));
         });
+    }
+
+    private function diffOf(ReviewBrief $brief): FencedText
+    {
+        $diff = $brief->change->diff;
+
+        return null === $this->diffFile ? $this->cut->fenced(UntrustedSource::Diff, $diff) : $this->cut->fencedWithCopyIn(UntrustedSource::Diff, $diff, $this->diffFile);
     }
 
     /**
@@ -243,6 +267,18 @@ final readonly class ReviewerPrompt
         $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
 
         return 'passed gates: '.implode(' ', $parts);
+    }
+
+    // Last and unfenced, because each is Intakt's own text about the answer it refused, never input from the change.
+    /**
+     * @return list<UserMessage>
+     */
+    private function retryNoticesOf(ReviewerConversation $conversation): array
+    {
+        return array_values(array_filter([
+            $conversation->askedToNameFindings ? $this->assembly->notice(self::NAME_FINDINGS_OR_APPROVE) : null,
+            $conversation->askedToReadFirst ? $this->assembly->notice(self::READ_BEFORE_APPROVING) : null,
+        ]));
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.

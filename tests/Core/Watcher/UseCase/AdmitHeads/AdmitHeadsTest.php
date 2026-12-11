@@ -69,11 +69,18 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame(str_repeat('c', 40), $this->log->logged[0][1]['head']);
     }
 
-    public function testACancelledRunNothingReplacedOnTheHeadIsDecidedAsCancelledWithoutAReadAgainMoment(): void
+    public function testARedHeadIsReadAgainAfterTheIntervalLikeAPendingOne(): void
+    {
+        $decision = ($this->admit)('demo', $this->change('3', 'c'));
+
+        self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
+    }
+
+    public function testACancelledRunNothingReplacedOnTheHeadIsDecidedAsCancelledAndReadAgainLikeARedOne(): void
     {
         $decision = ($this->admit)('demo', $this->change('4', 'd'));
 
-        self::assertSame([HeadAdmission::CiCancelled, null, 'ci_cancelled'], [$decision->admission, $decision->readAgainAt, $this->log->logged[0][1]['admission']]);
+        self::assertSame([HeadAdmission::CiCancelled, '2026-11-02T10:01:00+00:00', 'ci_cancelled'], [$decision->admission, $decision->readAgainAt?->format(DATE_ATOM), $this->log->logged[0][1]['admission']]);
     }
 
     public function testACancelledHeadThatAPushMovedOnAfterTheListingWaitsForTheNextListingInsteadOfGoingRed(): void

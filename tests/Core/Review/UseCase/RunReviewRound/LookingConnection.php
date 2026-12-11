@@ -31,4 +31,15 @@ final class LookingConnection extends AbstractConnectionMiddleware
 
         return new LookingStatement(parent::prepare($sql), $this->meanwhile);
     }
+
+    // Before the empty write with which a transaction takes SQLite's write lock ahead of its first read, because after it the other writer would wait for this one in the same process; on SQLite that is the last moment another round can commit before this one looks.
+    public function exec(string $sql): int|string
+    {
+        if (!$this->looked && str_starts_with($sql, 'UPDATE '.$this->table.' ')) {
+            $this->looked = true;
+            ($this->meanwhile)();
+        }
+
+        return parent::exec($sql);
+    }
 }

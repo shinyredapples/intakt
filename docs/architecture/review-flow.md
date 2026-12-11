@@ -200,13 +200,15 @@ Each call a reviewer makes goes out with the output limit of the reviewer's tier
 
 The output limit above and its retry at twice the limit are only for providers that take one. The subscription CLIs (`claude_code`, `codex`) get no output limit, because `Provider::limitsOutput()` is false for them.
 
-An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`.
+An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`. On the first try that refusal is not returned: the same reviewer is asked once more, told to read first, and only a second unread approval is returned (`ApprovalWithoutRead::askedAgainIfFirst()`, see [Vendor](vendor.md)).
 
 One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
 The rule below is for a reviewer in the app's own process.
 
 An `approve` from a reviewer in Intakt's own process that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict.
+
+A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one is not.
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
@@ -233,6 +235,8 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 **The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by a provider in `SymfonyAiVendor::ROUTED_TO_JOBS`, the one switch, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
+
+For a `claude_code` reviewer whose diff the prompt cuts, it first writes the whole diff into a file at the clone's root (`HeadClones::placeTheDiffIn()`) and names it in the prompt's cut notice ([The cut diff as a file](review-job.md#the-cut-diff-as-a-file)).
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 

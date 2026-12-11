@@ -22,16 +22,31 @@ final class RecordedClaudeCodeCli implements ModelClientInterface
      */
     public array $options = [];
 
+    /**
+     * @var list<array<mixed>|string>
+     */
+    public array $payloads = [];
+
+    /**
+     * @param list<string> $later
+     */
     private function __construct(
         private readonly string $recording,
         private readonly string $ending,
         private readonly ?float $timeout,
+        private array $later = [],
     ) {
     }
 
     public static function replaying(string $recording): self
     {
         return new self($recording, 'exit 0', null);
+    }
+
+    // One recording per call in turn, so a test of a retry sees what the second call answered.
+    public static function replayingInTurn(string $first, string ...$later): self
+    {
+        return new self($first, 'exit 0', null, array_values($later));
     }
 
     public static function exitingAfter(string $recording, int $exitCode): self
@@ -59,7 +74,9 @@ final class RecordedClaudeCodeCli implements ModelClientInterface
     public function request(Model $model, array|string $payload, array $options = []): RawResultInterface
     {
         $this->options = $options;
-        $replay = new Process(['sh', '-c', 'cat "$0"; '.$this->ending, __DIR__.'/Fixtures/claude-code/'.$this->recording.'.jsonl'], timeout: $this->timeout);
+        $recording = 0 === count($this->payloads) ? $this->recording : (array_shift($this->later) ?? $this->recording);
+        $this->payloads[] = $payload;
+        $replay = new Process(['sh', '-c', 'cat "$0"; '.$this->ending, __DIR__.'/Fixtures/claude-code/'.$recording.'.jsonl'], timeout: $this->timeout);
         $replay->start();
 
         return new RawProcessResult($replay);
