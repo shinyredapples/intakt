@@ -82,7 +82,7 @@ The dashboard has no login. By default it answers only on `localhost` ([adding a
 
 A copy of the Intakt repository can run its CI on your own runner: set the repository variable `CI_RUNS_ON` to its labels. The runner must be ephemeral: one job per clean machine, without network access to your other machines.
 
-A push to main whose tree already passed as a pull request only saves caches.
+A push to main whose tree already passed as a pull request only saves caches. Intakt reads which checks failed on a commit from the last line the checks print, so keep that output unchanged.
 
 Nightly, or on demand, full CI checks main. A nightly failure opens or updates the issue "Nightly CI failed on main".
 

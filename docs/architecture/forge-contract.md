@@ -115,7 +115,7 @@ Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and log
 
 ### Reading a CI job's log
 
-`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin and nothing calls it yet: the exact-head CI result that reads through it, with redaction, is a later part.
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin. Its only caller is the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only; the exact-head CI result that reads through it, with redaction, is a later part.
 
 - **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
 - **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
@@ -134,7 +134,7 @@ Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-sh
 
 The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls it for each red look (issue #4672, part 2 of #4428; [Lanes](lanes.md#sending-red-ci-back)); any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
 
-`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
+`GitHubFailedJobs` implements it through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read below shares, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
 A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
@@ -145,6 +145,19 @@ For each deciding run that is `completed` with a conclusion other than `success`
 These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
+
+### Failed gates of an exact head
+
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; marking blockers is a later part.
+
+- **`failedGatesOnBranch(project, ForgeBranch)`:** the push runs of that branch at its pinned `head`. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&event=push&per_page=100` and keeps only runs whose `head_sha`, `event` (`push`) and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
+- **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
+- **The runs and jobs:** `GitHubCiJobs` applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
+- **The gates:** `CheckSummary` reads each failed job's whole log through `GitHubJobLogs` and takes the last line (its timestamp stripped) that starts with `{"result":`, the summary `bin/check` prints last. Its `failed` list gives the gates; a summary printed earlier, by a test for example, never decides.
+- **Untrusted summaries:** that line must be JSON with `result` `pass` and an empty `failed`, or `fail` and a non-empty `failed` of names matching `[a-z][a-z0-9-]*` (at most 64 characters); anything else is `ForgeReadFailed`. A failed job whose log holds no such line, such as a step that timed out, names no gate.
+- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, and the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch). No log text leaves the plugin.
+
+Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
 ### Forge budget
 
