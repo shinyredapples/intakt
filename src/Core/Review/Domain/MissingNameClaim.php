@@ -124,7 +124,7 @@ final readonly class MissingNameClaim
 
         preg_match_all('/`\\\\?([^`]*)`/', self::clauseEnding($before), $spans);
 
-        $short = preg_replace('/^.*\\\\/', '', $owner);
+        $short = preg_replace('/^.*\\\\/', '', $owner) ?? '';
         $plain = preg_replace('/`[^`]*`/', '', self::clauseEnding($before)) ?? '';
 
         if (1 === preg_match('/(?<!^)(?<!\.\s)\b(?!'.preg_quote($short, '/').'\b)[A-Z]\w*/', ltrim($plain))) {
