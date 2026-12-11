@@ -102,7 +102,10 @@ final readonly class ShowBoardController
             return new BoardPages();
         }
 
-        return new BoardPages(column: $column, pages: (int) $pages);
+        return new BoardPages(
+            column: $column,
+            pages: (int) $pages,
+        );
     }
 
     /**

@@ -175,7 +175,7 @@ final class LedgerRounds
     public function cards(BoardPages $pages): array
     {
         $grouped = $this->grouped();
-        $cards = array_map(fn (array $rounds): Review => $this->placedOn($rounds), $grouped);
+        $cards = array_map($this->placedOn(...), $grouped);
         $shown = array_intersect_key($grouped, array_flip($pages->shownOf($cards)));
 
         if ([] === $shown) {

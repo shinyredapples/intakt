@@ -98,7 +98,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $changes = $this->aCrowdedBoard();
         $pages = $this->pages();
 
-        $board = $pages->cardBoardOf(self::getContainer()->get(Ledger::class)->readInOrder(), new BoardPages(column: BoardColumn::Done, pages: 2));
+        $board = $pages->cardBoardOf(self::getContainer()->get(Ledger::class)->readInOrder(), new BoardPages(
+            column: BoardColumn::Done,
+            pages: 2,
+        ));
 
         $done = $board->cardsIn(BoardColumn::Done);
         self::assertSame([self::JUDGED, self::JUDGED], [count($done), $board->countOf(BoardColumn::Done)]);
