@@ -41,12 +41,12 @@ final readonly class WeeklyRoomForecast
             && $at->getTimestamp() - $latest->takenAt->getTimestamp() <= CeilingStartGuard::TRUSTED_FOR_SECONDS;
     }
 
-    // The week's first reading, as the store keeps it: older, of the same reset within the drift, and not yet reset when the latest was taken.
+    // Shares the storage cleanup's definition of a week, so the baseline is the reading the store kept.
     private function baselineOf(WindowReadingRecord $latest): ?WindowReadingRecord
     {
         return array_find(
             $this->readingsOldestFirst,
-            static fn (WindowReadingRecord $reading): bool => $reading->takenAt < $latest->takenAt
+            static fn (WindowReadingRecord $reading): bool => $reading->takenAt->getTimestamp() < $latest->takenAt->getTimestamp()
                 && $reading->resetsAt instanceof DateTimeImmutable
                 && $latest->resetsAt instanceof DateTimeImmutable
                 && $reading->resetsAt > $latest->takenAt

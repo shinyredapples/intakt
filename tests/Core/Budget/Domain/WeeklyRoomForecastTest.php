@@ -111,6 +111,13 @@ final class WeeklyRoomForecastTest extends TestCase
         self::assertNull($forecast->roomAt($this->at('09:00')));
     }
 
+    public function testTwoReadingsWithinTheSameSecondHaveUnknownRoom(): void
+    {
+        $forecast = $this->forecast($this->read(10.0, '09:00:00.1'), $this->read(20.0, '09:00:00.9'));
+
+        self::assertNull($forecast->roomAt($this->at('09:00')));
+    }
+
     public function testAResetExactlyOneHourFromTheBaselinesIsTheSameWeek(): void
     {
         $forecast = $this->forecast($this->record(10.0, '08:00', '09:30:00'), $this->read(20.0, '09:00'));
@@ -152,7 +159,7 @@ final class WeeklyRoomForecastTest extends TestCase
 
     private function at(string $time): DateTimeImmutable
     {
-        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', '2026-11-01 '.str_pad($time, 8, ':00'), new DateTimeZone('UTC'));
+        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', '2026-11-01 '.str_pad(explode('.', $time)[0], 8, ':00').'.'.(explode('.', $time)[1] ?? '0'), new DateTimeZone('UTC'));
         self::assertInstanceOf(DateTimeImmutable::class, $moment);
 
         return $moment;
