@@ -58,7 +58,7 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainADeployPlacedWhileThatDeployRuns(): void
     {
         $this->migrateTheInstall();
-        $this->startADeploy('+1 hour', self::CLAIMED);
+        $this->startADeploy('+1 hour');
         $placed = $this->drainEnd();
 
         $undrain = $this->console(['intakt:undrain']);
@@ -101,13 +101,13 @@ final class DeployDrainTest extends TestCase
     public function testANewDeployClaimsOwnershipAfterTheKilledOwnersDrainIsLifted(): void
     {
         $this->migrateTheInstall();
-        $this->owner = $this->startADeploy('+1 hour', self::CLAIMED);
+        $this->owner = $this->startADeploy('+1 hour');
         $this->killTheOwner();
         $undrain = $this->console(['intakt:undrain']);
         self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
         self::assertSame(0, $this->drainsInTheDatabase());
 
-        $next = $this->startADeploy('+3 hours', self::CLAIMED);
+        $next = $this->startADeploy('+3 hours');
 
         self::assertDoesNotMatchRegularExpression(self::WAITING, $next->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
@@ -116,13 +116,13 @@ final class DeployDrainTest extends TestCase
     public function testASecondDeploySharingTheInstallDirectoryIsRefusedBeforeItCanPlaceADrain(): void
     {
         $this->migrateTheInstall();
-        $this->startADeploy('+1 hour', self::CLAIMED);
+        $this->startADeploy('+1 hour');
         $placed = $this->drainEnd();
 
         $second = $this->runADeploy('+3 hours');
 
         self::assertSame(1, $second->getExitCode(), $second->getOutput());
-        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running/', $second->getOutput());
+        self::assertMatchesRegularExpression('/^refused: Another deploy is running/', $second->getOutput());
         self::assertSame($placed, $this->drainEnd());
     }
 
@@ -135,7 +135,7 @@ final class DeployDrainTest extends TestCase
         $deploy = $this->runADeploy('+3 hours');
 
         self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
-        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running: .* for the whole wait/', $deploy->getOutput());
+        self::assertMatchesRegularExpression('/^refused: Another deploy is running: .* for the whole wait/', $deploy->getOutput());
         self::assertNotNull($this->owner);
         self::assertTrue($this->owner->isRunning(), 'The owner should still hold the lock.');
         self::assertSame($placed, $this->drainEnd());
@@ -308,9 +308,9 @@ final class DeployDrainTest extends TestCase
         self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
     }
 
-    private function startADeploy(string $end, string $ready): Process
+    private function startADeploy(string $end): Process
     {
-        return $this->start(['--deploy='.$end], $ready);
+        return $this->start(['--deploy='.$end], self::CLAIMED);
     }
 
     private function drainEnd(): string

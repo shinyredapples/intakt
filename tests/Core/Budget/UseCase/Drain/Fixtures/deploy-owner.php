@@ -45,12 +45,16 @@ if (array_key_exists('lift', $options)) {
 }
 
 if (array_key_exists('deploy', $options)) {
-    $clock = new ReportingClock(array_key_exists('hold-clock', $options));
     assert(is_string($options['deploy']));
     $end = new NativeClock('UTC')->now()->modify($options['deploy']);
 
+    // The installed service claims unless the order is forced: then only its clock is replaced, on the lock directory the install configures.
+    $ownership = array_key_exists('hold-clock', $options)
+        ? new DeployOwnership($kernel->getContainer()->getParameter('kernel.share_dir').'/deploy', new ReportingClock(true))
+        : $services->get(DeployOwnership::class);
+
     try {
-        new DeployOwnership($kernel->getContainer()->getParameter('kernel.share_dir').'/deploy', $clock)->claim(static function () use ($services, $end, $holdTheClaim): void {
+        $ownership->claim(static function () use ($services, $end, $holdTheClaim): void {
             $services->get(OwnerHolds::class)->place(SharedHold::Drain, $end);
             echo "claimed\n";
             $holdTheClaim();
