@@ -53,9 +53,9 @@ Each row has the time, the source (who made the change), what it was and its pro
 
 Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
 
-Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
+Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter; your chip and text stay. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
 
-While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
+While the page is open, each new change appears at the top, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. The keyboard focus stays.
 
 A change made while the live updates are down, or one the page misses, shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
 
@@ -65,12 +65,12 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-When the board is wider than its window, a small map above the columns names those in view; click a segment to jump to its column. A phone shows one column at a time: tap a name in the row above it, or swipe.
+When the board is wider than its window, a small map above the columns names those in view; click one to jump there. A phone shows one column at a time: tap a name in the row above it, or swipe.
 
-A column shows its newest 12 cards; its count is every card. To reach an older review, click **Show 12 more** under the column, as often as you need.
+A column shows its newest 12 cards; **Show 12 more** reaches older ones.
 
 1. Click the status line.
-2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
+2. The **Status** page lists every reviewer still at work, with its role, change, project and round. One that started an hour ago or more is left out.
 3. Click a lane to open the review it is working on.
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
