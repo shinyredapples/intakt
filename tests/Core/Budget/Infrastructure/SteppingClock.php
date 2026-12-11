@@ -20,7 +20,7 @@ final class SteppingClock implements ClockInterface
     public function __construct(
         private readonly int $releaseAfter,
         private readonly Closure $giveTheLockBack,
-        // A scheduler pause: the first sleep lasts this long instead of what was asked.
+        // Models a scheduler pause, because a claim that wakes after its deadline must be refused: the first sleep lasts this long.
         private readonly ?int $firstSleepMicroseconds = null,
     ) {
     }
