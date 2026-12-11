@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\Infrastructure;
+
+use Intakt\Core\Review\Domain\MissingNameClaim;
+use Intakt\Core\Review\Infrastructure\SoughtName;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(SoughtName::class)]
+#[UsesClass(MissingNameClaim::class)]
+final class SoughtNameTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{string, string, string, ?string, bool}>
+     */
+    public static function phpNames(): iterable
+    {
+        yield 'a bare class' => ['Cart', '', 'Cart', null, false];
+        yield 'a qualified class' => ['Shop\Cart\Cart', 'class', 'Shop\Cart\Cart', null, false];
+        yield 'a fully qualified class' => ['\Shop\Cart\Cart', 'type', '\Shop\Cart\Cart', null, false];
+        yield 'an interface' => ['Priced', 'interface', 'Priced', null, false];
+        yield 'a member' => ['Cart::total', '', 'Cart', 'total', false];
+        yield 'a member call' => ['Cart::total()', 'method', 'Cart', 'total', true];
+        yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', '\Shop\Cart\Cart', 'total', true];
+        yield 'a constant' => ['Cart::CURRENCY', 'constant', 'Cart', 'CURRENCY', false];
+        yield 'an enum case' => ['Status::Closed', 'case', 'Status', 'Closed', false];
+        yield 'surrounding spaces' => [' Cart::total ', 'function', 'Cart', 'total', false];
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function targetsThatNameNoDeclaration(): iterable
+    {
+        yield 'a sentence' => ['the Cart class', ''];
+        yield 'a variable' => ['$label', ''];
+        yield 'a path' => ['src/Cart.php', ''];
+        yield 'a standalone call' => ['helper()', ''];
+        yield 'a member without its class' => ['::total', ''];
+        yield 'a trailing separator' => ['Shop\Cart\\', ''];
+        yield 'a class-like kind on a member' => ['Cart::save', 'class'];
+        yield 'any type on a member' => ['Cart::save', 'type'];
+        yield 'a member kind on a class' => ['Cart', 'method'];
+        yield 'a kind no declaration proves' => ['Cart::items', 'property'];
+    }
+
+    #[DataProvider('phpNames')]
+    public function testAPhpNameKeepsItsSpellingMemberAndCallMarker(string $name, string $kind, string $classLike, ?string $member, bool $call): void
+    {
+        $sought = SoughtName::of(new MissingNameClaim($name, $kind));
+
+        self::assertNotNull($sought);
+        self::assertSame([$classLike, $member, $call, $kind], [$sought->classLike, $sought->member, $sought->call, $sought->kind]);
+    }
+
+    #[DataProvider('targetsThatNameNoDeclaration')]
+    public function testATargetThatIsNoPhpNameOfItsKindYieldsNoSoughtName(string $name, string $kind): void
+    {
+        self::assertNull(SoughtName::of(new MissingNameClaim($name, $kind)));
+    }
+}

@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\Infrastructure;
+
+use Intakt\Core\Review\Domain\MissingNameClaim;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+// The class-like a finding claims is missing, or the member of one, kept as the finding spells it, so a search can resolve it in the cited file and accept only a declaration of that very kind; excluded, because it is built per search, not by the container.
+#[Exclude]
+final readonly class SoughtName
+{
+    private const string NAME = '[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*';
+    private const string CALL_PARENTHESES = '()';
+    // Kept apart from the class-like keywords, because "type" names no keyword and so any class-like, and a claim without a kind word may mean any declaration of the target's shape.
+    private const string ANY_CLASS_LIKE = 'type';
+    private const string ANY_KIND = '';
+    private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
+    // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
+    private const array MEMBER_KINDS = ['method', 'function', 'constant', 'case'];
+
+    private function __construct(
+        public string $classLike,
+        public ?string $member,
+        public bool $call,
+        public string $kind,
+    ) {
+    }
+
+    // Null for a claim whose target is not a PHP name: a sentence, a path, a variable, a bare function call, or a kind word that does not fit the target's shape ("missing class `Cart::save`"), because none of them names one declaration to look for.
+    public static function of(MissingNameClaim $claim): ?self
+    {
+        $plain = trim($claim->name);
+        $call = str_ends_with($plain, self::CALL_PARENTHESES);
+        $plain = $call ? substr($plain, 0, -strlen(self::CALL_PARENTHESES)) : $plain;
+        [$classLike, $member] = 1 === preg_match('/^(.+)::('.self::NAME.')$/', $plain, $parts) ? [$parts[1], $parts[2]] : [$plain, null];
+
+        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member)) {
+            return null;
+        }
+
+        return new self($classLike, $member, $call, $claim->kind);
+    }
+
+    private static function isClassLikeName(string $name): bool
+    {
+        return 1 === preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $name);
+    }
+
+    private static function fits(string $kind, ?string $member): bool
+    {
+        return match (true) {
+            self::ANY_KIND === $kind => true,
+            self::ANY_CLASS_LIKE === $kind, in_array($kind, self::CLASS_LIKE_KINDS, true) => null === $member,
+            in_array($kind, self::MEMBER_KINDS, true) => null !== $member,
+            default => false,
+        };
+    }
+}
