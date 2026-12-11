@@ -45,6 +45,7 @@ final readonly class EgressProxy
 
         try {
             $result = $this->throughProxy($spec, $networkId, $run);
+            // Boundary: the run's own failure, rethrown after a network cleanup that cannot replace it.
         } catch (Throwable $failure) {
             $this->removeNetworkAfterFailure($networkId);
 
@@ -54,15 +55,6 @@ final readonly class EgressProxy
         $this->engine->removeNetwork($networkId);
 
         return $result;
-    }
-
-    // A proxy the engine refused to remove stays attached, so the engine refuses the network too; the first failure is the cause and stays the one reported.
-    private function removeNetworkAfterFailure(string $networkId): void
-    {
-        try {
-            $this->engine->removeNetwork($networkId);
-        } catch (DockerEngineFailed) {
-        }
     }
 
     private function networkOf(JobId $job): string
@@ -130,6 +122,15 @@ final readonly class EgressProxy
 
         foreach ($this->log->refusalsIn($log) as $refusal) {
             $this->ledger->egressRefused($spec->id, $refusal);
+        }
+    }
+
+    // A proxy the engine refused to remove stays attached, so the engine refuses the network too; the first failure is the cause and stays the one reported.
+    private function removeNetworkAfterFailure(string $networkId): void
+    {
+        try {
+            $this->engine->removeNetwork($networkId);
+        } catch (DockerEngineFailed) {
         }
     }
 }
