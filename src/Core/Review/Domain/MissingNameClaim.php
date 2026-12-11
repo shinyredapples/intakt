@@ -51,9 +51,10 @@ final readonly class MissingNameClaim
     private static function claimedIn(string $text, string $target): ?self
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
-        $full = self::spelledAsCode($value);
+        $called = str_ends_with($target, '()');
+        $full = self::spelledAsCode($value, $called);
         // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
-        $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
+        $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
         $own = preg_replace('/"[^"]*"|“[^”]*”|(?<!\w)\'[^\']*\'(?!\w)/u', '""', $text) ?? '';
 
         if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
@@ -68,6 +69,10 @@ final readonly class MissingNameClaim
             $before = substr($own, 0, $match[0][1]);
             $after = substr($own, $match[0][1] + strlen($match[0][0]));
 
+            if (!self::isAloneInText($before, $after)) {
+                return null;
+            }
+
             if (self::isAsserted($before, $after)) {
                 return new self($target, self::kindWordOf($match));
             }
@@ -77,9 +82,10 @@ final readonly class MissingNameClaim
     }
 
     // In the target's own letter case, because "the order does not exist" says nothing about the class `Order`.
-    private static function spelledAsCode(string $name): string
+    // The call marker counts only when the target carries it, because a class named `helper` cannot disprove a claim about the call `helper()`.
+    private static function spelledAsCode(string $name, bool $called): string
     {
-        return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])(?:\(\))?`?';
+        return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.($called ? '(?:\(\))?' : '').'`?';
     }
 
     /**
@@ -107,6 +113,14 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::ATTRIBUTION, self::sentenceStart($after))
             && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
             && !self::isConditional($before, $after);
+    }
+
+    // Because finding a declaration disproves only the absence claim, a finding that also alleges something else ("The handler also skips authorization.") must stay for the verdict step.
+    private static function isAloneInText(string $before, string $after): bool
+    {
+        $outside = substr($before, 0, strlen($before) - strlen(self::clauseEnding($before))).substr($after, strlen(self::sentenceStart($after)));
+
+        return 1 !== preg_match('/\w/u', $outside);
     }
 
     private static function sentenceStart(string $after): string

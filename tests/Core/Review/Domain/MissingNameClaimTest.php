@@ -35,7 +35,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing, so computing the total fails.', 'Thing::total', 'method'];
         yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
-        yield 'after a sentence with a negation' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing', ''];
+        yield 'a claim in the only sentence of a longer text' => ['Thing is not declared, so the handler does not guard the call.', 'Thing', ''];
+        yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
     }
 
@@ -69,6 +70,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'a negated missing name' => ['There is no missing class `Thing`.', 'Thing'];
         yield 'a negation before a qualified name in the clause' => ['The handler does not call `App\Other::run()` or a missing class `Thing`.', 'Thing'];
         yield 'not a missing name' => ['The handler does not call a missing class `Thing`.', 'Thing'];
+        yield 'an independent allegation in another sentence' => ['`Thing` is undefined. The handler also skips authorization.', 'Thing'];
+        yield 'an independent allegation before the claim' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing'];
+        yield 'a call marker the target lacks' => ['`helper()` does not exist.', 'helper'];
         yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
     }
 
