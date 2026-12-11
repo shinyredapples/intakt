@@ -32,9 +32,12 @@ final readonly class RoundStarts
             return;
         }
 
+        // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes.
+        $resolved = new WatchedTask($task->text);
+
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
         try {
-            $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change, $task));
+            $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change, $resolved));
         } catch (StartRefused) {
             return;
         }
