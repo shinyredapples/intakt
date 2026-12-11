@@ -234,7 +234,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Columns (#2219, part 1 of #2207): the same publish also pushes the board's In review and Done columns as `replace` streams of the targets `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
 
-  A pushed column is rendered from `Board::cardsIn()` and not from the column's page: the stream passes `pushed: true`, with which the partial renders at most `Board::PAGE_LIMIT` (12) cards, the first 12 across every project, without page scopes, so the project filter alone picks among them, also under a chosen project (paging the pushed columns by project is a later part of #4861).
+  A pushed column is rendered from `Board::cardsIn()` and not from the column's page: the stream passes `pushed: true`, with which the partial renders at most `Board::PAGE_LIMIT` (12) cards, the first 12 across every project, each with the scopes `''` and its project and none off the page, so the project filter alone picks among them, also under a chosen project (paging the pushed columns by project is a later part of #4861).
 
   It then ends the column with a full-width link `a.btn.secondary.sm.more-link` "Show <n> more" (the cards of the next page across every project, at most 12) to `dashboard_show_board` with the Board flag and that page (`/?board=1&column=<slug>&page=2#col-<slug>`, see Routes below); a pushed column of 12 or fewer cards has none, and its count stays `Board::countOf()`.
 

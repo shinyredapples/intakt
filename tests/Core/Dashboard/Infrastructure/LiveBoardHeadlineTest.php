@@ -118,11 +118,11 @@ final class LiveBoardHeadlineTest extends KernelTestCase
     }
 
     // The project filter alone picks among a pushed column's cards until live updates page by project, so no card of it is off the page.
-    public function testAPushedDoneColumnsCardsCarryNoPageScopes(): void
+    public function testAPushedDoneColumnsCardsAreOnThePageOverEveryProjectAndTheirOwn(): void
     {
-        $done = $this->pushedDoneColumnOf(2);
+        $card = $this->pushedDoneColumnOf(2)->filter('article[data-project]')->first();
 
-        self::assertCount(0, $done->filter('[data-scopes], [data-off-page], .col-cards[data-scope]'));
+        self::assertSame([['', $card->attr('data-project')], false], [json_decode((string) $card->attr('data-scopes'), true), null !== $card->attr('data-off-page')]);
     }
 
     public function testAPushedDoneColumnStillCountsEveryCard(): void

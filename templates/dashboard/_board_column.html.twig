@@ -7,9 +7,13 @@
     {% set every_card = board.cardsIn(column) %}
     {% set left_out = max(0, every_card|length - limit) %}
     {% set cards = every_card|slice(0, limit) %}
+    {# Each pushed card is on the page across every project and on its project's, so the project filter alone picks among them until live updates page by project. #}
+    {% set scope = '' %}
+    {% set link_scopes = [] %}
 {% else %}
     {% set left_out = 0 %}
     {% set cards = page.cards|filter(review => page.scopesOf(review) is not empty) %}
+    {% set link_scopes = page.scopes %}
 {% endif %}
 {% set needs = column == constant('Intakt\\Core\\Dashboard\\Domain\\BoardColumn::WaitingOnYou') %}
 {# A column that can fold always carries its strip and Hide, even when it starts open, because the layout puts this tab's own fold back on a pushed column and a folded column needs its strip to open again. #}
@@ -21,24 +25,22 @@
     {# The name is built from hidden words around the visible ones rather than an aria-label, so it contains what a speech user sees and says (WCAG 2.5.3). #}
     {% if folds %}<button type="button" class="col-fold" aria-expanded="{{ folded ? 'false' : 'true' }}" aria-controls="cards-{{ slug }}"><span><span class="sr-only">Show </span>{{ column.value }}</span>{{ include('dashboard/components/count.html.twig', {n: count}, with_context = false) }}<span class="sr-only"> {{ count == 1 ? 'task' : 'tasks' }}</span></button>{% endif %}
     <div class="col-head"><h3>{{ column.value }}</h3>{{ include('dashboard/components/count.html.twig', {n: count, needs: needs and cards is not empty}, with_context = false) }}{% if folds %}<button type="button" class="btn quiet sm col-hide" aria-label="Hide {{ column.value }}">Hide</button>{% endif %}</div>
-    <div class="col-cards" id="cards-{{ slug }}"{% if not pushed %} data-scope="{{ scope }}"{% endif %}>
+    <div class="col-cards" id="cards-{{ slug }}" data-scope="{{ scope }}">
     {% for review in cards %}
-        {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? null : page.scopesOf(review), scope: scope|default('')}, with_context = false) }}
+        {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? ['', review.project] : page.scopesOf(review), scope: scope}, with_context = false) }}
     {% else %}
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
-    {% if not pushed %}
     {# One pair of links per scope, marked like a card, so the filter shows the links of its own scope's page. The link back names the page it opens. #}
-    {%- for link_scope in page.scopes -%}
+    {%- for link_scope in link_scopes -%}
         {%- set shown = page.pageIn(link_scope) -%}
         {%- set next = page.nextCountIn(link_scope) -%}
         {%- set project = link_scope is same as('') ? null : link_scope -%}
         {%- set off_page = link_scope is not same as(scope) -%}
-        {% if shown > 1 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif %}
-        {% if next > 0 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, column: slug, page: shown + 1, _fragment: 'col-' ~ slug}) }}">Show {{ next }} more</a>{% endif %}
+        {%- if shown > 1 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif -%}
+        {%- if next > 0 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, column: slug, page: shown + 1, _fragment: 'col-' ~ slug}) }}">Show {{ next }} more</a>{% endif -%}
     {%- endfor %}
-    {% endif %}
     {% if left_out > 0 %}<a class="btn secondary sm more-link" href="{{ path(board_route, {board: 1, column: slug, page: 2, _fragment: 'col-' ~ slug}) }}">Show {{ min(left_out, limit) }} more</a>{% endif %}
     </div>
 </section>
