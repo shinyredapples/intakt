@@ -16,7 +16,7 @@ interface ReviewLaneQueue
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
 
-    // For a head a stale round decided about: queued again only when the change has no entry, and an entry of the same commit is kept as it is, so a newer head queued meanwhile is never replaced. One conditional write, never a read followed by a write; a failed write throws.
+    // A stale round must preserve an entry that is already queued, so a newer head queued meanwhile is never replaced.
     /**
      * @throws Exception
      */
