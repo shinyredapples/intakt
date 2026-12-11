@@ -132,6 +132,8 @@ A **lock** is a "one at a time" sign on something that must not be used by two j
 
 Locks are short-lived: a job that waits for something outside (CI, you) gives its lock back and comes back later.
 
+The database has a lock of its own. With SQLite, the default, only one job saves at a time, so opening a review or starting a reviewer waits a moment while another job saves, then goes on. Only a save that takes longer than a minute makes it fail and try again.
+
 ## Reviewers, substitutes and catch-ups
 
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
