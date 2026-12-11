@@ -100,6 +100,26 @@ final readonly class MirrorWorkflows
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
+    public function holdTheSameFolder(string $repository, string ...$commits): bool
+    {
+        $repository = $this->commits->absolute($repository);
+        $folders = [];
+        foreach ($commits as $commit) {
+            $process = $this->commits->run($repository, ['rev-parse', '--verify', '--quiet', '--end-of-options', $this->commit($repository, $commit).':'.self::WORKFLOWS]);
+            if (!$process->isSuccessful()) {
+                throw CommitNotRead::because(sprintf('%s holds no %s folder', $commit, self::WORKFLOWS));
+            }
+
+            $folders[] = trim($process->getOutput());
+        }
+
+        return 1 === count(array_unique($folders));
+    }
+
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
     private function mainBranch(string $repository): string
     {
         $process = $this->commits->run($repository, ['symbolic-ref', '--quiet', 'HEAD']);

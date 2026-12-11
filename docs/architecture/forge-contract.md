@@ -157,10 +157,11 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 1. `Infrastructure/CiRunProvenance` ties the run to revisions: its head is the run's `head_sha`, its base is `base.sha` of the run's `pull_requests` entry for this pull request, and its merge is `merge_commit_sha` from `GET /repos/{owner}/{name}/pulls/<n>`, since the run answer names no merge.
 2. The project's mirror comes from the Git contract (`BuildCheckout::mirrorOf()`), and `CiExcerptEligibility::allowsAnExcerptOfRun()` must clear the run there: the merge's parents must be exactly that base and head, and the head's, main's and the merged workflows must stay inside the envelope ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)).
 3. The merge's committer time (`MirrorCommits::committedAt()`) must be at or before the run's `created_at`. GitHub writes a new merge when the base moves, so a merge written later is not the one the run checked out.
-4. Only then is the log asked for (`GitHubJobLogs::linesOf()`), and `CiLogExcerpt::of()` picks the failed step's lines.
-5. The step name and each line go through `Core/Platform/Contract/Redactor` before the result leaves the forge.
+4. The run's base, its head and the merge must hold the same `.github/workflows` tree (`MirrorWorkflows::holdTheSameFolder()`). Two merges of the same parents written in the same second can still hold different trees, so the merge the run checked out is not known; a clean merge keeps a folder both parents hold as it is, so whichever merge ran held the scanned workflows. A head that changes a workflow therefore gets the count alone.
+5. Only then is the log asked for (`GitHubJobLogs::linesOf()`), and `CiLogExcerpt::of()` picks the failed step's lines.
+6. The step name and each line go through `Core/Platform/Contract/Redactor` before the result leaves the forge.
 
-A pull request read that fails, a missing base, a project without a mirror, a git that cannot run, a risky or unreadable workflow and a refused scan give the count with a null excerpt and no log request.
+A pull request read that fails, a missing base, a project without a mirror, a git that cannot run, a risky or unreadable workflow, a refused scan and a workflow folder that differs between the base, the head and the merge give the count with a null excerpt and no log request.
 
 A log that cannot be read or a job without a failed step gives a null excerpt with the count. A rerun started between the run and the job listing fails the whole read, as for `countOf()`, before any log is asked for.
 

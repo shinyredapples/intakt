@@ -219,6 +219,25 @@ final class MirrorWorkflowsTest extends TestCase
         }
     }
 
+    public function testCommitsHoldTheSameFolderOnlyWhileNoneChangesAWorkflow(): void
+    {
+        $code = $this->repository->commitFile('src/app.php', "<?php\n");
+        $workflow = $this->repository->commitFile('.github/workflows/ci.yml', "head's ci\n");
+        $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()));
+        $git = $this->repository->path.'/.git';
+
+        self::assertSame([true, false], [$workflows->holdTheSameFolder($git, 'main', $code), $workflows->holdTheSameFolder($git, 'main', $code, $workflow)]);
+    }
+
+    public function testACommitWithoutTheWorkflowFolderIsNotRead(): void
+    {
+        $removed = $this->repository->removeFile('.github/workflows/ci.yml');
+
+        $this->expectExceptionObject(CommitNotRead::because(sprintf('%s holds no .github/workflows folder', $removed)));
+
+        new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->holdTheSameFolder($this->repository->path.'/.git', 'main', $removed);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();

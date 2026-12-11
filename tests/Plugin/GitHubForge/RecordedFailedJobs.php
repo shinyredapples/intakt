@@ -62,7 +62,7 @@ final readonly class RecordedFailedJobs
         $calls = new GitHubCalls(new MockHttpClient($api, 'https://api.github.com'), $readings, $tokens);
         $reads = new PartIssueCalls($calls, $checked, new NextLinks());
         $moments = new GitHubMoments();
-        $excerpts = new GitHubCiExcerpt(new CiRunProvenance($reads, $checkouts, self::eligibility(), new MirrorCommits(new HardenedGit()), $moments), new GitHubJobLogs($calls, $checked, $downloads), new CiLogExcerpt($moments), self::redactor());
+        $excerpts = new GitHubCiExcerpt(new CiRunProvenance($reads, $checkouts, self::eligibility(), new MirrorCommits(new HardenedGit()), new MirrorWorkflows(new MirrorCommits(new HardenedGit())), $moments), new GitHubJobLogs($calls, $checked, $downloads), new CiLogExcerpt($moments), self::redactor());
 
         return new GitHubFailedJobs($reads, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), $moments, $excerpts);
     }

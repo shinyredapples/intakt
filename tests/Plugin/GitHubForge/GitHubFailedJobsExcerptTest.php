@@ -157,6 +157,25 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertNotNull($this->resultOfPullRequestSeven()->excerpt);
     }
 
+    public function testAHeadThatChangesAContainedWorkflowReturnsTheCountWithoutAskingForTheLog(): void
+    {
+        $this->headChanging('.github/workflows/lint.yml', $this->workflow('contained.yml'));
+
+        $this->assertCountWithoutLog($this->resultOfPullRequestSeven());
+    }
+
+    public function testAMergeWhoseWorkflowsNeitherParentHoldsReturnsTheCountWithoutAskingForTheLog(): void
+    {
+        $this->headChanging('src/app.php', "<?php\n");
+        $this->repository->checkoutDetached($this->base);
+        $other = $this->repository->mergeChanging($this->head, '.github/workflows/ci.yml', $this->workflow('contained.yml')."# written by another merge\n");
+        $this->repository->checkout('main');
+        $this->answers['runs'] = $this->runs($this->createdAt($other));
+        $this->answers['pull'] = json_encode(['number' => 7, 'merge_commit_sha' => $other], JSON_THROW_ON_ERROR);
+
+        $this->assertCountWithoutLog($this->resultOfPullRequestSeven());
+    }
+
     public function testARunListingWithoutTheBaseOfThisPullRequestReturnsTheCountWithoutAskingForTheLog(): void
     {
         $this->headChanging('src/app.php', "<?php\n");

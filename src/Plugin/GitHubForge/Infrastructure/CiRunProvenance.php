@@ -15,7 +15,7 @@ use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use JsonException;
 
-// GitHub's run answer names no merge commit, so the pull request's merge stands in only when its parents are the run's base and head and it was written before the run was created.
+// GitHub's run answer names no merge commit, so the pull request's merge stands in only when its parents are the run's base and head, it was written before the run was created, and its workflows are the ones both parents hold.
 final readonly class CiRunProvenance
 {
     public function __construct(
@@ -23,6 +23,7 @@ final readonly class CiRunProvenance
         private BuildCheckout $checkouts,
         private CiExcerptEligibility $eligibility,
         private MirrorCommits $commits,
+        private MirrorWorkflows $workflows,
         private GitHubMoments $moments,
     ) {
     }
@@ -34,7 +35,8 @@ final readonly class CiRunProvenance
             $mirror = $this->checkouts->mirrorOf($failed->project);
 
             return $this->eligibility->allowsAnExcerptOfRun($mirror, $revisions)
-                && $this->mergeWasWrittenBeforeTheRun($mirror, $revisions, $failed->run);
+                && $this->mergeWasWrittenBeforeTheRun($mirror, $revisions, $failed->run)
+                && $this->everyMergeOfTheParentsHoldsTheScannedWorkflows($mirror, $revisions);
         } catch (ForgeReadFailed|ForgeRateLimited|BuildCheckoutFailed|CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return false;
         }
@@ -104,5 +106,15 @@ final readonly class CiRunProvenance
     private function mergeWasWrittenBeforeTheRun(string $mirror, CiRunRevisions $revisions, array $run): bool
     {
         return $this->commits->committedAt($mirror, new CommitId($revisions->merge)) <= $this->moments->parse($this->text($run, 'created_at'))->getTimestamp();
+    }
+
+    // Two merges of the same parents in the same second can still hold different trees, so the run's own merge stays unknown; a merge leaves a folder both parents hold as it is, so whichever merge ran, it held the workflows scanned here.
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function everyMergeOfTheParentsHoldsTheScannedWorkflows(string $mirror, CiRunRevisions $revisions): bool
+    {
+        return $this->workflows->holdTheSameFolder($mirror, $revisions->base, $revisions->head, $revisions->merge);
     }
 }
