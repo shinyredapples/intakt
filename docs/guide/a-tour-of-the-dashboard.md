@@ -199,7 +199,7 @@ Every task in flight is a card, and its column says where it is now. **Waiting o
 
 Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is checked. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is checked.
 
-Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
+Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page, which holds the findings the card leaves out.
 
 Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
 

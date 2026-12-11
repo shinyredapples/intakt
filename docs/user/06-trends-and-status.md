@@ -67,6 +67,8 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 When the board is wider than its window, a small map above the columns names those in view; click a segment to jump to its column. A phone shows one column at a time: tap a name in the row above it, or swipe.
 
+A card on the board is a summary: the change's latest round, its outcome, its reviewers and its cost. The findings are not on the card, and the board does not read them. Click the card to read them on its review page.
+
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
 3. Click a lane to open the review it is working on.
