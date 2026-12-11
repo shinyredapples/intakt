@@ -664,7 +664,8 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
   When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler, `scheduler_resume` for the resume worker).
 
   A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
-- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back. The image has a health check (`intakt-healthcheck`) that runs `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)) and asks the dashboard every 30 seconds and, in the demo, also waits for the seed; read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
+- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
+- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy; in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ### Behind a reverse proxy
 
@@ -753,7 +754,9 @@ unhealthy: the hub reports unhealthy
 
 `php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds two the board cannot report about itself: the `web server` and the background `workers`. It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers` and `forge`: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. It changes nothing and calls no model. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>` (the same `Host` header the container's health check sends, though the health check asks `/` and the doctor asks `/status`), and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+
+The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it.
 
 Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
 
