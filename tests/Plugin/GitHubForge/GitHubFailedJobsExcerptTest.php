@@ -80,7 +80,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     public function testAPrivateKeyAFailedStepPrintsOverSeveralLinesLeavesTheForgeWithoutItsBody(): void
     {
         $this->headChanging('src/app.php', "<?php\n");
-        $this->printedInsteadOfTheTestFile(self::keyMarker('BEGIN RSA')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8)."\n".self::keyMarker('END RSA'));
+        $this->printedInsteadOfTheTestFile($this->keyMarker('BEGIN RSA')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8)."\n".$this->keyMarker('END RSA'));
 
         $text = (string) $this->resultOfPullRequestSeven()->excerpt?->text;
 
@@ -91,7 +91,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     public function testAPrivateKeyStillOpenWhereTheExcerptEndsLeavesTheForgeWithoutItsBody(): void
     {
         $this->headChanging('src/app.php', "<?php\n");
-        $this->printedInsteadOfTheTestFile(self::keyMarker('BEGIN OPENSSH')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8));
+        $this->printedInsteadOfTheTestFile($this->keyMarker('BEGIN OPENSSH')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8));
 
         $text = (string) $this->resultOfPullRequestSeven()->excerpt?->text;
 
@@ -104,7 +104,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->headChanging('src/app.php', "<?php\n");
         $this->answers['download'] = str_replace(
             ['Error: cache entry not found, the step goes on without it', 'tests/SumTest.php:14'],
-            [self::keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8), self::keyMarker('END RSA')],
+            [$this->keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8), $this->keyMarker('END RSA')],
             (string) $this->answers['download'],
         );
 
@@ -118,7 +118,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->headChanging('src/app.php', "<?php\n");
         $this->answers['download'] = str_replace(
             'Error: cache entry not found, the step goes on without it',
-            self::keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8)."\n2026-12-01T10:00:02.5020000Z ".self::keyMarker('END RSA'),
+            $this->keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8)."\n2026-12-01T10:00:02.5020000Z ".$this->keyMarker('END RSA'),
             (string) $this->answers['download'],
         );
 
@@ -320,7 +320,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     }
 
     // Built from its parts, because a whole key marker in the source would read as a leaked key to the secret scanners.
-    private static function keyMarker(string $edge): string
+    private function keyMarker(string $edge): string
     {
         return str_repeat('-', 5).$edge.' PRIVATE KEY'.str_repeat('-', 5);
     }

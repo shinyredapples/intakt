@@ -13,12 +13,12 @@ final class PrivateKeyBlockTest extends TestCase
 {
     public function testABeginLineOpensABlock(): void
     {
-        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Closed->after('key: '.self::marker('BEGIN RSA PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Closed->after('key: '.$this->marker('BEGIN RSA PRIVATE KEY')));
     }
 
     public function testABeginLineWithoutAKindOpensABlock(): void
     {
-        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Closed->after(self::marker('BEGIN PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Closed->after($this->marker('BEGIN PRIVATE KEY')));
     }
 
     public function testABodyLineKeepsABlockOpen(): void
@@ -28,31 +28,31 @@ final class PrivateKeyBlockTest extends TestCase
 
     public function testAnEndLineClosesAnOpenBlock(): void
     {
-        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Open->after(self::marker('END RSA PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Open->after($this->marker('END RSA PRIVATE KEY')));
     }
 
     public function testABlockThatEndsAndBeginsAgainOnOneLineStaysOpen(): void
     {
-        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Open->after(self::marker('END EC PRIVATE KEY').' '.self::marker('BEGIN EC PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Open, PrivateKeyBlock::Open->after($this->marker('END EC PRIVATE KEY').' '.$this->marker('BEGIN EC PRIVATE KEY')));
     }
 
     public function testABlockOpenedAndClosedOnOneLineLeavesItClosed(): void
     {
-        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after(self::marker('BEGIN EC PRIVATE KEY').'abc'.self::marker('END EC PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after($this->marker('BEGIN EC PRIVATE KEY').'abc'.$this->marker('END EC PRIVATE KEY')));
     }
 
     public function testAPublicKeyOpensNoBlock(): void
     {
-        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after(self::marker('BEGIN PUBLIC KEY')));
+        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after($this->marker('BEGIN PUBLIC KEY')));
     }
 
     public function testAnEndLineOutsideABlockLeavesItClosed(): void
     {
-        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after(self::marker('END RSA PRIVATE KEY')));
+        self::assertSame(PrivateKeyBlock::Closed, PrivateKeyBlock::Closed->after($this->marker('END RSA PRIVATE KEY')));
     }
 
     // Built from its parts, because a whole key marker in the source would read as a leaked key to the secret scanners.
-    private static function marker(string $label): string
+    private function marker(string $label): string
     {
         return str_repeat('-', 5).$label.str_repeat('-', 5);
     }
