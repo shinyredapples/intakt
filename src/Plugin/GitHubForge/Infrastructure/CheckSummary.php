@@ -58,20 +58,29 @@ final readonly class CheckSummary
 
         $result = is_array($decoded) ? ($decoded['result'] ?? null) : null;
         $failed = is_array($decoded) ? ($decoded['failed'] ?? null) : null;
-        if (!is_array($failed) || !array_is_list($failed) || !array_all($failed, $this->isGateName(...))) {
-            throw new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.');
+        if (!is_array($failed) || !array_is_list($failed)) {
+            throw $this->withoutGateNames();
         }
 
-        // A pass that lists a gate, or a failure that lists none, is no summary `bin/check` prints.
-        if ([self::PASS, []] !== [$result, $failed] && (self::FAIL !== $result || [] === $failed)) {
+        $gates = array_map($this->gateName(...), $failed);
+        // Checked against each other, because `bin/check` never prints a pass that lists a gate or a failure that lists none.
+        if ([self::PASS, []] !== [$result, $gates] && (self::FAIL !== $result || [] === $gates)) {
             throw new ForgeReadFailed('GitHub logged a gate summary whose result does not match its failed gates.');
         }
 
-        return array_values(array_unique($failed));
+        return array_values(array_unique($gates));
     }
 
-    private function isGateName(mixed $gate): bool
+    private function withoutGateNames(): ForgeReadFailed
     {
-        return is_string($gate) && 1 === preg_match(self::GATE, $gate);
+        return new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.');
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function gateName(mixed $gate): string
+    {
+        return is_string($gate) && 1 === preg_match(self::GATE, $gate) ? $gate : throw $this->withoutGateNames();
     }
 }

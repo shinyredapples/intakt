@@ -147,7 +147,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another attempt than 1 for run 841.'));
 
-        $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }
 
     public function testAFailedJobWhoseLogHoldsNoGateSummaryNamesNoGate(): void
@@ -170,7 +170,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary that is not JSON.'));
 
-        $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }
 
     public function testASummaryNamingSomethingOtherThanAGateFailsTheRead(): void
@@ -179,7 +179,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.'));
 
-        $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }
 
     public function testAFailedSummaryWithoutAFailedGateFailsTheRead(): void
@@ -188,7 +188,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary whose result does not match its failed gates.'));
 
-        $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }
 
     public function testAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
@@ -196,7 +196,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $change = new ChangeId('https://github.com/acme/gadget/pull/4871');
 
         try {
-            $this->evidence()->failedGatesOfChange('widget', $change, new CommitId(self::SHARED_HEAD));
+            (void) $this->evidence()->failedGatesOfChange('widget', $change, new CommitId(self::SHARED_HEAD));
             self::fail('The pull request is not in the project\'s repository.');
         } catch (ChangeNotFound) {
             self::assertSame([], $this->requests);
@@ -226,6 +226,47 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $_SERVER = [...$_SERVER, ...$this->savedServer];
         $_ENV = [...$_ENV, ...$this->savedEnv];
         parent::tearDown();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function workflowRun(int $id, string $head, string $conclusion): array
+    {
+        return [
+            'id' => $id,
+            'workflow_id' => (int) self::WORKFLOW,
+            'run_number' => $id - 800,
+            'run_attempt' => 1,
+            'event' => 'push',
+            'head_branch' => 'main',
+            'head_sha' => $head,
+            'status' => 'completed',
+            'conclusion' => $conclusion,
+            'created_at' => '2026-12-11T09:00:00Z',
+            'pull_requests' => [],
+        ];
+    }
+
+    /**
+     * @param list<array<mixed>> $entries
+     */
+    private function listing(string $key, array $entries): string
+    {
+        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function job(int $id, int $run, string $conclusion): array
+    {
+        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'gates', 'status' => 'completed', 'conclusion' => $conclusion];
+    }
+
+    private function fixture(string $name): string
+    {
+        return (string) file_get_contents(__DIR__.'/Fixtures/gate_evidence/'.$name);
     }
 
     // The log reader is rebuilt around a scripted download, because the container gives it a bare client of its own that no test can reach.
@@ -297,45 +338,19 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     /**
      * @return array<string, mixed>
      */
-    private function workflowRun(int $id, string $head, string $conclusion): array
-    {
-        return [
-            'id' => $id,
-            'workflow_id' => (int) self::WORKFLOW,
-            'run_number' => $id - 800,
-            'run_attempt' => 1,
-            'event' => 'push',
-            'head_branch' => 'main',
-            'head_sha' => $head,
-            'status' => 'completed',
-            'conclusion' => $conclusion,
-            'created_at' => '2026-12-11T09:00:00Z',
-            'pull_requests' => [],
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
     private function ofPullRequest(int $number): array
     {
         return ['event' => 'pull_request', 'pull_requests' => [['number' => $number]]];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function job(int $id, int $run, string $conclusion): array
+    private function summaryLog(string ...$summaries): string
     {
-        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'gates', 'status' => 'completed', 'conclusion' => $conclusion];
-    }
+        $log = '';
+        foreach (array_values($summaries) as $minute => $summary) {
+            $log .= sprintf("2026-12-11T09:0%d:00.0000000Z %s\n", $minute, $summary);
+        }
 
-    /**
-     * @param list<array<mixed>> $entries
-     */
-    private function listing(string $key, array $entries): string
-    {
-        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+        return $log."2026-12-11T09:09:00.0000000Z ##[error]Process completed with exit code 1.\n";
     }
 
     /**
@@ -348,17 +363,5 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/851' => $this->listing('jobs', [$this->job(9851, 851, 'failure')]),
             'log/9851' => $log,
         ];
-    }
-
-    private function summaryLog(string ...$summaries): string
-    {
-        $lines = array_map(static fn (string $summary, int $at): string => sprintf('2026-12-11T09:0%d:00.0000000Z %s', $at, $summary), $summaries, array_keys($summaries));
-
-        return implode("\n", $lines)."\n2026-12-11T09:09:00.0000000Z ##[error]Process completed with exit code 1.\n";
-    }
-
-    private function fixture(string $name): string
-    {
-        return (string) file_get_contents(__DIR__.'/Fixtures/gate_evidence/'.$name);
     }
 }
