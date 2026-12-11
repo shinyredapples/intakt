@@ -852,7 +852,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Each severity is a `Severity` that `LedgerRounds` keeps as its value. It is null on a row written before, or when a severity is outside the enum; `RoundPayloads::reviewerFindingsOf()` still reads the finding ids then.
 
-  `LedgerRounds::withReporters()` sets `ReviewedRound::withSeveritiesByReviewer()` with the severities of every reporter row that holds them (none when no row does). `ReviewerCatches` leaves out a round with a reporter missing from that map. So a round with an older row is left out of chart 1, never guessed, while the finding page still shows the severities the other reviewers gave.
+  `LedgerReporters::onto()` (called by `LedgerRounds` for a complete round) sets `ReviewedRound::withSeveritiesByReviewer()` with the severities of every reporter row that holds them (none when no row does). `ReviewerCatches` leaves out a round with a reporter missing from that map. So a round with an older row is left out of chart 1, never guessed, while the finding page still shows the severities the other reviewers gave.
 
   A round counts in either chart only when every id the Code reviewers' verdict step marked, on `act`, on `follow_ups` and in an entry's `merged` list, is among the row's `findings`, and every entry deserializes (#2981, decision 6). `RoundPayloads::isEveryJudgedFindingRecorded()` checks both. A round that fails is marked by `ReviewedRound::withFindingsMissing()` and left out, so `act: ["F1"]` with `findings: []` never reads as "kept 1 of 1".
 
