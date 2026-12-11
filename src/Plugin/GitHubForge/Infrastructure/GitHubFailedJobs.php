@@ -22,7 +22,7 @@ use Override;
 final readonly class GitHubFailedJobs implements FailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped'];
-    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts when the cancellation, not a failure, turned the head red.
+    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts when the cancellation, not a failure, turned the head red, because then the send-back's cause says the run was cancelled.
     private const string CANCELLED = 'cancelled';
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
