@@ -119,7 +119,9 @@ Every column on the board without a card, on a new install and after, says in on
 
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
-A column with more than 12 cards shows its newest 12 (by their latest round's start) and a **Show 12 more** link under them (fewer when fewer are left), which opens the board with one more page of 12 cards of that column (`/?board=1&column=done&pages=2`, then `pages=3`, and so on) and every other column at its first page. The board reads and shows only those cards; the counts stay the totals. A column shows at most 10 pages (120 cards) at once: further down, it shows the 10 pages that end with the one asked for, under a **Show the <n> newest** link back to the first page. A page count past the column's last page shows its last page.
+A column with more than 12 cards shows its newest 12 (by their latest round's start) and a **Show 12 more** link under them (fewer when fewer are left), which opens the board with one more page of 12 cards of that column (`/?board=1&column=done&pages=2`, then `pages=3`, and so on) and every other column at its first page. The board reads and shows only those cards; the counts stay the totals.
+
+A column shows at most 10 pages (120 cards) at once: further down, it shows the 10 pages that end with the one asked for, under a **Show the <n> newest** link back to the first page. A page count past the column's last page shows its last page.
 
 The pages are cut over every project, so with a project chosen a page shows only that project's cards among them, and **Show more** reaches its older ones; the link's number counts cards of every project. The link carries the chosen project, so the next page keeps it even when the browser cannot store the choice. An address with a column or page count the board does not know opens the first page.
 

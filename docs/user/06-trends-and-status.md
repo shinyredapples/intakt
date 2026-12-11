@@ -61,13 +61,13 @@ A change made while the live updates are down, or one the page misses, shows whe
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
+Open **Now** in the menu. The board's status line sums it up: "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-When the board is wider than its window, a small map above the columns names those in view; click one to jump there. A phone shows one column at a time: tap a name in the row above it, or swipe.
+When the board is wider than its window, a map above the columns names those in view; click one to jump. A phone shows one column at a time: tap a name in the row above it, or swipe.
 
-A column shows its newest 12 cards; **Show 12 more** reaches older ones and keeps your chosen project. Far down a long column, the board shows the last 120 cards you reached, with a link back to the newest.
+A column shows its newest 12 cards; **Show 12 more** reaches older ones and keeps your project.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, change, project and round. One that started an hour ago or more is left out.
