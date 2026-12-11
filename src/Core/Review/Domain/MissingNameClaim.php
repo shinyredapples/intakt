@@ -64,7 +64,13 @@ final readonly class MissingNameClaim
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern => $lead) {
-            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && self::isTheReviewersClaim($own, $match[0], $lead, $value)) {
+            if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+
+            [$before, $after] = self::aroundMatch($own, $match[0]);
+
+            if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -72,28 +78,16 @@ final readonly class MissingNameClaim
         return null;
     }
 
-    // A word stands in for quoted text, so a quoted qualifier after the claim ("is undefined, ‘in the generated client’") still counts as more text.
-    private static function withoutQuotedText(string $text): string
-    {
-        return preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
-    }
-
-    /**
-     * @param array{string, int} $matched
-     */
-    private static function isTheReviewersClaim(string $own, array $matched, ?string $lead, string $value): bool
-    {
-        [$words, $offset] = $matched;
-        $before = substr($own, 0, $offset);
-        $after = substr($own, $offset + strlen($words));
-
-        return self::isLedBy($lead, $before) && self::isAsserted($before, $after) && !self::leavesTheOwnerOpen($before, $value, $words);
-    }
-
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
     private static function spelledAsCode(string $name, string $called): string
     {
         return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.$called.'`?';
+    }
+
+    // A word stands in for quoted text, so a quoted qualifier after the claim ("is undefined, ‘in the generated client’") still counts as more text.
+    private static function withoutQuotedText(string $text): string
+    {
+        return preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
     }
 
     // The same absence words also describe what a test simulates, a check looks for or a release lacks, so only a listed clause opener makes them the reviewer's claim about the head.
@@ -109,6 +103,23 @@ final readonly class MissingNameClaim
             '/\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.self::END.'/i' => self::USING_VERB,
             '/\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.')'.self::END.'/i' => self::HEAD_SUBJECT,
         ];
+    }
+
+    /**
+     * @param array{string, int} $matched
+     *
+     * @return array{string, string}
+     */
+    private static function aroundMatch(string $own, array $matched): array
+    {
+        [$words, $offset] = $matched;
+
+        return [substr($own, 0, $offset), substr($own, $offset + strlen($words))];
+    }
+
+    private static function isTheReviewersClaim(?string $lead, string $before, string $after): bool
+    {
+        return self::isLedBy($lead, $before) && self::isAsserted($before, $after);
     }
 
     private static function isLedBy(?string $lead, string $before): bool
