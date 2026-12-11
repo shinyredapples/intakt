@@ -42,6 +42,20 @@ final readonly class Board
         return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
     }
 
+    // Bounded by the projects, not by the install's history: the first page across every project, each project's own first page, and with a project named its requested page, so a quiet project keeps its cards beside a busy one and its Show more reads on (#4874).
+    public function pageOf(BoardColumn $column, ?string $project = null, int $page = 1): BoardColumnPage
+    {
+        $cards = $this->cardsIn($column);
+        $byProject = $this->byProject($cards);
+        $selected = [
+            ...array_slice($cards, 0, self::PAGE_LIMIT),
+            ...array_merge(...array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), array_values($byProject))),
+            ...array_slice(null === $project ? [] : $byProject[$project] ?? [], max(0, $page - 1) * self::PAGE_LIMIT, self::PAGE_LIMIT),
+        ];
+
+        return new BoardColumnPage($this->inBoardOrder($cards, $selected), count($cards), array_map(count(...), $byProject));
+    }
+
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
     /**
      * @return list<Review>
@@ -179,6 +193,36 @@ final readonly class Board
     public function countOf(BoardColumn $column): int
     {
         return count($this->cardsIn($column));
+    }
+
+    /**
+     * @param list<Review> $cards
+     *
+     * @return array<array-key, non-empty-list<Review>>
+     */
+    private function byProject(array $cards): array
+    {
+        $byProject = [];
+
+        foreach ($cards as $card) {
+            $byProject[$card->project][] = $card;
+        }
+
+        return $byProject;
+    }
+
+    // Each card once and in the column's own order, because a card on the first page across every project is often also on its project's first page.
+    /**
+     * @param list<Review> $cards
+     * @param list<Review> $selected
+     *
+     * @return list<Review>
+     */
+    private function inBoardOrder(array $cards, array $selected): array
+    {
+        $kept = array_flip(array_map(spl_object_id(...), $selected));
+
+        return array_values(array_filter($cards, static fn (Review $card): bool => isset($kept[spl_object_id($card)])));
     }
 
     /**
