@@ -1945,7 +1945,9 @@ For the weekly window Intakt also keeps the week's first reading. A reset more t
 
 The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
 
-From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell. A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
+From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
+
+A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
