@@ -154,17 +154,6 @@ final readonly class DecidedRounds
         return $this->asksForChanges($round, $counted) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
     }
 
-    // Decided as the loop's published verdict decides it, from the round's quorum and the counted votes, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
-    private function asksForChanges(ReviewRound $round, CountedVotes $counted): bool
-    {
-        $quorum = $this->judgedRounds->quorumOf($round->id()->toRfc4122());
-        $votes = array_map(static fn (RoundReviewer $reviewer): PanelVerdict => new PanelVerdict($reviewer->tier(), new Verdict($counted->votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked, [], [], []), ReviewLane::ofRole($reviewer->roleName())), $round->reviewers());
-
-        return $quorum instanceof QuorumPolicy
-            && Decision::Changes === $this->decision->of($quorum, $votes)
-            && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
-    }
-
     // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
     private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
     {
@@ -177,5 +166,16 @@ final readonly class DecidedRounds
         $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
 
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
+    }
+
+    // Decided as the loop's published verdict decides it, from the round's quorum and the counted votes, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
+    private function asksForChanges(ReviewRound $round, CountedVotes $counted): bool
+    {
+        $quorum = $this->judgedRounds->quorumOf($round->id()->toRfc4122());
+        $votes = array_map(static fn (RoundReviewer $reviewer): PanelVerdict => new PanelVerdict($reviewer->tier(), new Verdict($counted->votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked, [], [], []), ReviewLane::ofRole($reviewer->roleName())), $round->reviewers());
+
+        return $quorum instanceof QuorumPolicy
+            && Decision::Changes === $this->decision->of($quorum, $votes)
+            && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
     }
 }

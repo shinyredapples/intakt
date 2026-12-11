@@ -38,7 +38,7 @@ final class ReviewedHeadBudgetTest extends TestCase
 
     public function testAnUntaggedP1WithEvidenceOnTheThirdReviewedHeadStillMerges(): void
     {
-        self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(3, $this->finding('F1', Severity::P1, evidence: $this->probe())));
+        self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(3, $this->demonstrated($this->finding('F1', Severity::P1))));
     }
 
     public function testAP2OnlyRejectionOnTheThirdReviewedHeadMerges(): void
@@ -69,17 +69,17 @@ final class ReviewedHeadBudgetTest extends TestCase
 
     public function testATaggedP1WithAReproducingInputOnTheFifthReviewedHeadGoesToTheMaintainer(): void
     {
-        self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(5, $this->finding('F1', Severity::P1, [FindingTag::Security], $this->probe())));
+        self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Security]))));
     }
 
     public function testATaggedP1WithAReproducingInputOnTheFourthReviewedHeadContinues(): void
     {
-        self::assertNull($this->outcomeAt(4, $this->finding('F1', Severity::P1, [FindingTag::Security], $this->probe())));
+        self::assertNull($this->outcomeAt(4, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Security]))));
     }
 
     public function testATaggedP1WithAReproducingInputPastTheBudgetStillGoesToTheMaintainer(): void
     {
-        self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(6, $this->finding('F1', Severity::P1, [FindingTag::Concurrency], $this->probe())));
+        self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(6, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Concurrency]))));
     }
 
     public function testATaggedP1WithoutEvidenceOnTheFifthReviewedHeadMerges(): void
@@ -97,7 +97,7 @@ final class ReviewedHeadBudgetTest extends TestCase
     public function testATagOnOneP1AndEvidenceOnAnotherMerge(): void
     {
         $tagged = $this->finding('F1', Severity::P1, [FindingTag::Security]);
-        $evidenced = $this->finding('F2', Severity::P1, evidence: $this->probe());
+        $evidenced = $this->demonstrated($this->finding('F2', Severity::P1));
 
         self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $tagged, $evidenced));
     }
@@ -105,9 +105,17 @@ final class ReviewedHeadBudgetTest extends TestCase
     public function testATaggedP2WithEvidenceBesideAnUntaggedP1OnTheFifthReviewedHeadMerges(): void
     {
         $p1 = $this->finding('F1', Severity::P1);
-        $p2 = $this->finding('F2', Severity::P2, [FindingTag::DataLoss], $this->probe());
+        $p2 = $this->demonstrated($this->finding('F2', Severity::P2, [FindingTag::DataLoss]));
 
         self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $p1, $p2));
+    }
+
+    /**
+     * @param list<FindingTag> $tags
+     */
+    private function finding(string $id, Severity $severity, array $tags = []): Finding
+    {
+        return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic, tags: $tags);
     }
 
     private function outcomeAt(int $reviewedHead, Finding ...$findings): ?BudgetOutcome
@@ -118,25 +126,9 @@ final class ReviewedHeadBudgetTest extends TestCase
         return new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged);
     }
 
-    /**
-     * @param list<FindingTag> $tags
-     */
-    private function finding(string $id, Severity $severity, array $tags = [], ?Evidence $evidence = null): Finding
+    private function demonstrated(Finding $finding): Finding
     {
-        return new Finding(
-            $id,
-            $severity,
-            'src/A.php',
-            1,
-            null,
-            'Broken.',
-            FixableBy::Developer,
-            false,
-            'A requirement of the task.',
-            $evidence,
-            kind: FindingKind::Logic,
-            tags: $tags,
-        );
+        return new Finding($finding->id, $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Developer, false, $finding->requirement, $this->probe(), kind: $finding->kind, tags: $finding->tags);
     }
 
     private function probe(): Evidence

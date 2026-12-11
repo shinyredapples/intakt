@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -37,6 +38,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(VerdictStepDone::class)]
 #[CoversClass(EscalationsOfChange::class)]
 #[CoversClass(TaskHandedOverAtReviewBudget::class)]
+#[CoversClass(BudgetHandOvers::class)]
 #[UsesClass(ReviewedHeadBudget::class)]
 #[UsesClass(RoundLedgerReading::class)]
 final class ReviewedHeadBudgetRoundTest extends KernelTestCase
@@ -110,7 +112,38 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Every reviewer approves unless the test names its verdict; only this round's messages are delivered and judged.
+    // A new id, text and file on each head, so no P1 recurs in one place and the recurring-P1 route stays out of the way.
+    /**
+     * @param list<FindingTag> $tags
+     */
+    private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
+    {
+        return new Finding(
+            'N'.$head,
+            Severity::P1,
+            sprintf('src/Part%d.php', $head),
+            3,
+            null,
+            sprintf('Part %d loses the order.', $head),
+            FixableBy::Developer,
+            false,
+            'The task asks for the order.',
+            $evidence,
+            kind: FindingKind::Logic,
+            tags: $tags,
+        );
+    }
+
+    // Only the second reviewer asks for changes, with a proof that it read the change, because a dissent without that proof does not count as a reviewed rejection.
+    /**
+     * @return array<string, Verdict>
+     */
+    private function rejection(Finding $finding): array
+    {
+        return ['Look at part 2.' => new Verdict(Decision::Changes, [$finding], [], [])->provedBy(ApprovalProof::CheckoutRead)];
+    }
+
+    // Every reviewer approves unless the test names its verdict; only this round's messages are delivered and judged, because the earlier rounds' messages were judged already.
     /**
      * @param array<string, Verdict> $verdicts
      */
@@ -135,37 +168,6 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
     private function head(int $number): string
     {
         return str_repeat(dechex($number), 40);
-    }
-
-    // The first reviewer approves and the second asks for changes with a proof that it read the change.
-    /**
-     * @return array<string, Verdict>
-     */
-    private function rejection(Finding $finding): array
-    {
-        return ['Look at part 2.' => new Verdict(Decision::Changes, [$finding], [], [])->provedBy(ApprovalProof::CheckoutRead)];
-    }
-
-    // A new id, text and file on each head, so no P1 recurs in one place and the recurring-P1 route stays out of the way.
-    /**
-     * @param list<FindingTag> $tags
-     */
-    private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
-    {
-        return new Finding(
-            'N'.$head,
-            Severity::P1,
-            sprintf('src/Part%d.php', $head),
-            3,
-            null,
-            sprintf('Part %d loses the order.', $head),
-            FixableBy::Developer,
-            false,
-            'The task asks for the order.',
-            $evidence,
-            kind: FindingKind::Logic,
-            tags: $tags,
-        );
     }
 
     private function probe(): Evidence

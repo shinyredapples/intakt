@@ -68,6 +68,7 @@ use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
 use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
@@ -583,7 +584,7 @@ final readonly class RoundFixture
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange
     {
-        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()));
+        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()), new BudgetHandOvers($this->ledgerPayloads()));
     }
 
     private function subject(): ReviewSubject

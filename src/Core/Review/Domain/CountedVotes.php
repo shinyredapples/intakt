@@ -30,7 +30,7 @@ final readonly class CountedVotes
         public FindingIds $openP2s = new FindingIds(),
         // The ids of the round's reviewers outside the Code lane, so the split also sees one that failed before it gave a verdict; not recorded.
         private array $otherReviewers = [],
-        // Null while the change has reviewed heads left or the round is no rejection.
+        // Null while the change has reviewed heads left or the round is no rejection, because only a rejection at the budget ends the rounds (docs/design/05-architecture/07-reviews.md#review-convergence).
         public ?BudgetOutcome $budget = null,
     ) {
     }
