@@ -279,6 +279,63 @@ final class DeclaredNamesTest extends TestCase
         self::assertSame('src/Cart.php:12', $this->declarationOf('Basket', 'src/Braced.php'));
     }
 
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function declarationsOfAnotherKind(): iterable
+    {
+        yield 'an interface for a missing class' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'class'];
+        yield 'a class for a missing enum' => ["<?php\nnamespace App;\nfinal class Foo {}\n", 'App\Foo', 'enum'];
+        yield 'a constant for a missing method' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", 'App\Foo::total', 'method'];
+        yield 'a method for a missing constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'constant'];
+        yield 'a class for a missing method' => ["<?php\nnamespace App;\nfinal class Foo {}\n", 'App\Foo', 'method'];
+        yield 'a method for a missing class' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'class'];
+    }
+
+    #[DataProvider('declarationsOfAnotherKind')]
+    public function testADeclarationOfAnotherKindThanTheClaimNamesLeavesItUnrefuted(string $code, string $name, string $kind): void
+    {
+        $this->checkOut('src/Foo.php', $code);
+
+        self::assertNull($this->declarationOf($name, null, $kind));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function declarationsOfTheClaimedKind(): iterable
+    {
+        yield 'an interface' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'interface', 'src/Foo.php:3'];
+        yield 'an interface as a type' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'type', 'src/Foo.php:3'];
+        yield 'an enum' => ["<?php\nnamespace App;\nenum Foo {}\n", 'App\Foo', 'enum', 'src/Foo.php:3'];
+        yield 'a constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", 'App\Foo::total', 'constant', 'src/Foo.php:5'];
+        yield 'a method by the word function' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'function', 'src/Foo.php:5'];
+    }
+
+    #[DataProvider('declarationsOfTheClaimedKind')]
+    public function testADeclarationOfTheKindTheClaimNamesRefutesIt(string $code, string $name, string $kind, string $at): void
+    {
+        $this->checkOut('src/Foo.php', $code);
+
+        self::assertSame($at, $this->declarationOf($name, null, $kind));
+    }
+
+    public function testAnImportBelowOtherCodeLeavesABareNameOfTheCitedFileUnresolved(): void
+    {
+        $this->checkOut('src/Call.php', "<?php\nnamespace Shop;\n\$atCitation = Thing::class;\nuse Support\\Thing;\n");
+        $this->checkOut('src/Thing.php', "<?php\nnamespace Support;\nfinal class Thing {}\n");
+
+        self::assertNull($this->declarationOf('Thing', 'src/Call.php'));
+    }
+
+    public function testAClosureCapturingAVariableBelowTheImportsLeavesThemResolvingABareName(): void
+    {
+        $this->checkOut('src/Call.php', "<?php\nnamespace Shop;\nuse Support\\Thing;\n\$size = 1;\n\$sized = static function () use (\$size): int {\n    return \$size;\n};\n");
+        $this->checkOut('src/Thing.php', "<?php\nnamespace Support;\nfinal class Thing {}\n");
+
+        self::assertSame('src/Thing.php:3', $this->declarationOf('Thing', 'src/Call.php'));
+    }
+
     public function testADeclarationInAFileThatIsNotPhpIsNotFound(): void
     {
         $this->checkOut('src/Cart.txt', self::CART);
@@ -324,7 +381,7 @@ final class DeclaredNamesTest extends TestCase
 
     public function testACheckoutThatIsGoneHasNoDeclaration(): void
     {
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', 'Shop\Cart\Cart', null));
+        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', 'Shop\Cart\Cart', null, ''));
     }
 
     protected function setUp(): void
@@ -342,8 +399,8 @@ final class DeclaredNamesTest extends TestCase
         new Filesystem()->dumpFile($this->root.'/'.$path, $code);
     }
 
-    private function declarationOf(string $name, ?string $citedFile): ?string
+    private function declarationOf(string $name, ?string $citedFile, string $kind = ''): ?string
     {
-        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile);
+        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile, $kind);
     }
 }

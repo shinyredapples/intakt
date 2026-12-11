@@ -14,10 +14,11 @@ use PhpToken;
  */
 final readonly class PhpDeclarations
 {
-    public const string CLASS_LIKE_KIND = 'class-like';
+    // A class-like by its own keyword, so a finding that names one kind is refuted only by a declaration of that kind.
+    public const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     public const string FUNCTION_KIND = 'function';
-    private const string CONSTANT_KIND = 'constant';
-    private const string CASE_KIND = 'case';
+    public const string CONSTANT_KIND = 'constant';
+    public const string CASE_KIND = 'case';
     private const array CLASS_LIKE = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
     private const array OPENING_BRACES = ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES];
     // Statements after which the rest of the file may never run, so a declaration below one is not certain.
@@ -143,7 +144,7 @@ final readonly class PhpDeclarations
         $pending = $name instanceof PhpToken ? $name->text : self::ANONYMOUS;
         $place = ['namespace' => $scope['namespace'], 'owner' => null, 'conditional' => $scope['halted'] || $scope['alternative'] || $this->isConditional($scope['owners'])];
 
-        return [['pending' => $pending] + $scope, $this->declared(self::CLASS_LIKE_KIND, $place, $name)];
+        return [['pending' => $pending] + $scope, $this->declared(strtolower($tokens[$at]->text), $place, $name)];
     }
 
     // A member only directly in a class-like body, so a function declared inside a method is no member, and conditional when its class-like is.

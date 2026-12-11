@@ -113,6 +113,8 @@ use Throwable;
 final class DecideRoundTest extends KernelTestCase
 {
     private const string THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n}\n";
+    private const string THING_INTERFACE = "<?php\n\nnamespace App;\n\ninterface Thing\n{\n}\n";
+    private const string TOTALLING_THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n    public const total = 0;\n}\n";
     private const string SAVING_THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n    public function save(): void\n    {\n        echo 'saved';\n    }\n}\n";
 
     private RoundFixture $fixture;
@@ -947,6 +949,44 @@ final class DecideRoundTest extends KernelTestCase
         yield 'a bypass in the named method' => ['Authorization bypass in `Thing::save()`: any user may save another user\'s order.', 'Thing::save()'];
         yield 'the member\'s last part as a plain word' => ['`Thing::save()` skips the ownership check and returns before the missing save.', 'Thing::save()'];
         yield 'the member\'s last part opening a clause' => ['`Thing::save()` writes before it checks the owner; save is missing.', 'Thing::save()'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function claimsTheCheckoutDoesNotRefute(): iterable
+    {
+        yield 'a class claimed where an interface is declared' => [self::THING_INTERFACE, 'The class `Thing` is missing, so the factory cannot instantiate it.', 'Thing'];
+        yield 'a method claimed where a constant is declared' => [self::TOTALLING_THING_CLASS, 'The method `Thing::total` is missing, so computing the total fails.', 'Thing::total'];
+        yield 'an error quoted by the finding' => [self::THING_INTERFACE, 'The loader fails with "missing interface `Thing`." The namespace it passes is wrong.', 'Thing'];
+        yield 'a diagnostic the finding reports' => [self::THING_CLASS, 'The factory reports a missing class `Thing`, but the factory is using the wrong namespace.', 'Thing'];
+        yield 'a name the finding says exists' => [self::THING_CLASS, 'The handler calls a missing class `Thing`, though `Thing` exists in another namespace.', 'Thing'];
+    }
+
+    #[DataProvider('claimsTheCheckoutDoesNotRefute')]
+    public function testAFindingWhoseOwnClaimTheDeclarationDoesNotDisproveReachesTheJudge(string $content, string $text, string $target): void
+    {
+        $this->checkOutThingHolding($content);
+        $round = $this->roundReporting([$this->claiming($text, $target)]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertInstanceOf(VerdictStepRequest::class, $judge->asked);
+        self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
+        self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
+    }
+
+    public function testAFindingCallingADeclaredInterfaceMissingIsRefuted(): void
+    {
+        $this->checkOutThingHolding(self::THING_INTERFACE);
+        $round = $this->roundReporting([$this->claiming('The interface `Thing` is missing.', 'Thing')]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertNull($judge->asked);
+        self::assertSame(['approve', 'approve'], array_values((array) $this->judgeDonePayloads()[0]['votes']));
     }
 
     #[DataProvider('claimsThatAreNotAboutAbsence')]

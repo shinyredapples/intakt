@@ -16,8 +16,8 @@ final readonly class DeclaredNames
     {
     }
 
-    // The declaration as "path:line" only when the head holds exactly one of the resolved name and it is not conditional, because two of them leave open which one the finding means and a conditional one may never be declared; null without proof: a checkout that is gone or cannot be listed, a target that is not certain, or no regular PHP file of the head that declares it.
-    public function declarationOf(string $checkoutRoot, string $value, ?string $citedFile): ?string
+    // The declaration as "path:line" only when the head holds exactly one of the resolved name and it is not conditional, because two of them leave open which one the finding means and a conditional one may never be declared; null without proof: a checkout that is gone or cannot be listed, a target that is not certain, or no regular PHP file of the head that declares it as the kind the finding names ("class", "method"; empty when it names none).
+    public function declarationOf(string $checkoutRoot, string $value, ?string $citedFile, string $kind): ?string
     {
         $checkout = $this->checkoutAt($checkoutRoot);
         $names = $checkout instanceof Checkout ? CheckoutFileNames::in($checkout->root()) : null;
@@ -26,7 +26,7 @@ final readonly class DeclaredNames
             return null;
         }
 
-        $sought = SoughtName::of($value, $this->scopeOf($checkout, $citedFile));
+        $sought = SoughtName::of($value, $this->scopeOf($checkout, $citedFile), $kind);
 
         if (!$sought instanceof SoughtName) {
             return null;

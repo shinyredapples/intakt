@@ -132,6 +132,26 @@ final class CountedVoteTest extends TestCase
         self::assertSame(Decision::Blocked, $vote);
     }
 
+    public function testARepeatOfARefutedIdMakingAnotherClaimCountsAsBlocked(): void
+    {
+        $refuted = $this->claimingMissing('F1', 'Cart');
+        $otherClaim = new Finding('F1', Severity::P2, 'src/A.php', 7, null, 'Cart::save exists but discards the cart.', FixableBy::Builder, true, null, null);
+
+        $vote = new CountedVote([$refuted], ['F1'], $this->judgedRefuting([$refuted], [], [$refuted]))->of($this->changes($otherClaim));
+
+        self::assertSame(Decision::Blocked, $vote);
+    }
+
+    public function testARepeatOfARefutedIdMakingTheSameClaimCountsAsApproval(): void
+    {
+        $refuted = $this->claimingMissing('F1', 'Cart');
+        $sameClaim = new Finding('F1', Severity::P2, 'src/A.php', 7, null, 'The class is not declared.', FixableBy::Builder, true, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'Cart'));
+
+        $vote = new CountedVote([$refuted], ['F1'], $this->judgedRefuting([$refuted], [], [$refuted]))->of($this->changes($sameClaim));
+
+        self::assertSame(Decision::Approve, $vote);
+    }
+
     public function testARepeatOfAShownIdIsFoundUnderThatIdThoughAnotherReviewersTextWasKept(): void
     {
         $repeat = new Finding('F4', Severity::P3, null, null, null, 'My words.', FixableBy::Builder, true, null, null);

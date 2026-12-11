@@ -16,46 +16,70 @@ final readonly class SoughtName
     private const string NAME = '[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*';
     private const string CALL_PARENTHESES = '()';
     private const string SEPARATOR = '\\';
+    // A word that names any class-like, as an empty kind names any declaration of the target's shape.
+    private const string ANY_CLASS_LIKE = 'type';
+    private const string ANY_KIND = '';
+    // The member kind each word of a finding claims missing; a word without a kind the head records, such as "property", proves nothing.
+    private const array MEMBER_KINDS = [
+        'method' => PhpDeclarations::FUNCTION_KIND,
+        'function' => PhpDeclarations::FUNCTION_KIND,
+        'constant' => PhpDeclarations::CONSTANT_KIND,
+        'case' => PhpDeclarations::CASE_KIND,
+    ];
 
     private function __construct(
         public string $name,
         private string $classLike,
         private ?string $member,
         private bool $call,
+        private string $kind,
     ) {
     }
 
-    // Null for a claim whose target is not certain: a sentence, a path, a variable, a bare function, or a bare class name without a PHP file of the head to resolve it in, because the same short name may be declared in another namespace by a fixture or a test.
-    public static function of(string $value, ?PhpNameScope $scope): ?self
+    // Null for a claim whose target is not certain: a sentence, a path, a variable, a bare function, a bare class name without a PHP file of the head to resolve it in, because the same short name may be declared in another namespace by a fixture or a test, or a kind word that does not fit the target's shape ("missing class `Cart::save`").
+    public static function of(string $value, ?PhpNameScope $scope, string $kind): ?self
     {
         $plain = trim($value);
         $call = str_ends_with($plain, self::CALL_PARENTHESES);
         $plain = $call ? substr($plain, 0, -strlen(self::CALL_PARENTHESES)) : $plain;
         [$class, $member] = 1 === preg_match('/^(.+)::('.self::NAME.')$/', $plain, $parts) ? [$parts[1], $parts[2]] : [$plain, null];
 
-        if (1 !== preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $class) || ($call && null === $member)) {
+        if (1 !== preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $class) || ($call && null === $member) || !self::fits($kind, $member)) {
             return null;
         }
 
         $resolved = self::resolved($class, $scope);
 
-        return null === $resolved ? null : new self($member ?? self::shortOf($resolved), $resolved, $member, $call);
+        return null === $resolved ? null : new self($member ?? self::shortOf($resolved), $resolved, $member, $call, $kind);
     }
 
-    // A class-like only as a class, interface, trait or enum, a member only in its own class-like, and a call only as a method with a body, because each claims exactly that declaration is missing; a conditional one matches too, so it still counts against the one declaration a refutation needs.
+    // A class-like only as a class, interface, trait or enum and only of the kind the finding names, a member only in its own class-like and of the named kind, and a call only as a method with a body, because each claims exactly that declaration is missing; a conditional one matches too, so it still counts against the one declaration a refutation needs.
     /**
      * @param Declaration $declaration
      */
     public function isDeclaredBy(array $declaration): bool
     {
         if (null === $this->member) {
-            return PhpDeclarations::CLASS_LIKE_KIND === $declaration['kind'] && $this->qualified($declaration['namespace'], $declaration['name']) === $this->classLike;
+            return in_array($declaration['kind'], PhpDeclarations::CLASS_LIKE_KINDS, true)
+                && in_array($this->kind, [self::ANY_KIND, self::ANY_CLASS_LIKE, $declaration['kind']], true)
+                && $this->qualified($declaration['namespace'], $declaration['name']) === $this->classLike;
         }
 
         return null !== $declaration['owner']
             && $this->qualified($declaration['namespace'], $declaration['owner']) === $this->classLike
             && $declaration['name'] === $this->member
-            && (!$this->call || PhpDeclarations::FUNCTION_KIND === $declaration['kind']);
+            && (!$this->call || PhpDeclarations::FUNCTION_KIND === $declaration['kind'])
+            && (self::ANY_KIND === $this->kind || self::MEMBER_KINDS[$this->kind] === $declaration['kind']);
+    }
+
+    private static function fits(string $kind, ?string $member): bool
+    {
+        return match (true) {
+            self::ANY_KIND === $kind => true,
+            self::ANY_CLASS_LIKE === $kind, in_array($kind, PhpDeclarations::CLASS_LIKE_KINDS, true) => null === $member,
+            isset(self::MEMBER_KINDS[$kind]) => null !== $member,
+            default => false,
+        };
     }
 
     // A qualified name as written from the global namespace, because a reviewer that names a namespace means that one; a bare one as PHP resolves it in the cited file.

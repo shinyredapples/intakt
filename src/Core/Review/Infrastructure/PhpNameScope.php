@@ -24,7 +24,7 @@ final readonly class PhpNameScope
     ) {
     }
 
-    // Null for a file that does not parse or declares more than one namespace, because then the scope of a name in it is not certain.
+    // Null for a file that does not parse, declares more than one namespace or imports a class below other code, because then the scope of a name in it is not certain.
     public static function of(string $code): ?self
     {
         try {
@@ -42,7 +42,9 @@ final readonly class PhpNameScope
         $namespace = isset($namespaces[0], $tokens[$namespaces[0] + 1]) && $tokens[$namespaces[0] + 1]->is([T_STRING, T_NAME_QUALIFIED]) ? $tokens[$namespaces[0] + 1]->text : '';
         $braced = array_any($tokens, static fn (PhpToken $token, int $at): bool => $token->is(T_NAMESPACE) && isset($tokens[$at + 1]) && ($tokens[$at + 1]->is('{') || (isset($tokens[$at + 2]) && $tokens[$at + 2]->is('{'))));
 
-        return new self($namespace, self::importsOf($tokens, $braced ? 1 : 0));
+        $imports = self::importsOf($tokens, $braced ? 1 : 0);
+
+        return null === $imports ? null : new self($namespace, $imports);
     }
 
     public function resolved(string $name): string
@@ -50,27 +52,43 @@ final readonly class PhpNameScope
         return $this->imports[strtolower($name)] ?? ('' === $this->namespace ? $name : $this->namespace.self::SEPARATOR.$name);
     }
 
-    // Only a use statement at the file's own level, because a use inside a class body imports a trait and one after a closure's parameters captures variables.
+    // Only a use statement that opens a statement at the file's own level, because a use inside a class body imports a trait and one after a closure's parameters captures variables; null when one follows other code, because PHP resolves a name above an import without it, and the cited line may be above it.
     /**
      * @param list<PhpToken> $tokens
      *
-     * @return array<string, string>
+     * @return ?array<string, string>
      */
-    private static function importsOf(array $tokens, int $fileLevel): array
+    private static function importsOf(array $tokens, int $fileLevel): ?array
     {
         $imports = [];
         $depth = 0;
+        $opensStatement = true;
+        $belowCode = false;
 
         foreach ($tokens as $at => $token) {
+            $atFileLevel = $opensStatement && $fileLevel === $depth;
             $depth += match (true) {
                 $token->is(['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES]) => 1,
                 $token->is('}') => -1,
                 default => 0,
             };
+            $opensStatement = $token->is([';', '{', '}']);
 
-            if ($token->is(T_USE) && $fileLevel === $depth) {
-                $imports = [...$imports, ...self::importedBy(self::statementAfter($tokens, $at))];
+            if (!$atFileLevel) {
+                continue;
             }
+
+            if ($token->is(T_USE)) {
+                if ($belowCode) {
+                    return null;
+                }
+
+                $imports = [...$imports, ...self::importedBy(self::statementAfter($tokens, $at))];
+
+                continue;
+            }
+
+            $belowCode = $belowCode || !$token->is([T_NAMESPACE, T_DECLARE, '{', '}', ';']);
         }
 
         return $imports;

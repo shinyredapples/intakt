@@ -111,11 +111,12 @@ final readonly class DecideRoundHandler
     {
         $target = $finding->search_target;
 
-        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget || $this->claimsNotImplemented($finding) || !$this->saysItIsAbsent($finding->text, $target->value)) {
+        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget || $this->claimsNotImplemented($finding)) {
             return null;
         }
 
-        $declaration = $this->rounds->declarationOf($round, $target->value, $finding->file);
+        $kind = $this->kindSaidAbsent($finding->text, $target->value);
+        $declaration = null === $kind ? null : $this->rounds->declarationOf($round, $target->value, $finding->file, $kind);
 
         return null === $declaration ? null : DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the checkout declares %s at %s', $target->value, $declaration)));
     }
@@ -131,20 +132,35 @@ final readonly class DecideRoundHandler
         return 1 === preg_match('/implement/i', $finding->text);
     }
 
-    // Only when the text itself says the searched name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; a wording this misses keeps the finding. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save").
-    private function saysItIsAbsent(string $text, string $target): bool
+    // The kind word the text gives the searched name ("class", "method"; empty for none), only when the text itself says the name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; null keeps the finding, as for any wording this misses. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save"). Quoted text, a claim after a diagnostic word ("the factory reports a missing class Foo") and a text that also says the name exists are a reported error, not the reviewer's own claim, so they keep the finding.
+    private function kindSaidAbsent(string $text, string $target): ?string
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
         $full = $this->spelledAsCode($value);
         $last = $this->spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
-        $kind = '(?:class|interface|trait|enum|method|function|constant|property|type|case)';
-        $name = '(?:(?:'.$kind.'\s+)?'.$full.'(?:\s+'.$kind.')?|'.$kind.'\s+'.$last.'|'.$last.'\s+'.$kind.')';
+        $own = preg_replace('/"[^"]*"|“[^”]*”/u', '""', $text) ?? '';
+
+        if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
+            return null;
+        }
+
+        $kind = static fn (string $group): string => '(?<'.$group.'>class|interface|trait|enum|method|function|constant|property|type|case)';
+        $name = '(?:(?:'.$kind('before').'\s+)?'.$full.'(?:\s+'.$kind('after').')?|'.$kind('beforeLast').'\s+'.$last.'|'.$last.'\s+'.$kind('afterLast').')';
         $end = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)\b)';
         $absent = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
         $startsTheClause = '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.$absent.$end.'/i';
-        $namedAsMissing = '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.$kind.'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.$end.'/i';
+        $namedAsMissing = '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.$kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.$end.'/i';
+        $diagnostic = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged)\b/i';
 
-        return 1 === preg_match($startsTheClause, $text) || 1 === preg_match($namedAsMissing, $text);
+        foreach ([$startsTheClause, $namedAsMissing] as $pattern) {
+            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match($diagnostic, substr($own, 0, $match[0][1]))) {
+                $words = array_filter(array_map(static fn (string $group): string => $match[$group][0] ?? '', ['before', 'after', 'beforeLast', 'afterLast', 'none']), static fn (string $word): bool => '' !== $word);
+
+                return strtolower(array_first($words) ?? '');
+            }
+        }
+
+        return null;
     }
 
     private function spelledAsCode(string $name): string

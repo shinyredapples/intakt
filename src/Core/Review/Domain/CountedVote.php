@@ -69,7 +69,7 @@ final readonly class CountedVote
 
         return match (true) {
             array_any($all, fn (Finding $reported): bool => in_array($reported->id, $this->actIds, true)) => Decision::Changes,
-            array_all($matches, $this->isSetAside(...)) => Decision::Approve,
+            array_all($verdict->findings, fn (Finding $finding, int $at): bool => $this->isSetAside($finding, $matches[$at])) => Decision::Approve,
             default => Decision::Blocked,
         };
     }
@@ -103,9 +103,18 @@ final readonly class CountedVote
     /**
      * @param list<Finding> $matches
      */
-    private function isSetAside(array $matches): bool
+    private function isSetAside(Finding $finding, array $matches): bool
     {
-        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => in_array($reported->id, $this->refutedIds, true)
+        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => $this->isRefutedFor($finding, $reported)
             || (Severity::P3 === $reported->severity && in_array($reported->id, $this->setAsideIds, true)));
+    }
+
+    // The proof refutes only the claim the ledger kept, and a repeat matches by its id alone, so another reviewer's repeat of the id that makes a different claim stays unrefuted.
+    private function isRefutedFor(Finding $finding, Finding $reported): bool
+    {
+        return in_array($reported->id, $this->refutedIds, true)
+            && $finding->text === $reported->text
+            && $finding->search_target?->kind === $reported->search_target?->kind
+            && $finding->search_target?->value === $reported->search_target?->value;
     }
 }
