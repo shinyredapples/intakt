@@ -1518,7 +1518,9 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
-A round the watcher starts gets the pull request's title as GitHub shows it at the start, a blank line, then the `task` text. Reviewers read it all as untrusted text, like any task. When the title cannot be read, no round starts and the head is tried again later. An edited title counts as a new task, so once the pull request gets a new head, the verdicts of the earlier round no longer count.
+A round the watcher starts gets the pull request's title as GitHub shows it at the start, a blank line, then the `task` text. The title counts only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
+
+Reviewers read it all as untrusted text, like any task. When the title cannot be read, no round starts and the head is tried again later. An edited title counts as a new task, so once the pull request gets a new head, the verdicts of the earlier round no longer count.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 

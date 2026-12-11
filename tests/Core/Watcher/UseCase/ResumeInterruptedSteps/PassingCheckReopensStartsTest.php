@@ -71,6 +71,7 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -189,7 +190,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $latest->method('of')->willReturn(ReviewStatus::InReview);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), $logger);
 
-        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, self::createStub(ReviewLaneQueue::class), self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $connectivity);
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, self::createStub(ReviewLaneQueue::class), self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $connectivity);
     }
 
     private function tick(): void

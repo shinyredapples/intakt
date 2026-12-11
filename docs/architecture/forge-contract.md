@@ -153,9 +153,11 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`), which `WatchedProjects` hands to each `WatchedProject`. The body is not part of the task yet.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`.
 
-The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it reads the title on its first use, so a head with no earlier round and no start reads none.
+The title counts only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and no title is read. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both to each `WatchedProject`. The body is not part of the task yet.
+
+The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title on its first use, so a head with no earlier round and no start asks and reads nothing.
 
 A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
@@ -163,11 +165,15 @@ A failed read of the title fails the start like any other forge read: the head b
 
 A head's stale check and round start share one title read, so a title edited during the settling cannot make the stale check judge a task other than the one the new round starts with. A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
 
-In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`. It answers a recorded pull request's `title`, and a recorded pull request without one fails the start.
+In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`.
 
-Tests: `WatchedProjectTest` (no read for an unused task, one read for two uses) and `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
+It answers a recorded pull request's `title` and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
 
-Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
+Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access).
+
+Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
+
+Also `WatchTickWithFailedBootTest` (the stored round's `task` column of an untrusted author's round after one tick over the recording, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
 
 ### Open issue listing
 

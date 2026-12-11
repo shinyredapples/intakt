@@ -422,7 +422,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $authors->method('isAuthorTrusted')->willReturn(true);
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, self::createStub(ReviewLaneQueue::class)), $starts), $starts, $backOff);
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock));
+        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
 
         $latest = $this->latest;
         if (!$latest instanceof LatestRoundStatus) {

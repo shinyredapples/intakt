@@ -123,19 +123,17 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
-    // Evidence E1 of #4762 over the recorded forge, because a build has no forge access: plain SQL, so only what reached the database counts.
-    public function testATickStoresThePullRequestTitleFollowedByTheConfiguredInstructionAsTheRoundsTask(): void
+    // Over the recorded forge, plain SQL, so only what reached the database counts: an author without write access gives the round no title (AGENTS.md, steering rule).
+    public function testATickStoresOnlyTheConfiguredInstructionAsTheTaskOfAnUntrustedAuthorsRound(): void
     {
         $this->recordPullRequest(trusted: false);
 
         $this->tick();
 
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        self::assertSame(["fix: keep the kernel booting\n\nReview the change against its title."], $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round'));
+        self::assertSame(['Review the change against its title.'], $this->storedTasks());
     }
 
-    public function testATickOverARecordedPullRequestWithoutATitleStoresNoRoundAndBacksOffTheHead(): void
+    public function testATickStartsTheRoundOfAnUntrustedAuthorsPullRequestWithoutReadingItsTitle(): void
     {
         $this->recordPullRequest(
             trusted: false,
@@ -144,11 +142,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $this->tick();
 
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        self::assertSame([], $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round'));
-        self::assertSame('LogicException: The recorded pull request 12 has no title.', $this->payloadsOf(LedgerEventKind::HeadFailed)[0]['cause'] ?? null);
-        self::assertLoggedError('error', 'A head failed; it backs off alone.');
+        self::assertSame(['Review the change against its title.'], $this->storedTasks());
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::HeadFailed));
     }
 
     protected function setUp(): void
@@ -188,7 +183,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $container = self::getContainer();
         $recorded = $container->get(RecordedPullRequests::class);
         self::assertInstanceOf(RecordedPullRequests::class, $recorded);
-        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review the change against its title.']], $recorded));
+        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review the change against its title.']], $recorded, $recorded));
         $container->set(JobRunner::class, $this->jobs);
         $images = self::createStub(JobImages::class);
         $images->method('idOf')->willReturn(self::IMAGE);
@@ -208,6 +203,17 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             'pulls' => [null === $title ? $pull : ['title' => $title, ...$pull]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function storedTasks(): array
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round');
     }
 
     private function tick(): void

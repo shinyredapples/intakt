@@ -72,11 +72,13 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
-  Watched pull request title (#4762): for a round the watcher starts, the task text is the pull request's title as the forge shows it at the start, a blank line, then the project's configured `watch.task`. Anyone who can open or edit the pull request writes the title, so the whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
+  Watched pull request title (#4762): for a round the watcher starts, the task text is the pull request's title as the forge shows it at the start, a blank line, then the project's configured `watch.task`.
+
+  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
-  The write-access rule for steering text does not gate the title, because the title steers nothing: it picks no task, sets no label and starts no build. Its author already writes the diff and the checkout every reviewer reads as untrusted input, so the title gives them no reach they lack. Counting the title only from an author with write access is a separate decision, not part of #4762.
+  On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 

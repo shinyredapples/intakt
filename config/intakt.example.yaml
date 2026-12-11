@@ -80,7 +80,7 @@ projects:
             # A ready task estimated at this many changed lines or more is split before it is built (700 when left out; at most 400 with a single AI account).
             split_lines: 700
         # An optional watch section makes the Scheduler tick read the project's open pull requests and start a round for each head whose CI is green;
-        # each round's task is the pull request's title, a blank line, then the task text.
+        # each round's task is the pull request's title (only from an author with write access), a blank line, then the task text.
         # `repository` is the local clone a round reads from; `github` is the same project on GitHub, where its open pull requests and their CI are read.
         # `eligibility_label` (optional, `intakt` when left out, read by the work source that chooses the next task; `php bin/console intakt:queue:show <project>` prints the order it picks in) is the issue label that lets Intakt build a task; it must not be blank.
         watch: { repository: /path/to/alpha, base: main, task: Review the pull request., github: acme/alpha, eligibility_label: intakt }

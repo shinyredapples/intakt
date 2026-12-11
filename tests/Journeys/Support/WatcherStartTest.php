@@ -14,6 +14,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -275,7 +276,7 @@ final class WatcherStartTest extends TestCase
             $events->addSubscriber(new StopWorkerOnMessageLimitListener($limit));
         }
 
-        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]], new RecordedTitle()));
+        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]], new RecordedTitle(), new TrustedAuthors()));
         new Worker(['scheduler_watcher' => new SchedulerTransport(new MessageGenerator($schedule, 'watcher', $clock))], $bus, $events, clock: $clock)
             ->run(['time_limit' => $this->optionOf($arguments, '--time-limit=')]);
 

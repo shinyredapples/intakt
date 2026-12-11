@@ -27,7 +27,7 @@ final readonly class WatcherStart
     // A recording instead of a forge, because the test environment binds the forge's listing and CI reads to tests/Core/Watcher/RecordedPullRequests.php, which reads this variable.
     private const string RECORDING_VARIABLE = 'WATCHER_RECORDING';
     private const int PULL_REQUEST = 1;
-    // Must be in the recording, because a recorded pull request without a title fails the watched start and the journey would get no round.
+    // Kept in the recording, because a recorded pull request marked trusted without a title fails the watched start; this one marks no author trusted, so its round gets the sample task alone.
     private const string PULL_REQUEST_TITLE = 'feat: add the sample feature';
     // The sample commits' own moment, so the recording describes the same pull request on every install.
     private const string RECORDED_AT = '2026-11-01T00:00:00+00:00';

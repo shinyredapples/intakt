@@ -10,6 +10,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -46,6 +47,6 @@ final class WatcherScheduleTest extends TestCase
     {
         $watch = ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.'];
 
-        return new WatchedProjects(['alpha' => $watch, 'beta' => $watch], new RecordedTitle());
+        return new WatchedProjects(['alpha' => $watch, 'beta' => $watch], new RecordedTitle(), new TrustedAuthors());
     }
 }

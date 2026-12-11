@@ -12,12 +12,14 @@ use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedTask;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -37,7 +39,7 @@ final class WatchedProjectTest extends TestCase
 {
     public function testTheRoundStartsWithTheSteeringLabelsItWasGiven(): void
     {
-        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
 
         $start = $project->startAt($this->open(), $project->taskAt($this->open()), new Labels('review:full'));
 
@@ -46,7 +48,7 @@ final class WatchedProjectTest extends TestCase
 
     public function testARoundWithoutLabelsStartsWithNone(): void
     {
-        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
 
         $start = $project->startAt($this->open(), $project->taskAt($this->open()));
 
@@ -55,7 +57,7 @@ final class WatchedProjectTest extends TestCase
 
     public function testTheTaskIsThePublishedTitleThenABlankLineThenTheConfiguredInstruction(): void
     {
-        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak'));
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak'), new TrustedAuthors());
 
         $start = $project->startAt($this->open(), $project->taskAt($this->open()));
 
@@ -67,7 +69,7 @@ final class WatchedProjectTest extends TestCase
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->once())->method('publishedOf')->with('alpha', new ChangeId('7'))->willReturn(new ChangeText('feat: seven', ''));
 
-        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
         $project->startAt($this->open(), $project->taskAt($this->open()));
     }
 
@@ -76,14 +78,30 @@ final class WatchedProjectTest extends TestCase
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->never())->method('publishedOf');
 
-        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts)->taskAt($this->open());
+        $authors = $this->createMock(AuthorTrust::class);
+        $authors->expects($this->never())->method('isAuthorTrusted');
+
+        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, $authors)->taskAt($this->open());
+    }
+
+    public function testTheTaskOfAnAuthorWithoutWriteAccessIsTheConfiguredInstructionAloneAndReadsNoTitle(): void
+    {
+        $texts = $this->createMock(ChangeTexts::class);
+        $texts->expects($this->never())->method('publishedOf');
+        $authors = $this->createMock(AuthorTrust::class);
+        $authors->expects($this->once())->method('isAuthorTrusted')->with(new ChangeId('7'))->willReturn(false);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, $authors);
+
+        $start = $project->startAt($this->open(), $project->taskAt($this->open()));
+
+        self::assertSame('Review it.', $start->start->task);
     }
 
     public function testOneTaskUsedForTwoStartsReadsTheTitleOnce(): void
     {
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->once())->method('publishedOf')->willReturn(new ChangeText('feat: seven', ''));
-        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
         $task = $project->taskAt($this->open());
 
         $first = $project->startAt($this->open(), $task, new Labels('review:full'));
