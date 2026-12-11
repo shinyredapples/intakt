@@ -29,6 +29,8 @@ final class EntrypointProcessesTest extends TestCase
 
     private const string ZOMBIE = 'Z';
 
+    private const string SLEEPING = 'S';
+
     // Every stand-in inherits it from the entrypoint, so the cleanup kills a saved PID only while its environment holds exactly this name with the test's folder.
     private const string STAND_IN_FOLDER = 'INTAKT_ENTRYPOINT_TEST_FOLDER';
 
@@ -194,13 +196,16 @@ final class EntrypointProcessesTest extends TestCase
         $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'HOLD_SWEEP' => '1']);
         $this->waitForFile($this->directory.'/sweep');
 
-        // A sweep sent to the background would let the entrypoint go on at once to validate the Caddyfile, its next command, which notes that it ran before the sweep ended; proving that it never runs needs a time limit, so the hold lasts 1.5 seconds.
-        $deadline = hrtime(true) + 1_500_000_000;
+        // Released only once the entrypoint sleeps with the held sweep as its only child, because a quiet period would let a slow scheduler pass an entrypoint that sends the sweep to the background and validates the Caddyfile, its next command, before waiting for it.
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+        $waitsForTheSweep = false;
 
-        while (hrtime(true) < $deadline && !file_exists($this->directory.'/validate-starts')) {
+        while (hrtime(true) < $deadline && !file_exists($this->directory.'/validate-starts') && !$waitsForTheSweep) {
+            $waitsForTheSweep = $this->sleepsWithTheSweepAsItsOnlyChild();
             usleep(10_000);
         }
 
+        self::assertTrue($waitsForTheSweep, 'The entrypoint never waited for the held sweep.');
         self::assertSame([], $this->linesOf('validate-starts'));
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
         self::assertSame(['started'], $this->linesOf('sweep'));
@@ -425,6 +430,17 @@ final class EntrypointProcessesTest extends TestCase
         }
 
         self::assertFileExists($file, $this->entrypoint->getErrorOutput());
+    }
+
+    // Compared as one list, because the stat line and the children list are read once each and a separate check per part would only add branches.
+    private function sleepsWithTheSweepAsItsOnlyChild(): bool
+    {
+        $pid = (int) $this->entrypoint->getPid();
+        $status = (string) @file_get_contents('/proc/'.$pid.'/stat');
+        $children = array_values(array_filter(explode(' ', trim((string) @file_get_contents(sprintf('/proc/%d/task/%d/children', $pid, $pid)))), static fn (string $part): bool => '' !== $part));
+        $arguments = (string) @file_get_contents('/proc/'.($children[0] ?? '0').'/cmdline');
+
+        return [self::SLEEPING, 1, true] === [substr($status, (int) strrpos($status, ')') + 2, 1), count($children), str_contains($arguments, 'intakt:job:sweep')];
     }
 
     /**
