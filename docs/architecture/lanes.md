@@ -445,7 +445,7 @@ The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecisio
 
 A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, a read of that one pull request after the CI read that takes no listing slot (so the budget reserve never holds it back), still names it as its pull request's head, because a push cancels the old head's run and starts the replacement on the new head, out of the CI read's sight.
 
-A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read.
+A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read. The read comes before `SendBackRedCi` counts the failed jobs and writes, so a push that lands in between, after a run cancelled for another reason, still sends the old head back once ([Merge](../design/05-architecture/08-merge.md)).
 
 It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty) and `run_seen_look`. No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
 

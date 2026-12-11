@@ -123,9 +123,9 @@ The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls it for ea
 
 A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
-It groups the kept runs by the watcher's origin, which `GitHubCiRuns::workflowOriginOf()` maps for both (`workflow_id`, `event` and the first listed pull request), so the count and the watcher agree about which run replaced which.
+It groups the kept runs by the watcher's origin, which `GitHubCiRuns::workflowOriginOf()` maps for both (`workflow_id`, `event` and the first listed pull request), so the count and the watcher put the same runs in one group. They do not apply the same rule within a group: the watcher drops only a replaced queued or cancelled run, so an older failure stays and makes the head red, while the count lets the newest run decide.
 
-The newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus replaces an older failure that lists only 7, while a newer run that GitHub lists first for 83 (83, then 7) leaves it, as it leaves the watcher's CI state.
+The newest by `created_at` decides, and the higher `run_number` breaks a tie within one second. A newer passed run that lists pull requests 7 and 83 thus decides the count over an older failure that lists only 7 (the count reads no failed job of that group, while the watcher still makes the head red for the failure), and a newer run that GitHub lists first for 83 (83, then 7) is in another group and leaves the failure to decide.
 
 When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/DecidingWorkflowRun` folds the group's runs with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, so an older failure followed by a newer cancelled run counts the failure's jobs, as the watcher made the head red for it.
 
@@ -135,7 +135,7 @@ In a cancelled run it counts the jobs with such a conclusion: a run cancelled be
 
 The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a cancelled run from a failed test without an invented job. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
-An unfinished run is not read. A newer unfinished run of the same workflow and event replaces an older failure, so a count of 0 does not mean the head never failed.
+An unfinished run is not read. A newer passed or unfinished run of the same origin decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure. The lane sends a head back with a count of 0 as well.
 
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
