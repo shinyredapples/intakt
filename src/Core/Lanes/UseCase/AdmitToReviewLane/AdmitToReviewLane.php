@@ -20,6 +20,7 @@ use LogicException;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
+use WeakMap;
 
 // Looks at the due heads before it asks for the lane lock, because a wait for CI holds no lock: see docs/design/05-architecture/08-merge.md. The admitted heads stay queued until takeAdmitted() removes each in its round start's transaction, because a round start may be deferred or rolled back and tried again on a later tick.
 final readonly class AdmitToReviewLane implements ReviewLaneAdmission
@@ -27,6 +28,9 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
     public const string LANE_LOCK = 'lanes-review-lane';
     // 60 seconds because it is the watcher's interval for reading a pending head again; the design's backing-off re-checks are not built.
     private const int LOOK_AGAIN_AFTER_SECONDS = 60;
+
+    /** @var WeakMap<AdmittedHead, true> */
+    private WeakMap $issued;
 
     public function __construct(
         private LookAtQueuedHead $look,
@@ -36,6 +40,7 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         private LockFactory $locks,
         private ClockInterface $clock,
     ) {
+        $this->issued = new WeakMap();
     }
 
     /**
@@ -56,13 +61,19 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
     {
         $due = $this->heads->dueIn($project, $this->clock->now());
 
-        return $this->admitAmong($due, count($due));
+        $admitted = $this->admitAmong($due, count($due));
+
+        foreach ($admitted as $head) {
+            $this->issued[$head] = true;
+        }
+
+        return $admitted;
     }
 
     #[NoDiscard]
     public function takeAdmitted(AdmittedReviewHead $admitted): bool
     {
-        if (!$admitted instanceof AdmittedHead) {
+        if (!$admitted instanceof AdmittedHead || !isset($this->issued[$admitted])) {
             throw AdmittedHeadMustComeFromTheLane::of($admitted);
         }
 

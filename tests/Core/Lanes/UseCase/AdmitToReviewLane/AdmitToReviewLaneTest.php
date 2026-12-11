@@ -653,9 +653,22 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
 
         try {
-            (void) $this->lane($this->recordedPerCommit([]))->takeAdmitted($admitted);
+            (void) $this->issuer->takeAdmitted($admitted);
             self::fail('A take outside a transaction must be refused.');
         } catch (AdmittedHeadTakenOutsideRoundTransaction) {
+            self::assertSame(['widgets'], $this->stillQueued());
+        }
+    }
+
+    public function testACloneOfAnAdmittedHeadIsRefusedInsideATransactionAndLeavesTheHeadQueued(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+
+        try {
+            (void) $this->takeThroughTheContract(clone $admitted);
+            self::fail('A copy of an admission must be refused.');
+        } catch (AdmittedHeadMustComeFromTheLane) {
             self::assertSame(['widgets'], $this->stillQueued());
         }
     }
@@ -898,9 +911,13 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      *
      * @return list<AdmittedReviewHead>
      */
+    private ?ReviewLaneAdmission $issuer = null;
+
     private function admitIn(string $project, array $answers): array
     {
-        return $this->lane($this->recordedPerCommit($answers))->admit($project);
+        $this->issuer = $this->lane($this->recordedPerCommit($answers));
+
+        return $this->issuer->admit($project);
     }
 
     // Keyed by commit, because one project's changes differ only by their heads; the recorded runs belong to HEAD, so the answer is mapped for HEAD and handed back as the asked head's. Each read's project is kept, so a test sees which projects' CI was read.
@@ -936,7 +953,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function takeThroughTheContract(AdmittedReviewHead $admitted): bool
     {
-        $lane = $this->lane($this->recordedPerCommit([]));
+        $lane = $this->issuer ?? $this->lane($this->recordedPerCommit([]));
 
         return $this->manager()->getConnection()->transactional(static fn (): bool => $lane->takeAdmitted($admitted));
     }
