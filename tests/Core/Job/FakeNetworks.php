@@ -16,6 +16,9 @@ final class FakeNetworks
     /** @var array<string, string> */
     private array $ids = [];
 
+    /** @var array<string, string> */
+    private array $made = [];
+
     private int $next = 0;
 
     /**
@@ -45,6 +48,20 @@ final class FakeNetworks
     public function of(string $name): array
     {
         return $this->networks[$name];
+    }
+
+    // Kept after the network is removed, so a test can still tell which network a job was attached to.
+    public function idOf(string $name): string
+    {
+        return $this->made[$name];
+    }
+
+    // As the engine takes either an id or a name wherever a network is named.
+    public function nameOf(string $idOrName): string
+    {
+        $name = array_search($idOrName, $this->ids, true);
+
+        return is_string($name) ? $name : $idOrName;
     }
 
     /**
@@ -94,6 +111,7 @@ final class FakeNetworks
         $name = is_string($network['Name'] ?? null) ? $network['Name'] : '';
         $this->networks[$name] = $network;
         $this->ids[$name] = sprintf('feed%06d', ++$this->next);
+        $this->made[$name] = $this->ids[$name];
 
         return $this->ids[$name];
     }
@@ -117,8 +135,7 @@ final class FakeNetworks
     // By id or name, as the engine takes either; refused while a container is still on it, because the real engine refuses that too.
     private function remove(string $idOrName): MockResponse
     {
-        $name = array_search($idOrName, $this->ids, true);
-        $name = is_string($name) ? $name : $idOrName;
+        $name = $this->nameOf($idOrName);
 
         if (!isset($this->networks[$name])) {
             return $this->json(['message' => sprintf('network %s not found', $idOrName)], 404);

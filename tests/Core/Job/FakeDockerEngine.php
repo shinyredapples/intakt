@@ -223,6 +223,11 @@ final class FakeDockerEngine
         return $this->networks->of($name);
     }
 
+    public function networkIdOf(string $name): string
+    {
+        return $this->networks->idOf($name);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -316,7 +321,7 @@ final class FakeDockerEngine
             return $this->json(['message' => sprintf('Conflict. The container name "/%s" is already in use.', $name)], 409);
         }
 
-        $networks = array_values(array_unique([$definition['HostConfig']['NetworkMode'], ...array_keys($definition['NetworkingConfig']['EndpointsConfig'] ?? [])]));
+        $networks = array_values(array_unique(array_map($this->networks->nameOf(...), [$definition['HostConfig']['NetworkMode'], ...array_map(strval(...), array_keys($definition['NetworkingConfig']['EndpointsConfig'] ?? []))])));
         $missing = $this->networks->missing($networks);
 
         if ([] !== $missing) {

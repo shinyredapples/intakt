@@ -765,7 +765,7 @@ final class ContainerJobRunnerTest extends TestCase
 
         $definition = $this->engine->definitionOf('build-1');
         self::assertFalse($definition['NetworkDisabled']);
-        self::assertSame('intakt-job-build-1', $this->hostConfigOf('build-1')['NetworkMode']);
+        self::assertSame($this->engine->networkIdOf('intakt-job-build-1'), $this->hostConfigOf('build-1')['NetworkMode']);
         self::assertArrayNotHasKey('NetworkingConfig', $definition);
         self::assertIsArray($definition['Env']);
         self::assertContains('HTTPS_PROXY=http://egress-proxy:3128', $definition['Env']);
@@ -909,7 +909,7 @@ final class ContainerJobRunnerTest extends TestCase
 
         $proxy = $this->engine->proxyDefinitionOf('build-1');
         self::assertSame('intakt-egress-proxy', $proxy['Image']);
-        self::assertSame(['EndpointsConfig' => ['bridge' => [], 'intakt-job-build-1' => ['Aliases' => ['egress-proxy']]]], $proxy['NetworkingConfig']);
+        self::assertSame(['EndpointsConfig' => ['bridge' => [], $this->engine->networkIdOf('intakt-job-build-1') => ['Aliases' => ['egress-proxy']]]], $proxy['NetworkingConfig']);
         self::assertIsArray($proxy['Env']);
         self::assertIsString($proxy['Env'][0] ?? null);
         self::assertStringContainsString("\nacl intakt_allowed dstdomain -n api.vendor.example repo.packagist.org\n", $proxy['Env'][0]);
@@ -1137,15 +1137,16 @@ final class ContainerJobRunnerTest extends TestCase
         }
     }
 
-    public function testALeftoverWithoutAnInstallLabelFromBeforeTheLabelIsStillRemoved(): void
+    // During an upgrade such a resource may be a live job of an older install on the same engine, which takes none of this install's locks.
+    public function testALeftoverWithoutAnInstallLabelIsLeftToTheOwnersLegacySweep(): void
     {
         $orphan = $this->engine->leaveRunning('build-0', install: '');
         $this->engine->leaveNetwork('build-0', '');
 
         $this->whenJobRuns($this->spec('build-1'));
 
-        self::assertNotContains($orphan, $this->engine->containerIds());
-        self::assertSame([], $this->engine->networkNames());
+        self::assertContains($orphan, $this->engine->containerIds());
+        self::assertSame(['intakt-job-build-0'], $this->engine->networkNames());
     }
 
     public function testTheNetworkOfAGoneRunIsRemoved(): void

@@ -17,9 +17,9 @@ final readonly class DockerEngine
 {
     // Pinned, so a newer engine still answers in the shape read here (1.44 is Docker Engine 25).
     private const string API = 'http://docker/v1.44/';
-    private const string CONTAINER_ID = '/^[A-Za-z0-9]{1,128}$/D';
+    // One rule for container and network ids, because both go into a request path as one segment.
+    private const string ENGINE_ID = '/^[A-Za-z0-9]{1,128}$/D';
     private const string IMAGE_ID = '/^sha256:[0-9a-f]{64}$/D';
-    private const string NETWORK_ID = '/^[A-Za-z0-9]{1,128}$/D';
     private const string NETWORK_NAME = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/D';
     // Generous, because a step such as compiling an extension may print nothing for minutes; a whole build gets an hour before it counts as stuck.
     private const float BUILD_IDLE_SECONDS = 600.0;
@@ -46,7 +46,7 @@ final readonly class DockerEngine
         $definition['Labels'] = $this->install->labels()->onto(is_array($definition['Labels'] ?? null) ? $definition['Labels'] : []);
         $answer = $this->send('POST', 'containers/create', ['query' => ['name' => $name], 'json' => $definition])->accepting(201);
 
-        return $this->containerIdOf($answer['Id'] ?? null, 'containers/create');
+        return $this->engineIdOf($answer['Id'] ?? null, 'containers/create');
     }
 
     /**
@@ -157,7 +157,7 @@ final readonly class DockerEngine
         ];
         $id = $this->send('POST', 'networks/create', ['json' => $network])->accepting(201)['Id'] ?? null;
 
-        return $this->networkIdOf($id, 'networks/create');
+        return $this->engineIdOf($id, 'networks/create');
     }
 
     // Stopped wins over the health status, because the engine keeps the last status of a container that exited.
@@ -211,7 +211,7 @@ final readonly class DockerEngine
     /**
      * @return list<JobNetwork>
      */
-    public function jobNetworks(): array
+    public function jobNetworks(bool $legacy = false): array
     {
         $filters = json_encode(['label' => [JobServices::JOB_LABEL]], JSON_THROW_ON_ERROR);
         $listed = $this->send('GET', 'networks', ['query' => ['filters' => $filters]])->accepting(200);
@@ -222,13 +222,13 @@ final readonly class DockerEngine
 
         $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $labels), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $labels, $legacy), $listed)));
     }
 
     /**
      * @return list<JobContainer>
      */
-    public function jobContainers(): array
+    public function jobContainers(bool $legacy = false): array
     {
         $filters = json_encode(['label' => [JobServices::JOB_LABEL]], JSON_THROW_ON_ERROR);
         $listed = $this->send('GET', 'containers/json', ['query' => ['all' => 'true', 'filters' => $filters]])->accepting(200);
@@ -239,7 +239,7 @@ final readonly class DockerEngine
 
         $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $labels), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $labels, $legacy), $listed)));
     }
 
     // The rest is never fetched, so a flood after the head costs no memory.
@@ -260,9 +260,9 @@ final readonly class DockerEngine
         return substr($head, 0, $bytes);
     }
 
-    private function jobNetworkOf(mixed $listed, InstallLabels $labels): ?JobNetwork
+    private function jobNetworkOf(mixed $listed, InstallLabels $labels, bool $legacy): ?JobNetwork
     {
-        $job = $labels->jobOf($listed);
+        $job = $labels->jobOf($listed, $legacy);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;
@@ -274,18 +274,18 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('networks');
         }
 
-        return new JobNetwork($this->networkIdOf($listed['Id'] ?? null, 'networks'), $name, $job);
+        return new JobNetwork($this->engineIdOf($listed['Id'] ?? null, 'networks'), $name, $job);
     }
 
-    private function jobContainerOf(mixed $listed, InstallLabels $labels): ?JobContainer
+    private function jobContainerOf(mixed $listed, InstallLabels $labels, bool $legacy): ?JobContainer
     {
-        $job = $labels->jobOf($listed);
+        $job = $labels->jobOf($listed, $legacy);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;
         }
 
-        return new JobContainer($this->containerIdOf($listed['Id'] ?? null, 'containers/json'), $job);
+        return new JobContainer($this->engineIdOf($listed['Id'] ?? null, 'containers/json'), $job);
     }
 
     /**
@@ -302,18 +302,9 @@ final readonly class DockerEngine
         }
     }
 
-    private function containerIdOf(mixed $id, string $call): string
+    private function engineIdOf(mixed $id, string $call): string
     {
-        if (!is_string($id) || 1 !== preg_match(self::CONTAINER_ID, $id)) {
-            throw DockerEngineFailed::unexpected($call);
-        }
-
-        return $id;
-    }
-
-    private function networkIdOf(mixed $id, string $call): string
-    {
-        if (!is_string($id) || 1 !== preg_match(self::NETWORK_ID, $id)) {
+        if (!is_string($id) || 1 !== preg_match(self::ENGINE_ID, $id)) {
             throw DockerEngineFailed::unexpected($call);
         }
 

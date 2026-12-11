@@ -29,13 +29,15 @@ final class JobInstallTest extends TestCase
         self::assertSame([$file], glob($this->root.'/data/{,.}*install-id*', GLOB_BRACE));
     }
 
-    public function testTheLabelsOfAnInstallTakeItsOwnAndUnlabeledJobsButNeverAnotherInstalls(): void
+    public function testTheLabelsOfAnInstallTakeItsOwnJobsUnlabeledOnesOnlyAsLegacyAndNeverAnotherInstalls(): void
     {
         $labels = new JobInstall(FakeDockerEngine::INSTALL)->labels();
 
         self::assertSame(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID], $labels->onto(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]));
         self::assertSame('build-1', $labels->jobOf(['Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]])?->value);
-        self::assertSame('build-2', $labels->jobOf(['Labels' => ['intakt.job' => 'build-2']])?->value);
+        self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-2']]));
+        self::assertSame('build-2', $labels->jobOf(['Labels' => ['intakt.job' => 'build-2']], legacy: true)?->value);
+        self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]], legacy: true));
         self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]]));
         self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-4', 'intakt.install' => null]]));
         self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => '../etc', 'intakt.install' => FakeDockerEngine::INSTALL_ID]]));

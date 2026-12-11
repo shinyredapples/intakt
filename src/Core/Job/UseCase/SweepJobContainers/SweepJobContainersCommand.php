@@ -7,6 +7,7 @@ namespace Intakt\Core\Job\UseCase\SweepJobContainers;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -17,10 +18,12 @@ final readonly class SweepJobContainersCommand
     {
     }
 
-    public function __invoke(SymfonyStyle $io): int
-    {
+    public function __invoke(
+        SymfonyStyle $io,
+        #[Option('Also remove the job resources made before installs labeled them; run it once after every install on this Docker Engine runs this version')] bool $legacy = false,
+    ): int {
         try {
-            $removed = $this->orphans->removeAll();
+            $removed = $this->orphans->removeAll(legacy: $legacy);
         } catch (DockerEngineFailed $failure) {
             $io->error($failure->getMessage());
 

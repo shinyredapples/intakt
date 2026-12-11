@@ -106,7 +106,7 @@ final class ReviewJobInContainerTest extends TestCase
         $ran = $this->ran;
         self::assertNotNull($ran);
         self::assertTrue($this->networkWhileRunning['Internal']);
-        self::assertSame('intakt-job-'.$ran->id->value, $this->hostConfig()['NetworkMode']);
+        self::assertSame($this->engine->networkIdOf('intakt-job-'.$ran->id->value), $this->hostConfig()['NetworkMode']);
         $proxy = $this->engine->proxyDefinitionOf($ran->id->value);
         self::assertIsArray($proxy['Env']);
         $squid = $proxy['Env'][0];

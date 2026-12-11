@@ -84,7 +84,7 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         }
     }
 
-    public function testTheSweepKeepsAnotherInstallsContainerProxyAndNetworkAndRemovesAnUnlabeledOrphan(): void
+    public function testTheStartSweepKeepsAnotherInstallsResourcesAndUnlabeledOnes(): void
     {
         $engine = new FakeDockerEngine();
         $other = $engine->leaveRunning('build-7', install: FakeDockerEngine::OTHER_INSTALL_ID);
@@ -94,6 +94,24 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         $engine->leaveNetwork('check-9', '');
 
         $tester = $this->whenTheSweepRunsOn($engine);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertStringContainsString('0 orphaned job containers removed.', $tester->getDisplay());
+        self::assertSame([$other, $otherProxy, $unlabeled], $engine->containerIds());
+        self::assertSame(['intakt-job-build-7', 'intakt-job-check-9'], $engine->networkNames());
+        self::assertSame([], $this->manager()->getConnection()->fetchAllAssociative('SELECT kind, payload FROM ledger_event ORDER BY position'));
+    }
+
+    public function testTheLegacySweepKeepsAnotherInstallsContainerProxyAndNetworkAndRemovesAnUnlabeledOrphan(): void
+    {
+        $engine = new FakeDockerEngine();
+        $other = $engine->leaveRunning('build-7', install: FakeDockerEngine::OTHER_INSTALL_ID);
+        $otherProxy = $engine->leaveRunning('build-7', 'intakt-egress-', FakeDockerEngine::OTHER_INSTALL_ID);
+        $engine->leaveNetwork('build-7', FakeDockerEngine::OTHER_INSTALL_ID);
+        $unlabeled = $engine->leaveRunning('check-9', install: '');
+        $engine->leaveNetwork('check-9', '');
+
+        $tester = $this->whenTheSweepRunsOn($engine, ['--legacy' => true]);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertStringContainsString(sprintf('removed %s (job check-9)', $unlabeled), $tester->getDisplay());
@@ -127,7 +145,10 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         return new JobLocks(new LockFactory(new FlockStore($this->root.'/locks')));
     }
 
-    private function whenTheSweepRunsOn(FakeDockerEngine $fake): CommandTester
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function whenTheSweepRunsOn(FakeDockerEngine $fake, array $input = []): CommandTester
     {
         $manager = $this->manager();
         $tool = new SchemaTool($manager);
@@ -140,7 +161,7 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
         $application = new Application();
         $application->addCommand(new SweepJobContainersCommand(new OrphanedJobs($engine, new JobOutputDirectories($this->root.'/outputs'), $this->locks(), new JobLedger($ledger))));
         $tester = new CommandTester($application->find('intakt:job:sweep'));
-        $tester->execute([]);
+        $tester->execute($input);
 
         return $tester;
     }

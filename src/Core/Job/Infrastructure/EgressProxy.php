@@ -26,7 +26,7 @@ final readonly class EgressProxy
     ) {
     }
 
-    // Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource.
+    // Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource; the proxy and the job attach by that id too, because the engine does not keep network names unique.
     /**
      * @template T
      *
@@ -40,11 +40,10 @@ final readonly class EgressProxy
             return $run(EgressRoute::none());
         }
 
-        $network = $this->networkOf($spec->id);
-        $networkId = $this->engine->createNetwork($network, $spec->id);
+        $networkId = $this->engine->createNetwork($this->networkOf($spec->id), $spec->id);
 
         try {
-            return $this->throughProxy($spec, $network, $run);
+            return $this->throughProxy($spec, $networkId, $run);
         } finally {
             $this->engine->removeNetwork($networkId);
         }

@@ -24,8 +24,8 @@ final readonly class InstallLabels
         return [...$labels, JobServices::INSTALL_LABEL => $this->install];
     }
 
-    // Skipped unless Intakt could have written the job label, because only then does a lock decide the resource's fate; kept without an install label, because such a resource predates the label, when an engine served one install.
-    public function jobOf(mixed $listed): ?JobId
+    // Skipped unless Intakt could have written the job label, because only then does a lock decide the resource's fate. One without an install label is taken only when legacy resources are asked for: it predates the label, and during an upgrade it may belong to an older install still running jobs on the same engine, so only the owner's explicit sweep after every install runs this version removes it.
+    public function jobOf(mixed $listed, bool $legacy = false): ?JobId
     {
         $labels = is_array($listed) && is_array($listed['Labels'] ?? null) ? $listed['Labels'] : [];
         $job = $labels[JobServices::JOB_LABEL] ?? null;
@@ -34,7 +34,11 @@ final readonly class InstallLabels
             return null;
         }
 
-        if (array_key_exists(JobServices::INSTALL_LABEL, $labels) && $this->install !== $labels[JobServices::INSTALL_LABEL]) {
+        if (!array_key_exists(JobServices::INSTALL_LABEL, $labels)) {
+            return $legacy ? new JobId($job) : null;
+        }
+
+        if ($this->install !== $labels[JobServices::INSTALL_LABEL]) {
             return null;
         }
 

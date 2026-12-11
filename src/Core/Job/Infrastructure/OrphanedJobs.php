@@ -18,14 +18,14 @@ final readonly class OrphanedJobs
     ) {
     }
 
-    // Networks after containers, because the engine removes no network a container still uses.
+    // Networks after containers, because the engine removes no network a container still uses; legacy adds the resources made before the install label, which only the owner's sweep asks for.
     /**
      * @return list<JobContainer>
      */
-    public function removeAll(?JobId $held = null): array
+    public function removeAll(?JobId $held = null, bool $legacy = false): array
     {
-        $removed = array_values(array_filter($this->engine->jobContainers(), fn (JobContainer $container): bool => $this->removeContainer($container, $held)));
-        array_map(fn (JobNetwork $network): bool => $this->removeNetwork($network, $held), $this->engine->jobNetworks());
+        $removed = array_values(array_filter($this->engine->jobContainers($legacy), fn (JobContainer $container): bool => $this->removeContainer($container, $held)));
+        array_map(fn (JobNetwork $network): bool => $this->removeNetwork($network, $held), $this->engine->jobNetworks($legacy));
         array_map(fn (JobId $job): bool => $this->whileFree($job, null, fn () => $this->outputs->remove($job)), $this->outputs->leftOver());
 
         return $removed;
