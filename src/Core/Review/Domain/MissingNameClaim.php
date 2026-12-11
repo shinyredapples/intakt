@@ -65,14 +65,6 @@ final readonly class MissingNameClaim
         return null;
     }
 
-    // A hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the clause before the match counts.
-    private static function isConditional(string $before): bool
-    {
-        $clause = preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '';
-
-        return 1 === preg_match(self::CONDITIONAL, $clause);
-    }
-
     private static function spelledAsCode(string $name): string
     {
         return '`?(?<![\w\\\\:])'.preg_quote($name, '/').'(?![\w\\\\:])(?:\(\))?`?';
@@ -94,6 +86,14 @@ final readonly class MissingNameClaim
     private static function kind(string $group): string
     {
         return '(?<'.$group.'>'.self::KINDS.')';
+    }
+
+    // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the clause before the match counts.
+    private static function isConditional(string $before): bool
+    {
+        $clause = preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '';
+
+        return 1 === preg_match(self::CONDITIONAL, $clause);
     }
 
     /**
