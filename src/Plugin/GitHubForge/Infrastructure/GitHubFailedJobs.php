@@ -104,7 +104,32 @@ final readonly class GitHubFailedJobs implements FailedJobs
             $groups[json_encode([$origin->name, $origin->event, $origin->change?->value], JSON_THROW_ON_ERROR)][] = ['origin' => $origin, 'run' => $run];
         }
 
-        return array_values(array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups));
+        $deciding = array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups);
+
+        // A failure is settled by any newer run of its workflow and event that lists this pull request, wherever in the list, so the order GitHub lists a run's pull requests in cannot change the count; a cancelled run is left to the watcher's origin, because only the watcher's rule says whether it still turns the head red.
+        return array_values(array_filter($deciding, fn (array $run): bool => !$this->isSettledFailure($run, $runs)));
+    }
+
+    /**
+     * @param array<mixed>       $run
+     * @param list<array<mixed>> $runs
+     */
+    private function isSettledFailure(array $run, array $runs): bool
+    {
+        if (CiRunState::Failed !== $this->stateOf($run)) {
+            return false;
+        }
+        $failure = $this->workflowAndEventRunOf($run);
+
+        return array_any($runs, fn (array $other): bool => CiRunState::Cancelled !== $this->stateOf($other) && $this->workflowAndEventRunOf($other)->isNewerRunOf($failure));
+    }
+
+    /**
+     * @param array<mixed> $run
+     */
+    private function workflowAndEventRunOf(array $run): CiRun
+    {
+        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
     }
 
     /**
