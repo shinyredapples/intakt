@@ -83,6 +83,22 @@ final class MirrorCommitsTest extends TestCase
         new MirrorCommits(new HardenedGit())->exact($this->repository()->path.'/missing', new CommitId(str_repeat('0', 40)));
     }
 
+    public function testACommitTellsTheSecondItWasCommittedIn(): void
+    {
+        $commit = $this->repository()->commitFile('a.txt', "a\n");
+
+        self::assertSame((int) $this->repository()->log('-1', '--format=%ct', $commit), new MirrorCommits(new HardenedGit())->committedAt($this->repository()->path.'/.git', new CommitId($commit)));
+    }
+
+    public function testTheCommitTimeOfAnIdTheRepositoryDoesNotHoldIsNotRead(): void
+    {
+        $this->repository()->commitFile('a.txt', "a\n");
+
+        $this->expectException(CommitNotRead::class);
+
+        new MirrorCommits(new HardenedGit())->committedAt($this->repository()->path.'/.git', new CommitId(str_repeat('0', 40)));
+    }
+
     protected function tearDown(): void
     {
         $this->repository?->remove();

@@ -42,6 +42,23 @@ final readonly class MirrorCommits
         return $commit;
     }
 
+    // The committer's moment in whole seconds since the epoch, because that is what git keeps.
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function committedAt(string $repository, CommitId $commit): int
+    {
+        $commit = $this->exact($repository, $commit);
+        $shown = $this->run($this->absolute($repository), ['show', '--no-patch', '--format=%ct', '--end-of-options', $commit->hash]);
+        $seconds = trim($shown->getOutput());
+        if (!$shown->isSuccessful() || 1 !== preg_match('/^\d+\z/', $seconds)) {
+            throw CommitNotRead::because(sprintf('the commit time of %s cannot be read', $commit->hash));
+        }
+
+        return (int) $seconds;
+    }
+
     /**
      * @throws CommitNotRead
      */

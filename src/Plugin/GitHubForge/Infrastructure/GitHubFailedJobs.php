@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\FailedJobsResult;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use JsonException;
 use Override;
@@ -23,6 +24,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
+        private GitHubCiExcerpt $excerpts,
     ) {
     }
 
@@ -30,12 +32,32 @@ final readonly class GitHubFailedJobs implements FailedJobs
     public function countOf(string $project, ChangeId $change, CommitId $head): int
     {
         $repository = $this->repositories->addressOf($project);
+
+        return count($this->failedJobsIn($repository, $this->numberIn($repository, $change), $head));
+    }
+
+    #[Override]
+    public function resultOf(string $project, ChangeId $change, CommitId $head): FailedJobsResult
+    {
+        $repository = $this->repositories->addressOf($project);
         $number = $this->numberIn($repository, $change);
+        $failed = $this->failedJobsIn($repository, $number, $head);
+        $first = array_first($failed);
+
+        // One job's excerpt, the first failed job of the first failed run as GitHub lists them, because the count already says how many failed.
+        return new FailedJobsResult(count($failed), null === $first ? null : $this->excerpts->of(new FailedRunJob($project, $repository, $number, $first['run'], $first['job'])));
+    }
+
+    /**
+     * @return list<array{run: array<mixed>, job: array<mixed>}>
+     */
+    private function failedJobsIn(RepositoryAddress $repository, int $number, CommitId $head): array
+    {
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
+        return array_merge([], ...array_values(array_map(fn (array $run): array => array_map(static fn (array $job): array => ['run' => $run, 'job' => $job], $this->failedJobsOf($repository, $run)), $failedRuns)));
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -116,8 +138,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
     /**
      * @param array<mixed> $run
+     *
+     * @return list<array<mixed>>
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run): int
+    private function failedJobsOf(RepositoryAddress $repository, array $run): array
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
@@ -137,7 +161,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             }
         }
 
-        return count(array_filter($jobs, $this->failed(...)));
+        return array_values(array_filter($jobs, $this->failed(...)));
     }
 
     /**

@@ -4,19 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
-use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
-use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
-use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
-use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\IssueRead;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
@@ -29,8 +25,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
-use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -314,16 +308,7 @@ final class GitHubFailedJobsTest extends TestCase
 
     private function failedJobs(): GitHubFailedJobs
     {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
-        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
-        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
-        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
-        $readings = FreshReadings::at($clock);
-        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
-        $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
-
-        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments());
+        return RecordedFailedJobs::over($this->answer(...), new MockHttpClient(), self::createStub(BuildCheckout::class));
     }
 
     private function answer(string $method, string $url): ResponseInterface

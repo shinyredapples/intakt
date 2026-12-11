@@ -17,4 +17,13 @@ interface FailedJobs
      */
     #[NoDiscard('a count nobody reads sends a red head back without its failed jobs')]
     public function countOf(string $project, ChangeId $change, CommitId $head): int;
+
+    // The same count, and an excerpt of one failed job only when the workflow scan clears the run it comes from; anything unproven or unread leaves the excerpt null, never the count.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    #[NoDiscard('a result nobody reads sends a red head back without its failed jobs')]
+    public function resultOf(string $project, ChangeId $change, CommitId $head): FailedJobsResult;
 }
