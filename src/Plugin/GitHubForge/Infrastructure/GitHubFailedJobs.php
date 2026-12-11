@@ -22,7 +22,7 @@ use Override;
 final readonly class GitHubFailedJobs implements FailedJobs
 {
     private const array PASSED = ['success', 'neutral', 'skipped'];
-    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts, because that run is what turned the head red.
+    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself, but in a cancelled run every cancelled job counts when the cancellation, not a failure, turned the head red.
     private const string CANCELLED = 'cancelled';
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
@@ -42,8 +42,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
+        // The watcher's fold over the whole head, because a failure elsewhere makes the send-back's cause a failed run, and then a cancelled job is no failed job.
+        $cancelMadeItRed = CiRunState::Cancelled === new CiState($head, array_map(fn (array $run): CiRun => $this->ciRunOf(['origin' => $this->origins->workflowOriginOf($repository, $run), 'run' => $run]), $runs))->decidingState();
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run), $failedRuns));
+        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $cancelMadeItRed), $failedRuns));
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -127,7 +129,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     /**
      * @param array<mixed> $run
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run): int
+    private function failedJobsOf(RepositoryAddress $repository, array $run, bool $cancelMadeItRed): int
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
@@ -139,7 +141,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
         $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
 
-        if (!$cancelled) {
+        if (!$cancelled || !$cancelMadeItRed) {
             return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, [...self::PASSED, self::CANCELLED])));
         }
 

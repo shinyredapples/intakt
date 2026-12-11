@@ -259,6 +259,18 @@ final class GitHubFailedJobsTest extends TestCase
         self::assertSame(1, $this->countOfPullRequestSeven());
     }
 
+    public function testWhenAnotherWorkflowFailedAnUnreplacedCancelledRunCountsOnlyItsFailedJobsAndNotItsCancelledOnes(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [['workflow_id' => 11] + $this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
+            'jobs/702' => $this->listing('jobs', [['id' => 2, 'conclusion' => 'cancelled', ...$job], ['id' => 3, 'conclusion' => 'timed_out', ...$job]]),
+        ];
+
+        self::assertSame(2, $this->countOfPullRequestSeven());
+    }
+
     public function testAJobACancelledSiblingLeftCancelledInAFailedRunDoesNotCount(): void
     {
         $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
