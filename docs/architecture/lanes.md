@@ -133,13 +133,17 @@ On a row-locking database the hold writer does not wait for the admission lock. 
 
 ### A deploy owns its drain
 
-Built in issue #4740 (part 1 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.
+Built in issues #4740 and #4741 (parts 1 and 2 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.
 
 It opens the file with mode `ce` (close-on-exec) and calls `flock()` itself, not Symfony Lock's `FlockStore`, so a command the owner execs does not inherit the lock. The lock is released when the handle closes or the owner dies, `kill -9` included: recovery needs no cleanup.
 
-Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place. Taking the lock while deploying (`intakt:drain --wait`) is planned.
+Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place.
 
-`DeployDrainTest` runs separate processes on one SQLite file and one share directory: a test owner (`Fixtures/deploy-owner.php`, the container's own `DeployOwnership`) reports its claim before the test runs `bin/console intakt:undrain`; the killed-owner cases kill it with `SIGKILL` first, one while its exec'd child still runs; two cases make the lock directory a file or put it under one.
+A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. Because an undrain holds the lock only through its delete, `claim()` tries again every 50 ms for up to two seconds on the `MonotonicClock`, once more at the deadline: a deploy that starts during the lift drains after it. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller, the deploy command (`intakt:drain --wait`), is planned.
+
+`DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
+
+It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
 
 ### A long drain is an owner notice
 
