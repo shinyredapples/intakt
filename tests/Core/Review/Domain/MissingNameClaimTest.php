@@ -35,6 +35,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
         yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
+        yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
         yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
     }
@@ -75,6 +76,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'another owner after the last part' => ['The handler invokes a missing method `save`, on `OtherCart`.', 'Cart::save()'];
         yield 'an independent allegation before the claim' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing'];
         yield 'a call marker the target lacks' => ['`helper()` does not exist.', 'helper'];
+        yield 'another owner before the last part' => ['The call to `OtherCart` uses a missing method `save`.', 'Cart::save()'];
+        yield 'a quoted qualifier after the claim' => ['`Thing` is undefined, "in the generated client".', 'Thing'];
+        yield 'a curly-quoted qualifier after the claim' => ['`Thing` is undefined, ‘in the generated client’.', 'Thing'];
         yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
     }
 

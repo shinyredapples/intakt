@@ -53,7 +53,8 @@ final readonly class MissingNameClaim
         $full = self::spelledAsCode($value, $called);
         // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
-        $own = preg_replace('/"[^"]*"|“[^”]*”|(?<!\w)\'[^\']*\'(?!\w)/u', '""', $text) ?? '';
+        // A word stands in for quoted text, so a quoted qualifier after the claim ("is undefined, ‘in the generated client’") still counts as more text.
+        $own = preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
 
         if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
             return null;
@@ -67,7 +68,7 @@ final readonly class MissingNameClaim
             $before = substr($own, 0, $match[0][1]);
             $after = substr($own, $match[0][1] + strlen($match[0][0]));
 
-            if (self::isAsserted($before, $after)) {
+            if (self::isAsserted($before, $after) && !self::namesAnotherOwner($before, $value, $match[0][0])) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -108,6 +109,22 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::DIAGNOSTIC, $before)
             && 1 !== preg_match(self::NEGATION, $clause)
             && 1 !== preg_match(self::CONDITIONAL, $clause);
+    }
+
+    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, any other code name in its clause ("The call to `OtherCart` uses") may be the owner it means.
+    private static function namesAnotherOwner(string $before, string $value, string $matched): bool
+    {
+        $owner = preg_replace('/(?:::|\\\\)[^:\\\\]*$/', '', $value) ?? '';
+
+        if ($owner === $value || str_contains($matched, $value)) {
+            return false;
+        }
+
+        preg_match_all('/`\\\\?([^`]*)`/', self::clauseEnding($before), $spans);
+
+        $short = preg_replace('/^.*\\\\/', '', $owner);
+
+        return array_any($spans[1], static fn (string $span): bool => $span !== $owner && $span !== $short);
     }
 
     private static function clauseEnding(string $before): string
