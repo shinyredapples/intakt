@@ -84,6 +84,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     /** @var list<bool> */
     private array $carriedBreakage = [];
 
+    private bool $headBoots = false;
+
     public function testATrustedGreenHeadThatFailsToBootWhileMainBootsGoesBackAsAFailedBootInTheTick(): void
     {
         $this->tick();
@@ -133,6 +135,16 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame(['Review the change against its title.'], $this->storedTasks());
     }
 
+    // Over the recorded forge, plain SQL, so the stored round itself shows the title of an author with write access before the configured instruction.
+    public function testATickStoresTheTitleThenTheConfiguredInstructionAsTheTaskOfATrustedAuthorsBootedRound(): void
+    {
+        $this->headBoots = true;
+
+        $this->tick();
+
+        self::assertSame(["fix: keep the kernel booting\n\nReview the change against its title."], $this->storedTasks());
+    }
+
     public function testATickStartsTheRoundOfAnUntrustedAuthorsPullRequestWithoutReadingItsTitle(): void
     {
         $this->recordPullRequest(
@@ -159,7 +171,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->jobs = new RecordingBootJobs(function (JobSpec $spec): JobResult {
             $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
 
-            return end($this->carriedBreakage)
+            return end($this->carriedBreakage) && !$this->headBoots
             ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => self::HEAD_FAILURE], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
         });
