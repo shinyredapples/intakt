@@ -46,10 +46,9 @@ final class CodexDiffPartsTest extends TestCase
     // JSON members have no order, so Codex may log a block's text before its type.
     public function testABlockWithItsTextBeforeItsTypeStillCounts(): void
     {
-        $event = $this->part(1, 1, 'a');
-        $event['item']['result']['content'] = [['text' => 'Part 1 of 1.', 'type' => 'text'], ['text' => 'a', 'type' => 'text']];
+        $content = [['text' => 'Part 1 of 1.', 'type' => 'text'], ['text' => 'a', 'type' => 'text']];
 
-        self::assertSame('a', new CodexDiffParts([$event])->wholeText());
+        self::assertSame('a', new CodexDiffParts([$this->answer(1, $content)])->wholeText());
     }
 
     // The reader is JavaScript and cannot read the PHP constant, so this keeps the two part sizes from drifting apart.
@@ -57,8 +56,9 @@ final class CodexDiffPartsTest extends TestCase
     {
         $reader = (string) file_get_contents(dirname(__DIR__, 4).'/docker/job/read-review-diff.mjs');
 
-        self::assertSame(1, preg_match('/^const PART_BYTES = (\d+);$/m', $reader, $size));
-        self::assertSame(CodexDiffParts::PART_BYTES, (int) $size[1]);
+        preg_match('/^const PART_BYTES = (\d+);$/m', $reader, $size);
+
+        self::assertSame((string) CodexDiffParts::PART_BYTES, $size[1] ?? null);
     }
 
     public function testNoPartReadLeavesTheDiffUnread(): void
@@ -136,13 +136,23 @@ final class CodexDiffPartsTest extends TestCase
      */
     private function part(int $part, int $count, string $text): array
     {
+        return $this->answer($part, [['type' => 'text', 'text' => sprintf('Part %d of %d.', $part, $count)], ['type' => 'text', 'text' => $text]]);
+    }
+
+    /**
+     * @param list<array<string, string>> $content
+     *
+     * @return array<string, mixed>
+     */
+    private function answer(int $part, array $content): array
+    {
         return ['type' => 'item.completed', 'item' => [
             'id' => 'item_'.$part,
             'type' => 'mcp_tool_call',
             'server' => CodexDiffParts::SERVER,
             'tool' => CodexDiffParts::TOOL,
             'arguments' => ['part' => $part],
-            'result' => ['content' => [['type' => 'text', 'text' => sprintf('Part %d of %d.', $part, $count)], ['type' => 'text', 'text' => $text]], 'structured_content' => null],
+            'result' => ['content' => $content, 'structured_content' => null],
             'error' => null,
             'status' => 'completed',
         ]];
