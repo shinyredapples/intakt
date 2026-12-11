@@ -13,4 +13,7 @@ interface ChangeEscalations
      * @throws TaskHandedOverAtReviewBudget
      */
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome;
+
+    // For the rework decision, which must hand the task over instead of building the head it checked, and must not fail on an escalation it does not wait for.
+    public function handedOverAtReviewBudget(string $project, string $change, string $head): bool;
 }

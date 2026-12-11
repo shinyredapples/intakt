@@ -38,9 +38,9 @@ final readonly class ReviewedHeadBudget
         return array_any($open, static fn (Finding $finding): bool => $finding->isTagged()) ? self::HEADS_WHILE_TAGGED : self::HEADS;
     }
 
-    // A probe's file and output is the reviewer's failing test or reproducing input (docs/design/05-architecture/07-reviews.md, reviewers can run code), so a finding without it was only read.
+    // A probe's file and the output it gave is the reviewer's failing test or reproducing input (docs/design/05-architecture/07-reviews.md, reviewers can run code), so a finding without it was only read, and a probe that printed nothing showed nothing.
     private function isDemonstratedRisk(Finding $finding): bool
     {
-        return Severity::P1 === $finding->severity && $finding->isTagged() && $finding->evidence instanceof Evidence;
+        return Severity::P1 === $finding->severity && $finding->isTagged() && $finding->evidence instanceof Evidence && '' !== trim($finding->evidence->probe) && '' !== trim($finding->evidence->output);
     }
 }

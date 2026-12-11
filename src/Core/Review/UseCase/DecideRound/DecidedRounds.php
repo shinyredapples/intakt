@@ -10,7 +10,9 @@ use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
+use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
@@ -154,7 +156,7 @@ final readonly class DecidedRounds
         $reviewedHead = $this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...));
         $counted = new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($reviewedHead, $codeVerdicts, $judged);
 
-        return $this->asksForChanges($round, $counted) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
+        return $this->asksForChanges($round, $counted, $judged) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
     }
 
     // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
@@ -163,20 +165,26 @@ final readonly class DecidedRounds
         return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
     }
 
-    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier.
+    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier. None for a replay either, because its votes were never given on that head.
     private function codeReviewerVoted(ReviewRound $earlier): bool
     {
+        if (ReplayMark::Replay === $earlier->replayMark()) {
+            return false;
+        }
+
         $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
 
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }
 
-    // Decided by the same RoundDecision the published verdict uses, over the votes this step is counting, because only a rejection spends the budget; and only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
-    private function asksForChanges(ReviewRound $round, CountedVotes $counted): bool
+    // The outcome the loop publishes, over the votes this step is counting, because only a rejection spends the budget: the RoundDecision the published verdict uses, and an approval whose act list holds a P1, which LoopReviewComment::verdict() publishes as changes. Only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.
+    private function asksForChanges(ReviewRound $round, CountedVotes $counted, DecidedFindings $judged): bool
     {
         $votes = $this->roundDecision->votesOf($round, $counted->votes);
+        $decision = $this->roundDecision->of($round, $votes);
+        $openP1 = array_any($judged->actList, static fn (Finding $finding): bool => Severity::P1 === $finding->severity);
 
-        return Decision::Changes === $this->roundDecision->of($round, $votes)
+        return (Decision::Changes === $decision || (Decision::Approve === $decision && $openP1))
             && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
     }
 }

@@ -82,6 +82,22 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         throw $refusal ?? EscalationStillPending::of($change);
     }
 
+    // Only while the latest round is on the head the caller names, because a newer head releases the hand-over; one read, because the rework decision is made for the head it checked.
+    #[Override]
+    public function handedOverAtReviewBudget(string $project, string $change, string $head): bool
+    {
+        $ofChange = $this->rounds->ofEverySpelling($project, $change);
+        $latest = array_first($ofChange);
+
+        if (!$latest instanceof ReviewRound || $head !== $this->headOf($latest)) {
+            return false;
+        }
+
+        $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
+
+        return null !== $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change);
+    }
+
     // What the ledger holds for the key in that round, so a redelivered or busy message neither asks a model again nor records its outcome twice.
     public function recordedFor(string $round, string $key): EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed|null
     {

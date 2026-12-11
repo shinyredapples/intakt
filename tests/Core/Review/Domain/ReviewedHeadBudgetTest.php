@@ -110,6 +110,26 @@ final class ReviewedHeadBudgetTest extends TestCase
         self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $p1, $p2));
     }
 
+    public function testATaggedP1WhoseProbePrintedNothingOnTheFifthReviewedHeadMerges(): void
+    {
+        self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Concurrency]), new Evidence('tests/OrderTest.php', ''))));
+    }
+
+    public function testATaggedP1WhoseProbePrintedOnlyBlanksOnTheFifthReviewedHeadMerges(): void
+    {
+        self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Concurrency]), new Evidence('tests/OrderTest.php', " \n\t"))));
+    }
+
+    public function testATaggedP1WithABlankProbeFileOnTheFifthReviewedHeadMerges(): void
+    {
+        self::assertSame(BudgetOutcome::Merge, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Concurrency]), new Evidence(' ', 'FAILURES! Tests: 1, Failures: 1.'))));
+    }
+
+    public function testATaggedP1WithOneLineOfProbeOutputOnTheFifthReviewedHeadGoesToTheMaintainer(): void
+    {
+        self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Concurrency]), new Evidence('tests/OrderTest.php', 'x'))));
+    }
+
     /**
      * @param list<FindingTag> $tags
      */
@@ -139,7 +159,7 @@ final class ReviewedHeadBudgetTest extends TestCase
         return new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged);
     }
 
-    private function demonstrated(Finding $finding): Finding
+    private function demonstrated(Finding $finding, ?Evidence $evidence = null): Finding
     {
         return new Finding(
             $finding->id,
@@ -151,7 +171,7 @@ final class ReviewedHeadBudgetTest extends TestCase
             FixableBy::Developer,
             false,
             $finding->requirement,
-            $this->probe(),
+            $evidence ?? $this->probe(),
             kind: $finding->kind,
             tags: $finding->tags,
         );

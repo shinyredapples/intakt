@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\Decision;
@@ -14,6 +17,7 @@ use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
+use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\Verdict;
@@ -112,6 +116,89 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         self::assertNull($this->budgetOf($this->judgedRoundAt(3, $this->rejection($this->finding(3)))));
     }
 
+    // Under a majority quorum two approvals carry the round, but the act list still holds the P1, so the loop publishes changes and the head is a reviewed rejection.
+    public function testAMajorityApprovalWithAP1InTheActListSpendsTheBudget(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head)), QuorumPolicy::Majority), [1, 2, 3]);
+
+        self::assertSame([null, null, BudgetOutcome::Merge], array_map($this->budgetOf(...), $rounds));
+    }
+
+    public function testAMajorityApprovalWithOnlyAP2InTheActListSpendsNoBudget(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head, severity: Severity::P2)), QuorumPolicy::Majority), [1, 2, 3]);
+
+        self::assertSame([null, null, null], array_map($this->budgetOf(...), $rounds));
+    }
+
+    public function testAReplayEarlierInTheHistoryIsNoReviewedHead(): void
+    {
+        new FlagProjectAsReplayHandler($this->fixture->entities)(new FlagProjectAsReplay('alpha'));
+        $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        $this->fixture->entities->getConnection()->delete('review_replay_project', ['project' => 'alpha']);
+        $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
+
+        self::assertNull($this->budgetOf($this->judgedRoundAt(3, $this->rejection($this->finding(3)))));
+    }
+
+    public function testALaterApprovingRoundOnTheHandedOverHeadStillRefusesTheBuild(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe())));
+        }
+
+        $this->judgedRoundAt(5, []);
+
+        $this->expectException(TaskHandedOverAtReviewBudget::class);
+
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    public function testTheRecordedVerdictStepLeavesOutAnUnsetBudgetAndNamesAHandOver(): void
+    {
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe()))), [1, 2, 3, 4, 5]);
+
+        self::assertSame([false, 'hand_over'], [array_key_exists('budget', $this->storedJudgeDone($rounds[0])), $this->storedJudgeDone($rounds[4])['budget'] ?? null]);
+    }
+
+    public function testTheRefusalForTheMaintainerIsReadWhileTheHandedOverHeadIsTheLatest(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe())));
+        }
+
+        self::assertTrue($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(5)));
+    }
+
+    public function testNoRefusalForTheMaintainerIsReadForAHeadNewerThanTheLatestRound(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe())));
+        }
+
+        self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(6)));
+    }
+
+    public function testNoRefusalForTheMaintainerIsReadAtAMergeEligibleBudget(): void
+    {
+        foreach ([1, 2, 3] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head)));
+        }
+
+        self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(3)));
+    }
+
+    public function testANewHeadAfterTheHandOverReleasesTheRefusalForTheMaintainer(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Concurrency], $this->probe())));
+        }
+
+        $this->fixture->startAtHead(self::CHANGE, $this->head(6));
+
+        self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(6)));
+    }
+
     public function testANewHeadAfterTheHandOverReleasesTheBuild(): void
     {
         foreach ([1, 2, 3, 4, 5] as $head) {
@@ -132,11 +219,11 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
     /**
      * @param list<FindingTag> $tags
      */
-    private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
+    private function finding(int $head, array $tags = [], ?Evidence $evidence = null, Severity $severity = Severity::P1): Finding
     {
         return new Finding(
             'N'.$head,
-            Severity::P1,
+            $severity,
             sprintf('src/Part%d.php', $head),
             3,
             null,
@@ -163,12 +250,12 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
     /**
      * @param array<string, Verdict> $verdicts
      */
-    private function judgedRoundAt(int $head, array $verdicts): string
+    private function judgedRoundAt(int $head, array $verdicts, ?QuorumPolicy $quorum = null): string
     {
         $vendor = new VerdictPerRole($verdicts);
         $sent = count($this->fixture->bus->messages);
         $judged = count($this->fixture->judgings());
-        $roundId = $this->fixture->startAtHead(self::CHANGE, $this->head($head));
+        $roundId = $quorum instanceof QuorumPolicy ? $this->fixture->startAtHeadUnder(self::CHANGE, $this->head($head), 3, $quorum) : $this->fixture->startAtHead(self::CHANGE, $this->head($head));
 
         foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
             $this->fixture->deliver($message, $vendor);
@@ -197,5 +284,17 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         self::assertInstanceOf(VerdictStepDone::class, $done);
 
         return $done->budget;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function storedJudgeDone(string $roundId): array
+    {
+        $rows = array_filter([...$this->fixture->ledger()->readMentioning(new Mentions($roundId))], static fn (RecordedEvent $recorded): bool => LedgerEventKind::JudgeDone === $recorded->event->kind);
+        self::assertCount(1, $rows);
+
+        /** @var array<string, mixed> */
+        return json_decode(array_first($rows)->event->payload, true, flags: JSON_THROW_ON_ERROR);
     }
 }

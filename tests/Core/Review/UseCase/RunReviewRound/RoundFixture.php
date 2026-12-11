@@ -227,6 +227,14 @@ final readonly class RoundFixture
         return $this->startWith($this->commandAt($change, $head, 2), $this->bus);
     }
 
+    // As startAtHead(), with as many reviewers as the test names under its quorum, so a round can be decided by a quorum other than all.
+    public function startAtHeadUnder(string $change, string $head, int $reviewers, QuorumPolicy $quorum): string
+    {
+        $panel = new Panel($this->panelOf($reviewers)->reviewers, $quorum);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel, $head)), $panel, new RequestedRound($change)), $this->bus);
+    }
+
     // As startAtHead(), on a diff the test writes, so a test can make the change longer than a prompt holds.
     public function startWithDiffAtHead(string $change, string $head, string $diff): string
     {
