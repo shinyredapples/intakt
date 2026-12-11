@@ -17,13 +17,11 @@ final readonly class BoardPages
     ) {
     }
 
-    // The cards before the shown ones, past the window of the asked page.
     public function skippedIn(BoardColumn $column, int $count): int
     {
         return $this->limit * max(0, $this->pageOf($column, $count) - self::WINDOW);
     }
 
-    // The cards up to the last shown one, counted from the column's first.
     public function shownUntil(BoardColumn $column, int $count): int
     {
         return $this->limit * $this->pageOf($column, $count);

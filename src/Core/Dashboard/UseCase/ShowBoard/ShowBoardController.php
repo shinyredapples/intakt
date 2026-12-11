@@ -38,7 +38,6 @@ final readonly class ShowBoardController
     // At most six digits, so the number of cards it asks for stays an integer.
     private const string PAGES = '/^[1-9][0-9]{0,5}$/';
 
-    // The parameter the top bar's project filter and the other pages' project links use.
     private const string PROJECT = 'project';
 
     public function __construct(
@@ -113,14 +112,6 @@ final readonly class ShowBoardController
         );
     }
 
-    // Read from the whole query, because InputBag refuses an array-valued parameter (column[]=done) with a 400 before the board could fall back to its first page.
-    private function textOf(Request $request, string $name): ?string
-    {
-        $value = $request->query->all()[$name] ?? null;
-
-        return is_string($value) ? $value : null;
-    }
-
     /**
      * @param array<string, int|string> $parameters
      */
@@ -184,5 +175,13 @@ final readonly class ShowBoardController
         }
 
         return InfrastructureRow::of($reading, $this->redactor->redact(...));
+    }
+
+    // Read from the whole query, because InputBag refuses an array-valued parameter (column[]=done) with a 400 before the board could fall back to its first page.
+    private function textOf(Request $request, string $name): ?string
+    {
+        $value = $request->query->all()[$name] ?? null;
+
+        return is_string($value) ? $value : null;
     }
 }

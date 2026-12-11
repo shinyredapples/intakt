@@ -57,7 +57,6 @@ final readonly class Board
         return $this->pages->skippedIn($column, $this->countOf($column));
     }
 
-    // The older cards after the shown ones, which Show more offers.
     public function leftIn(BoardColumn $column): int
     {
         return max(0, $this->countOf($column) - $this->pages->shownUntil($column, $this->countOf($column)));
