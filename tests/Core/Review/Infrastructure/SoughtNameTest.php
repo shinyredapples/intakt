@@ -16,20 +16,20 @@ use PHPUnit\Framework\TestCase;
 final class SoughtNameTest extends TestCase
 {
     /**
-     * @return iterable<string, array{string, string, string, ?string, bool}>
+     * @return iterable<string, array{string, string, array{string, ?string, bool}}>
      */
     public static function phpNames(): iterable
     {
-        yield 'a bare class' => ['Cart', '', 'Cart', null, false];
-        yield 'a qualified class' => ['Shop\Cart\Cart', 'class', 'Shop\Cart\Cart', null, false];
-        yield 'a fully qualified class' => ['\Shop\Cart\Cart', 'type', '\Shop\Cart\Cart', null, false];
-        yield 'an interface' => ['Priced', 'interface', 'Priced', null, false];
-        yield 'a member' => ['Cart::total', '', 'Cart', 'total', false];
-        yield 'a member call' => ['Cart::total()', 'method', 'Cart', 'total', true];
-        yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', '\Shop\Cart\Cart', 'total', true];
-        yield 'a constant' => ['Cart::CURRENCY', 'constant', 'Cart', 'CURRENCY', false];
-        yield 'an enum case' => ['Status::Closed', 'case', 'Status', 'Closed', false];
-        yield 'surrounding spaces' => [' Cart::total ', 'function', 'Cart', 'total', false];
+        yield 'a bare class' => ['Cart', '', ['Cart', null, false]];
+        yield 'a qualified class' => ['Shop\Cart\Cart', 'class', ['Shop\Cart\Cart', null, false]];
+        yield 'a fully qualified class' => ['\Shop\Cart\Cart', 'type', ['\Shop\Cart\Cart', null, false]];
+        yield 'an interface' => ['Priced', 'interface', ['Priced', null, false]];
+        yield 'a member' => ['Cart::total', '', ['Cart', 'total', false]];
+        yield 'a member call' => ['Cart::total()', 'method', ['Cart', 'total', true]];
+        yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', ['\Shop\Cart\Cart', 'total', true]];
+        yield 'a constant' => ['Cart::CURRENCY', 'constant', ['Cart', 'CURRENCY', false]];
+        yield 'an enum case' => ['Status::Closed', 'case', ['Status', 'Closed', false]];
+        yield 'surrounding spaces' => [' Cart::total ', 'function', ['Cart', 'total', false]];
     }
 
     /**
@@ -49,13 +49,16 @@ final class SoughtNameTest extends TestCase
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
     }
 
+    /**
+     * @param array{string, ?string, bool} $shape
+     */
     #[DataProvider('phpNames')]
-    public function testAPhpNameKeepsItsSpellingMemberAndCallMarker(string $name, string $kind, string $classLike, ?string $member, bool $call): void
+    public function testAPhpNameKeepsItsSpellingMemberAndCallMarker(string $name, string $kind, array $shape): void
     {
         $sought = SoughtName::of(new MissingNameClaim($name, $kind));
 
         self::assertNotNull($sought);
-        self::assertSame([$classLike, $member, $call, $kind], [$sought->classLike, $sought->member, $sought->call, $sought->kind]);
+        self::assertSame([...$shape, $kind], [$sought->classLike, $sought->member, $sought->call, $sought->kind]);
     }
 
     #[DataProvider('targetsThatNameNoDeclaration')]
