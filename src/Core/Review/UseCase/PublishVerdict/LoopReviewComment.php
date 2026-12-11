@@ -53,9 +53,18 @@ final readonly class LoopReviewComment
             $lines = [...$lines, ...(Decision::Approve === $verdict ? [self::FOLLOW_UPS, ...$listed] : $listed), ''];
         }
 
-        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary, 'findings' => array_map($this->routingOf(...), $this->findings)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return implode("\n", [...$lines, '```json', $json, '```']);
+    }
+
+    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
+    /**
+     * @return array{id: string, severity: string, fixable_by: string}
+     */
+    private function routingOf(Finding $finding): array
+    {
+        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }
 
     // Null unless the published verdict approves with recorded open P2s, so the pull request text changes only for a split approval; each line protected as the comment's own lines are.
