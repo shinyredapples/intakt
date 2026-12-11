@@ -101,12 +101,14 @@ final readonly class LoopReviewComment
         return str_replace(self::COMMENT_OPENER, '&lt;!--', $line);
     }
 
-    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
+    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872). The id is a model's text as the finding lines are, so it is protected as they are.
     /**
      * @return array{id: string, severity: string, fixable_by: string}
      */
     private function routingOf(Finding $finding): array
     {
-        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
+        $id = new Redaction()->redact($this->oneLine($finding->id)) |> $this->withoutCommentOpener(...);
+
+        return ['id' => $id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }
 }

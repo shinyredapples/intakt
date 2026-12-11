@@ -185,6 +185,24 @@ final class LoopReviewCommentTest extends TestCase
         self::assertStringEndsWith("```json\n{\"verdict\":\"approve\",\"head\":\"".self::HEAD."\",\"summary\":\"s\",\"findings\":[]}\n```", $text);
     }
 
+    public function testAFindingIdWithAnHtmlCommentOpenerPublishesNoOpenerInTheVerdictBlock(): void
+    {
+        $finding = new Finding("F1 <!-- hide\u{2028}", Severity::P1, 'src/A.php', 3, null, 'Loses data.', FixableBy::Developer, false, null, null);
+
+        $text = new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's')->text();
+
+        self::assertStringNotContainsString('<!--', $text);
+        self::assertStringContainsString('"findings":[{"id":"F1 &lt;!-- hide","severity":"P1","fixable_by":"developer"}]', $text);
+    }
+
+    public function testAFindingIdShapedLikeASecretIsRedactedInTheVerdictBlock(): void
+    {
+        $secret = 'ghp_'.str_repeat('a1B2', 9);
+        $finding = new Finding($secret, Severity::P1, 'src/A.php', 3, null, 'Loses data.', FixableBy::Developer, false, null, null);
+
+        self::assertStringNotContainsString($secret, new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's')->text());
+    }
+
     private function commentOn(string $file, string $text, ?int $line = 3): string
     {
         $finding = new Finding('F1', Severity::P2, $file, $line, null, $text, FixableBy::Builder, false, null, null);

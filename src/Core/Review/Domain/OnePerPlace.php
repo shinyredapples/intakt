@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -136,10 +137,19 @@ final readonly class OnePerPlace
         [$kept, $other] = Severity::P3 === $entry->severity && Severity::P3 !== $finding->severity ? [$finding, $entry] : [$entry, $finding];
         $merged = $kept
             ->withSeverity($this->higher($entry->severity, $finding->severity))
-            ->withMerged($this->idsMergedInto($kept, $entry, $finding));
+            ->withMerged($this->idsMergedInto($kept, $entry, $finding))
+            ->withFixableBy($this->fixableBy($kept, $other));
         $note = $other->judgeNote();
 
         return null === $kept->judgeNote() && null !== $note ? $merged->withJudgeNote($note) : $merged;
+    }
+
+    // A developer P1 or P2 hidden in an owner entry still needs a rework, so the entry never reads as owner-only to the builder or the calling loop (issue #4872); a merged P3 never asks for one, so it does not take an owner entry over.
+    private function fixableBy(Finding $kept, Finding $other): FixableBy
+    {
+        $reworks = FixableBy::Developer === $other->fixable_by && (Severity::P3 !== $other->severity || Severity::P3 === $kept->severity);
+
+        return $reworks ? FixableBy::Developer : $kept->fixable_by;
     }
 
     private function higher(Severity $one, Severity $other): Severity
