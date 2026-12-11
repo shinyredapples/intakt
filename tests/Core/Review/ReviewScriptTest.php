@@ -772,6 +772,7 @@ final class ReviewScriptTest extends TestCase
 
     public function testACodexReviewWithADiffFileGetsTheDiffReaderAsItsOneToolAndKeepsEveryOtherToolOff(): void
     {
+        DiffReaderSession::node();
         $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
 
@@ -795,6 +796,7 @@ final class ReviewScriptTest extends TestCase
     // Started as Codex starts it from the script's settings, so the scope tested is the one the job gives.
     public function testTheDiffReaderTheScriptGivesCodexReturnsTheNamedFileInPartsAndNothingElse(): void
     {
+        DiffReaderSession::node();
         $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
         $diff = str_repeat("+// a line the change adds\n", 1_000);
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, $diff);
@@ -855,6 +857,7 @@ final class ReviewScriptTest extends TestCase
     // A TOML literal string cannot hold a quote, so such a path would end the setting early.
     public function testADiffReaderPathWithAQuoteIsRefusedBeforeTheStartLine(): void
     {
+        DiffReaderSession::node();
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
         copy(DiffReaderSession::READER, $this->folder."/it's.mjs");
 
@@ -865,6 +868,7 @@ final class ReviewScriptTest extends TestCase
 
     public function testARelativeDiffReaderPathReachesCodexAsAnAbsolutePath(): void
     {
+        DiffReaderSession::node();
         $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
         copy(DiffReaderSession::READER, $this->folder.'/reader.mjs');

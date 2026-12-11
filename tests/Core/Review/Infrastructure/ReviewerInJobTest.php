@@ -289,6 +289,8 @@ final class ReviewerInJobTest extends TestCase
 
     public function testACodexApprovalOfADiffOverTheCeilingThatOnlyCitesAnAddedLineIsACutApproval(): void
     {
+        DiffReaderSession::node();
+
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"), $this->oversizedRequest());
 
         self::assertTrue($answer->citedAChangedLine);
@@ -340,6 +342,7 @@ final class ReviewerInJobTest extends TestCase
 
     public function testACodexJobWithADiffOverTheCeilingFindsTheWholeDiffInTheFileItsCutNoticeNamesAndGetsTheDiffReader(): void
     {
+        DiffReaderSession::node();
         $diff = $this->diffOf(PromptCut::CEILING_BYTES + 1);
 
         $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $diff), [], 1)));
@@ -354,6 +357,8 @@ final class ReviewerInJobTest extends TestCase
 
     public function testACodexJobsPromptNamesItsOneToolForTheFileThatHoldsTheCutDiff(): void
     {
+        DiffReaderSession::node();
+
         $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->oversizedRequest());
 
         self::assertStringContainsString('Your one tool, read_diff_part, returns the file '.$this->seen['root'].', which holds the whole diff, in numbered parts', $this->seen['prompt']);
