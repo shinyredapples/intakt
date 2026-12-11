@@ -115,7 +115,20 @@ final class ReviewedHeadBudgetTest extends TestCase
      */
     private function finding(string $id, Severity $severity, array $tags = []): Finding
     {
-        return new Finding($id, $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null, kind: FindingKind::Logic, tags: $tags);
+        return new Finding(
+            $id,
+            $severity,
+            'src/A.php',
+            1,
+            null,
+            'Broken.',
+            FixableBy::Developer,
+            false,
+            'A requirement of the task.',
+            null,
+            kind: FindingKind::Logic,
+            tags: $tags,
+        );
     }
 
     private function outcomeAt(int $reviewedHead, Finding ...$findings): ?BudgetOutcome
@@ -128,7 +141,20 @@ final class ReviewedHeadBudgetTest extends TestCase
 
     private function demonstrated(Finding $finding): Finding
     {
-        return new Finding($finding->id, $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Developer, false, $finding->requirement, $this->probe(), kind: $finding->kind, tags: $finding->tags);
+        return new Finding(
+            $finding->id,
+            $finding->severity,
+            $finding->file,
+            $finding->line,
+            null,
+            $finding->text,
+            FixableBy::Developer,
+            false,
+            $finding->requirement,
+            $this->probe(),
+            kind: $finding->kind,
+            tags: $finding->tags,
+        );
     }
 
     private function probe(): Evidence
