@@ -115,6 +115,55 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertSame([self::BUSY_DONE, self::QUIET_DONE, 0], [$page->countOf('busy'), $page->countOf('quiet'), $page->countOf('unknown')]);
     }
 
+    public function testEveryProjectsShownPageIsTheFirstPageAcrossEveryProject(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done);
+
+        self::assertSame($this->changes('busy', 14, 3), $this->changesOfScope($page, ''));
+    }
+
+    public function testAQuieterProjectsShownPageIsItsOwnFirstPage(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done);
+
+        self::assertSame($this->changes('quiet', 15, 4), $this->changesOfScope($page, 'quiet'));
+    }
+
+    public function testTheNamedProjectShowsItsRequestedPageInsteadOfItsFirst(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done, 'quiet', 2);
+
+        self::assertSame([$this->changes('quiet', 3, 1), 2, 0], [$this->changesOfScope($page, 'quiet'), $page->pageIn('quiet'), $page->nextCountIn('quiet')]);
+    }
+
+    public function testTheNamedProjectsPageLeavesEveryProjectOnItsFirstPage(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done, 'quiet', 2);
+
+        self::assertSame([$this->changes('busy', 14, 3), 1], [$this->changesOfScope($page, ''), $page->pageIn('')]);
+    }
+
+    public function testWithoutAProjectTheRequestedPageIsCutOverEveryProject(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done, null, 2);
+
+        self::assertSame([...$this->changes('busy', 2, 1), ...$this->changes('quiet', 15, 6)], $this->changesOfScope($page, ''));
+    }
+
+    public function testEachScopeOffersAtMostOneMorePage(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done);
+
+        self::assertSame([['', 'busy', 'quiet'], 12, 2, 3], [$page->scopes(), $page->nextCountIn(''), $page->nextCountIn('busy'), $page->nextCountIn('quiet')]);
+    }
+
+    public function testAPageNumberPastTheEndShowsTheFirstPage(): void
+    {
+        $page = $this->board()->pageOf(BoardColumn::Done, 'quiet', 3);
+
+        self::assertSame([1, $this->changes('quiet', 15, 4)], [$page->pageIn('quiet'), $this->changesOfScope($page, 'quiet')]);
+    }
+
     public function testARunningReviewOutsideTheSelectedPageIsStillWorkingNow(): void
     {
         $board = $this->board();
@@ -196,6 +245,16 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     private function changesOf(BoardColumnPage $page, ?string $project = null): array
     {
         $cards = array_filter($page->cards, static fn (Review $card): bool => null === $project || $card->project === $project);
+
+        return array_values(array_map(static fn (Review $card): string => $card->change, $cards));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function changesOfScope(BoardColumnPage $page, string $scope): array
+    {
+        $cards = array_filter($page->cards, static fn (Review $card): bool => in_array($scope, $page->scopesOf($card), true));
 
         return array_values(array_map(static fn (Review $card): string => $card->change, $cards));
     }
