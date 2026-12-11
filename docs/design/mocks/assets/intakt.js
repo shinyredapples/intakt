@@ -105,6 +105,7 @@
     ["Resume field-notes", "play", () => toast("field-notes resumed", () => toast("field-notes paused again"))],
     ["Switch light or dark theme", "moon", () => setTheme(curTheme() === "dark" ? "light" : "dark")],
   ];
+  const PAGE = 12;
   const DEMO = document.body.dataset.page === "board" ? new URLSearchParams(location.search).get("demo") : null;
   const PROJECTS = DEMO === "stress"
     ? ["intakt", "acme-shop", "field-notes", "billing-api", "docs-site", "customer-portal-legacy-migration"]
@@ -198,7 +199,7 @@
     document.querySelector(".menu-btn")?.setAttribute("aria-expanded", m.classList.contains("open"));
   }
   /* The project filter and a column's page limit are separate: the filter marks what does not match (data-filtered),
-     the page limit then hides the matching cards past the first `pageLimit`, so filtering never undoes "Show more". */
+     the page limit then hides the matching cards past the first `pageLimit`, so filtering never takes back a revealed page. */
   function applyProjectFilter() {
     const p = localStorage.getItem("intakt-project") || "all";
     document.querySelectorAll("[data-project]").forEach((el) => {
@@ -220,11 +221,18 @@
   }
   function paginate(c) {
     if (!c.dataset.pageLimit) return;
-    const limit = +c.dataset.pageLimit, open = c.dataset.expanded === "1";
+    const limit = +c.dataset.pageLimit;
     const cards = [...c.querySelectorAll(".card")].filter((x) => !x.hasAttribute("data-filtered"));
-    cards.forEach((x, i) => (x.hidden = !open && i >= limit));
+    cards.forEach((x, i) => (x.hidden = i >= limit));
     const btn = c.querySelector(".more-btn");
-    if (btn) { btn.style.display = open || cards.length <= limit ? "none" : ""; btn.textContent = `Show ${cards.length - limit} more`; }
+    if (btn) { btn.style.display = cards.length <= limit ? "none" : ""; btn.textContent = `Show ${cards.length - limit} more`; }
+  }
+  // Each click reveals one more page, so a column of hundreds never draws them all at once.
+  function pageColumn(c) {
+    c.dataset.pageLimit = String(PAGE);
+    c.querySelector(".col-cards").insertAdjacentHTML("beforeend", `<button type="button" class="btn secondary sm more-btn"></button>`);
+    c.querySelector(".more-btn").onclick = () => { c.dataset.pageLimit = String(+c.dataset.pageLimit + PAGE); paginate(c); };
+    paginate(c);
   }
   const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -511,11 +519,7 @@
     if (DEMO === "stress") {
       lead.textContent = "Six projects, 43 tasks ready. Long titles wrap to three lines; long project names truncate.";
       document.querySelectorAll(".col").forEach((c) => {
-        if (c.querySelectorAll(".card").length <= 12) return;
-        c.dataset.pageLimit = "12";
-        c.querySelector(".col-cards").insertAdjacentHTML("beforeend", `<button type="button" class="btn secondary sm more-btn"></button>`);
-        c.querySelector(".more-btn").onclick = () => { c.dataset.expanded = "1"; paginate(c); };
-        paginate(c);
+        if (c.querySelectorAll(".card").length > PAGE) pageColumn(c);
       });
     }
     if (DEMO === "reconnecting") {
