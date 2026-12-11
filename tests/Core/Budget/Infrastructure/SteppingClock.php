@@ -20,6 +20,8 @@ final class SteppingClock implements ClockInterface
     public function __construct(
         private readonly int $releaseAfter,
         private readonly Closure $giveTheLockBack,
+        // A scheduler pause: the first sleep lasts this long instead of what was asked.
+        private readonly ?int $firstSleepMicroseconds = null,
     ) {
     }
 
@@ -30,7 +32,7 @@ final class SteppingClock implements ClockInterface
 
     public function sleep(float|int $seconds): void
     {
-        $this->slept += (int) round($seconds * 1_000_000);
+        $this->slept += (null !== $this->firstSleepMicroseconds && 0 === $this->slept) ? $this->firstSleepMicroseconds : (int) round($seconds * 1_000_000);
 
         if ($this->slept >= $this->releaseAfter) {
             ($this->giveTheLockBack)();

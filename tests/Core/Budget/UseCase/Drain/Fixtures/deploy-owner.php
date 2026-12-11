@@ -21,7 +21,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift']);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock']);
 assert(false !== $options);
 
 // Told to end through a line on stdin, so the test decides when the claim is given back.
@@ -46,20 +46,22 @@ if (array_key_exists('lift', $options)) {
 }
 
 if (array_key_exists('deploy', $options)) {
-    // Reports its first sleep, which only a lock held by another process causes, so the test knows the deploy is inside its wait.
-    $clock = new class implements ClockInterface {
+    // Reports its first sleep, which only a lock held by another process causes, so the test knows the deploy is inside its wait. With --hold-clock it then stops until told on stdin that the lock was given back, and the time it stood still is not counted, so a slow scheduler cannot spend the two seconds.
+    $clock = new class(array_key_exists('hold-clock', $options)) implements ClockInterface {
         private bool $reported = false;
+
+        private int $heldMicroseconds = 0;
 
         private readonly MonotonicClock $clock;
 
-        public function __construct()
+        public function __construct(private readonly bool $holdAtTheFirstRetry)
         {
             $this->clock = new MonotonicClock();
         }
 
         public function now(): DateTimeImmutable
         {
-            return $this->clock->now();
+            return $this->clock->now()->modify(sprintf('-%d microseconds', $this->heldMicroseconds));
         }
 
         public function sleep(float|int $seconds): void
@@ -67,6 +69,12 @@ if (array_key_exists('deploy', $options)) {
             if (!$this->reported) {
                 $this->reported = true;
                 echo "waiting\n";
+
+                if ($this->holdAtTheFirstRetry) {
+                    $held = hrtime(true);
+                    fgets(STDIN);
+                    $this->heldMicroseconds = intdiv(hrtime(true) - $held, 1000);
+                }
             }
 
             $this->clock->sleep($seconds);

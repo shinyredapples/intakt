@@ -148,11 +148,14 @@ final class DeployDrainTest extends TestCase
         $word = new InputStream();
         $lift = $this->start(['--lift'], '/^lifting\n/m', $word);
 
-        $deploy = $this->startADeploy('+3 hours', self::WAITING);
+        $deployWord = new InputStream();
+        $deploy = $this->start(['--deploy=+3 hours', '--hold-clock'], self::WAITING, $deployWord);
         self::assertDoesNotMatchRegularExpression(self::CLAIMED, $deploy->getOutput());
         $word->write("go\n");
         $word->close();
         $lift->wait();
+        $deployWord->write("lock given back\n");
+        $deployWord->close();
         $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::CLAIMED, $deploy->getOutput()));
 
         self::assertSame("lifting\nlifted\n", $lift->getOutput(), $lift->getErrorOutput());
@@ -168,10 +171,13 @@ final class DeployDrainTest extends TestCase
         $earlier = $this->start(['--deploy=+1 hour', '--until-told'], self::CLAIMED, $word);
         $placed = $this->drainEnd();
 
-        $next = $this->startADeploy('+3 hours', self::WAITING);
+        $nextWord = new InputStream();
+        $next = $this->start(['--deploy=+3 hours', '--hold-clock'], self::WAITING, $nextWord);
         $word->write("done\n");
         $word->close();
         $earlier->wait();
+        $nextWord->write("lock given back\n");
+        $nextWord->close();
         $next->waitUntil(static fn (): bool => 1 === preg_match(self::CLAIMED, $next->getOutput()));
 
         self::assertSame(0, $earlier->getExitCode(), $earlier->getErrorOutput());
