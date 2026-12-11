@@ -119,9 +119,9 @@ Every column on the board without a card, on a new install and after, says in on
 
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
-A column with more than 12 cards shows its first 12 and a **Show 28 more** button (the number is the cards left) under them, which shows the rest. With a project chosen, the 12 and the number count only that project's cards, the button disappears when 12 or fewer are left, and choosing a project never folds an opened column back.
+A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards on the next page, at most 12), which loads the board with that column's next 12. On an older page, a **Show the newest 12** link goes back to the first. With a project chosen, the column shows that project's newest 12 and its links page through that project's cards only; switching projects needs no reload.
 
-When a column changes while the board is open (a review starts or is judged), the live update brings only its first 12 cards. The button is then a **Show 3 more** link that reloads the board, where **Show more** shows the rest. Its number counts the cards left out of every project, also with a project chosen; a column you opened with **Show more** shows its first 12 again.
+When a column changes while the board is open (a review starts or is judged), the live update brings only its first 12 cards of every project, also with a project chosen, and a **Show 3 more** link that reloads the board. Its number counts the cards left out of every project.
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 

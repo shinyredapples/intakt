@@ -1,0 +1,2 @@
+## Symfony components
+| HttpKernel query parameter mapping (`#[MapQueryParameter]`) | maps the board's page links (`project`, `column` and `offset`, which the `min_range` option keeps at 0 or above; a refused value answers 404) into the controller's arguments, so each column pages within the chosen project on the server | in progress | #4861, `src/Core/Dashboard/UseCase/ShowBoard/ShowBoardController.php` |
