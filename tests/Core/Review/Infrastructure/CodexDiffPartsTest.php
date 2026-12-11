@@ -95,7 +95,7 @@ final class CodexDiffPartsTest extends TestCase
      */
     public static function notTheReadersAnswer(): iterable
     {
-        $item = static fn (array $values): Closure => static fn (array $event): array => ['type' => $event['type'], 'item' => [...$event['item'], ...$values]];
+        $item = static fn (array $values): Closure => static fn (array $event): array => ['type' => $event['type'], 'item' => [...(is_array($event['item'] ?? null) ? $event['item'] : []), ...$values]];
 
         yield 'another server' => [$item(['server' => 'files'])];
         yield 'another tool' => [$item(['tool' => 'read_file'])];

@@ -803,15 +803,17 @@ final class ReviewScriptTest extends TestCase
         $reader = $this->theDiffReaderCodexWasGiven();
 
         self::assertSame($diff, new CodexDiffParts($reader->codexEventsReadingEveryPart())->wholeText());
-        $tools = $reader->answersTo([['method' => 'tools/list']])[0]['result']['tools'] ?? null;
-        self::assertIsArray($tools);
-        self::assertSame([CodexDiffParts::TOOL], array_column($tools, 'name'));
-        self::assertSame(['part'], array_keys($tools[0]['inputSchema']['properties'] ?? []));
-        foreach ([['part' => 0], ['part' => $reader->partCount() + 1], ['part' => '1'], ['path' => '/etc/passwd'], ['part' => 1, 'path' => '/etc/passwd']] as $arguments) {
-            $answer = $reader->call(CodexDiffParts::TOOL, $arguments);
-            self::assertTrue($answer['result']['isError'] ?? false, json_encode($arguments, JSON_THROW_ON_ERROR));
-        }
-        self::assertTrue($reader->call('read_file', ['part' => 1])['result']['isError'] ?? false);
+        self::assertSame([CodexDiffParts::TOOL], $reader->toolNames());
+        self::assertSame(['part'], $reader->argumentNames());
+        $refusals = [
+            [CodexDiffParts::TOOL, ['part' => 0]],
+            [CodexDiffParts::TOOL, ['part' => $reader->partCount() + 1]],
+            [CodexDiffParts::TOOL, ['part' => '1']],
+            [CodexDiffParts::TOOL, ['path' => '/etc/passwd']],
+            [CodexDiffParts::TOOL, ['part' => 1, 'path' => '/etc/passwd']],
+            ['read_file', ['part' => 1]],
+        ];
+        self::assertSame(array_fill(0, count($refusals), true), array_map(static fn (array $call): bool => DiffReaderSession::isError($reader->call(...$call)), $refusals));
     }
 
     public function testADiffFileForCodexWithoutTheDiffReaderIsRefused(): void
@@ -1514,11 +1516,11 @@ final class ReviewScriptTest extends TestCase
     {
         $settings = implode("\n", $this->valuesOf('--config', $this->recordedLines('arguments')));
         self::assertMatchesRegularExpression("/^mcp_servers\\.intakt_diff\\.command='([^']*)'\$/m", $settings);
+        self::assertMatchesRegularExpression("/^mcp_servers\\.intakt_diff\\.args=\\['([^']*)', '([^']*)'\\]\$/m", $settings);
         preg_match("/^mcp_servers\\.intakt_diff\\.command='([^']*)'\$/m", $settings, $command);
         preg_match("/^mcp_servers\\.intakt_diff\\.args=\\['([^']*)', '([^']*)'\\]\$/m", $settings, $arguments);
-        self::assertCount(3, $arguments);
 
-        return new DiffReaderSession([$command[1], $arguments[1], $arguments[2]]);
+        return new DiffReaderSession([$command[1] ?? '', $arguments[1] ?? '', $arguments[2] ?? '']);
     }
 
     private function whenTheReviewRunsAt(string $head): Process

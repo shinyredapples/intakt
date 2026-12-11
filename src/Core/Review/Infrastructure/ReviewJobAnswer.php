@@ -33,7 +33,7 @@ final readonly class ReviewJobAnswer
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
-        // Codex's whole read of a cut diff: every part the job's diff reader answered, put together, for the caller to hold against the file it placed; null for Claude Code, whose read is a path above.
+        // Codex's read of a cut diff as text, not a path, because only the caller knows the bytes of the file it placed and must hold the parts against them; null for Claude Code, whose read is a path above.
         public ?string $diffReadInParts,
     ) {
     }

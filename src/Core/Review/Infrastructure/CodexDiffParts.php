@@ -43,7 +43,7 @@ final readonly class CodexDiffParts
         return 1 === count($counts) ? $this->inOrder($texts, array_key_first($counts)) : null;
     }
 
-    // Only a completed call of the reader's tool whose answer is the reader's own form: a label "Part <n> of <count>." and the part's text, nothing else.
+    // Only a completed call of the reader's tool in the reader's own form (a label "Part <n> of <count>." and the part's text), because any other shape is not an answer the reader gave.
     /**
      * @param array<mixed> $event
      *

@@ -35,7 +35,7 @@ final readonly class DiffReaderSession
         return new ExecutableFinder()->find('node') ?? TestCase::markTestSkipped('This machine has no node.');
     }
 
-    // Each request gets the id of its place, after the handshake Codex makes first.
+    // Ids by place, because the reader may answer in any order and the handshake Codex makes first takes id 0.
     /**
      * @param list<array<string, mixed>> $requests
      *
@@ -53,7 +53,7 @@ final readonly class DiffReaderSession
         $run = new Process($this->command, null, null, implode("\n", array_map(static fn (array $line): string => json_encode($line, JSON_THROW_ON_ERROR), $lines))."\n", 20);
         $run->mustRun();
         $answers = [];
-        foreach (array_filter(explode("\n", $run->getOutput())) as $line) {
+        foreach (array_filter(explode("\n", $run->getOutput()), static fn (string $line): bool => '' !== $line) as $line) {
             $answer = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
             assert(is_array($answer) && is_int($answer[self::ID] ?? null));
             $answers[$answer[self::ID]] = $answer;
@@ -75,11 +75,59 @@ final readonly class DiffReaderSession
 
     public function partCount(): int
     {
-        $answer = $this->answersTo([['method' => 'tools/call', 'params' => ['name' => CodexDiffParts::TOOL, 'arguments' => ['part' => 1]]]])[0];
-        $label = $answer['result']['content'][0]['text'] ?? '';
-        assert(is_string($label) && 1 === preg_match('/ of (\d+)\.$/', $label, $count));
+        $label = self::textsOf($this->call(CodexDiffParts::TOOL, ['part' => 1]))[0] ?? '';
+        preg_match('/ of (\d+)\.$/', $label, $count);
 
-        return (int) $count[1];
+        return (int) ($count[1] ?? 0);
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    public function toolNames(): array
+    {
+        return array_column($this->tools(), 'name');
+    }
+
+    /**
+     * @return list<int|string>
+     */
+    public function argumentNames(): array
+    {
+        $schema = $this->tools()[0]['inputSchema'] ?? null;
+        $properties = is_array($schema) ? $schema['properties'] ?? null : null;
+
+        return is_array($properties) ? array_keys($properties) : [];
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return array<mixed>
+     */
+    public static function resultOf(array $answer): array
+    {
+        return is_array($answer['result'] ?? null) ? $answer['result'] : [];
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return list<string>
+     */
+    public static function textsOf(array $answer): array
+    {
+        $content = self::resultOf($answer)['content'] ?? null;
+
+        return is_array($content) ? array_values(array_map(static fn (mixed $block): string => is_array($block) && is_string($block['text'] ?? null) ? $block['text'] : '', $content)) : [];
+    }
+
+    /**
+     * @param array<mixed> $answer
+     */
+    public static function isError(array $answer): bool
+    {
+        return true === (self::resultOf($answer)['isError'] ?? false);
     }
 
     // As Codex's exec --json logs a call of the reader's tool: the reader's answer as it came, completed unless the reader marked it an error.
@@ -93,7 +141,7 @@ final readonly class DiffReaderSession
         $answers = $this->answersTo(array_map(fn (int $part): array => $this->callOf(CodexDiffParts::TOOL, ['part' => $part]), $parts));
         $events = [];
         foreach ($answers as $place => $answer) {
-            $result = is_array($answer['result'] ?? null) ? $answer['result'] : [];
+            $result = self::resultOf($answer);
             $events[] = ['type' => 'item.completed', 'item' => [
                 'id' => 'item_'.$place,
                 'type' => 'mcp_tool_call',
@@ -102,7 +150,7 @@ final readonly class DiffReaderSession
                 'arguments' => ['part' => $parts[$place]],
                 'result' => ['content' => $result['content'] ?? [], 'structured_content' => null],
                 'error' => null,
-                'status' => true === ($result['isError'] ?? false) ? 'failed' : 'completed',
+                'status' => self::isError($answer) ? 'failed' : 'completed',
             ]];
         }
 
@@ -115,6 +163,16 @@ final readonly class DiffReaderSession
     public function codexEventsReadingEveryPart(): array
     {
         return $this->codexEventsReading(range(1, $this->partCount()));
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function tools(): array
+    {
+        $tools = self::resultOf($this->answersTo([['method' => 'tools/list']])[0])['tools'] ?? null;
+
+        return is_array($tools) ? array_values(array_filter($tools, is_array(...))) : [];
     }
 
     /**

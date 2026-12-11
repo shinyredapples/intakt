@@ -120,7 +120,7 @@ final class ReviewerInJobTest extends TestCase
     // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
     private const string DIFF_FILE = '@diff-file@';
 
-    // Stands for the reads of the diff file Codex makes through the real diff reader, which only the job's checkout can answer.
+    // A stand-in event for Codex's reads through the real diff reader, because only the job's checkout holds the file those reads answer from.
     private const string DIFF_READS = '@diff-reads@';
 
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -900,6 +900,20 @@ final class ReviewerInJobTest extends TestCase
         return $this->answeringWith([...$before, $result]);
     }
 
+    private function codexApproveCiting(string $file, int $line, string $side = 'added'): string
+    {
+        return $this->codexAnswerOf('approve', [], [['file' => $file, 'line' => $line, 'side' => $side]]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $findings
+     * @param list<array<string, mixed>> $cited
+     */
+    private function codexAnswerOf(string $verdict, array $findings, array $cited): string
+    {
+        return json_encode(['verdict' => $verdict, 'findings' => $findings, 'resolved' => [], 'follow_ups' => [], 'cited' => $cited], JSON_THROW_ON_ERROR);
+    }
+
     // codex is scripted as its exec --json stream shows a completed turn, because no test reaches a vendor.
     /**
      * @param array<string, int> $usage
@@ -937,7 +951,7 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
             $this->seen['inputs'] = implode("\n", array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs));
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            $logged = array_merge(...array_map(fn (array $event): array => self::DIFF_READS === ($event['type'] ?? null) ? $this->diffReadsOf($clone.'/'.$this->seen['root'], (string) $event['reads']) : [$event], $events));
+            $logged = array_merge(...array_map(fn (array $event): array => self::DIFF_READS === ($event['type'] ?? null) ? $this->diffReadsOf($clone.'/'.$this->seen['root'], $event['reads'] ?? null) : [$event], $events));
             file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $logged))."\n"));
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
             $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
@@ -958,7 +972,7 @@ final class ReviewerInJobTest extends TestCase
     /**
      * @return list<array<string, mixed>>
      */
-    private function diffReadsOf(string $file, string $reads): array
+    private function diffReadsOf(string $file, mixed $reads): array
     {
         $session = DiffReaderSession::on($file);
         $parts = range(1, $session->partCount());
@@ -967,7 +981,7 @@ final class ReviewerInJobTest extends TestCase
             'every part' => $session->codexEventsReading($parts),
             'all but the last' => $session->codexEventsReading(array_slice($parts, 0, -1)),
             'the last one cut' => $this->withTheLastTextCut($session->codexEventsReading($parts)),
-            default => throw new RuntimeException('No such reads: '.$reads),
+            default => throw new RuntimeException('No such reads.'),
         };
     }
 
@@ -978,11 +992,14 @@ final class ReviewerInJobTest extends TestCase
      */
     private function withTheLastTextCut(array $events): array
     {
-        $last = array_pop($events);
-        assert(is_array($last) && is_array($last['item'] ?? null) && is_string($last['item']['result']['content'][1]['text'] ?? null));
-        $last['item']['result']['content'][1]['text'] = substr($last['item']['result']['content'][1]['text'], 0, -1);
+        $last = array_pop($events) ?? [];
+        $item = is_array($last['item'] ?? null) ? $last['item'] : [];
+        $result = is_array($item['result'] ?? null) ? $item['result'] : [];
+        $content = is_array($result['content'] ?? null) ? $result['content'] : [];
+        $text = is_array($content[1] ?? null) && is_string($content[1]['text'] ?? null) ? $content[1]['text'] : '';
+        $content[1] = ['type' => 'text', 'text' => substr($text, 0, -1)];
 
-        return [...$events, $last];
+        return [...$events, [...$last, 'item' => [...$item, 'result' => [...$result, 'content' => $content]]]];
     }
 
     // Without the script, because only what the job's CLI answered matters.
@@ -1002,20 +1019,6 @@ final class ReviewerInJobTest extends TestCase
         $start = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1 +1,2 @@\n <?php\n+// ";
 
         return $start.str_repeat('a', $bytes - strlen($start) - 1)."\n";
-    }
-
-    private function codexApproveCiting(string $file, int $line, string $side = 'added'): string
-    {
-        return $this->codexAnswerOf('approve', [], [['file' => $file, 'line' => $line, 'side' => $side]]);
-    }
-
-    /**
-     * @param list<array<string, mixed>> $findings
-     * @param list<array<string, mixed>> $cited
-     */
-    private function codexAnswerOf(string $verdict, array $findings, array $cited): string
-    {
-        return json_encode(['verdict' => $verdict, 'findings' => $findings, 'resolved' => [], 'follow_ups' => [], 'cited' => $cited], JSON_THROW_ON_ERROR);
     }
 
     // Old line 2 is removed, so the unchanged "return 1;" is line 3 of the old file and line 2 of the changed one: the number of the removed line names a context line on the other side.
@@ -1120,7 +1123,7 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
-        // The diff reader by its host path, as the job's mount puts it at its container path.
+        // By host path, because this run has no mount to put the diff reader at its container path.
         $mounted = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
         $diffFile = array_map(static fn (string $argument): string => $mounted[$argument] ?? $argument, array_slice([...$spec->command], 10));
         $proxy = 'http://egress-proxy:3128';
