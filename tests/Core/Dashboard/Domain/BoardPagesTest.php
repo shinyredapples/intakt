@@ -43,7 +43,7 @@ final class BoardPagesTest extends TestCase
 
         self::assertCount(24, $cards);
         self::assertSame(['', 'busy'], $cards[0]->scopes);
-        self::assertSame(['quiet'], array_last($cards)->scopes);
+        self::assertSame(['quiet'], $cards[23]->scopes);
         self::assertSame('b30', $cards[0]->review->latest()->round);
     }
 

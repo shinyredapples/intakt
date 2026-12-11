@@ -40,6 +40,7 @@ use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
+use Intakt\Core\Dashboard\UseCase\ShowBoard\BoardPageQuery;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -66,6 +67,7 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpFoundation\Response;
 
 #[CoversClass(ShowBoardController::class)]
+#[CoversClass(BoardPageQuery::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
@@ -1413,7 +1415,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         return array_map(static fn (string $change): int => (int) $change, $this->shownChangesIn($column));
     }
 
-    // The cards the request shows before the browser's project filter runs: those not marked off the page.
+    // Without the cards marked off the page, because this test runs no browser and so no project filter.
     /**
      * @return list<string>
      */

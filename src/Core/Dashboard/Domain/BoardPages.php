@@ -30,7 +30,7 @@ final readonly class BoardPages
         ];
     }
 
-    // In the board's order, each card once with every scope whose page holds it.
+    // Each card once, because the page over every project and a project's page often share a card, and a column must not show it twice.
     /**
      * @return list<PagedCard>
      */

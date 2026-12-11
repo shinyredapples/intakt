@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
-// One page of a column's cards for one scope: every project (an empty scope, like the project filter's All projects) or one project.
+// Per scope, because a project's page must hold its own newest cards however many newer cards other projects have (#4861); the empty scope is every project, like the project filter's All projects.
 final readonly class BoardPage
 {
     public int $total;
@@ -15,7 +15,7 @@ final readonly class BoardPage
     public int $offset;
 
     /**
-     * @param list<Review> $cards every card of the scope in the board's order
+     * @param list<Review> $cards
      */
     // An offset past the last card opens the last page, so an old link never shows an empty column that has cards.
     public function __construct(public string $scope, int $offset, array $cards)

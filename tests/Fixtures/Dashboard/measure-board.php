@@ -47,7 +47,8 @@ if (0 === $seed->number('SELECT COUNT(*) FROM ledger_event')) {
     $seed->all();
 }
 
-$paging = in_array('--paging', $argv, true);
+$arguments = $_SERVER['argv'] ?? [];
+$paging = is_array($arguments) && in_array('--paging', $arguments, true);
 
 if ($paging && 0 === $seed->number("SELECT COUNT(*) FROM review_round WHERE project = '".QUIET_PROJECT."'")) {
     $seed->quietProject();
@@ -120,7 +121,7 @@ function boardAt(Kernel $kernel, string $address): Response
     return $response;
 }
 
-// Prints what a reader with the quieter project chosen sees of Done before the filter script runs: the cards and links not marked off the page. Returns the address of its Show more link, if any.
+// Without what is marked off the page, because a script runs no browser and so no project filter; the Show more address it returns lets the caller follow the link as a reader would.
 function showDone(string $address, Response $response): ?string
 {
     $done = new Crawler((string) $response->getContent())->filter('#col-done');
