@@ -131,19 +131,25 @@ final readonly class DecideRoundHandler
         return 1 === preg_match('/implement/i', $finding->text);
     }
 
-    // Only when the text itself says the searched name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; a wording this misses keeps the finding.
+    // Only when the text itself says the searched name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; a wording this misses keeps the finding. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save").
     private function saysItIsAbsent(string $text, string $target): bool
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
-        $names = array_unique([$value, preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '']);
-        $name = '`?(?<![\w\\\\:])(?:'.implode('|', array_map(static fn (string $one): string => preg_quote($one, '/'), $names)).')(?![\w\\\\:])(?:\(\))?`?';
+        $full = $this->spelledAsCode($value);
+        $last = $this->spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
         $kind = '(?:class|interface|trait|enum|method|function|constant|property|type|case)';
+        $name = '(?:(?:'.$kind.'\s+)?'.$full.'(?:\s+'.$kind.')?|'.$kind.'\s+'.$last.'|'.$last.'\s+'.$kind.')';
         $end = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)\b)';
         $absent = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
-        $startsTheClause = '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?(?:'.$kind.'\s+)?'.$name.'(?:\s+'.$kind.')?(?:\s+(?:that|which))?\s+'.$absent.$end.'/i';
-        $namedAsMissing = '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+|\bno\s+'.$kind.'\s+(?:named\s+|called\s+)?)(?:'.$kind.'\s+)?'.$name.$end.'/i';
+        $startsTheClause = '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.$absent.$end.'/i';
+        $namedAsMissing = '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.$kind.'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.$end.'/i';
 
         return 1 === preg_match($startsTheClause, $text) || 1 === preg_match($namedAsMissing, $text);
+    }
+
+    private function spelledAsCode(string $name): string
+    {
+        return '`?(?<![\w\\\\:])'.preg_quote($name, '/').'(?![\w\\\\:])(?:\(\))?`?';
     }
 
     /**

@@ -113,6 +113,7 @@ use Throwable;
 final class DecideRoundTest extends KernelTestCase
 {
     private const string THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n}\n";
+    private const string SAVING_THING_CLASS = "<?php\n\nnamespace App;\n\nfinal class Thing\n{\n    public function save(): void\n    {\n        echo 'saved';\n    }\n}\n";
 
     private RoundFixture $fixture;
     private ?TemporaryRepository $checkout = null;
@@ -916,12 +917,14 @@ final class DecideRoundTest extends KernelTestCase
         yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing'];
         yield 'no class named' => ['There is no class named Thing.', 'Thing'];
         yield 'qualified as the target' => ['`App\\Thing` is undefined.', '\\App\\Thing'];
+        yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()'];
+        yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()'];
     }
 
     #[DataProvider('claimsThatTheNameIsAbsent')]
     public function testAFindingSayingADeclaredNameIsAbsentIsRefuted(string $text, string $target): void
     {
-        $this->checkOutThingHolding(self::THING_CLASS);
+        $this->checkOutThingHolding(self::SAVING_THING_CLASS);
         $round = $this->roundReporting([$this->claiming($text, $target)]);
         $judge = new ScriptedDecision(new VerdictStepCall([]));
 
@@ -932,22 +935,25 @@ final class DecideRoundTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{string, string}>
      */
     public static function claimsThatAreNotAboutAbsence(): iterable
     {
-        yield 'a bypass in the named class' => ['The `Thing` class skips the authorization check, so any user may save.'];
-        yield 'missing inside the named class' => ['The authorization check in `Thing` is missing.'];
-        yield 'missing something else' => ['`Thing` is missing an authorization check.'];
-        yield 'missing from a path' => ['The class `Thing` is missing from the authorization path.'];
-        yield 'another owner of the name' => ['`Other\\Thing` does not exist.'];
+        yield 'a bypass in the named class' => ['The `Thing` class skips the authorization check, so any user may save.', 'Thing'];
+        yield 'missing inside the named class' => ['The authorization check in `Thing` is missing.', 'Thing'];
+        yield 'missing something else' => ['`Thing` is missing an authorization check.', 'Thing'];
+        yield 'missing from a path' => ['The class `Thing` is missing from the authorization path.', 'Thing'];
+        yield 'another owner of the name' => ['`Other\\Thing` does not exist.', 'Thing'];
+        yield 'a bypass in the named method' => ['Authorization bypass in `Thing::save()`: any user may save another user\'s order.', 'Thing::save()'];
+        yield 'the member\'s last part as a plain word' => ['`Thing::save()` skips the ownership check and returns before the missing save.', 'Thing::save()'];
+        yield 'the member\'s last part opening a clause' => ['`Thing::save()` writes before it checks the owner; save is missing.', 'Thing::save()'];
     }
 
     #[DataProvider('claimsThatAreNotAboutAbsence')]
-    public function testAFindingNamingADeclaredNameWithoutSayingItIsAbsentReachesTheJudge(string $text): void
+    public function testAFindingNamingADeclaredNameWithoutSayingItIsAbsentReachesTheJudge(string $text, string $target): void
     {
-        $this->checkOutThingHolding(self::THING_CLASS);
-        $round = $this->roundReporting([$this->claiming($text, 'Thing')]);
+        $this->checkOutThingHolding(self::SAVING_THING_CLASS);
+        $round = $this->roundReporting([$this->claiming($text, $target)]);
         $judge = new ScriptedDecision(new VerdictStepCall([]));
 
         $this->fixture->judge($judge)($this->judgingOf($round));

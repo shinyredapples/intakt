@@ -10,7 +10,7 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
-- A finding that claims a name is missing is dropped before the verdict step as refuted when exactly one PHP file of the head's checkout declares that name, outside any condition, in the scope and kind the claim names, and the finding does not say the name is not implemented (the [declared-name check](#declared-name-check)). Such a claim is never put through the quote check.
+- A finding that claims a name is missing is dropped before the verdict step as refuted when exactly one PHP file of the head's checkout declares that name, outside any condition, in the scope and kind the claim names, the finding's own text says that name is absent, and it does not say the name is not implemented (the [declared-name check](#declared-name-check)). Such a claim is never put through the quote check.
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
@@ -298,15 +298,15 @@ A declaration proves that a name exists, not that it works, so `DecideRoundHandl
 
 The target alone proves nothing about the claim, so `DecideRoundHandler::saysItIsAbsent()` also needs the finding's text to say that the target is absent: a clause that starts with the name and ends on its absence ("`Foo` is not declared.", "The class `Foo` is missing from the head"), or the name called missing ("a missing class `Foo`", "no class named Foo").
 
-The name is the target as written or its last part, never with another owner. Any other wording, such as "`Foo` is missing an authorization check" or an authorization bypass in `Foo::save`, keeps the finding for the verdict step.
+The name is the target as written, or its last part beside a kind ("method `save`"), never with another owner. Any other wording, such as "`Foo` is missing an authorization check", an authorization bypass in `Foo::save`, or "returns before the missing save", keeps the finding for the verdict step.
 
 When a declaration is found, the finding is kept as a `DroppedFinding` with `dropKind` `DropKind::DeclaredName` and the reason `the checkout declares <name> at <path>:<line>`, redacted by the platform `Redactor` before it is stored. It is neither judged nor on the act list, and `Domain\CountedVote` counts it as set aside, so a `changes` verdict whose every finding was refuted counts as approval (see the counted votes above).
 
-When none is found (no PHP file declares it, two do, the only one is conditional, the checkout is gone, the target is not certain, or the finding says the name is not implemented), the finding skips the quote check, because a claim that a name is missing quotes the very name the change lacks, and goes to the verdict step.
+When none is found (no PHP file declares it, two do, the only one is conditional, the checkout is gone, the target is not certain, the text does not say the name is absent, or it says the name is not implemented), the finding skips the quote check, because a claim that a name is missing quotes the very name the change lacks, and goes to the verdict step.
 
 Tests: `tests/Core/Review/Infrastructure/DeclaredNamesTest.php` (each declaration form and kind against references, imports, trait uses, bodiless, empty or throwing methods, other scopes, a fixture in another namespace, two declarations, conditional declarations against ones that always run, an uncertain cited file, unparsable or non-PHP files, `.git` and links).
 
-Also `DecideRoundTest` (the stored, redacted refutation; an undeclared name, or a declared one called not implemented, reaches the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
+Also `DecideRoundTest` (the stored, redacted refutation; an undeclared name, a declared one called not implemented, or one whose text does not say it is absent reaches the verdict step) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round approves when its only finding claims `VerdictStepDone` is missing, and requests changes for a name the checkout only references).
 
 ## Quote check
 
