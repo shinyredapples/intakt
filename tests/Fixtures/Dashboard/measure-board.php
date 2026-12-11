@@ -130,7 +130,7 @@ function storeRound(Connection $connection, Uuid $round, string $address, int $n
         $name = $column->getObjectName()->toString();
 
         if (!array_key_exists($name, $row) && $column->getNotnull() && null === $column->getDefault()) {
-            $row[$name] = $column->getType()->getBindingType()->name === 'INTEGER' ? 0 : '';
+            $row[$name] = 'INTEGER' === $column->getType()->getBindingType()->name ? 0 : '';
         }
     }
 
