@@ -2425,7 +2425,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return (bool) $this->entities->getConnection()->fetchOne('SELECT stale FROM watcher_started_round WHERE head = ?', [str_repeat($head, 40)]);
     }
 
-    // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
     // Rebuilds the handler, because the watched projects take their title reader when it is built.
     private function titleCannotBeRead(): void
     {
@@ -2434,6 +2433,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
     }
 
+    // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
     private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
     {
         $locks = new LockFactory($this->locks);
