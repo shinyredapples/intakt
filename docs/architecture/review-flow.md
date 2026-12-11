@@ -90,7 +90,11 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
-`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum. `ReviewChange` passes the panel's quorum; the others read the one `review_started` recorded. The readers read the round's votes once (`RoundLedgerReading::votesOf()`), not once per reviewer; `DecidedRounds` passes the votes it is counting instead.
+`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result.
+
+The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
+
+`ReviewChange` passes the panel's quorum; the others read the one `review_started` recorded. The readers read the round's votes once (`RoundLedgerReading::votesOf()`), not once per reviewer; `DecidedRounds` passes the votes it is counting instead.
 
 The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
 
@@ -154,7 +158,9 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
-<a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting. Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (which `LoopReviewComment::verdict()` publishes as `changes`, for example under a majority quorum). Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+<a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
+
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (which `LoopReviewComment::verdict()` publishes as `changes`, for example under a majority quorum). Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when any judged finding of the round (`DecidedFindings::$findings`: the act list and the deferred ones, with the tags a repeat inherits) is tagged.
 
@@ -164,11 +170,17 @@ Evidence means the finding's `evidence` field (a probe file and its output): the
 
 `CountedVotes::withBudget()` carries the outcome, and `RoundLedger::judgeDone()` records it as `budget` (`merge` or `hand_over`) in `judge_done`, under the round's and the change's locks with the votes. A null budget is left out of the row (`SKIP_NULL_VALUES`), so the rows a release before #4610 wrote and reads stay byte for byte the same.
 
-A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)). `ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)).
+
+`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
 
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
-`ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, also under a majority approval with a P1 to act on, a demonstrated tagged P1 records `hand_over` on the fifth and refuses the build (also after a later approving round on that head), a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over. `ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
+`ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, also under a majority approval with a P1 to act on. A demonstrated tagged P1 records `hand_over` on the fifth and refuses the build (also after a later approving round on that head).
+
+In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over.
+
+`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
 
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
