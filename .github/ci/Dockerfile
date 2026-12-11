@@ -18,11 +18,13 @@ COPY --from=zizmor /usr/bin/zizmor /usr/local/bin/zizmor
 # A fixed list before the copy, so a composer.json edit reuses this layer; pdo_mysql and pdo_pgsql serve persistence.
 # openssh-client: the branch push signs Intakt's commits with ssh-keygen and verifies them before it pushes, the
 # watchdog verifies main's SSH-signed commits with it, and their tests sign with throwaway keys.
+# nodejs: the review tests run the Codex review job's diff reader (docker/job/read-review-diff.mjs) and skip without it.
 RUN set -eu; \
     apt-get update; \
-    apt-get install --yes --no-install-recommends git iproute2 jq libicu-dev libpq-dev libzip-dev openssh-client python3 unzip; \
+    apt-get install --yes --no-install-recommends git iproute2 jq libicu-dev libpq-dev libzip-dev nodejs openssh-client python3 unzip; \
     rm -rf /var/lib/apt/lists/*; \
     docker-php-ext-install -j"$(nproc)" intl pcntl zip pdo_mysql pdo_pgsql; \
+    node --version; \
     php --ini; \
     composer --version; \
     gitleaks version; \
