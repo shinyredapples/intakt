@@ -12,16 +12,16 @@ final readonly class WeeklyRoomForecast
     // An hour, because the vendor's reset of one week drifts a little between readings, while a reset further away is another week.
     public const int SAME_RESET_WITHIN_SECONDS = 3600;
 
-    /** @param list<WindowReadingRecord> $readings one account's weekly readings, oldest first */
+    /** @param list<WindowReadingRecord> $readingsOldestFirst */
     public function __construct(
-        private array $readings,
+        private array $readingsOldestFirst,
     ) {
     }
 
     // Null is unknown room: a forecast that cannot measure a rate never guesses one.
     public function roomAt(DateTimeImmutable $at): ?float
     {
-        $latest = array_last($this->readings);
+        $latest = array_last($this->readingsOldestFirst);
         if (!$latest instanceof WindowReadingRecord || !$this->isTrustedAt($latest, $at)) {
             return null;
         }
@@ -45,7 +45,7 @@ final readonly class WeeklyRoomForecast
     private function baselineOf(WindowReadingRecord $latest): ?WindowReadingRecord
     {
         return array_find(
-            $this->readings,
+            $this->readingsOldestFirst,
             static fn (WindowReadingRecord $reading): bool => $reading->takenAt < $latest->takenAt
                 && $reading->resetsAt instanceof DateTimeImmutable
                 && $latest->resetsAt instanceof DateTimeImmutable

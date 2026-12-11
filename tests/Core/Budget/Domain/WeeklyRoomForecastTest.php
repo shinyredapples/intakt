@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Domain;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\Usage;
@@ -131,11 +132,6 @@ final class WeeklyRoomForecastTest extends TestCase
         self::assertNull($forecast->roomAt($this->at('09:00')));
     }
 
-    private function forecast(WindowReadingRecord ...$readings): WeeklyRoomForecast
-    {
-        return new WeeklyRoomForecast(array_values($readings));
-    }
-
     private function read(float $usedPercent, string $time): WindowReadingRecord
     {
         return $this->record($usedPercent, $time, '10:30:00');
@@ -143,14 +139,22 @@ final class WeeklyRoomForecastTest extends TestCase
 
     private function record(float $usedPercent, string $time, ?string $resetTime): WindowReadingRecord
     {
-        $resetsAt = null === $resetTime ? null : new DateTimeImmutable('2026-11-01T'.$resetTime.'Z');
+        $resetsAt = null === $resetTime ? null : $this->at($resetTime);
         $reading = new WindowReading(new Account(Provider::ClaudeCode, 'main'), UsageWindow::Weekly, new Usage($usedPercent, $resetsAt));
 
         return new WindowReadingRecord($reading, $this->at($time));
     }
 
+    private function forecast(WindowReadingRecord ...$readings): WeeklyRoomForecast
+    {
+        return new WeeklyRoomForecast(array_values($readings));
+    }
+
     private function at(string $time): DateTimeImmutable
     {
-        return new DateTimeImmutable('2026-11-01 '.$time.' UTC');
+        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', '2026-11-01 '.str_pad($time, 8, ':00'), new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
     }
 }
