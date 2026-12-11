@@ -140,12 +140,12 @@ final readonly class ReviewerInJob implements JobReviewer
     }
 
     // From the CLI's own record of one whole, uncut read of the file Intakt named, because the model's text could claim any read; with no file named there is no read.
-    private function readWhole(?string $diffFile, ReviewJobAnswer $answer): bool
+    private function readWhole(?string $diffFile, ReviewJobAnswer $answer): ?string
     {
-        return null !== $diffFile && in_array($diffFile, $answer->completelyReadFiles, true);
+        return null !== $diffFile && in_array($diffFile, $answer->completelyReadFiles, true) ? $diffFile : null;
     }
 
-    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, bool $diffReadWhole): Verdict|VerdictUnreadable
+    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $diffReadWhole): Verdict|VerdictUnreadable
     {
         if ($answer instanceof VerdictUnreadable) {
             return $answer;
@@ -193,7 +193,7 @@ final readonly class ReviewerInJob implements JobReviewer
     /**
      * @throws VerdictUnreadable
      */
-    private function checked(ReviewRequest $request, Verdict $verdict, bool $diffReadWhole): Verdict
+    private function checked(ReviewRequest $request, Verdict $verdict, ?string $diffReadWhole): Verdict
     {
         $this->ids->refuseClaimedFailureIds($verdict);
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
@@ -216,8 +216,8 @@ final readonly class ReviewerInJob implements JobReviewer
     }
 
     // A cut task is never made whole, and a cut diff only by the proof of its file's whole read, so the exception leaves no other text out of the refusal.
-    private function stillCut(ReviewRequest $request, bool $diffReadWhole): bool
+    private function stillCut(ReviewRequest $request, ?string $diffReadWhole): bool
     {
-        return $this->prompt->cutsTheTaskOf($request->brief) || ($this->prompt->cutsTheDiffOf($request->brief) && !$diffReadWhole);
+        return $this->prompt->cutsTheTaskOf($request->brief) || ($this->prompt->cutsTheDiffOf($request->brief) && null === $diffReadWhole);
     }
 }
