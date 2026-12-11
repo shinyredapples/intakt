@@ -164,9 +164,11 @@ Evidence means the finding's `evidence` field (a probe file and its output): the
 
 `CountedVotes::withBudget()` carries the outcome, and `RoundLedger::judgeDone()` records it as `budget` (`merge` or `hand_over`) in `judge_done`, under the round's and the change's locks with the votes. A null budget is left out of the row (`SKIP_NULL_VALUES`), so the rows a release before #4610 wrote and reads stay byte for byte the same.
 
-A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
 
-Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, and a tag and evidence on two different P1s. `ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, a demonstrated tagged P1 records `hand_over` on the fifth and refuses the build, a second round on one head and a head every Code reviewer was blocked on spend nothing, an approval records nothing, and a newer head releases the hand-over. `ChooseBuildModelCommandTest`: no model is chosen or recorded.
+Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, and a tag and evidence on two different P1s.
+
+`ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, a demonstrated tagged P1 records `hand_over` on the fifth and refuses the build, a second round on one head and a head every Code reviewer was blocked on spend nothing, an approval records nothing, and a newer head releases the hand-over. `ChooseBuildModelCommandTest`: no model is chosen or recorded.
 
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
@@ -627,7 +629,9 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)); then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
+Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)). When none does, `BudgetHandOvers` looks in the same read for a `judge_done` with `budget` `hand_over` on a round of the latest head ([The round budget](#the-round-budget)).
+
+Then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
 
 Only then does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, also after the last pass.
 

@@ -75,9 +75,7 @@ In the second pass, every reviewer is shown the findings still open, with their 
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 
-On a new commit after the first review, a split no longer holds the change back. When one reviewer approves and the other asks only for P2 or P3 fixes, the review approves, unless a finding is tagged as a security, data loss or concurrency risk. The open P2s stay on the list, and a pull request reviewed for a loop shows them in its text.
-
-Rounds also run out. After three reviewed commits, or five while a tagged finding is open, a P1 the reviewer tagged and proved with a failing test or input goes to the Maintainer instead of round six. Any other rejection there will merge with one follow-up task (planned).
+From the second reviewed commit, one approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged a security, data loss or concurrency risk; a pull request reviewed for a loop lists the open P2s. Rounds run out after three reviewed commits (five with a tagged finding open): a tagged P1 proved by a test or input then goes to the Maintainer.
 
 ## The rest of the page
 
