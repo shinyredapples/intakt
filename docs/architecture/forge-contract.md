@@ -137,7 +137,7 @@ In a cancelled run it counts the jobs with such a conclusion: a run cancelled be
 
 The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a send-back the cancel triggered from a plain red run without an invented job, while the count still includes jobs that failed before the cancel. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
-An unfinished run is not read. A newer passed or unfinished run of the same origin decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure. The lane sends a head back with a count of 0 as well.
+An unfinished run is not read. A newer passed or unfinished run of the same workflow and event decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure. The lane sends a head back with a count of 0 as well.
 
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
