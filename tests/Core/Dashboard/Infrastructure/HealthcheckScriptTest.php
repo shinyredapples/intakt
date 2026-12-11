@@ -205,7 +205,7 @@ final class HealthcheckScriptTest extends TestCase
     {
         // Port 0 lets the system pick a port this socket then holds, so the probe cannot reach another server.
         $dashboard = stream_socket_server('tcp://127.0.0.1:0', $code, $message);
-        self::assertIsResource($dashboard, $message);
+        self::assertIsResource($dashboard, (string) $message);
 
         return $dashboard;
     }
