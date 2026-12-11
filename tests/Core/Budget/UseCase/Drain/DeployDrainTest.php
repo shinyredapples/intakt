@@ -12,10 +12,11 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
 
-// Each process is its own install process on one SQLite file and one share directory, because the deploy lock only means something between processes; the test waits for each owner's report before the next step, so the order is forced, never raced.
+// Each process is its own install process on one SQLite file and one share directory, because the deploy lock only means something between processes; the test waits for each process's report before the next step, so the order is forced, never raced.
 #[CoversClass(DeployOwnership::class)]
 #[CoversClass(DeployInProgress::class)]
 #[CoversClass(DeployLockUnreadable::class)]
@@ -26,11 +27,18 @@ final class DeployDrainTest extends TestCase
 
     private const int SIGKILL = 9;
 
+    private const string CLAIMED = '/^claimed\n/m';
+
+    private const string WAITING = '/^waiting\n/m';
+
     private string $directory;
 
     private string $share;
 
     private ?Process $owner = null;
+
+    /** @var list<Process> */
+    private array $processes = [];
 
     private ?int $child = null;
 
@@ -45,6 +53,19 @@ final class DeployDrainTest extends TestCase
         self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
         self::assertSame(1, $this->drainsInTheDatabase());
         self::assertFileExists($this->share.'/test/deploy/intakt-deploy.lock');
+    }
+
+    public function testUndrainLeavesTheDrainADeployPlacedWhileThatDeployRuns(): void
+    {
+        $this->migrateTheInstall();
+        $this->startADeploy('+1 hour', self::CLAIMED);
+        $placed = $this->drainEnd();
+
+        $undrain = $this->console(['intakt:undrain']);
+
+        self::assertSame(1, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertStringContainsString('A deploy is running', $this->oneLine($undrain->getOutput()));
+        self::assertSame($placed, $this->drainEnd());
     }
 
     public function testTheOwnerUndrainsTheDrainOfAKilledDeploy(): void
@@ -74,6 +95,101 @@ final class DeployDrainTest extends TestCase
         self::assertNotNull($this->child);
         self::assertTrue(posix_kill($this->child, 0), 'The deploy\'s child process should still run.');
         self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testANewDeployClaimsOwnershipAfterTheKilledOwnersDrainIsLifted(): void
+    {
+        $this->migrateTheInstall();
+        $this->owner = $this->startADeploy('+1 hour', self::CLAIMED);
+        $this->killTheOwner();
+        $undrain = $this->console(['intakt:undrain']);
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+
+        $next = $this->startADeploy('+3 hours', self::CLAIMED);
+
+        self::assertDoesNotMatchRegularExpression(self::WAITING, $next->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    public function testASecondDeploySharingTheInstallDirectoryIsRefusedBeforeItCanPlaceADrain(): void
+    {
+        $this->migrateTheInstall();
+        $this->startADeploy('+1 hour', self::CLAIMED);
+        $placed = $this->drainEnd();
+
+        $second = $this->runADeploy('+3 hours');
+
+        self::assertSame(1, $second->getExitCode(), $second->getOutput());
+        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running/', $second->getOutput());
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testADeployIsRefusedWhenTheLockStaysHeldThroughItsWait(): void
+    {
+        $this->drainTheInstall();
+        $this->startTheOwner([]);
+        $placed = $this->drainEnd();
+
+        $deploy = $this->runADeploy('+3 hours');
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertMatchesRegularExpression('/^waiting\nrefused: Another deploy is running: .* for the whole two-second wait/', $deploy->getOutput());
+        self::assertNotNull($this->owner);
+        self::assertTrue($this->owner->isRunning(), 'The owner should still hold the lock.');
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testADeployThatStartsWhileAnUndrainLiftsWaitsAndPlacesItsDrainAfterTheLift(): void
+    {
+        $this->drainTheInstall();
+        $owners = $this->drainEnd();
+        $word = new InputStream();
+        $lift = $this->start(['--lift'], '/^lifting\n/m', $word);
+
+        $deploy = $this->startADeploy('+3 hours', self::WAITING);
+        self::assertDoesNotMatchRegularExpression(self::CLAIMED, $deploy->getOutput());
+        $word->write("go\n");
+        $word->close();
+        $lift->wait();
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match(self::CLAIMED, $deploy->getOutput()));
+
+        self::assertSame("lifting\nlifted\n", $lift->getOutput(), $lift->getErrorOutput());
+        self::assertSame("waiting\nclaimed\n", $deploy->getOutput(), $deploy->getErrorOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+        self::assertGreaterThan($owners, $this->drainEnd());
+    }
+
+    public function testADeployClaimsOwnershipOnceTheEarlierDeployHasEnded(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $earlier = $this->start(['--deploy=+1 hour', '--until-told'], self::CLAIMED, $word);
+        $placed = $this->drainEnd();
+
+        $next = $this->startADeploy('+3 hours', self::WAITING);
+        $word->write("done\n");
+        $word->close();
+        $earlier->wait();
+        $next->waitUntil(static fn (): bool => 1 === preg_match(self::CLAIMED, $next->getOutput()));
+
+        self::assertSame(0, $earlier->getExitCode(), $earlier->getErrorOutput());
+        self::assertSame("waiting\nclaimed\n", $next->getOutput(), $next->getErrorOutput());
+        self::assertGreaterThan($placed, $this->drainEnd());
+    }
+
+    public function testADeployIsRefusedAtOnceWhenTheLockDirectoryCannotBeMade(): void
+    {
+        $this->share = $this->directory.'/a-file/share';
+        new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
+        $this->migrateTheInstall();
+
+        $deploy = $this->runADeploy('+3 hours');
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringStartsWith('refused: ', $deploy->getOutput());
+        self::assertStringContainsString('cannot be checked', $deploy->getOutput());
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
@@ -128,17 +244,25 @@ final class DeployDrainTest extends TestCase
             posix_kill($this->child, self::SIGKILL);
         }
 
-        $this->owner?->stop(0, self::SIGKILL);
+        foreach ($this->processes as $process) {
+            $process->stop(0, self::SIGKILL);
+        }
+
         new Filesystem()->remove($this->directory);
     }
 
     private function drainTheInstall(): void
     {
-        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
-        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+        $this->migrateTheInstall();
         $drain = $this->console(['intakt:drain', '+2 hours']);
         self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
+    private function migrateTheInstall(): void
+    {
+        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
+        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
     }
 
     /**
@@ -146,16 +270,35 @@ final class DeployDrainTest extends TestCase
      */
     private function startTheOwner(array $arguments): void
     {
-        $this->owner = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment());
-        $this->owner->start();
-        $owner = $this->owner;
-        $ready = [] === $arguments ? '/^claimed\n/m' : '/^child (\d+)\n/m';
-        $owner->waitUntil(static fn (): bool => 1 === preg_match($ready, $owner->getOutput()));
-        self::assertMatchesRegularExpression($ready, $owner->getOutput(), $owner->getErrorOutput());
+        $this->owner = $this->start($arguments, [] === $arguments ? self::CLAIMED : '/^child (\d+)\n/m');
 
-        if (1 === preg_match('/^child (\d+)$/m', $owner->getOutput(), $match)) {
+        if (1 === preg_match('/^child (\d+)$/m', $this->owner->getOutput(), $match)) {
             $this->child = (int) $match[1];
         }
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function start(array $arguments, string $ready, ?InputStream $input = null): Process
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT);
+        $this->processes[] = $process;
+        $process->start();
+        $process->waitUntil(static fn (): bool => 1 === preg_match($ready, $process->getOutput()));
+        self::assertMatchesRegularExpression($ready, $process->getOutput(), $process->getErrorOutput());
+
+        return $process;
+    }
+
+    private function drainEnd(): string
+    {
+        $end = new PDO('sqlite:'.$this->directory.'/intakt.db')->query("SELECT until FROM budget_owner_hold WHERE hold = 'drain'");
+        self::assertNotFalse($end);
+        $until = $end->fetchColumn();
+        self::assertIsString($until);
+
+        return $until;
     }
 
     /**
@@ -183,12 +326,25 @@ final class DeployDrainTest extends TestCase
         return (int) $count->fetchColumn();
     }
 
+    private function startADeploy(string $end, string $ready): Process
+    {
+        return $this->start(['--deploy='.$end], $ready);
+    }
+
     private function killTheOwner(): void
     {
         self::assertNotNull($this->owner);
         $this->owner->signal(self::SIGKILL);
         $this->owner->wait();
         self::assertFalse($this->owner->isRunning());
+    }
+
+    private function runADeploy(string $end): Process
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--deploy='.$end], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process->run();
+
+        return $process;
     }
 
     private function php(): string

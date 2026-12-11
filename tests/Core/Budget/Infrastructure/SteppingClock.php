@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Budget\Infrastructure;
+
+use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
+use Symfony\Component\Clock\ClockInterface;
+
+// A clock that moves only when the deploy claim sleeps, and gives the other holder's lock back once it moved far enough.
+final class SteppingClock implements ClockInterface
+{
+    private int $slept = 0;
+
+    /**
+     * @param Closure(): void $giveTheLockBack
+     */
+    public function __construct(
+        private readonly int $releaseAfter,
+        private readonly Closure $giveTheLockBack,
+    ) {
+    }
+
+    public function now(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-11 08:00:00', new DateTimeZone('UTC'))->modify(sprintf('+%d microseconds', $this->slept));
+    }
+
+    public function sleep(float|int $seconds): void
+    {
+        $this->slept += (int) round($seconds * 1_000_000);
+
+        if ($this->slept >= $this->releaseAfter) {
+            ($this->giveTheLockBack)();
+        }
+    }
+
+    public function withTimeZone(DateTimeZone|string $timezone): static
+    {
+        return $this;
+    }
+
+    public function sleptMicroseconds(): int
+    {
+        return $this->slept;
+    }
+}

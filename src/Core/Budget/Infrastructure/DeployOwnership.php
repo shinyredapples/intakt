@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\Infrastructure;
 
 use Closure;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -13,8 +16,16 @@ final readonly class DeployOwnership
 {
     private const string FILE = 'intakt-deploy.lock';
 
+    // Long enough for an undrain's delete to finish, short enough that a second deploy is refused while its owner still watches.
+    private const string WAIT = '+2 seconds';
+
+    private const float RETRY_SECONDS = 0.05;
+
     public function __construct(
         private string $directory,
+        // Monotonic, because a wall clock set back during the wait would lengthen it.
+        #[Autowire(service: MonotonicClock::class)]
+        private ClockInterface $clock,
     ) {
     }
 
@@ -34,7 +45,33 @@ final readonly class DeployOwnership
 
         // Closed in finally, because closing is what gives the lock back, also when the work throws.
         try {
-            $this->take($lock);
+            if (!$this->tryToTake($lock)) {
+                throw DeployInProgress::at($this->lockFile());
+            }
+
+            return $work();
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    // A deploy's claim waits a little, because an undrain holds the lock only while it deletes, and the deploy places its drain inside the work, after that delete.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return T
+     *
+     * @throws DeployInProgress
+     * @throws DeployLockUnreadable
+     */
+    public function claim(Closure $work): mixed
+    {
+        $lock = $this->open();
+
+        try {
+            $this->waitFor($lock);
 
             return $work();
         } finally {
@@ -76,16 +113,33 @@ final readonly class DeployOwnership
     /**
      * @param resource $lock
      */
-    private function take(mixed $lock): void
+    private function tryToTake(mixed $lock): bool
     {
         if (flock($lock, LOCK_EX | LOCK_NB, $wouldBlock)) {
-            return;
+            return true;
         }
 
         if (1 === $wouldBlock) {
-            throw DeployInProgress::at($this->lockFile());
+            return false;
         }
 
         throw DeployLockUnreadable::at($this->lockFile(), error_get_last()['message'] ?? 'unknown reason');
+    }
+
+    /**
+     * @param resource $lock
+     */
+    private function waitFor(mixed $lock): void
+    {
+        $deadline = $this->clock->now()->modify(self::WAIT);
+
+        // Tried once more at the deadline itself, so a lock given back right at the end of the wait is still taken.
+        while (!$this->tryToTake($lock)) {
+            if ($this->clock->now() >= $deadline) {
+                throw DeployInProgress::forAnotherDeploy($this->lockFile());
+            }
+
+            $this->clock->sleep(self::RETRY_SECONDS);
+        }
     }
 }
