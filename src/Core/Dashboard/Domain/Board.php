@@ -54,21 +54,6 @@ final readonly class Board
         return new BoardColumnPage($this->inBoardOrder($cards, [...$boardFirstPage, ...$projectFirstPages, ...$requestedProjectPage]), count($cards), array_map(count(...), $byProject));
     }
 
-    // A page past the end is empty, checked before the offset is multiplied so a huge page number cannot overflow it.
-    /**
-     * @param list<Review> $own
-     *
-     * @return list<Review>
-     */
-    private function requestedPage(array $own, int $page): array
-    {
-        if ($page < 2 || $page - 1 > intdiv(count($own), self::PAGE_LIMIT)) {
-            return [];
-        }
-
-        return array_slice($own, ($page - 1) * self::PAGE_LIMIT, self::PAGE_LIMIT);
-    }
-
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
     /**
      * @return list<Review>
@@ -222,6 +207,21 @@ final readonly class Board
         }
 
         return $byProject;
+    }
+
+    // A page past the end is empty, checked before the offset is multiplied so a huge page number cannot overflow it.
+    /**
+     * @param list<Review> $own
+     *
+     * @return list<Review>
+     */
+    private function requestedPage(array $own, int $page): array
+    {
+        if ($page < 2 || $page - 1 > intdiv(count($own), self::PAGE_LIMIT)) {
+            return [];
+        }
+
+        return array_slice($own, ($page - 1) * self::PAGE_LIMIT, self::PAGE_LIMIT);
     }
 
     // Each card once and in the column's own order, because a card on the first page across every project is often also on its project's first page.

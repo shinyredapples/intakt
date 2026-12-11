@@ -98,7 +98,7 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     {
         $board = $this->board();
 
-        self::assertSame($this->changesOf($board->pageOf(BoardColumn::Done)), $this->changesOf($board->pageOf(BoardColumn::Done, 'quiet', \PHP_INT_MAX)));
+        self::assertSame($this->changesOf($board->pageOf(BoardColumn::Done)), $this->changesOf($board->pageOf(BoardColumn::Done, 'quiet', 9_223_372_036_854_775_807)));
     }
 
     public function testTheColumnCountCoversEveryCardBeyondTheSelectedPage(): void
