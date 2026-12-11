@@ -156,7 +156,7 @@ final readonly class ReviewerPrompt
 
     public function cutsInputOf(ReviewBrief $brief): bool
     {
-        return $this->cut->cuts($brief->change->task) || $this->cutsTheDiffOf($brief);
+        return $this->cutsTheTaskOf($brief) || $this->cutsTheDiffOf($brief);
     }
 
     public function cutsTheTaskOf(ReviewBrief $brief): bool

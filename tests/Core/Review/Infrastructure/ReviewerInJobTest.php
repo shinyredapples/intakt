@@ -228,11 +228,13 @@ final class ReviewerInJobTest extends TestCase
 
     public function testAnApprovalOfADiffOverTheCeilingCountsAfterTheCliShowedAWholeReadOfTheNamedFile(): void
     {
-        $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE, whole: true)), request: $this->oversizedRequest());
+        $reads = [...$this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE, whole: true), ...$this->readOf(ReviewJob::CHECKOUT.'/src/Cart.php', id: 'toolu_2')];
+
+        $answer = $this->jobVerdictOf($this->approving($reads), request: $this->oversizedRequest());
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertNotEquals(Verdict::cutApproval(), $answer->verdict());
-        self::assertTrue($answer->verdict()->mayCountAsApproval());
+        self::assertTrue($answer->readTheCheckout);
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::ClaudeCode)->verdict);
     }
 
     public function testAnApprovalOfADiffOverTheCeilingAfterAPartialReadOfTheNamedFileIsACutApproval(): void
@@ -944,13 +946,13 @@ final class ReviewerInJobTest extends TestCase
     /**
      * @return list<array<string, mixed>>
      */
-    private function readOf(string $path, bool $whole = false): array
+    private function readOf(string $path, bool $whole = false, string $id = 'toolu_1'): array
     {
         $whole = $whole ? ['tool_use_result' => ['type' => 'text', 'file' => ['filePath' => $path, 'content' => "<?php\n", 'numLines' => 1, 'startLine' => 1, 'totalLines' => 1]]] : [];
 
         return [
-            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
-            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => "1\t<?php\n"]]], ...$whole],
+            ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => $id, 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
+            ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => $id, 'content' => "1\t<?php\n"]]], ...$whole],
         ];
     }
 
