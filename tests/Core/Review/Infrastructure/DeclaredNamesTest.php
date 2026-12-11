@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\CheckoutFileNames;
 use Intakt\Core\Review\Infrastructure\DeclaredNames;
@@ -24,6 +25,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(Checkout::class)]
 #[UsesClass(CheckoutFileNames::class)]
 #[UsesClass(CheckedOutFile::class)]
+#[UsesClass(MissingNameClaim::class)]
 final class DeclaredNamesTest extends TestCase
 {
     private const string CART = <<<'PHP'
@@ -280,44 +282,46 @@ final class DeclaredNamesTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string}>
+     * @return iterable<string, array{string, MissingNameClaim}>
      */
     public static function declarationsOfAnotherKind(): iterable
     {
-        yield 'an interface for a missing class' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'class'];
-        yield 'a class for a missing enum' => ["<?php\nnamespace App;\nfinal class Foo {}\n", 'App\Foo', 'enum'];
-        yield 'a constant for a missing method' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", 'App\Foo::total', 'method'];
-        yield 'a method for a missing constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'constant'];
-        yield 'a class for a missing method' => ["<?php\nnamespace App;\nfinal class Foo {}\n", 'App\Foo', 'method'];
-        yield 'a method for a missing class' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'class'];
+        yield 'an interface for a missing class' => ["<?php\nnamespace App;\ninterface Foo {}\n", new MissingNameClaim('App\Foo', 'class')];
+        yield 'a class for a missing enum' => ["<?php\nnamespace App;\nfinal class Foo {}\n", new MissingNameClaim('App\Foo', 'enum')];
+        yield 'a constant for a missing method' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", new MissingNameClaim('App\Foo::total', 'method')];
+        yield 'a method for a missing constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", new MissingNameClaim('App\Foo::total', 'constant')];
+        yield 'a class for a missing method' => ["<?php\nnamespace App;\nfinal class Foo {}\n", new MissingNameClaim('App\Foo', 'method')];
+        yield 'a method for a missing class' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", new MissingNameClaim('App\Foo::total', 'class')];
+        yield 'a class for a missing property' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public int \$total = 0;\n}\n", new MissingNameClaim('App\Foo::total', 'property')];
     }
 
     #[DataProvider('declarationsOfAnotherKind')]
-    public function testADeclarationOfAnotherKindThanTheClaimNamesLeavesItUnrefuted(string $code, string $name, string $kind): void
+    public function testADeclarationOfAnotherKindThanTheClaimNamesLeavesItUnrefuted(string $code, MissingNameClaim $claim): void
     {
         $this->checkOut('src/Foo.php', $code);
 
-        self::assertNull($this->declarationOf($name, null, $kind));
+        self::assertNull($this->declarationClaimed($claim));
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string}>
+     * @return iterable<string, array{string, MissingNameClaim, string}>
      */
     public static function declarationsOfTheClaimedKind(): iterable
     {
-        yield 'an interface' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'interface', 'src/Foo.php:3'];
-        yield 'an interface as a type' => ["<?php\nnamespace App;\ninterface Foo {}\n", 'App\Foo', 'type', 'src/Foo.php:3'];
-        yield 'an enum' => ["<?php\nnamespace App;\nenum Foo {}\n", 'App\Foo', 'enum', 'src/Foo.php:3'];
-        yield 'a constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", 'App\Foo::total', 'constant', 'src/Foo.php:5'];
-        yield 'a method by the word function' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", 'App\Foo::total', 'function', 'src/Foo.php:5'];
+        yield 'an interface' => ["<?php\nnamespace App;\ninterface Foo {}\n", new MissingNameClaim('App\Foo', 'interface'), 'src/Foo.php:3'];
+        yield 'an interface as a type' => ["<?php\nnamespace App;\ninterface Foo {}\n", new MissingNameClaim('App\Foo', 'type'), 'src/Foo.php:3'];
+        yield 'an enum' => ["<?php\nnamespace App;\nenum Foo {}\n", new MissingNameClaim('App\Foo', 'enum'), 'src/Foo.php:3'];
+        yield 'a constant' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public const total = 0;\n}\n", new MissingNameClaim('App\Foo::total', 'constant'), 'src/Foo.php:5'];
+        yield 'a method by the word function' => ["<?php\nnamespace App;\nfinal class Foo\n{\n    public function total(): int\n    {\n        return 1;\n    }\n}\n", new MissingNameClaim('App\Foo::total', 'function'), 'src/Foo.php:5'];
+        yield 'an enum case' => ["<?php\nnamespace App;\nenum Foo\n{\n    case Open;\n}\n", new MissingNameClaim('App\Foo::Open', 'case'), 'src/Foo.php:5'];
     }
 
     #[DataProvider('declarationsOfTheClaimedKind')]
-    public function testADeclarationOfTheKindTheClaimNamesRefutesIt(string $code, string $name, string $kind, string $at): void
+    public function testADeclarationOfTheKindTheClaimNamesRefutesIt(string $code, MissingNameClaim $claim, string $at): void
     {
         $this->checkOut('src/Foo.php', $code);
 
-        self::assertSame($at, $this->declarationOf($name, null, $kind));
+        self::assertSame($at, $this->declarationClaimed($claim));
     }
 
     public function testAnImportBelowOtherCodeLeavesABareNameOfTheCitedFileUnresolved(): void
@@ -381,7 +385,7 @@ final class DeclaredNamesTest extends TestCase
 
     public function testACheckoutThatIsGoneHasNoDeclaration(): void
     {
-        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', 'Shop\Cart\Cart', null, ''));
+        self::assertNull(new DeclaredNames(new PhpDeclarations())->declarationOf($this->root.'-gone', new MissingNameClaim('Shop\Cart\Cart', ''), null));
     }
 
     protected function setUp(): void
@@ -399,8 +403,13 @@ final class DeclaredNamesTest extends TestCase
         new Filesystem()->dumpFile($this->root.'/'.$path, $code);
     }
 
-    private function declarationOf(string $name, ?string $citedFile, string $kind = ''): ?string
+    private function declarationOf(string $name, ?string $citedFile): ?string
     {
-        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $name, $citedFile, $kind);
+        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, new MissingNameClaim($name, ''), $citedFile);
+    }
+
+    private function declarationClaimed(MissingNameClaim $claim): ?string
+    {
+        return new DeclaredNames(new PhpDeclarations())->declarationOf($this->root, $claim, null);
     }
 }

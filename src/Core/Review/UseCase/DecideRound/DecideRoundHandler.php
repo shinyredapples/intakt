@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
+use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewersAgree;
@@ -115,8 +116,8 @@ final readonly class DecideRoundHandler
             return null;
         }
 
-        $kind = $this->kindSaidAbsent($finding->text, $target->value);
-        $declaration = null === $kind ? null : $this->rounds->declarationOf($round, $target->value, $finding->file, $kind);
+        $claim = $this->claimOf($finding->text, $target->value);
+        $declaration = $claim instanceof MissingNameClaim ? $this->rounds->declarationOf($round, $claim, $finding->file) : null;
 
         return null === $declaration ? null : DroppedFinding::refuted($finding, $this->redactor->redact(sprintf('the checkout declares %s at %s', $target->value, $declaration)));
     }
@@ -132,8 +133,8 @@ final readonly class DecideRoundHandler
         return 1 === preg_match('/implement/i', $finding->text);
     }
 
-    // The kind word the text gives the searched name ("class", "method"; empty for none), only when the text itself says the name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; null keeps the finding, as for any wording this misses. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save"). Quoted text, a claim after a diagnostic word ("the factory reports a missing class Foo") and a text that also says the name exists are a reported error, not the reviewer's own claim, so they keep the finding.
-    private function kindSaidAbsent(string $text, string $target): ?string
+    // The claim with the kind word the text gives the searched name, only when the text itself says the name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; null keeps the finding, as for any wording this misses. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save"). Quoted text, a claim after a diagnostic word ("the factory reports a missing class Foo") and a text that also says the name exists are a reported error, not the reviewer's own claim, so they keep the finding.
+    private function claimOf(string $text, string $target): ?MissingNameClaim
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
         $full = $this->spelledAsCode($value);
@@ -156,7 +157,7 @@ final readonly class DecideRoundHandler
             if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match($diagnostic, substr($own, 0, $match[0][1]))) {
                 $words = array_filter(array_map(static fn (string $group): string => $match[$group][0] ?? '', ['before', 'after', 'beforeLast', 'afterLast', 'none']), static fn (string $word): bool => '' !== $word);
 
-                return strtolower(array_first($words) ?? '');
+                return new MissingNameClaim($target, strtolower(array_first($words) ?? ''));
             }
         }
 

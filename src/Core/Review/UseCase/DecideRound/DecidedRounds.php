@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\MissingNameClaim;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
@@ -48,9 +49,9 @@ final readonly class DecidedRounds
     ) {
     }
 
-    public function declarationOf(ReviewRound $round, string $name, ?string $citedFile, string $kind): ?string
+    public function declarationOf(ReviewRound $round, MissingNameClaim $claim, ?string $citedFile): ?string
     {
-        return $this->declaredNames->declarationOf($round->checkoutRoot(), $name, $citedFile, $kind);
+        return $this->declaredNames->declarationOf($round->checkoutRoot(), $claim, $citedFile);
     }
 
     /**

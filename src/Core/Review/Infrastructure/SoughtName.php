@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Domain\MissingNameClaim;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The class-like a finding claims is missing, or the member of one, resolved to its fully qualified name, so only a declaration of that very kind in that very scope refutes it; excluded, because it is built per search, not by the container.
@@ -16,10 +17,10 @@ final readonly class SoughtName
     private const string NAME = '[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*';
     private const string CALL_PARENTHESES = '()';
     private const string SEPARATOR = '\\';
-    // A word that names any class-like, as an empty kind names any declaration of the target's shape.
+    // Kept apart from the keywords, because "type" names no keyword and so any class-like, and a claim without a kind word may mean any declaration of the target's shape.
     private const string ANY_CLASS_LIKE = 'type';
     private const string ANY_KIND = '';
-    // The member kind each word of a finding claims missing; a word without a kind the head records, such as "property", proves nothing.
+    // Mapped to the declaration kinds the head records, because a word without one, such as "property", must prove nothing.
     private const array MEMBER_KINDS = [
         'method' => PhpDeclarations::FUNCTION_KIND,
         'function' => PhpDeclarations::FUNCTION_KIND,
@@ -37,9 +38,10 @@ final readonly class SoughtName
     }
 
     // Null for a claim whose target is not certain: a sentence, a path, a variable, a bare function, a bare class name without a PHP file of the head to resolve it in, because the same short name may be declared in another namespace by a fixture or a test, or a kind word that does not fit the target's shape ("missing class `Cart::save`").
-    public static function of(string $value, ?PhpNameScope $scope, string $kind): ?self
+    public static function of(MissingNameClaim $claim, ?PhpNameScope $scope): ?self
     {
-        $plain = trim($value);
+        $kind = $claim->kind;
+        $plain = trim($claim->name);
         $call = str_ends_with($plain, self::CALL_PARENTHESES);
         $plain = $call ? substr($plain, 0, -strlen(self::CALL_PARENTHESES)) : $plain;
         [$class, $member] = 1 === preg_match('/^(.+)::('.self::NAME.')$/', $plain, $parts) ? [$parts[1], $parts[2]] : [$plain, null];

@@ -39,12 +39,10 @@ final readonly class PhpNameScope
             return null;
         }
 
-        $namespace = isset($namespaces[0], $tokens[$namespaces[0] + 1]) && $tokens[$namespaces[0] + 1]->is([T_STRING, T_NAME_QUALIFIED]) ? $tokens[$namespaces[0] + 1]->text : '';
         $braced = array_any($tokens, static fn (PhpToken $token, int $at): bool => $token->is(T_NAMESPACE) && isset($tokens[$at + 1]) && ($tokens[$at + 1]->is('{') || (isset($tokens[$at + 2]) && $tokens[$at + 2]->is('{'))));
-
         $imports = self::importsOf($tokens, $braced ? 1 : 0);
 
-        return null === $imports ? null : new self($namespace, $imports);
+        return null === $imports ? null : new self(self::namespaceAfter($tokens, $namespaces[0] ?? null), $imports);
     }
 
     public function resolved(string $name): string
@@ -60,38 +58,43 @@ final readonly class PhpNameScope
      */
     private static function importsOf(array $tokens, int $fileLevel): ?array
     {
-        $imports = [];
+        $starts = self::statementStartsOf($tokens, $fileLevel);
+        $uses = array_values(array_filter($starts, static fn (int $at): bool => $tokens[$at]->is(T_USE)));
+        $firstCode = array_find($starts, static fn (int $at): bool => !$tokens[$at]->is([T_USE, T_NAMESPACE, T_DECLARE, '{', '}', ';']));
+
+        if (null !== $firstCode && array_any($uses, static fn (int $at): bool => $at > $firstCode)) {
+            return null;
+        }
+
+        return array_merge([], ...array_map(static fn (int $at): array => self::importedBy(self::statementAfter($tokens, $at)), $uses));
+    }
+
+    // The first token of each statement directly at the file's own level, counted by every brace, a string's interpolation too, so a brace inside a class body or a closure is never the file's level.
+    /**
+     * @param list<PhpToken> $tokens
+     *
+     * @return list<int>
+     */
+    private static function statementStartsOf(array $tokens, int $fileLevel): array
+    {
+        $starts = [];
         $depth = 0;
         $opensStatement = true;
-        $belowCode = false;
 
         foreach ($tokens as $at => $token) {
-            $atFileLevel = $opensStatement && $fileLevel === $depth;
+            if ($opensStatement && $fileLevel === $depth) {
+                $starts[] = $at;
+            }
+
             $depth += match (true) {
                 $token->is(['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES]) => 1,
                 $token->is('}') => -1,
                 default => 0,
             };
             $opensStatement = $token->is([';', '{', '}']);
-
-            if (!$atFileLevel) {
-                continue;
-            }
-
-            if ($token->is(T_USE)) {
-                if ($belowCode) {
-                    return null;
-                }
-
-                $imports = [...$imports, ...self::importedBy(self::statementAfter($tokens, $at))];
-
-                continue;
-            }
-
-            $belowCode = $belowCode || !$token->is([T_NAMESPACE, T_DECLARE, '{', '}', ';']);
         }
 
-        return $imports;
+        return $starts;
     }
 
     /**
@@ -129,5 +132,15 @@ final readonly class PhpNameScope
         }
 
         return $imports;
+    }
+
+    /**
+     * @param list<PhpToken> $tokens
+     */
+    private static function namespaceAfter(array $tokens, ?int $keyword): string
+    {
+        $name = null === $keyword ? null : ($tokens[$keyword + 1] ?? null);
+
+        return null !== $name && $name->is([T_STRING, T_NAME_QUALIFIED]) ? $name->text : '';
     }
 }
