@@ -159,7 +159,7 @@ The title counts only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(c
 
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title on its first use, so a head with no earlier round and no start asks and reads nothing.
 
-`RoundStarts` uses it once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
+`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
 
 A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
