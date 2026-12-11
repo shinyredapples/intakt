@@ -15,7 +15,7 @@ final readonly class FencedText
 
     private const string CUT_NOTE = self::OMITTED_NOTE.' Read what you need with your tools; '.self::REFUSED_TAIL;
 
-    private const string COPIED_NOTE = self::OMITTED_NOTE.' The whole text is in the file %s at the root of the checkout, inside the same fence; read what you need of it with your tools. An approval of a review with a cut text is refused unless the job\'s own record shows that you read that whole file in one read that returns the whole file, uncut, and always when another text was cut.';
+    private const string COPIED_NOTE = self::OMITTED_NOTE.' The whole text is in the file %s at the root of the checkout, inside the same fence; read what you need of it with your tools. An approval of a review with a cut text is refused unless the job\'s own record shows that you read that whole file, uncut, and always when another text was cut.';
 
     private string $fence;
 

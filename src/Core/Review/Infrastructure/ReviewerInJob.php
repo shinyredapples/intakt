@@ -60,12 +60,13 @@ final readonly class ReviewerInJob implements JobReviewer
             Provider::Codex => $this->logins->codex(),
             default => null,
         };
+        $wholeDiff = $this->wholeDiffIfCut($request);
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $diffFile = $this->diffFileIn($clone, $request, $model);
-            $prompt = $this->jobPrompt->textOf($this->promptNaming($diffFile)->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
+            $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
+            $prompt = $this->jobPrompt->textOf($this->promptNaming($diffFile)->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model), $diffFile);
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
@@ -81,20 +82,13 @@ final readonly class ReviewerInJob implements JobReviewer
 
         $parsed = $this->answerOrRefusal($run, $answer);
 
-        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $answer)), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer)), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
-    // Claude Code alone, because Codex has no tool that reads a file in its job; the whole diff of the lane, because the prompt cut that one.
-    /**
-     * @throws IOException
-     */
-    private function diffFileIn(string $clone, ReviewRequest $request, ResolvedModel $model): ?string
+    // The whole diff of the lane, because the prompt cut that one; kept, because Codex's read is held against the very bytes the file got, whose fence boundary no one else knows.
+    private function wholeDiffIfCut(ReviewRequest $request): ?string
     {
-        if (Provider::ClaudeCode !== $model->provider || !$this->prompt->cutsTheDiffOf($request->brief)) {
-            return null;
-        }
-
-        return $this->clones->placeTheDiffIn($clone, $this->prompt->fencedWholeDiffOf($request->brief));
+        return $this->prompt->cutsTheDiffOf($request->brief) ? $this->prompt->fencedWholeDiffOf($request->brief) : null;
     }
 
     private function promptNaming(?string $diffFile): ReviewerPrompt
@@ -102,7 +96,7 @@ final readonly class ReviewerInJob implements JobReviewer
         return null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
     }
 
-    // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
+    // Codex has no tool that reads a file of the checkout in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
     /**
      * @return class-string<ReviewerAnswer|CitingVerdict>
      */
@@ -139,10 +133,12 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // From the CLI's own record of one whole, uncut read of the file Intakt named, because the model's text could claim any read; with no file named there is no read.
-    private function readWhole(?string $diffFile, ReviewJobAnswer $answer): ?string
+    // From the CLI's own record, because the model's text could claim any read: Claude Code's one whole, uncut read of the file Intakt named, or the parts the diff reader answered Codex, put together to exactly what the file holds; with no file named there is no read.
+    private function readWhole(?string $diffFile, ?string $wholeDiff, ReviewJobAnswer $answer): ?string
     {
-        return null !== $diffFile && in_array($diffFile, $answer->completelyReadFiles, true) ? $diffFile : null;
+        $read = in_array($diffFile, $answer->completelyReadFiles, true) || (null !== $wholeDiff && $wholeDiff === $answer->diffReadInParts);
+
+        return null !== $diffFile && $read ? $diffFile : null;
     }
 
     private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $diffReadWhole): Verdict|VerdictUnreadable

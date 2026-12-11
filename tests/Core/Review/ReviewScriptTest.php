@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Review;
 use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Infrastructure\IsolatedCodexCli;
+use Intakt\Core\Review\Infrastructure\CodexDiffParts;
+use Intakt\Tests\Core\Review\Infrastructure\DiffReaderSession;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -768,13 +770,108 @@ final class ReviewScriptTest extends TestCase
         $this->assertRefused($run, 'the diff file name is not one Intakt gives');
     }
 
-    public function testADiffFileForCodexIsRefused(): void
+    public function testACodexReviewWithADiffFileGetsTheDiffReaderAsItsOneToolAndKeepsEveryOtherToolOff(): void
+    {
+        $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->whenACodexReviewRunsWithTheDiffFileAnd(DiffReaderSession::READER);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        $arguments = $this->recordedLines('arguments');
+        self::assertSame(['exec', '--json', '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '--ignore-rules'], array_slice($arguments, 0, 7));
+        self::assertSame($this->disabledCodexFeatures(), $this->valuesOf('--disable', $arguments));
+        self::assertSame([
+            'web_search="disabled"',
+            "mcp_servers.intakt_diff.command='".DiffReaderSession::node()."'",
+            "mcp_servers.intakt_diff.args=['".DiffReaderSession::READER."', '".$this->checkout.'/'.self::DIFF_FILE."']",
+            'mcp_servers.intakt_diff.enabled_tools=["read_diff_part"]',
+            'mcp_servers.intakt_diff.tools.read_diff_part.approval_mode="approve"',
+            'mcp_servers.intakt_diff.tools.read_diff_part.output_token_limit=4000',
+        ], $this->valuesOf('--config', $arguments));
+        self::assertSame('-', array_last($arguments));
+    }
+
+    // Started as Codex starts it from the script's settings, so the scope tested is the one the job gives.
+    public function testTheDiffReaderTheScriptGivesCodexReturnsTheNamedFileInPartsAndNothingElse(): void
+    {
+        $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
+        $diff = str_repeat("+// a line the change adds\n", 1_000);
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, $diff);
+        $this->whenACodexReviewRunsWithTheDiffFileAnd(DiffReaderSession::READER);
+
+        $reader = $this->theDiffReaderCodexWasGiven();
+
+        self::assertSame($diff, new CodexDiffParts($reader->codexEventsReadingEveryPart())->wholeText());
+        $tools = $reader->answersTo([['method' => 'tools/list']])[0]['result']['tools'] ?? null;
+        self::assertIsArray($tools);
+        self::assertSame([CodexDiffParts::TOOL], array_column($tools, 'name'));
+        self::assertSame(['part'], array_keys($tools[0]['inputSchema']['properties'] ?? []));
+        foreach ([['part' => 0], ['part' => $reader->partCount() + 1], ['part' => '1'], ['path' => '/etc/passwd'], ['part' => 1, 'path' => '/etc/passwd']] as $arguments) {
+            $answer = $reader->call(CodexDiffParts::TOOL, $arguments);
+            self::assertTrue($answer['result']['isError'] ?? false, json_encode($arguments, JSON_THROW_ON_ERROR));
+        }
+        self::assertTrue($reader->call('read_file', ['part' => 1])['result']['isError'] ?? false);
+    }
+
+    public function testADiffFileForCodexWithoutTheDiffReaderIsRefused(): void
     {
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
 
         $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', '', self::DIFF_FILE], []);
 
-        $this->assertRefused($run, 'a diff file is given to claude_code alone');
+        $this->assertRefused($run, 'a diff file is given to codex only with its diff reader');
+    }
+
+    public function testADiffReaderForClaudeCodeIsRefused(): void
+    {
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', self::DIFF_FILE, DiffReaderSession::READER], []);
+
+        $this->assertRefused($run, 'a diff reader is given to codex alone');
+    }
+
+    public function testADiffReaderThatCannotBeReadIsRefusedBeforeTheStartLine(): void
+    {
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->whenACodexReviewRunsWithTheDiffFileAnd($this->folder.'/missing.mjs');
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the diff reader cannot be read');
+    }
+
+    public function testAnImageWithoutNodeForTheDiffReaderIsRefusedBeforeTheStartLine(): void
+    {
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->whenACodexReviewRunsWithTheDiffFileAnd(DiffReaderSession::READER, ['PATH' => $this->bin.':'.$this->thePathWithoutAnyCli('node')]);
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the image has no node for the diff reader');
+    }
+
+    // A TOML literal string cannot hold a quote, so such a path would end the setting early.
+    public function testADiffReaderPathWithAQuoteIsRefusedBeforeTheStartLine(): void
+    {
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+        copy(DiffReaderSession::READER, $this->folder."/it's.mjs");
+
+        $run = $this->whenACodexReviewRunsWithTheDiffFileAnd($this->folder."/it's.mjs");
+
+        $this->assertRefusedBeforeTheStartLine($run, 'a path of the diff reader cannot be given to codex');
+    }
+
+    public function testARelativeDiffReaderPathReachesCodexAsAnAbsolutePath(): void
+    {
+        $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"');
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+        copy(DiffReaderSession::READER, $this->folder.'/reader.mjs');
+        $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode & ~0o222);
+
+        $run = $this->runTheScript([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', '', self::DIFF_FILE, 'reader.mjs'], [], $this->folder);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertContains("mcp_servers.intakt_diff.args=['".$this->folder."/reader.mjs', '".$this->checkout.'/'.self::DIFF_FILE."']", $this->valuesOf('--config', $this->recordedLines('arguments')));
     }
 
     public function testAMissingDiffFileIsRefused(): void
@@ -1306,11 +1403,11 @@ final class ReviewScriptTest extends TestCase
     }
 
     // Every command of the path but the CLIs, because a git there may call any other; linked from the last folder to the first, so a doubled name leads where a shell finds it.
-    private function thePathWithoutAnyCli(): string
+    private function thePathWithoutAnyCli(string ...$alsoWithout): string
     {
         $tools = $this->folder.'/tools';
         $folders = array_reverse(array_values(array_filter(array_map(realpath(...), explode(':', (string) getenv('PATH'))), is_string(...))));
-        $commands = iterator_to_array(new Finder()->in($folders)->files()->depth(0)->notName(['claude', 'codex'])->filter(static fn (SplFileInfo $file): bool => $file->isExecutable()), false);
+        $commands = iterator_to_array(new Finder()->in($folders)->files()->depth(0)->notName(['claude', 'codex', ...$alsoWithout])->filter(static fn (SplFileInfo $file): bool => $file->isExecutable()), false);
         $filesystem = new Filesystem();
         array_walk($commands, static function (SplFileInfo $command) use ($filesystem, $tools): void {
             $link = $tools.'/'.$command->getFilename();
@@ -1402,6 +1499,26 @@ final class ReviewScriptTest extends TestCase
     private function whenTheReviewRunsWithTheDiffFile(string $name): Process
     {
         return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', $name], []);
+    }
+
+    /**
+     * @param array<string, string|false> $environment
+     */
+    private function whenACodexReviewRunsWithTheDiffFileAnd(string $reader, array $environment = []): Process
+    {
+        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', '', self::DIFF_FILE, $reader], $environment);
+    }
+
+    // From the recorded settings, read as Codex reads a TOML literal string, so the reader runs with exactly the command and file the script gave.
+    private function theDiffReaderCodexWasGiven(): DiffReaderSession
+    {
+        $settings = implode("\n", $this->valuesOf('--config', $this->recordedLines('arguments')));
+        self::assertMatchesRegularExpression("/^mcp_servers\\.intakt_diff\\.command='([^']*)'\$/m", $settings);
+        preg_match("/^mcp_servers\\.intakt_diff\\.command='([^']*)'\$/m", $settings, $command);
+        preg_match("/^mcp_servers\\.intakt_diff\\.args=\\['([^']*)', '([^']*)'\\]\$/m", $settings, $arguments);
+        self::assertCount(3, $arguments);
+
+        return new DiffReaderSession([$command[1], $arguments[1], $arguments[2]]);
     }
 
     private function whenTheReviewRunsAt(string $head): Process

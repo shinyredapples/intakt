@@ -38,6 +38,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
 use Throwable;
@@ -49,6 +50,12 @@ final readonly class ReviewJob
     public const string PROMPT = '/input/prompt.md';
 
     public const string LOGIN = '/input/login';
+
+    // Codex's one file tool when its prompt cut the diff; read-only like every input, so neither the model nor the image's user can change it.
+    public const string DIFF_READER = '/input/read-review-diff.mjs';
+
+    // Beside the script, because both are the job's own code from the release.
+    private const string DIFF_READER_FILE = 'read-review-diff.mjs';
 
     public const string ANSWER = 'answer';
 
@@ -102,7 +109,7 @@ final readonly class ReviewJob
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : []), ...$this->diffReaderFor($request)];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
@@ -192,6 +199,20 @@ final readonly class ReviewJob
     }
 
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
+    /**
+     * @return list<JobInput>
+     */
+    private function diffReaderFor(#[SensitiveParameter] ReviewJobRequest $request): array
+    {
+        return $this->getsTheDiffReader($request) ? [new JobInput(Path::join(dirname($this->reviewScript), self::DIFF_READER_FILE), self::DIFF_READER)] : [];
+    }
+
+    // Codex alone, because Claude Code reads the diff file with its own Read tool.
+    private function getsTheDiffReader(#[SensitiveParameter] ReviewJobRequest $request): bool
+    {
+        return null !== $request->diffFile && Provider::Codex === $request->model->provider;
+    }
+
     private function idOf(#[SensitiveParameter] ReviewJobRequest $request): JobId
     {
         $parts = [$request->project, $request->head, $request->reviewer, $request->model->provider->value];
@@ -214,6 +235,7 @@ final readonly class ReviewJob
         $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
 
         return match (true) {
+            $this->getsTheDiffReader($request) => [$login, (string) $request->diffFile, self::DIFF_READER],
             null !== $request->diffFile => [$login, $request->diffFile],
             '' !== $login => [$login],
             default => [],

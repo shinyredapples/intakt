@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\Infrastructure;
+
+use Closure;
+use Intakt\Core\Review\Infrastructure\CodexDiffParts;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(CodexDiffParts::class)]
+final class CodexDiffPartsTest extends TestCase
+{
+    public function testEveryPartFromTheFirstToTheLastPutsTheWholeTextTogetherInOrder(): void
+    {
+        $parts = new CodexDiffParts([$this->part(2, 3, 'b'), $this->part(1, 3, 'a'), $this->part(3, 3, 'c')]);
+
+        self::assertSame('abc', $parts->wholeText());
+    }
+
+    public function testAPartReadTwiceWithTheSameTextStillCounts(): void
+    {
+        $parts = new CodexDiffParts([$this->part(1, 2, 'a'), $this->part(1, 2, 'a'), $this->part(2, 2, 'b')]);
+
+        self::assertSame('ab', $parts->wholeText());
+    }
+
+    public function testTheReadersRealPartsPutTogetherAreTheWholeFile(): void
+    {
+        $file = sys_get_temp_dir().'/intakt-diff-parts-'.bin2hex(random_bytes(6));
+        $text = str_repeat("+// a changed line with an \u{e9}\n", 1_000).str_repeat('é', 9_000);
+        file_put_contents($file, $text);
+
+        try {
+            $events = DiffReaderSession::on($file)->codexEventsReadingEveryPart();
+        } finally {
+            unlink($file);
+        }
+
+        self::assertGreaterThan(2, count($events));
+        self::assertSame($text, new CodexDiffParts($events)->wholeText());
+    }
+
+    public function testNoPartReadLeavesTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([['type' => 'turn.completed']])->wholeText());
+    }
+
+    public function testAMissingLastPartLeavesTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 2, 'a')])->wholeText());
+    }
+
+    public function testAMissingMiddlePartLeavesTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 3, 'a'), $this->part(3, 3, 'c')])->wholeText());
+    }
+
+    public function testAPartAnsweredWithTwoTextsLeavesTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 2, 'a'), $this->part(1, 2, 'x'), $this->part(2, 2, 'b')])->wholeText());
+    }
+
+    public function testPartsThatNameDifferentCountsLeaveTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 2, 'a'), $this->part(2, 2, 'b'), $this->part(3, 3, 'c')])->wholeText());
+    }
+
+    public function testAPartOfExactlyThePartSizeCounts(): void
+    {
+        $part = str_repeat('a', CodexDiffParts::PART_BYTES);
+
+        self::assertSame($part, new CodexDiffParts([$this->part(1, 1, $part)])->wholeText());
+    }
+
+    // Larger than the reader gives, so Codex may have handed the model only a part of it.
+    public function testAPartOverThePartSizeLeavesTheDiffUnread(): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 1, str_repeat('a', CodexDiffParts::PART_BYTES + 1))])->wholeText());
+    }
+
+    /**
+     * @param Closure(array<string, mixed>): array<string, mixed> $change
+     */
+    #[DataProvider('notTheReadersAnswer')]
+    public function testACallThatIsNotACompletedAnswerOfTheReaderLeavesThatPartUnread(Closure $change): void
+    {
+        self::assertNull(new CodexDiffParts([$this->part(1, 2, 'a'), $change($this->part(2, 2, 'b'))])->wholeText());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(array<string, mixed>): array<string, mixed>}>
+     */
+    public static function notTheReadersAnswer(): iterable
+    {
+        $item = static fn (array $values): Closure => static fn (array $event): array => ['type' => $event['type'], 'item' => [...$event['item'], ...$values]];
+
+        yield 'another server' => [$item(['server' => 'files'])];
+        yield 'another tool' => [$item(['tool' => 'read_file'])];
+        yield 'a failed call' => [$item(['status' => 'failed'])];
+        yield 'a call still running' => [$item(['status' => 'in_progress'])];
+        yield 'an error beside the result' => [$item(['error' => ['message' => 'timed out']])];
+        yield 'no result' => [$item(['result' => null])];
+        yield 'no label' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'b']], 'structured_content' => null]])];
+        yield 'a third block' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'Part 2 of 2.'], ['type' => 'text', 'text' => 'b'], ['type' => 'text', 'text' => 'c']], 'structured_content' => null]])];
+        yield 'a label of another form' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'part 2 of 2'], ['type' => 'text', 'text' => 'b']], 'structured_content' => null]])];
+        yield 'a part beyond its count' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'Part 3 of 2.'], ['type' => 'text', 'text' => 'b']], 'structured_content' => null]])];
+        yield 'an image block' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'Part 2 of 2.'], ['type' => 'image', 'text' => 'b']], 'structured_content' => null]])];
+        yield 'a block with more fields' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'Part 2 of 2.'], ['type' => 'text', 'text' => 'b', 'annotations' => []]], 'structured_content' => null]])];
+        yield 'an empty part' => [$item(['result' => ['content' => [['type' => 'text', 'text' => 'Part 2 of 2.'], ['type' => 'text', 'text' => '']], 'structured_content' => null]])];
+        yield 'a started item' => [static fn (array $event): array => ['type' => 'item.started', 'item' => $event['item']]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function part(int $part, int $count, string $text): array
+    {
+        return ['type' => 'item.completed', 'item' => [
+            'id' => 'item_'.$part,
+            'type' => 'mcp_tool_call',
+            'server' => CodexDiffParts::SERVER,
+            'tool' => CodexDiffParts::TOOL,
+            'arguments' => ['part' => $part],
+            'result' => ['content' => [['type' => 'text', 'text' => sprintf('Part %d of %d.', $part, $count)], ['type' => 'text', 'text' => $text]], 'structured_content' => null],
+            'error' => null,
+            'status' => 'completed',
+        ]];
+    }
+}

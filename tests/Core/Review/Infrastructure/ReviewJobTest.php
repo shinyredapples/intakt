@@ -237,6 +237,30 @@ final class ReviewJobTest extends TestCase
         self::assertCount(2, $this->ran->inputs);
     }
 
+    public function testACodexJobWithADiffFileGetsTheDiffReaderMountedAndNamedAfterTheDiffFile(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-login-token'), 900, 'intakt-diff-0.diff');
+
+        (void) $this->reviews($this->answered(self::CODEX_ANSWER, 'codex'))->run($request);
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::PROMPT, 'codex', 'gpt-5.5', ReviewJob::LOGIN, 'intakt-diff-0.diff', ReviewJob::DIFF_READER], array_slice([...$this->ran->command], 6));
+        $reader = array_last($this->ran->inputs);
+        self::assertSame([ReviewJob::DIFF_READER, (string) realpath(dirname(self::SCRIPT).'/read-review-diff.mjs')], [$reader?->containerPath, realpath((string) $reader?->hostPath)]);
+        self::assertCount(4, $this->ran->inputs);
+    }
+
+    public function testACodexJobWithoutADiffFileGetsNoDiffReader(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', null, 900);
+
+        (void) $this->reviews($this->answered(self::CODEX_ANSWER, 'codex'))->run($request);
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::PROMPT, 'codex', 'gpt-5.5'], array_slice([...$this->ran->command], 6));
+        self::assertCount(2, $this->ran->inputs);
+    }
+
     public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
     {
         $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', null, 900);

@@ -33,6 +33,8 @@ final readonly class ReviewJobAnswer
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
+        // Codex's whole read of a cut diff: every part the job's diff reader answered, put together, for the caller to hold against the file it placed; null for Claude Code, whose read is a path above.
+        public ?string $diffReadInParts,
     ) {
     }
 
@@ -58,12 +60,12 @@ final readonly class ReviewJobAnswer
             throw new UnreadableJobAnswer($provider, $usage);
         }
 
-        // No read counts for Codex, because the job's Codex has its shell and every other tool off, so its events can show no file it read.
+        // No file of the checkout counts as read for Codex, because the job's Codex has its shell and every other tool off; its one file tool, when its prompt cut the diff, reads that diff alone.
         if (Provider::ClaudeCode !== $provider) {
-            return new self($text, [], [], $usage);
+            return new self($text, [], [], $usage, new CodexDiffParts($events)->wholeText());
         }
 
-        return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage);
+        return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage, null);
     }
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.

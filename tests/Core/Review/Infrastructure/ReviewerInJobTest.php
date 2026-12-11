@@ -44,6 +44,7 @@ use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\CodexDiffParts;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
@@ -92,6 +93,7 @@ use Throwable;
 #[UsesClass(ReviewJob::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
+#[UsesClass(CodexDiffParts::class)]
 #[UsesClass(ReportedUsage::class)]
 #[UsesClass(ReviewJobImages::class)]
 #[UsesClass(ReviewJobRequest::class)]
@@ -117,6 +119,9 @@ final class ReviewerInJobTest extends TestCase
 {
     // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
     private const string DIFF_FILE = '@diff-file@';
+
+    // Stands for the reads of the diff file Codex makes through the real diff reader, which only the job's checkout can answer.
+    private const string DIFF_READS = '@diff-reads@';
 
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
 
@@ -260,9 +265,49 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(Verdict::cutApproval(), $answer->verdict());
     }
 
-    public function testACodexApprovalOfADiffOverTheCeilingStaysACutApproval(): void
+    public function testACodexApprovalOfADiffOverTheCeilingCountsAfterItsLogShowsEveryPartOfTheNamedFileRead(): void
     {
-        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->oversizedRequest());
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```", diffReads: 'every part'), $this->oversizedRequest());
+
+        self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame(Decision::Approve, $answer->counted($answer->verdict(), Provider::Codex)->verdict);
+    }
+
+    public function testACodexApprovalOfADiffOverTheCeilingWhoseLogLacksTheLastPartIsACutApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```", diffReads: 'all but the last'), $this->oversizedRequest());
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testACodexApprovalOfADiffOverTheCeilingWhoseLoggedLastPartWasCutIsACutApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```", diffReads: 'the last one cut'), $this->oversizedRequest());
+
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    public function testACodexApprovalOfADiffOverTheCeilingThatOnlyCitesAnAddedLineIsACutApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```"), $this->oversizedRequest());
+
+        self::assertTrue($answer->citedAChangedLine);
+        self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    // The citation stays the separate proof it is for every Codex approval, so a whole read alone counts nothing either.
+    public function testACodexApprovalOfADiffOverTheCeilingReadWholeWithoutACitationStaysAnUncitedApproval(): void
+    {
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```", diffReads: 'every part'), $this->oversizedRequest());
+
+        self::assertEquals(Verdict::uncitedApproval(), $answer->counted($answer->verdict(), Provider::Codex));
+    }
+
+    public function testACodexApprovalOfACutTaskStaysACutApprovalAfterEveryPartOfTheDiffFileWasRead(): void
+    {
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', str_repeat('a', PromptCut::CEILING_BYTES + 1), $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1);
+
+        $answer = $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".$this->codexApproveCiting('src/Cart.php', 2)."\n```", diffReads: 'every part'), $this->requestIn(ReviewLane::Code, brief: $brief));
 
         self::assertEquals(Verdict::cutApproval(), $answer->verdict());
     }
@@ -271,7 +316,8 @@ final class ReviewerInJobTest extends TestCase
     {
         $this->jobVerdictOf($this->approving(), request: $this->oversizedRequest());
 
-        self::assertStringContainsString('unless the job\'s own record shows that you read that whole file in one read', $this->seen['prompt']);
+        self::assertStringContainsString('unless the job\'s own record shows that you read that whole file, uncut', $this->seen['prompt']);
+        self::assertStringContainsString('you read that whole file in one read that returns the whole file, uncut', $this->seen['prompt']);
     }
 
     public function testAClaudeCodeJobWithADiffOfExactlyTheCeilingGetsNoDiffFile(): void
@@ -292,13 +338,37 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
     }
 
-    public function testACodexJobWithADiffOverTheCeilingGetsNoDiffFile(): void
+    public function testACodexJobWithADiffOverTheCeilingFindsTheWholeDiffInTheFileItsCutNoticeNamesAndGetsTheDiffReader(): void
     {
-        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1)));
+        $diff = $this->diffOf(PromptCut::CEILING_BYTES + 1);
+
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $diff), [], 1)));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
+        self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
+        self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout, inside the same fence;', $this->seen['prompt']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::DIFF_READER, $this->seen['inputs']);
+    }
+
+    public function testACodexJobsPromptNamesItsOneToolForTheFileThatHoldsTheCutDiff(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->oversizedRequest());
+
+        self::assertStringContainsString('Your one tool, read_diff_part, returns the file '.$this->seen['root'].', which holds the whole diff, in numbered parts', $this->seen['prompt']);
+        self::assertStringContainsString('Beyond it you have no tool that reads a file: judge the change by the diff', $this->seen['prompt']);
+        self::assertStringContainsString('unless a note names a file that holds the whole text and you read every part of that file with read_diff_part;', $this->seen['prompt']);
+        self::assertStringNotContainsString(ReviewerPrompt::CUT_APPROVAL_REFUSED, $this->seen['prompt']);
+    }
+
+    public function testACodexJobWithADiffOfExactlyTheCeilingGetsNoDiffFileAndNoDiffReader(): void
+    {
+        $this->codexJobVerdictOf($this->answeringAsCodex("```json\n".self::CODEX_APPROVE."\n```"), $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES)), [], 1)));
+
         self::assertSame('', $this->seen['root']);
-        self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertStringNotContainsString('read_diff_part', $this->seen['prompt']);
     }
 
     public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
@@ -586,7 +656,7 @@ final class ReviewerInJobTest extends TestCase
 
     public function testThePromptEndsWithTheSchemaItsAnswerIsReadBy(): void
     {
-        $prompt = new JobPrompt(new ResponseFormatFactory())->textOf(new MessageBag(), ReviewerAnswer::class);
+        $prompt = new JobPrompt(new ResponseFormatFactory())->textOf(new MessageBag(), ReviewerAnswer::class, null);
 
         self::assertStringEndsWith($this->schemaOf(ReviewerAnswer::class), $prompt);
     }
@@ -834,11 +904,12 @@ final class ReviewerInJobTest extends TestCase
     /**
      * @param array<string, int> $usage
      */
-    private function answeringAsCodex(string $text, array $usage = []): JobRunner
+    private function answeringAsCodex(string $text, array $usage = [], ?string $diffReads = null): JobRunner
     {
         return $this->answeringWith([
             ['type' => 'thread.started', 'thread_id' => 'thread-1'],
             ['type' => 'turn.started'],
+            ...(null === $diffReads ? [] : [['type' => self::DIFF_READS, 'reads' => $diffReads]]),
             ['type' => 'item.completed', 'item' => ['id' => 'item_0', 'type' => 'agent_message', 'text' => $text]],
             ['type' => 'turn.completed', 'usage' => $usage],
         ]);
@@ -864,8 +935,10 @@ final class ReviewerInJobTest extends TestCase
             $this->seen['commits'] = trim($this->git($clone, 'rev-list', '--all'));
             $this->seen['root'] = implode("\n", array_diff((array) scandir($clone), ['.', '..', '.git', 'src']));
             $this->seen['diffFile'] = '' === $this->seen['root'] ? '' : (string) file_get_contents($clone.'/'.$this->seen['root']);
+            $this->seen['inputs'] = implode("\n", array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs));
             $this->changeModes($clone, static fn (int $mode): int => $mode & ~0o222);
-            file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n"));
+            $logged = array_merge(...array_map(fn (array $event): array => self::DIFF_READS === ($event['type'] ?? null) ? $this->diffReadsOf($clone.'/'.$this->seen['root'], (string) $event['reads']) : [$event], $events));
+            file_put_contents($this->folder.'/answer.txt', str_replace(self::DIFF_FILE, $this->seen['root'], implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $logged))."\n"));
             $record = 'git rev-parse HEAD > "$RECORD/head"; printf "%s\n" "$@" > "$RECORD/arguments"; ';
             $this->givenCli('claude', $record.'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/token"; cat "$RECORD/answer.txt"');
             $this->givenCli('codex', $record.'cat "$CODEX_HOME/auth.json" > "$RECORD/token"; cat "$RECORD/answer.txt"');
@@ -879,6 +952,37 @@ final class ReviewerInJobTest extends TestCase
         });
 
         return $runner;
+    }
+
+    // The real reader answers, logged as Codex logs it: every part, every part but the last, or every part with the last one's text cut by a byte, as a log of a read cut short would show it.
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function diffReadsOf(string $file, string $reads): array
+    {
+        $session = DiffReaderSession::on($file);
+        $parts = range(1, $session->partCount());
+
+        return match ($reads) {
+            'every part' => $session->codexEventsReading($parts),
+            'all but the last' => $session->codexEventsReading(array_slice($parts, 0, -1)),
+            'the last one cut' => $this->withTheLastTextCut($session->codexEventsReading($parts)),
+            default => throw new RuntimeException('No such reads: '.$reads),
+        };
+    }
+
+    /**
+     * @param list<array<string, mixed>> $events
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function withTheLastTextCut(array $events): array
+    {
+        $last = array_pop($events);
+        assert(is_array($last) && is_array($last['item'] ?? null) && is_string($last['item']['result']['content'][1]['text'] ?? null));
+        $last['item']['result']['content'][1]['text'] = substr($last['item']['result']['content'][1]['text'], 0, -1);
+
+        return [...$events, $last];
     }
 
     // Without the script, because only what the job's CLI answered matters.
@@ -1016,7 +1120,9 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
-        $diffFile = array_slice([...$spec->command], 10);
+        // The diff reader by its host path, as the job's mount puts it at its container path.
+        $mounted = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
+        $diffFile = array_map(static fn (string $argument): string => $mounted[$argument] ?? $argument, array_slice([...$spec->command], 10));
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',
