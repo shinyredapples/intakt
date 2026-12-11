@@ -10,11 +10,18 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the image's health script with stand-ins for curl and php, because what is proven here is when the container is called healthy, not the server's answer (CheckServerHealthCommandTest proves the server's health).
+// Runs the image's health script with a stand-in for php, and for curl except against a loopback dashboard that answers late or never, because what is proven here is when the container is called healthy, not the server's answer (CheckServerHealthCommandTest proves the server's health).
 #[CoversNothing]
 final class HealthcheckScriptTest extends TestCase
 {
+    // Past the old 4 second cap and inside Docker's 10 second timeout, because a large ledger renders the board that slowly.
+    private const int SLOW_BOARD_SECONDS = 5;
+
+    private const string PUBLISHED_PORT = '8080';
+
     private string $directory;
+
+    private string $receivedHost = '';
 
     public function testTheHealthCheckFailsWhileTheServerHealthCommandFails(): void
     {
@@ -76,11 +83,33 @@ final class HealthcheckScriptTest extends TestCase
         yield 'an empty listener setting' => ['', 'localhost:2019'];
     }
 
-    public function testTheHealthCheckFailsWhileTheDashboardDoesNotAnswer(): void
+    public function testTheHealthCheckStaysGreenWhileASlowBoardStillAnswers(): void
     {
-        $process = $this->check(['FAIL_ON' => 'http://localhost:7781/']);
+        $dashboard = $this->listen();
+        $process = $this->startWithRealCurl($dashboard);
+
+        $request = $this->accept($dashboard);
+        sleep(self::SLOW_BOARD_SECONDS);
+        fwrite($request, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        fclose($request);
+        $process->wait();
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertSame('Host: localhost:'.self::PUBLISHED_PORT, $this->receivedHost);
+    }
+
+    public function testTheHealthCheckTurnsRedWhenTheDashboardNeverAnswers(): void
+    {
+        $dashboard = $this->listen();
+        $process = $this->startWithRealCurl($dashboard);
+
+        $request = $this->accept($dashboard);
+        $process->wait();
+        fclose($request);
 
         self::assertNotSame(0, $process->getExitCode());
+        self::assertStringContainsString('timed out', $process->getErrorOutput());
+        self::assertSame('Host: localhost:'.self::PUBLISHED_PORT, $this->receivedHost);
     }
 
     public function testTheHealthCheckFailsBeforeTheSampleIsSeededEvenWhenTheDashboardAnswers(): void
@@ -145,7 +174,18 @@ final class HealthcheckScriptTest extends TestCase
      */
     private function check(array $environment): Process
     {
-        $process = new Process([dirname(__DIR__, 4).'/docker/healthcheck.sh'], $this->directory, [
+        $process = $this->healthcheck($environment);
+        $process->run();
+
+        return $process;
+    }
+
+    /**
+     * @param array<string, false|string> $environment
+     */
+    private function healthcheck(array $environment): Process
+    {
+        return new Process([dirname(__DIR__, 4).'/docker/healthcheck.sh'], $this->directory, [
             'PATH' => $this->directory.'/stubs:'.getenv('PATH'),
             'CALLS' => $this->directory.'/calls',
             'SERVER_PORT' => '7781',
@@ -156,8 +196,50 @@ final class HealthcheckScriptTest extends TestCase
             'FAIL_ON' => '-none-',
             ...$environment,
         ]);
-        $process->run();
+    }
+
+    /**
+     * @return resource
+     */
+    private function listen()
+    {
+        // Port 0 lets the system pick a port this socket then holds, so the probe cannot reach another server.
+        $dashboard = stream_socket_server('tcp://127.0.0.1:0', $code, $message);
+        self::assertIsResource($dashboard, $message);
+
+        return $dashboard;
+    }
+
+    /**
+     * @param resource $dashboard
+     */
+    private function startWithRealCurl($dashboard): Process
+    {
+        new Filesystem()->remove($this->directory.'/stubs/curl');
+        $port = (string) parse_url('tcp://'.stream_socket_get_name($dashboard, false), PHP_URL_PORT);
+        $process = $this->healthcheck(['SERVER_PORT' => $port, 'DASHBOARD_PORT' => self::PUBLISHED_PORT]);
+        $process->start();
 
         return $process;
+    }
+
+    /**
+     * @param resource $dashboard
+     *
+     * @return resource
+     */
+    private function accept($dashboard)
+    {
+        $request = stream_socket_accept($dashboard, 10);
+        self::assertIsResource($request, 'the health check did not call the dashboard');
+        $headers = '';
+        while (!str_contains($headers, "\r\n\r\n") && false !== ($line = fgets($request))) {
+            $headers .= $line;
+        }
+
+        preg_match('/^Host: [^\r]*/m', $headers, $host);
+        $this->receivedHost = $host[0] ?? '';
+
+        return $request;
     }
 }
