@@ -115,7 +115,7 @@ use Throwable;
 #[UsesClass(DiffPaths::class)]
 final class ReviewerInJobTest extends TestCase
 {
-    // Stands for the diff file's random name in a scripted stream, replaced once the job's checkout holds the file.
+    // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
     private const string DIFF_FILE = '@diff-file@';
 
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -270,11 +270,6 @@ final class ReviewerInJobTest extends TestCase
         $this->jobVerdictOf($this->approving(), request: $this->oversizedRequest());
 
         self::assertStringContainsString('unless the job\'s own record shows that you read that whole file in one read', $this->seen['prompt']);
-    }
-
-    private function oversizedRequest(): ReviewRequest
-    {
-        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1));
     }
 
     public function testAClaudeCodeJobWithADiffOfExactlyTheCeilingGetsNoDiffFile(): void
@@ -785,6 +780,11 @@ final class ReviewerInJobTest extends TestCase
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
         }
         new Filesystem()->remove($this->folder);
+    }
+
+    private function oversizedRequest(): ReviewRequest
+    {
+        return $this->requestIn(ReviewLane::Code, brief: new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', $this->diffOf(PromptCut::CEILING_BYTES + 1)), [], 1));
     }
 
     private function commit(string $file, string $content): string
