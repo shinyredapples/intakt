@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedTask;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(WatchedProject::class)]
+#[CoversClass(WatchedTask::class)]
 #[UsesClass(StartReview::class)]
 #[UsesClass(StartReviewAtHead::class)]
 #[UsesClass(RequestedRound::class)]
@@ -35,38 +37,63 @@ final class WatchedProjectTest extends TestCase
 {
     public function testTheRoundStartsWithTheSteeringLabelsItWasGiven(): void
     {
-        $source = new ChangeSource('repo', 'main');
-        $open = new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
 
-        $start = new WatchedProject('alpha', $source, 'Review it.', new RecordedTitle())->startAt($open, new Labels('review:full'));
+        $start = $project->startAt(self::open(), $project->taskAt(self::open()), new Labels('review:full'));
 
         self::assertTrue($start->start->labels->contains('review:full'));
     }
 
     public function testARoundWithoutLabelsStartsWithNone(): void
     {
-        $open = new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle());
 
-        $start = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle())->startAt($open);
+        $start = $project->startAt(self::open(), $project->taskAt(self::open()));
 
         self::assertFalse($start->start->labels->contains('review:full'));
     }
 
     public function testTheTaskIsThePublishedTitleThenABlankLineThenTheConfiguredInstruction(): void
     {
-        $open = new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak'));
 
-        $start = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak'))->startAt($open);
+        $start = $project->startAt(self::open(), $project->taskAt(self::open()));
 
         self::assertSame("fix: stop the leak\n\nReview it.", $start->start->task);
     }
 
     public function testTheTaskAsksForTheTitleOfTheStartedPullRequestInItsProject(): void
     {
-        $open = new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
         $texts = $this->createMock(ChangeTexts::class);
         $texts->expects($this->once())->method('publishedOf')->with('alpha', new ChangeId('7'))->willReturn(new ChangeText('feat: seven', ''));
 
-        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts)->startAt($open);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
+        $project->startAt(self::open(), $project->taskAt(self::open()));
+    }
+
+    public function testATaskThatIsNeverUsedReadsNoTitle(): void
+    {
+        $texts = $this->createMock(ChangeTexts::class);
+        $texts->expects($this->never())->method('publishedOf');
+
+        new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts)->taskAt(self::open());
+    }
+
+    public function testOneTaskUsedForTwoStartsReadsTheTitleOnce(): void
+    {
+        $texts = $this->createMock(ChangeTexts::class);
+        $texts->expects($this->once())->method('publishedOf')->willReturn(new ChangeText('feat: seven', ''));
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts);
+        $task = $project->taskAt(self::open());
+
+        $first = $project->startAt(self::open(), $task, new Labels('review:full'));
+        $second = $project->startAt(self::open(), $task);
+
+        self::assertSame($first->start->task, $second->start->task);
+    }
+
+    private static function open(): OpenChange
+    {
+        return new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
     }
 }

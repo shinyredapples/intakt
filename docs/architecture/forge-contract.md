@@ -153,15 +153,19 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is built by `WatchedProject::startAt()`. It is the pull request's title, then a blank line, then the project's `watch.task`. The title is read at that moment through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`), which `WatchedProjects` hands to each `WatchedProject`. The body is not part of the task yet.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`), which `WatchedProjects` hands to each `WatchedProject`. The body is not part of the task yet.
+
+The `WatchedTask` is a PHP lazy ghost (`ReflectionClass::newLazyGhost()`): it reads the title on its first use, so a head with no earlier round and no start reads none.
 
 A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
-`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `startAt()`, so the same title and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity). A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
+`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
+
+A head's stale check and round start share one title read, so a title edited during the settling cannot make the stale check judge a task other than the one the new round starts with. A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
 
 In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`. It answers a recorded pull request's `title`, and a recorded pull request without one fails the start.
 
-Tests: `WatchedProjectTest`, `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, and a failed title read that starts no round, asks no identity and backs the head off) and `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
+Tests: `WatchedProjectTest` (no read for an unused task, one read for two uses), `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off) and `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
 
 ### Open issue listing
 

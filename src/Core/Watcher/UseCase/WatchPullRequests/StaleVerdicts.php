@@ -33,10 +33,10 @@ final readonly class StaleVerdicts
     ) {
     }
 
-    public function noteMovedHead(WatchedProject $project, OpenChange $open): void
+    public function noteMovedHead(WatchedProject $project, OpenChange $open, WatchedTask $task): void
     {
         foreach ($this->rounds->openRoundsBefore($project->name, $open) as $round) {
-            $this->check($project, $open, $round);
+            $this->check($project, $open, $task, $round);
         }
     }
 
@@ -75,9 +75,9 @@ final readonly class StaleVerdicts
         }
     }
 
-    private function check(WatchedProject $project, OpenChange $open, StartedRound $round): void
+    private function check(WatchedProject $project, OpenChange $open, WatchedTask $task, StartedRound $round): void
     {
-        $current = $this->ask(new IdentityAtHead($project->startAt($open, $round->labels()), new CommitId($round->head())), HeadIdentity::class);
+        $current = $this->ask(new IdentityAtHead($project->startAt($open, $task, $round->labels()), new CommitId($round->head())), HeadIdentity::class);
         $verdicts = $this->ask(new VerdictsOfRound($round->roundId(), $current->identity, $current->move), RoundVerdicts::class);
 
         if (Standing::Stale === $verdicts->standing->standing) {
