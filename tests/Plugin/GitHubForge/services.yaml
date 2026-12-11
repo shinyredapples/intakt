@@ -7,3 +7,7 @@ services:
     intakt.test.author_trust:
         alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust
         public: true
+    # Public, so the profiling test reaches the job log reader as the container wires it while no service reads a log yet (part 3 of #4787).
+    intakt.test.job_logs:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs
+        public: true

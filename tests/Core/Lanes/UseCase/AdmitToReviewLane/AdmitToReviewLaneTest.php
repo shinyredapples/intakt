@@ -12,7 +12,11 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
+use Intakt\Core\Lanes\Domain\AdmittedHeadMustComeFromTheLane;
+use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -78,6 +82,8 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(HandleMissedCiStart::class)]
 #[UsesClass(AdmittedHead::class)]
+#[UsesClass(AdmittedHeadMustComeFromTheLane::class)]
+#[UsesClass(AdmittedHeadTakenOutsideRoundTransaction::class)]
 #[UsesClass(StartedRounds::class)]
 #[UsesClass(StartedRound::class)]
 #[UsesClass(PendingHeads::class)]
@@ -89,7 +95,7 @@ use Symfony\Component\Lock\LockFactory;
 final class AdmitToReviewLaneTest extends KernelTestCase
 {
     // The recorded GitHub answers' head, because the mapping keeps only the runs of the head it was asked about; the projects tell the heads apart.
-    private const string HEAD = '1111111111111111111111111111111111111111';
+    public const string HEAD = '1111111111111111111111111111111111111111';
     private const string PENDING = 'runs_in_progress.json';
     private const string GREEN = 'runs_green.json';
     private const string REPLACEMENT = '2222222222222222222222222222222222222222';
@@ -101,6 +107,9 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private InMemoryLedger $ledger;
     // Kept apart from the in-memory ledger, because one test records into the install's own.
     private Ledger $recordsTo;
+    /** @var list<string> */
+    private array $asked = [];
+    private ?ReviewLaneAdmission $issuer = null;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -592,6 +601,108 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([false, true, []], [$this->takeInATransaction($overtaken), $this->takeInATransaction($later), $this->stillQueued()]);
     }
 
+    public function testAProjectAdmissionReadsOnlyThatProjectsCiAndLeavesAnotherProjectsDueHeadUntouched(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        $this->queueChange('gadgets', '7', self::REPLACEMENT);
+
+        $admitted = $this->admitIn('widgets', [self::HEAD => self::GREEN, self::REPLACEMENT => self::GREEN]);
+
+        self::assertSame([[['widgets', '7', self::HEAD]], ['widgets'], '10:00:00', 0], [$this->identitiesOf($admitted), $this->asked, $this->queued('gadgets')->lookAgainAt->format('H:i:s'), $this->queued('gadgets')->looks]);
+    }
+
+    public function testAProjectWithoutADueHeadAdmitsNothingAndReadsNoCi(): void
+    {
+        $this->queueChange('gadgets', '7', self::HEAD);
+
+        self::assertSame([[], []], [$this->admitIn('widgets', [self::HEAD => self::GREEN]), $this->asked]);
+    }
+
+    public function testAProjectAdmitsItsFinishedHeadBeforeItsAgedPendingHeadInTheSameCall(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        self::assertSame([], $this->admitIn('widgets', [self::HEAD => self::PENDING]));
+        $this->clock->sleep(30 * 60);
+        $this->queueChange('widgets', '8', self::REPLACEMENT);
+
+        $admitted = $this->admitIn('widgets', [self::HEAD => self::PENDING, self::REPLACEMENT => self::GREEN]);
+
+        self::assertSame([['widgets', '8', self::REPLACEMENT], ['widgets', '7', self::HEAD]], $this->identitiesOf($admitted));
+    }
+
+    public function testAnAdmittedHeadStaysQueuedUntilItsGuardedTakeCommits(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+        $queuedAfterAdmission = $this->stillQueued();
+
+        self::assertSame([['widgets'], true, []], [$queuedAfterAdmission, $this->takeThroughTheContract($admitted), $this->stillQueued()]);
+    }
+
+    public function testAPushThatReplacesAnAdmittedEntryInvalidatesItsTakeAndTheReplacementStaysQueued(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+        $this->queueChange('widgets', '7', self::REPLACEMENT);
+
+        self::assertSame([false, self::REPLACEMENT, ['widgets']], [$this->takeThroughTheContract($admitted), $this->queued('widgets')->head, $this->stillQueued()]);
+    }
+
+    public function testATakeOutsideAnOpenTransactionIsRefusedAndLeavesTheAdmittedHeadQueued(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+
+        try {
+            self::assertNotNull($this->issuer);
+            (void) $this->issuer->takeAdmitted($admitted);
+            self::fail('A take outside a transaction must be refused.');
+        } catch (AdmittedHeadTakenOutsideRoundTransaction) {
+            self::assertSame(['widgets'], $this->stillQueued());
+        }
+    }
+
+    public function testACloneOfAnAdmittedHeadIsRefusedInsideATransactionAndLeavesTheHeadQueued(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+
+        try {
+            $this->takeThroughTheContract(clone $admitted);
+            self::fail('A copy of an admission must be refused.');
+        } catch (AdmittedHeadMustComeFromTheLane) {
+            self::assertSame(['widgets'], $this->stillQueued());
+        }
+    }
+
+    public function testAnAdmittedHeadTheLaneDidNotIssueIsRefusedInsideATransaction(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        $foreign = new class implements AdmittedReviewHead {
+            public function project(): string
+            {
+                return 'widgets';
+            }
+
+            public function change(): ChangeId
+            {
+                return new ChangeId('7');
+            }
+
+            public function commit(): CommitId
+            {
+                return new CommitId(AdmitToReviewLaneTest::HEAD);
+            }
+        };
+
+        try {
+            $this->takeThroughTheContract($foreign);
+            self::fail('An admission the lane did not issue must be refused.');
+        } catch (AdmittedHeadMustComeFromTheLane) {
+            self::assertSame(['widgets'], $this->stillQueued());
+        }
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -790,5 +901,60 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private function takeInATransaction(AdmittedHead $admitted): bool
     {
         return $this->manager()->getConnection()->transactional(fn (): bool => $this->heads()->takeAdmitted($admitted));
+    }
+
+    private function queueChange(string $project, string $change, string $head): void
+    {
+        $this->heads()->queue(new PushedHead($project, new ChangeId($change), new CommitId($head)), $this->clock->now());
+    }
+
+    /**
+     * @param array<string, string> $answers
+     *
+     * @return list<AdmittedReviewHead>
+     */
+    private function admitIn(string $project, array $answers): array
+    {
+        $this->issuer = $this->lane($this->recordedPerCommit($answers));
+
+        return $this->issuer->admit($project);
+    }
+
+    // Keyed by commit, because one project's changes differ only by their heads; the recorded runs belong to HEAD, so the answer is mapped for HEAD and handed back as the asked head's. Each read's project is kept, so a test sees which projects' CI was read.
+    /**
+     * @param array<string, string> $answers
+     */
+    private function recordedPerCommit(array $answers): HeadChecks
+    {
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use ($answers): CiState {
+            $this->asked[] = $project;
+
+            return new CiState($head, $this->ciOf($answers[$head->hash])->runs);
+        });
+
+        return $forge;
+    }
+
+    private function lane(HeadChecks $forge): ReviewLaneAdmission
+    {
+        return new AdmitToReviewLane($this->lookingThrough($forge), $this->heads(), new ReviewAdmission(), $this->cycles(), self::getContainer()->get(LockFactory::class), $this->clock);
+    }
+
+    /**
+     * @param list<AdmittedReviewHead> $admitted
+     *
+     * @return list<array{string, string, string}>
+     */
+    private function identitiesOf(array $admitted): array
+    {
+        return array_map(static fn (AdmittedReviewHead $head): array => [$head->project(), $head->change()->value, $head->commit()->hash], $admitted);
+    }
+
+    private function takeThroughTheContract(AdmittedReviewHead $admitted): bool
+    {
+        $lane = $this->issuer ?? $this->lane($this->recordedPerCommit([]));
+
+        return $this->manager()->getConnection()->transactional(static fn (): bool => $lane->takeAdmitted($admitted));
     }
 }
