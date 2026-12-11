@@ -67,7 +67,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 When the board is wider than its window, a small map above the columns names those in view; click one to jump there. A phone shows one column at a time: tap a name in the row above it, or swipe.
 
-A column shows its newest 12 cards; **Show 12 more** reaches older ones.
+A column shows its newest 12 cards; **Show 12 more** reaches older ones and keeps your chosen project. Far down a long column, the board shows the last 120 cards you reached, with a link back to the newest.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, change, project and round. One that started an hour ago or more is left out.
