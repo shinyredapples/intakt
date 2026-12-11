@@ -31,14 +31,14 @@ final readonly class FindChangedPullRequests
      */
     public function __invoke(string $project): array
     {
-        return $this->seen->whileListing($project, fn (): array => $this->listChanged($project));
+        return $this->seen->whileListing($project, fn (): array => $this->recordListing($project, $this->fetchListing($project)));
     }
 
     // The work is given the listing to run and holds the listing's lock until it returns, so what the work decides from the listing and records, committed included, is not decided again by an overlapping listing.
     /**
      * @template T
      *
-     * @param Closure(Closure(): (Closure(): list<OpenChange>)): T $work
+     * @param Closure(): T $work
      *
      * @return T
      *
@@ -47,7 +47,7 @@ final readonly class FindChangedPullRequests
      */
     public function whileListing(string $project, Closure $work): mixed
     {
-        return $this->seen->whileListing($project, fn (): mixed => $work(fn (): Closure => $this->fetchListing($project)));
+        return $this->seen->whileListing($project, $work);
     }
 
     // As the last listing that completed saw them, so an unchanged listing still names every open pull request.
@@ -78,35 +78,20 @@ final readonly class FindChangedPullRequests
         }
     }
 
+    // A network round trip, so a caller that writes under a lock fetches before it takes the lock and records afterwards.
     /**
-     * @return list<OpenChange>
-     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function listChanged(string $project): array
+    public function fetchListing(string $project): OpenChangeListing
     {
-        return $this->fetchListing($project)();
-    }
-
-    // Two steps, because the forge call is a network round trip: the caller runs the returned step inside its transaction, so a write lock taken there is not held while the forge answers.
-    /**
-     * @return Closure(): list<OpenChange>
-     *
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function fetchListing(string $project): Closure
-    {
-        $listing = $this->forge->listOpen($project, $this->seen->validatorOf($project));
-
-        return fn (): array => $this->recordListing($project, $listing);
+        return $this->forge->listOpen($project, $this->seen->validatorOf($project));
     }
 
     /**
      * @return list<OpenChange>
      */
-    private function recordListing(string $project, OpenChangeListing $listing): array
+    public function recordListing(string $project, OpenChangeListing $listing): array
     {
         if ($listing->isUnchanged()) {
             $this->logger->info('Listed the open pull requests: unchanged.', ['project' => $project, 'status' => 304, 'changed' => 0]);
