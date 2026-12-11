@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -229,7 +231,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->repository->remove();
     }
 
-    // Merged by git, as the forge writes a pull request's merge, and recorded as the run of that head, base and merge.
+    // Merged by git, because that is how the forge writes a pull request's merge, and recorded as the run of that head, base and merge.
     private function headChanging(string $path, string $content): void
     {
         $this->head = $this->repository->commitFile($path, $content);
@@ -250,17 +252,20 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         ];
     }
 
+    // A minute after the merge by default, read from git, because the fixture commits carry the moment they were written.
+    private function createdAt(string $merge, int $seconds = 60): string
+    {
+        $moment = DateTimeImmutable::createFromFormat('U', (string) ((int) $this->repository->log('-1', '--format=%ct', $merge) + $seconds), new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment->format('Y-m-d\TH:i:s\Z');
+    }
+
     private function runs(string $createdAt): string
     {
         $run = ['id' => 511, 'workflow_id' => 10, 'run_number' => 4, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $this->head, 'status' => 'completed', 'conclusion' => 'failure', 'created_at' => $createdAt, 'pull_requests' => [['number' => 7, 'head' => ['sha' => $this->head], 'base' => ['sha' => $this->base]]]];
 
         return json_encode(['total_count' => 1, 'workflow_runs' => [$run]], JSON_THROW_ON_ERROR);
-    }
-
-    // A minute after the merge by default, read from git, because the fixture commits carry the moment they were written.
-    private function createdAt(string $merge, int $seconds = 60): string
-    {
-        return gmdate('Y-m-d\TH:i:s\Z', (int) $this->repository->log('-1', '--format=%ct', $merge) + $seconds);
     }
 
     private function workflow(string $name): string

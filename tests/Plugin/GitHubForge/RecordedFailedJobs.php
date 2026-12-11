@@ -44,7 +44,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
-// The forge's failed-job reads as the container wires them, over recorded GitHub answers, a local mirror and a clock the test holds.
+// Wired as the container wires it, because a test that builds the excerpt path by hand could skip the scan the container puts before the log.
 final readonly class RecordedFailedJobs
 {
     /**

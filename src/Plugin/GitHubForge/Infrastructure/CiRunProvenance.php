@@ -58,14 +58,22 @@ final readonly class CiRunProvenance
      */
     private function baseOf(FailedRunJob $failed): string
     {
-        $pulls = $failed->run['pull_requests'] ?? null;
-        foreach (is_array($pulls) ? $pulls : [] as $pull) {
-            if (is_array($pull) && $failed->pullRequest === ($pull['number'] ?? null)) {
-                return $this->text(is_array($pull['base'] ?? null) ? $pull['base'] : [], 'sha');
-            }
-        }
+        $base = $this->listedPullRequest($failed)['base'] ?? null;
 
-        throw new ForgeReadFailed('GitHub listed the run without this pull request.');
+        return $this->text(is_array($base) ? $base : [], 'sha');
+    }
+
+    /**
+     * @return array<mixed>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function listedPullRequest(FailedRunJob $failed): array
+    {
+        $pulls = $failed->run['pull_requests'] ?? null;
+        $listed = array_find(is_array($pulls) ? $pulls : [], static fn (mixed $pull): bool => is_array($pull) && $failed->pullRequest === ($pull['number'] ?? null));
+
+        return is_array($listed) ? $listed : throw new ForgeReadFailed('GitHub listed the run without this pull request.');
     }
 
     /**

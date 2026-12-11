@@ -48,6 +48,17 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return new FailedJobsResult(count($failed), null === $first ? null : $this->excerpts->of(new FailedRunJob($project, $repository, $number, $first['run'], $first['job'])));
     }
 
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    /**
+     * @throws ChangeNotFound
+     */
+    private function numberIn(RepositoryAddress $repository, ChangeId $change): int
+    {
+        $address = PullRequestAddress::of($change);
+
+        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
+    }
+
     /**
      * @return list<array{run: array<mixed>, job: array<mixed>}>
      */
@@ -58,17 +69,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
 
         return array_merge([], ...array_values(array_map(fn (array $run): array => array_map(static fn (array $job): array => ['run' => $run, 'job' => $job], $this->failedJobsOf($repository, $run)), $failedRuns)));
-    }
-
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
-    /**
-     * @throws ChangeNotFound
-     */
-    private function numberIn(RepositoryAddress $repository, ChangeId $change): int
-    {
-        $address = PullRequestAddress::of($change);
-
-        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
     }
 
     /**
