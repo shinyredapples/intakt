@@ -24,7 +24,7 @@ final readonly class JobPrompt
 
     private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
 
-    private const string CUT_APPROVAL_UNLESS_READ = 'Intakt refuses an approval of a review in which a text was cut, unless a note names a file that holds the whole text and you read that whole file in one read, without an offset or a limit; it always refuses when another text was cut, so report every finding you have.';
+    private const string CUT_APPROVAL_UNLESS_READ = 'Intakt refuses an approval of a review in which a text was cut, unless a note names a file that holds the whole text and you read that whole file in one read that returns the whole file, uncut; it always refuses when another text was cut, so report every finding you have.';
 
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
