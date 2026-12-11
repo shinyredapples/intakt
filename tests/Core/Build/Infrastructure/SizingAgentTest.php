@@ -38,7 +38,7 @@ final class SizingAgentTest extends KernelTestCase
     private const string LINE_ONE = 'Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none';
     private const string VERTICAL_SLICE = 'Each part is a vertical slice: every class, method, option, column, dependency or extension point a part adds has its production caller in the same part, and a split that would leave one without a caller moves the caller into that part or merges the two parts.';
 
-    private const string PART_ONE ='{"line":"'.self::LINE_ONE.'"}';
+    private const string PART_ONE = '{"line":"'.self::LINE_ONE.'"}';
     private const string PART_TWO = '{"line":"Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1"}';
 
     /**
