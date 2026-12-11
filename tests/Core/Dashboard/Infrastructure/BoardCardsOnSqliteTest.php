@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardPages;
+use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -18,9 +24,14 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[Group('persistence')]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(Board::class)]
+#[CoversClass(BoardPages::class)]
 final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
+
+    // One more than fits on Done's first page twice over: fourteen judged changes, the first with a second round started last, and one change still in review.
+    private const int JUDGED = Board::PAGE_LIMIT + 2;
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -33,10 +44,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         $reads = $this->storedRoundReadsIn($queries);
         self::assertCount(2, $reads);
-        foreach ($reads as $sql) {
-            // Exactly the replay mark's one column, so a wildcard or a second column fails.
-            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
-        }
+        $this->assertOnlyReplayMarksAreRead($reads);
     }
 
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void
@@ -46,16 +54,135 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $review = $this->pages()->reviewOf($card->latest()->round);
 
-        self::assertSame(array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds ?? []));
+        self::assertSame($this->roundsOf($card), $this->roundsOf($review));
+    }
+
+    public function testACrowdedBoardCountsEveryReviewWhileShowingOnlyEachColumnsFirstPage(): void
+    {
+        $this->aCrowdedBoard();
+
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([self::JUDGED, 1], [$board->countOf(BoardColumn::Done), $board->countOf(BoardColumn::InReview)]);
+        self::assertSame([Board::PAGE_LIMIT, 1], [count($board->cardsIn(BoardColumn::Done)), count($board->cardsIn(BoardColumn::InReview))]);
+    }
+
+    public function testACrowdedColumnShowsTheNewestCardsByTheirLatestRoundAsTheWholeBoardOrdersThem(): void
+    {
+        $changes = $this->aCrowdedBoard();
+
+        $shown = $this->latestRoundsIn($this->pages()->cardBoard(), BoardColumn::Done);
+
+        self::assertSame(array_slice($this->latestRoundsIn($this->pages()->board(), BoardColumn::Done), 0, Board::PAGE_LIMIT), $shown);
+        self::assertSame($changes['second round'], $shown[0]);
+    }
+
+    public function testACrowdedBoardReadsTheReplayMarksOfItsShownCardsOnlyAndNoDiff(): void
+    {
+        $this->aCrowdedBoard();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $board = $this->pages()->cardBoard();
+
+        $shownRounds = array_sum(array_map(static fn (Review $card): int => count($card->rounds), [...$board->cardsIn(BoardColumn::Done), ...$board->cardsIn(BoardColumn::InReview)]));
+        // Thirteen cards with fourteen rounds, of the sixteen rounds the ledger holds.
+        self::assertSame(Board::PAGE_LIMIT + 2, $shownRounds);
+        $reads = $this->storedRoundReadsIn($queries);
+        self::assertCount($shownRounds, $reads);
+        $this->assertOnlyReplayMarksAreRead($reads);
+    }
+
+    public function testTheNextPageOfACrowdedColumnShowsItsOldestCardWhichOpensItsReview(): void
+    {
+        $changes = $this->aCrowdedBoard();
+        $pages = $this->pages();
+
+        $board = $pages->cardBoardOf(self::getContainer()->get(Ledger::class)->readInOrder(), new BoardPages(column: BoardColumn::Done, pages: 2));
+
+        $done = $board->cardsIn(BoardColumn::Done);
+        self::assertSame([self::JUDGED, self::JUDGED], [count($done), $board->countOf(BoardColumn::Done)]);
+        $oldest = array_last($done)->latest()->round;
+        self::assertSame($changes['oldest'], $oldest);
+        self::assertSame([$oldest], $this->roundsOf($pages->reviewOf($oldest)));
     }
 
     private function twoRoundsOfOneChange(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        // Under 64 KiB, because the group also runs on MySQL and MariaDB, whose TEXT column holds no more.
-        $diff = self::LARGE_DIFF.str_repeat("+a line of the change under review\n", 1500);
+        $diff = $this->largeDiff();
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('a', 40), $diff);
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('b', 40), $diff);
+    }
+
+    // Each round starts a minute after the last, so the order by latest round start is the only order that puts the first change on top.
+    /**
+     * @return array{second round: string, oldest: string}
+     */
+    private function aCrowdedBoard(): array
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $diff = $this->largeDiff();
+        $rounds = [];
+
+        foreach (range(1, self::JUDGED + 1) as $change) {
+            $rounds[$change] = $this->startedLater($fixture, $change, $diff);
+        }
+
+        foreach (array_slice($rounds, 0, self::JUDGED) as $round) {
+            $this->judge($round);
+        }
+
+        $second = $this->startedLater($fixture, 1, $diff);
+        $this->judge($second);
+
+        return ['second round' => $second, 'oldest' => $rounds[2]];
+    }
+
+    private function startedLater(RoundFixture $fixture, int $change, string $diff): string
+    {
+        $fixture->clock->sleep(60);
+
+        return $fixture->startWithDiffAtHead('feat/change-'.$change, hash('sha1', $fixture->clock->now()->format('c')), $diff);
+    }
+
+    private function judge(string $round): void
+    {
+        $payload = ['round' => $round, 'act' => [], 'follow_ups' => [], 'findings' => [], 'dropped' => [], 'fallback' => false];
+        self::assertTrue(self::getContainer()->get(Ledger::class)->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    // Under 64 KiB, because the group also runs on MySQL and MariaDB, whose TEXT column holds no more.
+    private function largeDiff(): string
+    {
+        return self::LARGE_DIFF.str_repeat("+a line of the change under review\n", 1500);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function latestRoundsIn(Board $board, BoardColumn $column): array
+    {
+        return array_map(static fn (Review $card): string => $card->latest()->round, $board->cardsIn($column));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function roundsOf(?Review $review): array
+    {
+        return array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds ?? []);
+    }
+
+    /**
+     * @param list<string> $reads
+     */
+    private function assertOnlyReplayMarksAreRead(array $reads): void
+    {
+        foreach ($reads as $sql) {
+            // Exactly the replay mark's one column, so a wildcard or a second column fails.
+            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
+        }
     }
 
     private function queries(): DebugDataHolder

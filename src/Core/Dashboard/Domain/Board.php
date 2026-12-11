@@ -17,15 +17,14 @@ final readonly class Board
     // Built once from the time the board was read, because the live board compares serialized boards and a kept time would make every push differ.
     private WhoIsWorking $working;
 
-    // The build's tasks come apart from the cards, because a task has no card until the build lane lands, yet it ends the first day (#1792, D5) and keeps its project awake while in flight (docs/design/05-architecture/08-merge.md, Adaptive intervals).
+    // Every card by default, because the status, the Lanes page, the project cards and the waiting page read whole boards; only the board page passes its pages. The build's tasks come apart from the cards, because a task has no card until the build lane lands, yet it ends the first day (#1792, D5) and keeps its project awake while in flight (docs/design/05-architecture/08-merge.md, Adaptive intervals).
     /**
      * @param list<Review>    $reviews
      * @param list<BuildTask> $tasks
      */
-    public function __construct(DateTimeImmutable $now, array $reviews, private array $tasks = [])
+    public function __construct(DateTimeImmutable $now, array $reviews, private array $tasks = [], private BoardPages $pages = new BoardPages(PHP_INT_MAX))
     {
-        usort($reviews, static fn (Review $one, Review $other): int => $other->latest()->startedAt <=> $one->latest()->startedAt);
-        $this->cards = $reviews;
+        $this->cards = array_values($pages->newestFirst($reviews));
         $this->working = new WhoIsWorking($now, $this->cards, count($this->tasksInFlight()));
     }
 
@@ -34,12 +33,19 @@ final readonly class Board
         return [] === $this->cards;
     }
 
+    // Only the column's shown page, because the card read completes (prices and marks) no other card; countOf() still counts them all.
     /**
      * @return list<Review>
      */
     public function cardsIn(BoardColumn $column): array
     {
-        return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
+        return array_slice($this->everyCardIn($column), 0, $this->pages->shownIn($column));
+    }
+
+    // The page a column's Show more opens, which shows the cards of every page up to it.
+    public function nextPageOf(BoardColumn $column): int
+    {
+        return $this->pages->nextPageOf($column);
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
@@ -143,7 +149,7 @@ final readonly class Board
     {
         return [
             ...array_map(WorkingCard::ofTask(...), $this->tasksInFlight()),
-            ...array_map(WorkingCard::ofReview(...), array_values(array_filter($this->cardsIn(BoardColumn::InReview), static fn (Review $review): bool => $review->activeRound() instanceof ReviewedRound))),
+            ...array_map(WorkingCard::ofReview(...), array_values(array_filter($this->everyCardIn(BoardColumn::InReview), static fn (Review $review): bool => $review->activeRound() instanceof ReviewedRound))),
         ];
     }
 
@@ -178,7 +184,15 @@ final readonly class Board
     // Every card of every project, so the page limit on the cards shown never lowers the count.
     public function countOf(BoardColumn $column): int
     {
-        return count($this->cardsIn($column));
+        return count($this->everyCardIn($column));
+    }
+
+    /**
+     * @return list<Review>
+     */
+    private function everyCardIn(BoardColumn $column): array
+    {
+        return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
     }
 
     /**

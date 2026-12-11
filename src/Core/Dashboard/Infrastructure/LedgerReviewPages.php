@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardPages;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -115,15 +116,16 @@ final readonly class LedgerReviewPages
         return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
     }
 
+    // The first page of every column, because the columns a live update pushes go to every open board.
     public function cardBoard(): Board
     {
-        return $this->cardBoardOf($this->ledger->readInOrder());
+        return $this->cardBoardOf($this->ledger->readInOrder(), new BoardPages());
     }
 
-    // The board the page and its pushed columns show: the same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them; its review page reads them when the card is opened.
-    public function cardBoardOf(RecordedEvents $events): Board
+    // The board the page and its pushed columns show: the same columns, counts and Working now as boardOf(), but only the cards of the pages asked for, read without findings, reporters or tokens, because a card shows none of them; its review page reads them when the card is opened.
+    public function cardBoardOf(RecordedEvents $events, BoardPages $pages): Board
     {
-        return new Board($this->clock->now(), $this->rounds($events)->cards(), $this->tasks($events));
+        return new Board($this->clock->now(), $this->rounds($events)->cards($pages), $this->tasks($events), $pages);
     }
 
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome

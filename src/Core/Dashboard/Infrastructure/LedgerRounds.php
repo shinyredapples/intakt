@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Dashboard\Domain\BoardPages;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -167,21 +168,27 @@ final class LedgerRounds
         return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
     }
 
-    // The same reviews as reviews(), placed, decided, priced and marked the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work.
+    // The same reviews as reviews(), placed and decided the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work. Only the cards the pages show are priced and marked, each across all its rounds, because a mark costs a query per round and the counts need neither.
     /**
      * @return list<Review>
      */
-    public function cards(): array
+    public function cards(BoardPages $pages): array
     {
         $grouped = $this->grouped();
+        $cards = array_map(fn (array $rounds): Review => $this->placedOn($rounds), $grouped);
+        $shown = array_intersect_key($grouped, array_flip($pages->shownOf($cards)));
 
-        if ([] === $grouped) {
-            return [];
+        if ([] === $shown) {
+            return $cards;
         }
 
-        $costs = $this->costsOf(array_merge(...$grouped));
+        $costs = $this->costsOf(array_merge(...array_values($shown)));
 
-        return array_map(fn (array $rounds): Review => $this->cardOn($rounds, $costs), $grouped);
+        foreach ($shown as $key => $rounds) {
+            $cards[$key] = $this->cardOn($rounds, $costs);
+        }
+
+        return $cards;
     }
 
     // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
@@ -360,6 +367,15 @@ final class LedgerRounds
     private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
     {
         return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
+    // Placed in its column and known to be in progress or not, without cost or replay mark, because only a card the board shows needs them.
+    /**
+     * @param non-empty-list<ReviewedRound> $rounds
+     */
+    private function placedOn(array $rounds): Review
+    {
+        return new Review(array_map($this->decidedForTheCard(...), $rounds), $this->timelineOf($rounds));
     }
 
     /**

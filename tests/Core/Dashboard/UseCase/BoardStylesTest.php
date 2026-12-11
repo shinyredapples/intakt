@@ -270,20 +270,11 @@ final class BoardStylesTest extends TestCase
         self::assertMatchesRegularExpression('/display:\s*flex;\s*flex-wrap:\s*wrap;/', $rules['.card .top'] ?? '');
     }
 
-    public function testACardPastAColumnsPageLimitIsNotShown(): void
+    public function testShowMoreTakesTheColumnsWidth(): void
     {
         $rules = $this->rulesOf($this->sheet());
 
-        self::assertMatchesRegularExpression('/^\s*display:\s*none;\s*$/', $rules['.col-cards > [data-past-limit]'] ?? '');
-    }
-
-    // A button's own display would otherwise show it once every card is out.
-    public function testShowMoreTakesTheColumnsWidthAndHidesWhenItHasNothingToShow(): void
-    {
-        $rules = $this->rulesOf($this->sheet());
-
-        self::assertMatchesRegularExpression('/^\s*width:\s*100%;\s*$/', $rules['.more-btn'] ?? '');
-        self::assertMatchesRegularExpression('/^\s*display:\s*none;\s*$/', $rules['.more-btn[hidden]'] ?? '');
+        self::assertMatchesRegularExpression('/^\s*width:\s*100%;\s*$/', $rules['.more-link'] ?? '');
     }
 
     // The mock's 64 px on the right and 48 px on the left, so the fade matches docs/design/mocks/assets/intakt.css.

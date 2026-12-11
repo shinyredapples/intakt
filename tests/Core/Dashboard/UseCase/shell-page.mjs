@@ -332,7 +332,7 @@ export class Browser {
             history,
             shownRows: () => rows.filter((row) => !row.hidden).map((row) => row.dataset.project),
             emptyLineShown: () => !emptyLine.hidden,
-            // What a script listening on the document, such as assets/column-more.js, sees of each filter run: the rows it left shown.
+            // What a script listening on the document, such as assets/board-octopus.js, sees of each filter run: the rows it left shown.
             listenForShownProjects: () => {
                 const seen = [];
                 documentListeners.set('intakt:project-shown', [...(documentListeners.get('intakt:project-shown') ?? []), () => seen.push(rows.filter((row) => !row.hidden).map((row) => row.dataset.project))]);

@@ -6,6 +6,8 @@ namespace Intakt\Core\Dashboard\UseCase\ShowBoard;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardPages;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -33,6 +35,9 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
+    // At most six digits, so the number of cards it asks for stays an integer.
+    private const string PAGES = '/^[1-9][0-9]{0,5}$/';
+
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -55,7 +60,7 @@ final readonly class ShowBoardController
     public function __invoke(Request $request): Response
     {
         $events = $this->ledger->readInOrder();
-        $board = $this->reviewPages->cardBoardOf($events);
+        $board = $this->reviewPages->cardBoardOf($events, $this->pagesOf($request));
 
         // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.
         if ($board->hasNoReview() && $this->sample->hasRepository()) {
@@ -84,6 +89,20 @@ final readonly class ShowBoardController
             'coming_next' => $board->comingNext(),
             'infrastructure' => $this->infrastructureRow(),
         ])));
+    }
+
+    // A column or a page count the board does not know (an old or edited address) opens the first page, so a stale link still shows the board.
+    private function pagesOf(Request $request): BoardPages
+    {
+        $slug = $request->query->getString(DashboardRoutes::BOARD_COLUMN);
+        $column = array_find(BoardColumn::cases(), static fn (BoardColumn $column): bool => $column->slug() === $slug);
+        $pages = $request->query->getString(DashboardRoutes::BOARD_PAGES);
+
+        if (!$column instanceof BoardColumn || 1 !== preg_match(self::PAGES, $pages)) {
+            return new BoardPages();
+        }
+
+        return new BoardPages(column: $column, pages: (int) $pages);
     }
 
     /**

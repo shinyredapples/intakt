@@ -13,6 +13,7 @@ use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardPages;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\Domain\FailingHead;
@@ -56,6 +57,7 @@ use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 use Symfony\Component\Asset\Packages;
@@ -66,6 +68,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
+#[UsesClass(BoardPages::class)]
 #[UsesClass(BoardColumn::class)]
 #[UsesClass(Character::class)]
 #[UsesClass(Review::class)]
@@ -713,16 +716,81 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Round 1', $this->wordsWithoutExplanationOf($card->filter('.meta .term')));
     }
 
-    public function testACrowdedColumnShowsTwelveCardsAndOffersTheOtherTwentyEight(): void
+    public function testACrowdedColumnRendersOnlyItsFirstTwelveCardsAndLinksTheNextTwelve(): void
     {
         $this->startRoundsOf(40);
 
         $column = $this->column($this->browser->request('GET', '/'), 'In review');
 
-        self::assertSame('12', $column->attr('data-page-limit'));
-        self::assertCount(12, $column->filter('.col-cards > article:not([data-past-limit])'));
-        self::assertCount(28, $column->filter('.col-cards > article[data-past-limit]'));
-        self::assertSame(['Show 28 more', 'button'], [$column->filter('.col-cards > button.more-btn')->text(), $column->filter('.more-btn')->attr('type')]);
+        self::assertCount(12, $column->filter('.col-cards > article'));
+        $more = $column->filter('.col-cards > a.more-link');
+        self::assertSame(['Show 12 more', '/?board=1&column=in-review&pages=2#col-in-review'], [$more->text(), $more->attr('href')]);
+    }
+
+    public function testFollowingShowMoreRendersTheNextCardsInTheBoardsOrderAndKeepsTheCount(): void
+    {
+        $this->startRoundsOf(13);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages=2'), 'In review');
+
+        self::assertSame(['#12', '#13'], array_slice($column->filter('article .top .num')->each(static fn (Crawler $number): string => $number->text()), 11));
+        self::assertSame('13', $column->filter('.col-head .count')->text());
+        self::assertCount(0, $column->filter('.more-link'));
+    }
+
+    public function testShowMoreOfOneColumnLeavesTheOtherAtItsFirstPage(): void
+    {
+        $this->startRoundsOf(13);
+        foreach (range(1, 13) as $change) {
+            $this->ledger->judgeRound('round-'.$change);
+        }
+        $this->ledger->startRoundOf('14', 'round-14', 1);
+
+        $page = $this->browser->request('GET', '/?board=1&column=in-review&pages=2');
+
+        self::assertCount(12, $this->column($page, 'Done')->filter('article'));
+        self::assertSame('/?board=1&column=done&pages=2#col-done', $this->column($page, 'Done')->filter('.more-link')->attr('href'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unknownPages(): iterable
+    {
+        yield 'a column the board does not have' => ['/?board=1&column=nowhere&pages=2'];
+        yield 'no page count' => ['/?board=1&column=in-review'];
+        yield 'a page count of zero' => ['/?board=1&column=in-review&pages=0'];
+        yield 'a page count that is no number' => ['/?board=1&column=in-review&pages=two'];
+        yield 'a page count past six digits' => ['/?board=1&column=in-review&pages=1000000'];
+    }
+
+    #[DataProvider('unknownPages')]
+    public function testAShowMoreAddressTheBoardCannotReadOpensTheFirstPage(string $address): void
+    {
+        $this->startRoundsOf(13);
+
+        $column = $this->column($this->browser->request('GET', $address), 'In review');
+
+        self::assertCount(12, $column->filter('.col-cards > article'));
+    }
+
+    public function testAPageCountOfSixDigitsShowsEveryCard(): void
+    {
+        $this->startRoundsOf(13);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages=999999'), 'In review');
+
+        self::assertCount(13, $column->filter('.col-cards > article'));
+    }
+
+    public function testWorkingNowListsAReviewInProgressPastItsColumnsFirstPage(): void
+    {
+        $this->startRoundsOf(13);
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertCount(12, $this->column($page, 'In review')->filter('article'));
+        self::assertStringContainsString('round-13', $page->filter('#working-now')->html());
     }
 
     public function testACrowdedColumnCountsEveryCardNotOnlyTheShownOnes(): void
@@ -740,9 +808,8 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         $column = $this->column($this->browser->request('GET', '/'), 'In review');
 
-        self::assertSame('Show 1 more', $column->filter('.more-btn')->text());
-        self::assertSame(['#13'], $column->filter('[data-past-limit] .top .num')->each(static fn (Crawler $number): string => $number->text()));
-        self::assertSame('#12', $column->filter('article:not([data-past-limit]) .top .num')->last()->text());
+        self::assertSame('Show 1 more', $column->filter('.more-link')->text());
+        self::assertSame('#12', $column->filter('article .top .num')->last()->text());
     }
 
     public function testAColumnOfTwelveCardsShowsThemAllWithoutShowMore(): void
@@ -752,8 +819,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $column = $this->column($this->browser->request('GET', '/'), 'In review');
 
         self::assertCount(12, $column->filter('.col-cards > article'));
-        self::assertCount(0, $column->filter('.more-btn, [data-past-limit]'));
-        self::assertNull($column->attr('data-page-limit'));
+        self::assertCount(0, $column->filter('.more-link'));
     }
 
     // DESIGN.md: a card clamps a long title to three lines and the corner truncates a long project name, so the page carries both whole for the clamp and the tooltip.

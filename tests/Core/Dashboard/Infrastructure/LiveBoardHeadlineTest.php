@@ -107,7 +107,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
     {
         $more = $this->pushedDoneColumnOf(Board::PAGE_LIMIT + 3)->filter('.col-cards > a.more-link');
 
-        self::assertSame(['Show 3 more', '/?board=1'], [$more->text(), $more->attr('href')]);
+        self::assertSame(['Show 3 more', '/?board=1&column=done&pages=2#col-done'], [$more->text(), $more->attr('href')]);
     }
 
     public function testAPushedDoneColumnStillCountsEveryCard(): void
@@ -122,7 +122,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         $done = $this->pushedDoneColumnOf(Board::PAGE_LIMIT);
 
         self::assertCount(Board::PAGE_LIMIT, $done->filter('article[data-project]'));
-        self::assertCount(0, $done->filter('.more-link, .more-btn, [data-past-limit]'));
+        self::assertCount(0, $done->filter('.more-link'));
     }
 
     public function testAPushedDoneColumnLeavesOutAProjectsCardsPastTheLimitAndCountsThemInItsLink(): void

@@ -621,15 +621,6 @@ test('a visit tells the page once the new rows are filtered', () => {
     assert.deepEqual(seen, [['alpha']]);
 });
 
-test('a pushed column keeps the cards this tab showed with show more', () => {
-    const page = new Browser('light').open();
-    page.column('col-in-review').setAttribute('data-expanded', '');
-
-    page.pushColumn('col-in-review');
-
-    assert.equal(page.column('col-in-review').hasAttribute('data-expanded'), true);
-});
-
 // assets/column-fold.js folds a column on Escape only when the reader opened it from its strip, and a push must not forget that.
 test('a pushed column keeps the mark that this tab opened it from its strip', () => {
     const page = new Browser('light').open();
@@ -646,14 +637,6 @@ test('a pushed column this tab never opened carries no such mark', () => {
     page.pushColumn('col-in-review');
 
     assert.equal(page.column('col-in-review').hasAttribute('data-opened'), false);
-});
-
-test('a pushed column this tab never expanded stays limited to its first page', () => {
-    const page = new Browser('light').open();
-
-    page.pushColumn('col-in-review');
-
-    assert.equal(page.column('col-in-review').hasAttribute('data-expanded'), false);
 });
 
 test('a card focused inside a column keeps focus when the column is pushed', () => {
