@@ -81,7 +81,7 @@ final readonly class ReviewerInJob implements JobReviewer
 
         $parsed = $this->answerOrRefusal($run, $answer);
 
-        return new JobVerdict($this->verdictOrRefusal($request, $parsed), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
+        return new JobVerdict($this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $answer)), $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
     // Claude Code alone, because Codex has no tool that reads a file in its job; the whole diff of the lane, because the prompt cut that one.
@@ -139,7 +139,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer): Verdict|VerdictUnreadable
+    private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, bool $diffReadWhole): Verdict|VerdictUnreadable
     {
         if ($answer instanceof VerdictUnreadable) {
             return $answer;
@@ -148,7 +148,7 @@ final readonly class ReviewerInJob implements JobReviewer
         $plain = $answer instanceof CitingVerdict ? $answer->withoutCitations() : $answer;
 
         try {
-            return $this->checked($request, $plain->toVerdict());
+            return $this->checked($request, $plain->toVerdict(), $diffReadWhole);
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
@@ -187,19 +187,32 @@ final readonly class ReviewerInJob implements JobReviewer
     /**
      * @throws VerdictUnreadable
      */
-    private function checked(ReviewRequest $request, Verdict $verdict): Verdict
+    private function checked(ReviewRequest $request, Verdict $verdict, bool $diffReadWhole): Verdict
     {
         $this->ids->refuseClaimedFailureIds($verdict);
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
 
         // Refused in plain code, as in the app's own process, because the note that a text was cut is only prompt text.
-        if ($counted->mayCountAsApproval() && $this->prompt->cutsInputOf($request->brief)) {
+        $cut = $this->stillCut($request, $diffReadWhole);
+        if ($counted->mayCountAsApproval() && $cut) {
             return Verdict::cutApproval();
         }
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);
 
-        return $checked->mayConverge() && $this->prompt->cutsInputOf($request->brief) ? $checked->withInputCut() : $checked;
+        return $checked->mayConverge() && $cut ? $checked->withInputCut() : $checked;
+    }
+
+    // A cut task is never made whole, and a cut diff only by the proof of its file's whole read, so the exception leaves no other text out of the refusal.
+    private function stillCut(ReviewRequest $request, bool $diffReadWhole): bool
+    {
+        return $this->prompt->cutsTheTaskOf($request->brief) || ($this->prompt->cutsTheDiffOf($request->brief) && !$diffReadWhole);
+    }
+
+    // From the CLI's own record of one whole, uncut read of the file Intakt named, never from the model's text; no file named, no read.
+    private function readWhole(?string $diffFile, ReviewJobAnswer $answer): bool
+    {
+        return null !== $diffFile && in_array($diffFile, $answer->completelyReadFiles, true);
     }
 
     // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.

@@ -39,7 +39,8 @@ final readonly class ReviewerPrompt
     // Public, because a review job without a file tool cannot read what was cut and replaces this advice.
     public const string READ_WHAT_WAS_CUT = 'read what you need with your tools';
 
-    private const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
+    // Public, because a review job whose CLI can read the file holding a cut diff replaces it.
+    public const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
@@ -156,6 +157,11 @@ final readonly class ReviewerPrompt
     public function cutsInputOf(ReviewBrief $brief): bool
     {
         return $this->cut->cuts($brief->change->task) || $this->cutsTheDiffOf($brief);
+    }
+
+    public function cutsTheTaskOf(ReviewBrief $brief): bool
+    {
+        return $this->cut->cuts($brief->change->task);
     }
 
     public function cutsTheDiffOf(ReviewBrief $brief): bool

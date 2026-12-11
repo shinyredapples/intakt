@@ -163,7 +163,7 @@ The prompt is built after that, through `ReviewerPrompt::withTheDiffIn()`: its d
 
 Before the checkout checks, the script refuses a seventh argument for any provider but `claude_code` (`a diff file is given to claude_code alone`) and any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file. A `codex` reviewer and a review whose task alone is cut get no file.
 
-The cut rule is unchanged: `ReviewerInJob::checked()` still turns an approval into `Verdict::cutApproval()` whenever `ReviewerPrompt::cutsInputOf()` holds, also after a read of the file.
+`ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and the file Intakt named is not in `ReviewJobAnswer::$completelyReadFiles` (`readWhole()`). A review with no file (Codex, or an uncut diff) has no such read, so its cut diff stays refused. The note and the plain form's instructions say that the whole read is what lets the approval count; the read of a regular file of the head (`readFiles`) is a separate check and still applies.
 
 ## Open
 

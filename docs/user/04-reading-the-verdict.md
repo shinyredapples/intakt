@@ -67,7 +67,7 @@ A rejected finding is also remembered, when the project memory has an embedding 
 
 A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note saying so. A Claude subscription reviewer in a review job also gets the whole change as a file in its copy of the code, and the note names it.
 
-Reading that file does not make an approval count yet: approving a cut change is still `blocked` with `cut-approval`. Split a change that large when you can.
+The approval counts only when Intakt's own record of the job shows that the reviewer read that whole file in one read. Without that read, or when the task was cut, it is `blocked` with `cut-approval`. Split a change that large when you can.
 
 ## The next pass keeps the ids
 
