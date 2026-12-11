@@ -1,46 +1,17 @@
-const CROWDED_COLUMN = '.col[data-page-limit]';
-const CARD = '.col-cards > [data-project]';
-const MORE_BUTTON = '.more-btn';
-const PAST_LIMIT = 'data-past-limit';
+const PAGED = '.col-cards > [data-scopes]';
+const OFF_PAGE = 'data-off-page';
+const PHONE = '(max-width: 760px)';
 
-// Not a Stimulus controller, for the reason assets/column-fold.js gives. The layout's project filter announces each run, so the limit counts only the cards it left shown.
+// Not a Stimulus controller, for the reason assets/column-fold.js gives. The board renders each column's first page over every project and the first page of each project, each card and page link naming the scopes whose page holds it ('' is every project); this shows those of the scope the layout's project filter shows and marks the rest off the page. A phone has no filter, so it shows every project's page (#2732).
 export function showMoreCards(page) {
-    page.addEventListener('click', (event) => {
-        const button = event.target?.closest?.(MORE_BUTTON);
-        if (button) {
-            showEveryCard(button.closest('.col'));
-        }
+    page.addEventListener('intakt:project-shown', () => showPages(page));
+    showPages(page);
+}
+
+function showPages(page) {
+    const filter = page.getElementById('projfilter');
+    const chosen = filter !== null && !matchMedia(PHONE).matches ? filter.value : '';
+    page.querySelectorAll(PAGED).forEach((item) => {
+        item.toggleAttribute(OFF_PAGE, !JSON.parse(item.dataset.scopes).includes(chosen));
     });
-    page.addEventListener('intakt:project-shown', () => limitColumns(page));
-    limitColumns(page);
-}
-
-function limitColumns(page) {
-    page.querySelectorAll(CROWDED_COLUMN).forEach(limit);
-}
-
-function limit(column) {
-    const pageLimit = Number(column.dataset.pageLimit);
-    const expanded = column.hasAttribute('data-expanded');
-    const cards = [...column.querySelectorAll(CARD)];
-    const shown = cards.filter((card) => !card.hidden);
-    const more = column.querySelector(MORE_BUTTON);
-
-    cards.forEach((card) => card.removeAttribute(PAST_LIMIT));
-    if (!expanded) {
-        shown.slice(pageLimit).forEach((card) => card.setAttribute(PAST_LIMIT, ''));
-    }
-    more.hidden = expanded || shown.length <= pageLimit;
-    if (!more.hidden) {
-        more.textContent = `Show ${shown.length - pageLimit} more`;
-    }
-}
-
-function showEveryCard(column) {
-    const firstHidden = column.querySelector(`[${PAST_LIMIT}]`);
-
-    column.setAttribute('data-expanded', '');
-    limit(column);
-    // The pressed button disappears, so the focus goes to the first card it showed.
-    firstHidden?.querySelector('a')?.focus();
 }

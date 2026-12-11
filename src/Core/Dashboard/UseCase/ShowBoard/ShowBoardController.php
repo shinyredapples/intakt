@@ -6,6 +6,8 @@ namespace Intakt\Core\Dashboard\UseCase\ShowBoard;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardPages;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -28,6 +30,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -51,9 +54,14 @@ final readonly class ShowBoardController
     }
 
     // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments.
+    // The project chooses the top bar filter and the column whose page the offset moves, like the links of Show more; an offset below zero or not a number is refused.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
-    public function __invoke(Request $request): Response
-    {
+    public function __invoke(
+        Request $request,
+        #[MapQueryParameter] ?string $project = null,
+        #[MapQueryParameter] ?string $column = null,
+        #[MapQueryParameter(options: ['min_range' => 0])] int $offset = 0,
+    ): Response {
         $events = $this->ledger->readInOrder();
         $board = $this->reviewPages->cardBoardOf($events);
 
@@ -72,6 +80,8 @@ final readonly class ShowBoardController
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
+            'pages' => new BoardPages($board, $project ?? '', $this->columnOf($column), $offset),
+            'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($events),
@@ -120,6 +130,12 @@ final readonly class ShowBoardController
         }
 
         return $this->redirectTo(DashboardRoutes::SHOW_REVIEW, ['round' => $newest->latest()->round]);
+    }
+
+    // By the slug the column's id carries, so a link names the column the way the page does; an unknown one pages no column.
+    private function columnOf(?string $slug): ?BoardColumn
+    {
+        return array_find(BoardColumn::cases(), static fn (BoardColumn $column): bool => $column->slug() === $slug);
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.
