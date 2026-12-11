@@ -43,8 +43,7 @@ final readonly class DockerEngine
     // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by.
     public function create(string $name, array $definition): string
     {
-        $labels = is_array($definition['Labels'] ?? null) ? $definition['Labels'] : [];
-        $definition['Labels'] = [...$labels, JobServices::INSTALL_LABEL => $this->install->id()];
+        $definition['Labels'] = $this->install->labels()->onto(is_array($definition['Labels'] ?? null) ? $definition['Labels'] : []);
         $answer = $this->send('POST', 'containers/create', ['query' => ['name' => $name], 'json' => $definition])->accepting(201);
 
         return $this->containerIdOf($answer['Id'] ?? null, 'containers/create');
@@ -154,7 +153,7 @@ final readonly class DockerEngine
             'Internal' => true,
             'EnableIPv6' => false,
             'Options' => ['com.docker.network.bridge.inhibit_ipv4' => 'true'],
-            'Labels' => [JobServices::JOB_LABEL => $job->value, JobServices::INSTALL_LABEL => $this->install->id()],
+            'Labels' => $this->install->labels()->onto([JobServices::JOB_LABEL => $job->value]),
         ];
         $id = $this->send('POST', 'networks/create', ['json' => $network])->accepting(201)['Id'] ?? null;
 
@@ -221,9 +220,9 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('networks');
         }
 
-        $install = $this->install->id();
+        $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $install), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $network): ?JobNetwork => $this->jobNetworkOf($network, $labels), $listed)));
     }
 
     /**
@@ -238,9 +237,9 @@ final readonly class DockerEngine
             throw DockerEngineFailed::unexpected('containers/json');
         }
 
-        $install = $this->install->id();
+        $labels = $this->install->labels();
 
-        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $install), $listed)));
+        return array_values(array_filter(array_map(fn (mixed $container): ?JobContainer => $this->jobContainerOf($container, $labels), $listed)));
     }
 
     // The rest is never fetched, so a flood after the head costs no memory.
@@ -261,9 +260,9 @@ final readonly class DockerEngine
         return substr($head, 0, $bytes);
     }
 
-    private function jobNetworkOf(mixed $listed, string $install): ?JobNetwork
+    private function jobNetworkOf(mixed $listed, InstallLabels $labels): ?JobNetwork
     {
-        $job = $this->ownJobOf($listed, $install);
+        $job = $labels->jobOf($listed);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;
@@ -278,32 +277,15 @@ final readonly class DockerEngine
         return new JobNetwork($this->networkIdOf($listed['Id'] ?? null, 'networks'), $name, $job);
     }
 
-    private function jobContainerOf(mixed $listed, string $install): ?JobContainer
+    private function jobContainerOf(mixed $listed, InstallLabels $labels): ?JobContainer
     {
-        $job = $this->ownJobOf($listed, $install);
+        $job = $labels->jobOf($listed);
 
         if (!$job instanceof JobId || !is_array($listed)) {
             return null;
         }
 
         return new JobContainer($this->containerIdOf($listed['Id'] ?? null, 'containers/json'), $job);
-    }
-
-    // Only a label Intakt could have written names a job whose lock decides the resource's fate; one without an install label predates the label, when an engine served one install, and one with another install's id is never this install's to remove.
-    private function ownJobOf(mixed $listed, string $install): ?JobId
-    {
-        $labels = is_array($listed) && is_array($listed['Labels'] ?? null) ? $listed['Labels'] : [];
-        $job = $labels[JobServices::JOB_LABEL] ?? null;
-
-        if (!is_string($job) || !JobId::isValid($job)) {
-            return null;
-        }
-
-        if (array_key_exists(JobServices::INSTALL_LABEL, $labels) && $install !== $labels[JobServices::INSTALL_LABEL]) {
-            return null;
-        }
-
-        return new JobId($job);
     }
 
     /**

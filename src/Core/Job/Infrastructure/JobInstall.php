@@ -21,6 +21,11 @@ final readonly class JobInstall
     ) {
     }
 
+    public function labels(): InstallLabels
+    {
+        return new InstallLabels($this->id());
+    }
+
     public function id(): string
     {
         if (!file_exists($this->file)) {

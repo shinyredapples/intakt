@@ -25,7 +25,7 @@ final class FakeNetworks
     {
     }
 
-    // An empty install leaves the install label out, as on a network made before the label existed.
+    // An empty install leaves the install label out, so a test plays a network made before the label existed.
     public function leave(string $job, string $install): void
     {
         $this->add(['Name' => 'intakt-job-'.$job, 'Internal' => true, 'Labels' => ['intakt.job' => $job, ...('' === $install ? [] : ['intakt.install' => $install])]]);

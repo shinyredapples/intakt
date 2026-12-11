@@ -54,6 +54,7 @@ use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Job\Infrastructure\EgressRefusal;
 use Intakt\Core\Job\Infrastructure\EgressRoute;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
+use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
 use Intakt\Core\Job\Infrastructure\JobContainerRequest;
@@ -86,6 +87,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(OrphanedJobs::class)]
 #[CoversClass(DockerEngine::class)]
 #[CoversClass(JobInstall::class)]
+#[CoversClass(InstallLabels::class)]
 #[CoversClass(EgressProxy::class)]
 #[CoversClass(EgressRoute::class)]
 #[CoversClass(ContainerHealth::class)]
@@ -1117,7 +1119,7 @@ final class ContainerJobRunnerTest extends TestCase
             self::assertStringContainsString('already exists', $failure->getMessage());
             self::assertSame([$proxy], $this->engine->containerIds());
             self::assertSame(['intakt-job-build-1'], $this->engine->networkNames());
-            self::assertSame(FakeDockerEngine::OTHER_INSTALL_ID, $this->engine->networkOf('intakt-job-build-1')['Labels']['intakt.install']);
+            self::assertSame(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID], $this->engine->networkOf('intakt-job-build-1')['Labels']);
         }
     }
 

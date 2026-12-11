@@ -8,6 +8,7 @@ use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
+use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
@@ -23,6 +24,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[UsesClass(JobContainer::class)]
 #[UsesClass(JobId::class)]
 #[UsesClass(JobInstall::class)]
+#[UsesClass(InstallLabels::class)]
 #[UsesClass(JobNetwork::class)]
 final class DockerEngineTest extends TestCase
 {

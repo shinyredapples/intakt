@@ -50,6 +50,11 @@ final readonly class EgressProxy
         }
     }
 
+    private function networkOf(JobId $job): string
+    {
+        return 'intakt-job-'.$job->value;
+    }
+
     // The refusals are read before the proxy is removed, because the engine keeps its log only as long as the proxy.
     /**
      * @template T
@@ -73,11 +78,6 @@ final readonly class EgressProxy
         } finally {
             $this->engine->remove($proxyId);
         }
-    }
-
-    private function networkOf(JobId $job): string
-    {
-        return 'intakt-job-'.$job->value;
     }
 
     private function proxyOf(JobId $job): string

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobInstall;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -12,6 +13,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(JobInstall::class)]
 #[CoversClass(DockerEngineFailed::class)]
+#[CoversClass(InstallLabels::class)]
 final class JobInstallTest extends TestCase
 {
     private string $root = '';
@@ -25,6 +27,18 @@ final class JobInstallTest extends TestCase
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $id);
         self::assertSame($id, new JobInstall($file)->id());
         self::assertSame([$file], glob($this->root.'/data/{,.}*install-id*', GLOB_BRACE));
+    }
+
+    public function testTheLabelsOfAnInstallTakeItsOwnAndUnlabeledJobsButNeverAnotherInstalls(): void
+    {
+        $labels = new JobInstall(FakeDockerEngine::INSTALL)->labels();
+
+        self::assertSame(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID], $labels->onto(['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]));
+        self::assertSame('build-1', $labels->jobOf(['Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]])?->value);
+        self::assertSame('build-2', $labels->jobOf(['Labels' => ['intakt.job' => 'build-2']])?->value);
+        self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]]));
+        self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => 'build-4', 'intakt.install' => null]]));
+        self::assertNull($labels->jobOf(['Labels' => ['intakt.job' => '../etc', 'intakt.install' => FakeDockerEngine::INSTALL_ID]]));
     }
 
     public function testTwoInstallsGetDifferentIds(): void

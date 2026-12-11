@@ -191,7 +191,7 @@ final class FakeDockerEngine
         $this->logs->breakFrames($job);
     }
 
-    // An empty install leaves the install label out, as on a container made before the label existed.
+    // An empty install leaves the install label out, so a test plays a container made before the label existed.
     public function leaveRunning(string $job, string $prefix = 'intakt-job-', string $install = self::INSTALL_ID): string
     {
         $id = $this->nextId();

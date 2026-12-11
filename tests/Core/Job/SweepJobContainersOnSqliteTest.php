@@ -10,6 +10,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
+use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobContainer;
 use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobLedger;
@@ -38,6 +39,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 #[UsesClass(JobContainer::class)]
 #[UsesClass(JobId::class)]
 #[UsesClass(JobInstall::class)]
+#[UsesClass(InstallLabels::class)]
 #[UsesClass(JobLedger::class)]
 #[UsesClass(JobLocks::class)]
 #[UsesClass(JobNetwork::class)]
