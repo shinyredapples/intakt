@@ -219,7 +219,7 @@ Once a review or a task has run and nothing is running now, a drawing of the oct
 
 When one project rests while another works, picking the resting project at the top shows the sleeping octopus (a phone has no project picker, so it does not show there).
 
-A column's count is every card in it, of every project. A busy column shows its newest 12 cards and a link under them, such as **Show 12 more**, that opens the next 12; **Show the newest 12** goes back. When you pick one project at the top, the column shows that project's newest 12 and the links page through that project only.
+A column's count is every card in it, of every project. A busy column shows its newest 12 cards; **Show 12 more** under them opens the next 12, and **Show the newest 12** goes back. Pick one project at the top to page through only its cards.
 
 When a review starts or finishes while the board is open, the column it lands in is sent fresh with only its first 12 cards of every project, and a link that reloads the board to show the rest.
 
