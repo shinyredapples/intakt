@@ -34,8 +34,9 @@ final readonly class CiLogExcerpt
         }
 
         $selection = $this->selectionFor($steps, $step);
+        $this->readStep($log, $step, $selection);
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $selection));
+        return PrivateKeyBlock::Open === $selection->keyBlockBeforeItsFirstLine() ? null : new FailedStepExcerpt($step['name'], $selection->lines());
     }
 
     /**
@@ -199,33 +200,31 @@ final readonly class CiLogExcerpt
      * @param iterable<string>                                           $log
      * @param array{name: string, start: LogMoment, end: LogMoment, ...} $step
      *
-     * @return list<string>
-     *
      * @throws ForgeReadFailed
      */
-    private function linesOfStep(iterable $log, array $step, StepLineSelection $selection): array
+    private function readStep(iterable $log, array $step, StepLineSelection $selection): void
     {
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
-        foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
-            $selection->take($moment, $text);
+        foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text, $key]) {
+            $selection->take($moment, $text, $key);
             if ($selection->isComplete()) {
                 break;
             }
         }
-
-        return $selection->lines();
     }
 
     /**
      * @param iterable<string> $log
      *
-     * @return iterable<array{LogMoment, string}>
+     * @return iterable<array{LogMoment, string, PrivateKeyBlock}>
      *
      * @throws ForgeReadFailed
      */
     private function window(iterable $log, LogMoment $start, LogMoment $end): iterable
     {
         $moment = null;
+        // Followed from the log's first line, because a key printed by an earlier step can still be open where the step starts.
+        $key = PrivateKeyBlock::Closed;
         foreach ($log as $raw) {
             [$moment, $text] = $this->stamped($this->clean($raw), $moment);
             if (true === $moment?->isPast($end)) {
@@ -233,8 +232,10 @@ final readonly class CiLogExcerpt
             }
 
             if (null !== $moment && !$moment->isBefore($start)) {
-                yield [$moment, $text];
+                yield [$moment, $text, $key];
             }
+
+            $key = $key->after($text);
         }
     }
 

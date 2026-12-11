@@ -77,6 +77,54 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertSame([self::SIGNED], $this->downloads);
     }
 
+    public function testAPrivateKeyAFailedStepPrintsOverSeveralLinesLeavesTheForgeWithoutItsBody(): void
+    {
+        $this->headChanging('src/app.php', "<?php\n");
+        $this->printedInsteadOfTheTestFile(self::keyMarker('BEGIN RSA')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8)."\n".self::keyMarker('END RSA'));
+
+        $text = (string) $this->resultOfPullRequestSeven()->excerpt?->text;
+
+        self::assertStringContainsString("is identical to 2.\n\n[redacted]\n##[error]Process completed", $text);
+        self::assertStringNotContainsString('keyBodyLine', $text);
+    }
+
+    public function testAPrivateKeyStillOpenWhereTheExcerptEndsLeavesTheForgeWithoutItsBody(): void
+    {
+        $this->headChanging('src/app.php', "<?php\n");
+        $this->printedInsteadOfTheTestFile(self::keyMarker('BEGIN OPENSSH')."\nkeyBodyLineOne".str_repeat('QUJD', 8)."\nkeyBodyLineTwo".str_repeat('QUJD', 8));
+
+        $text = (string) $this->resultOfPullRequestSeven()->excerpt?->text;
+
+        self::assertStringEndsWith("is identical to 2.\n\n[redacted]", $text);
+        self::assertStringNotContainsString('keyBodyLine', $text);
+    }
+
+    public function testAPrivateKeyOpenedBeforeTheSelectedLinesAndStillOpenInThemReturnsTheCountWithoutAnExcerpt(): void
+    {
+        $this->headChanging('src/app.php', "<?php\n");
+        $this->answers['download'] = str_replace(
+            ['Error: cache entry not found, the step goes on without it', 'tests/SumTest.php:14'],
+            [self::keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8), self::keyMarker('END RSA')],
+            (string) $this->answers['download'],
+        );
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([2, null, [self::SIGNED]], [$result->count, $result->excerpt, $this->downloads]);
+    }
+
+    public function testAPrivateKeyClosedBeforeTheSelectedLinesLeavesTheExcerpt(): void
+    {
+        $this->headChanging('src/app.php', "<?php\n");
+        $this->answers['download'] = str_replace(
+            'Error: cache entry not found, the step goes on without it',
+            self::keyMarker('BEGIN RSA')."\n2026-12-01T10:00:02.5010000Z keyBodyLineOne".str_repeat('QUJD', 8)."\n2026-12-01T10:00:02.5020000Z ".self::keyMarker('END RSA'),
+            (string) $this->answers['download'],
+        );
+
+        self::assertStringStartsWith('There was 1 failure:', (string) $this->resultOfPullRequestSeven()->excerpt?->text);
+    }
+
     public function testARiskyWorkflowOnTheHeadReturnsTheCountWithoutAskingForTheLog(): void
     {
         $this->headChanging('.github/workflows/deploy.yml', $this->workflow('risky.yml'));
@@ -269,6 +317,19 @@ final class GitHubFailedJobsExcerptTest extends TestCase
             'pull' => json_encode(['number' => 7, 'merge_commit_sha' => $this->merge], JSON_THROW_ON_ERROR),
             'download' => str_replace('Failed asserting that 1', 'Failed asserting that '.$this->token, (string) file_get_contents(__DIR__.'/Fixtures/ci_failed_job.log')),
         ];
+    }
+
+    // Built from its parts, because a whole key marker in the source would read as a leaked key to the secret scanners.
+    private static function keyMarker(string $edge): string
+    {
+        return str_repeat('-', 5).$edge.' PRIVATE KEY'.str_repeat('-', 5);
+    }
+
+    // Each printed line stamped like the line it replaces, because GitHub stamps every line a step prints.
+    private function printedInsteadOfTheTestFile(string $lines): void
+    {
+        $stamped = implode("\n2026-12-01T10:00:06.0050000Z ", explode("\n", $lines));
+        $this->answers['download'] = str_replace('tests/SumTest.php:14', $stamped, (string) $this->answers['download']);
     }
 
     // A minute after the merge by default, read from git, because the fixture commits carry the moment they were written.

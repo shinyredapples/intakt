@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\PrivateKeyBlock;
 use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(StartSecond::class)]
+#[UsesClass(PrivateKeyBlock::class)]
 final class CiLogExcerptTest extends TestCase
 {
     /**
@@ -427,6 +429,28 @@ final class CiLogExcerptTest extends TestCase
         self::assertCount(20, $excerpt->lines ?? []);
     }
 
+    public function testLastLinesThatStartInsideAPrivateKeyGiveNoExcerpt(): void
+    {
+        $excerpt = $this->excerpt('10:00:05Z', '10:00:07Z', [
+            '10:00:04.5000000Z '.self::keyMarker('BEGIN'),
+            '10:00:05.1000000Z keyBodyLine'.str_repeat('QUJD', 8),
+            '10:00:05.2000000Z '.self::keyMarker('END'),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testLastLinesThatStartAfterAClosedPrivateKeyStayTheExcerpt(): void
+    {
+        $excerpt = $this->excerpt('10:00:05Z', '10:00:07Z', [
+            '10:00:04.4000000Z '.self::keyMarker('BEGIN'),
+            '10:00:04.5000000Z '.self::keyMarker('END'),
+            '10:00:05.1000000Z all done',
+        ]);
+
+        self::assertSame(['all done'], $excerpt?->lines);
+    }
+
     public function testACommandEchoAfterTheWholeSecondOfTheStartLeavesTheExcerptAsItIs(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
@@ -737,6 +761,12 @@ final class CiLogExcerptTest extends TestCase
         self::assertIsArray($job);
 
         return new CiLogExcerpt(new GitHubMoments())->of($job, explode("\n", (string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.log')));
+    }
+
+    // Built from its parts, because a whole key marker in the source would read as a leaked key to the secret scanners.
+    private static function keyMarker(string $edge): string
+    {
+        return str_repeat('-', 5).$edge.' EC PRIVATE KEY'.str_repeat('-', 5);
     }
 
     /**

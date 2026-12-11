@@ -29,6 +29,9 @@ final class StepLineSelection
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
     private bool $inTheStartSecond = false;
+    /** @var list<PrivateKeyBlock> */
+    private array $lastKeyBlocks = [];
+    private PrivateKeyBlock $excerptKeyBlock = PrivateKeyBlock::Closed;
 
     // Takes from the caller whether an earlier step can have printed in the start second, and where an earlier step's output ended exactly, because only the job's step list shows it.
     public function __construct(private readonly LogMoment $start, private readonly StartSecond $startSecond, private readonly ?LogMoment $earlierEnd)
@@ -45,7 +48,7 @@ final class StepLineSelection
     /**
      * @throws ForgeReadFailed
      */
-    public function take(LogMoment $moment, string $text): void
+    public function take(LogMoment $moment, string $text, PrivateKeyBlock $keyBlockBefore): void
     {
         // Left out, because a line at or before an earlier step's exact completion is that step's output, echo or not.
         if ($this->earlierEnd instanceof LogMoment && !$this->earlierEnd->isBefore($moment)) {
@@ -58,10 +61,15 @@ final class StepLineSelection
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
         // Every echo of a shared start second starts over, because an earlier step can print no echo (`Set up job`) or several (a composite step), so only the last one can be the step's own.
         if ($echo && $this->inTheStartSecond && StartSecond::Shared === $this->startSecond) {
-            [$this->last, $this->excerpt] = [[], null];
+            [$this->last, $this->lastKeyBlocks, $this->excerpt] = [[], [], null];
         }
 
         $this->last = array_slice([...$this->last, $text], -self::MAX_LINES);
+        $this->lastKeyBlocks = array_slice([...$this->lastKeyBlocks, $keyBlockBefore], -self::MAX_LINES);
+        if (null === $this->excerpt) {
+            $this->excerptKeyBlock = $keyBlockBefore;
+        }
+
         $this->excerpt = $this->excerptWith($text, $visible);
     }
 
@@ -71,6 +79,11 @@ final class StepLineSelection
     public function lines(): array
     {
         return $this->excerpt ?? $this->last;
+    }
+
+    public function keyBlockBeforeItsFirstLine(): PrivateKeyBlock
+    {
+        return null === $this->excerpt ? $this->lastKeyBlocks[0] ?? PrivateKeyBlock::Closed : $this->excerptKeyBlock;
     }
 
     /**

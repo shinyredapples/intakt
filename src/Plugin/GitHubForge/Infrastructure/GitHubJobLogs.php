@@ -18,7 +18,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// Inside the plugin, read only through GitHubCiExcerpt, so no log leaves the forge before the workflow scan cleared its run and each line was redacted.
+// Inside the plugin, read only through GitHubCiExcerpt, so no log leaves the forge before the workflow scan cleared its run and the excerpt was redacted as one text.
 final readonly class GitHubJobLogs
 {
     public const int MOST_BYTES = 8 * 1024 * 1024;

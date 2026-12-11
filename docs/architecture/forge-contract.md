@@ -91,7 +91,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 ### The failed step of a CI job
 
-`Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
+`Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure` or a private key block is open where the kept lines start.
 
 `GitHubCiExcerpt` calls it for the forge's exact-head result ([The CI excerpt of a red head](#the-ci-excerpt-of-a-red-head)), after the workflow gate `CiExcerptEligibility` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)) cleared the run. The cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt.
 
@@ -109,9 +109,10 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 - **A failure line:** a line names a failure when it starts with `##[error]`, or, unless it is another `##[` marker, holds one of the words error, errors, fail, failed, failure, failures, fatal, expected or exception, or `AssertionError`, once counts of none (`0 errors`, `no failures`, `Failures: 0`, but not a code such as `Error: 0x80004005`) are set aside.
 - **Colour codes:** whether a line names a failure, is a `##[group]Run ` echo or ends one is decided on the line with its ANSI escape sequences (`ESC [` up to its ECMA-48 final byte, `@` to `~`) taken out. A sequence never runs past the next `ESC`, so a line of `ESC [` openings without a letter is read in linear time. A line whose sequences cannot be taken out is `ForgeReadFailed`. The excerpt keeps its lines as the log holds them.
 - **What never replaces it:** apart from a line that starts with `##[error]`, the command echo GitHub groups under `##[group]Run ` up to `##[endgroup]` never names a failure. Only the runner writes `##[error]`, so it still counts in a group the workflow itself titled `Run ...`; other lines of such a group are read as an echo.
+- **A private key already open:** from the log's first line on, a private key's begin marker opens a block and only its end marker closes it, as in the shape `Core/Platform/Contract/Redaction` replaces. When a block is still open before the first line kept, the result is null, because the redaction finds a key only from its begin line and the body lines would go out as they are. A log line that cannot be searched for these markers is `ForgeReadFailed`.
 - **The first failure stays first:** an assertion such as `Expected 2, got 1` is kept first, and a `##[error]Cleanup failed` later in the same whole last second follows it instead of replacing it.
 
-Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
+Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php` and `PrivateKeyBlockTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
 
 ### Reading a CI job's log
 
@@ -159,11 +160,11 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 3. The merge's committer time (`MirrorCommits::committedAt()`) must be at or before the run's `created_at`. GitHub writes a new merge when the base moves, so a merge written later is not the one the run checked out.
 4. The run's base, its head and the merge must hold the same `.github/workflows` tree (`MirrorWorkflows::holdTheSameFolder()`). Two merges of the same parents written in the same second can still hold different trees, so the merge the run checked out is not known; a clean merge keeps a folder both parents hold as it is, so whichever merge ran held the scanned workflows. A head that changes a workflow therefore gets the count alone.
 5. Only then is the log asked for (`GitHubJobLogs::linesOf()`), and `CiLogExcerpt::of()` picks the failed step's lines.
-6. The step name and each line go through `Core/Platform/Contract/Redactor` before the result leaves the forge.
+6. The step name, and the excerpt's lines joined by `\n` as one text, go through `Core/Platform/Contract/Redactor` before the result leaves the forge. A private key block that starts inside the excerpt is thus replaced up to its end line, or to the excerpt's end when it has none, and a text the redactor cannot read becomes one marker for the whole excerpt.
 
 A pull request read that fails, a missing base, a project without a mirror, a git that cannot run, a risky or unreadable workflow, a refused scan and a workflow folder that differs between the base, the head and the merge give the count with a null excerpt and no log request.
 
-A log that cannot be read or a job without a failed step gives a null excerpt with the count. A rerun started between the run and the job listing fails the whole read, as for `countOf()`, before any log is asked for.
+A log that cannot be read, a job without a failed step or a private key still open where the excerpt starts gives a null excerpt with the count. A rerun started between the run and the job listing fails the whole read, as for `countOf()`, before any log is asked for.
 
 Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php`, over recorded GitHub answers, a local git repository as the mirror and a held clock (`RecordedFailedJobs`).
 

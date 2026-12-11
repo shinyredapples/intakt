@@ -10,7 +10,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
-// Inside the forge boundary, so no log text leaves it before the scan cleared its run and each line was redacted.
+// Inside the forge boundary, so no log text leaves it before the scan cleared its run and the excerpt was redacted as one text.
 final readonly class GitHubCiExcerpt
 {
     public function __construct(
@@ -45,9 +45,9 @@ final readonly class GitHubCiExcerpt
         }
     }
 
-    // Line by line, because a line the redaction cannot read then becomes one marker instead of hiding the whole excerpt.
+    // As one text, because the redaction finds a private key as one block from its begin line to its end line or the end of the text.
     private function redacted(FailedStepExcerpt $excerpt): CiExcerpt
     {
-        return new CiExcerpt($this->redactor->redact($excerpt->step), implode("\n", array_map($this->redactor->redact(...), $excerpt->lines)));
+        return new CiExcerpt($this->redactor->redact($excerpt->step), $this->redactor->redact(implode("\n", $excerpt->lines)));
     }
 }
