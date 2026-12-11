@@ -1928,6 +1928,77 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
+    public function testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
+    public function testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-red');
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
+    public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookUntilAPush(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+
+        self::assertGreaterThan($this->clock->now()->modify('+30 days'), $this->queuedInTheReviewLane('7')->lookAgainAt);
+    }
+
+    public function testAHeadThatFailsToBootBeforeAnyLaneLookIsNotMarkedFinishedByALaterLaneTurn(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
+
+        $this->tick();
+        $this->clock->modify('+2 hours');
+
+        self::assertSame([], $this->admitToTheReviewLane());
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt, 'A lane turn marked a head the watcher sent back before any look.');
+    }
+
+    public function testAClearAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $queued = $this->queuedInTheReviewLane('7');
+        $look = $this->reviewLaneHeads()->startLook($queued);
+        self::assertIsInt($look);
+
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $this->reviewLaneHeads()->recordFinished($queued, $this->clock->now(), $look);
+
+        self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
+    public function testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $queued = $this->queuedInTheReviewLane('7');
+
+        new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(str_repeat(self::RED, 40)));
+
+        self::assertEquals($queued->ciFinishedAt, $this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
     public function testAHeadThatFailsToBootIsNotReadAgainUntilItsPullRequestChanges(): void
     {
         $this->queries->headBoot = BootOutcome::failed('The server did not start.');
@@ -2313,6 +2384,24 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock)(1);
     }
 
+    // Queued by a tick whose CI read the forge pause refused, so the head stays pending and the next tick reads it again.
+    private function queueGreenHeadWhileTheForgeIsPaused(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->checks->pausedUntil = $this->clock->now()->modify('+30 minutes');
+        $this->tick();
+        $this->checks->pausedUntil = null;
+        $this->clock->modify('+1 hour');
+    }
+
+    // The lane look reads the green CI and marks it while another turn holds the lane lock, so nothing is admitted and only the mark stays.
+    private function markFinishedWhileTheLaneLockIsHeld(): void
+    {
+        $this->lookAtTheReviewLaneWhileItsLockIsHeld();
+
+        self::assertNotNull($this->queuedInTheReviewLane('7')->ciFinishedAt, 'The look marked the head although nothing was admitted.');
+    }
+
     // The lock held, so the look marks the green head finished and no choice moves it on.
     private function lookAtTheReviewLaneWhileItsLockIsHeld(): void
     {
@@ -2456,7 +2545,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending), $starts), $starts, $backOff);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts), $starts, $backOff);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback(fn (): ChangeText => new ChangeText($this->title, 'The body.'));
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->unreadTitles ?? $texts);

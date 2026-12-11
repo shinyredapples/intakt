@@ -50,6 +50,8 @@ Today Intakt reviews branches of a local git repository, from the dashboard, the
 
 The reviewers of a watched pull request read its title first, then the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
+A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer.
+
 When a task is handed over to you, Intakt pushes one notice to your phone through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once its three settings are set. `php bin/console intakt:notifier:test` sends a test notice, or prints why it failed. A notice that failed is recorded and not sent again; the task still waits for you under **You**.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)
