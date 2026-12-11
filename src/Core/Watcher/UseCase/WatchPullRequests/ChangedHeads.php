@@ -36,20 +36,22 @@ final readonly class ChangedHeads
      */
     public function enqueue(string $project): void
     {
-        $this->find->whileListing($project, function (Closure $listChanged) use ($project): void {
-            $this->connection->transactional(fn () => $this->recordListing($project, $listChanged));
+        $this->find->whileListing($project, function (Closure $fetchListing) use ($project): void {
+            // Fetched before the transaction, because the forge call is a network round trip and the transaction holds the write lock on SQLite.
+            $recordListing = $fetchListing();
+            $this->connection->transactional(fn () => $this->recordListing($project, $recordListing));
             // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
             $this->queueInTheReviewLane($project);
         });
     }
 
     /**
-     * @param Closure(): list<OpenChange> $listChanged
+     * @param Closure(): list<OpenChange> $recordListing
      */
-    private function recordListing(string $project, Closure $listChanged): void
+    private function recordListing(string $project, Closure $recordListing): void
     {
         $this->takeTheWriteLockFirstOnSqlite();
-        $changed = $listChanged();
+        $changed = $recordListing();
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);

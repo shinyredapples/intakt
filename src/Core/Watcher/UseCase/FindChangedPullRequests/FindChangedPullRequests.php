@@ -10,6 +10,7 @@ use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -37,7 +38,7 @@ final readonly class FindChangedPullRequests
     /**
      * @template T
      *
-     * @param Closure(Closure(): list<OpenChange>): T $work
+     * @param Closure(Closure(): Closure(): list<OpenChange>): T $work
      *
      * @return T
      *
@@ -46,7 +47,7 @@ final readonly class FindChangedPullRequests
      */
     public function whileListing(string $project, Closure $work): mixed
     {
-        return $this->seen->whileListing($project, fn (): mixed => $work(fn (): array => $this->listChanged($project)));
+        return $this->seen->whileListing($project, fn (): mixed => $work(fn (): Closure => $this->fetchListing($project)));
     }
 
     // As the last listing that completed saw them, so an unchanged listing still names every open pull request.
@@ -85,8 +86,28 @@ final readonly class FindChangedPullRequests
      */
     private function listChanged(string $project): array
     {
+        return $this->fetchListing($project)();
+    }
+
+    // Two steps, because the forge call is a network round trip: the caller runs the returned step inside its transaction, so a write lock taken there is not held while the forge answers.
+    /**
+     * @return Closure(): list<OpenChange>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function fetchListing(string $project): Closure
+    {
         $listing = $this->forge->listOpen($project, $this->seen->validatorOf($project));
 
+        return fn (): array => $this->recordListing($project, $listing);
+    }
+
+    /**
+     * @return list<OpenChange>
+     */
+    private function recordListing(string $project, OpenChangeListing $listing): array
+    {
         if ($listing->isUnchanged()) {
             $this->logger->info('Listed the open pull requests: unchanged.', ['project' => $project, 'status' => 304, 'changed' => 0]);
 
