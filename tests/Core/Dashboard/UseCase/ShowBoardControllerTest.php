@@ -815,7 +815,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     {
         $this->startRoundsOf(Board::PAGE_LIMIT * (BoardPages::WINDOW + 1) + 1);
         $this->browser->disableReboot();
-        $deep =$this->column($this->browser->request('GET', '/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 1)), 'In review');
+        $deep = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 1)), 'In review');
         $newest = $deep->filter('.col-cards > a.newest-link[data-board-view="all"]');
 
         $column = $this->column($this->browser->request('GET', (string) $newest->attr('href')), 'In review');
