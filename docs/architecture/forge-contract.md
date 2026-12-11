@@ -165,7 +165,9 @@ A head's stale check and round start share one title read, so a title edited dur
 
 In the test environment `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`. It answers a recorded pull request's `title`, and a recorded pull request without one fails the start.
 
-Tests: `WatchedProjectTest` (no read for an unused task, one read for two uses), `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off) and `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
+Tests: `WatchedProjectTest` (no read for an unused task, one read for two uses) and `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
+
+Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording, and no round for a recorded pull request without a title).
 
 ### Open issue listing
 
