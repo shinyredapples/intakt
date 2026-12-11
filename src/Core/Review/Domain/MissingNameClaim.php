@@ -51,7 +51,7 @@ final readonly class MissingNameClaim
     private static function claimedIn(string $text, string $target): ?self
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
-        $called = str_ends_with($target, '()');
+        $called = str_ends_with($target, '()') ? '(?:\(\))?' : '';
         $full = self::spelledAsCode($value, $called);
         // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
@@ -69,10 +69,6 @@ final readonly class MissingNameClaim
             $before = substr($own, 0, $match[0][1]);
             $after = substr($own, $match[0][1] + strlen($match[0][0]));
 
-            if (!self::isAloneInText($before, $after)) {
-                return null;
-            }
-
             if (self::isAsserted($before, $after)) {
                 return new self($target, self::kindWordOf($match));
             }
@@ -81,11 +77,10 @@ final readonly class MissingNameClaim
         return null;
     }
 
-    // In the target's own letter case, because "the order does not exist" says nothing about the class `Order`.
-    // The call marker counts only when the target carries it, because a class named `helper` cannot disprove a claim about the call `helper()`.
-    private static function spelledAsCode(string $name, bool $called): string
+    // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
+    private static function spelledAsCode(string $name, string $called): string
     {
-        return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.($called ? '(?:\(\))?' : '').'`?';
+        return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])'.$called.'`?';
     }
 
     /**
@@ -109,7 +104,8 @@ final readonly class MissingNameClaim
     // Because a reported diagnostic, before or after the match, or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical is not the reviewer saying the name is absent.
     private static function isAsserted(string $before, string $after): bool
     {
-        return 1 !== preg_match(self::DIAGNOSTIC, $before)
+        return self::isAloneInText($before, $after)
+            && 1 !== preg_match(self::DIAGNOSTIC, $before)
             && 1 !== preg_match(self::ATTRIBUTION, self::sentenceStart($after))
             && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
             && !self::isConditional($before, $after);
