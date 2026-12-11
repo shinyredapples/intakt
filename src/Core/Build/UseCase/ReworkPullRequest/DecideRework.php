@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -25,6 +26,7 @@ final readonly class DecideRework
         private SentBackHead $sentBack,
         private ReworkRuns $runs,
         private LockFactory $locks,
+        private ChangeEscalations $escalations,
     ) {
     }
 
@@ -123,6 +125,13 @@ final readonly class DecideRework
      */
     private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
     {
+        // Before the run limit and without a run, because a head the review budget handed over goes to the Maintainer (docs/design/05-architecture/07-reviews.md#review-convergence) and must not start a build.
+        if ($this->escalations->handedOverAtReviewBudget($request->project, $change->id->value, $change->head->hash)) {
+            $this->runs->recordRefused($request, $change, ReworkRefusal::ReviewBudgetReached);
+
+            return ReworkDecision::reviewBudgetReached($change);
+        }
+
         $runs = $this->runs->countOf($change);
 
         if ($runs >= self::MAX_RUNS) {

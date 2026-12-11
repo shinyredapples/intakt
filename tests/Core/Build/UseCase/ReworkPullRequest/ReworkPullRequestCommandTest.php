@@ -93,6 +93,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
@@ -278,6 +279,47 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private ?ListedIssue $editedTask = null;
 
     private int $taskReads = 0;
+
+    // The head of the pull request the review budget handed over, none by default.
+    private ?string $budgetHandedOverHead = null;
+
+    public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void
+    {
+        $this->openedHere();
+        $this->budgetHandedOverHead = self::HEAD;
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertSame(
+            "rework refused (review_budget_reached): the head of pull request 7 used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $display,
+        );
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'review_budget_reached']], $this->recorded());
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['review_cycles'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAReworkRefusedAtTheReviewBudgetAgainHandsTheTaskOverOnlyOnce(): void
+    {
+        $this->openedHere();
+        $this->budgetHandedOverHead = self::HEAD;
+
+        $this->rework();
+        $this->rework();
+
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertCount(1, $this->comments->posted);
+    }
+
+    public function testAHandOverAtTheReviewBudgetOfAnotherHeadLeavesTheReworkAccepted(): void
+    {
+        $this->openedHere();
+        $this->budgetHandedOverHead = str_repeat('e', 40);
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
+    }
 
     public function testAnAcceptedReworkClonesThePullRequestsBranchOnlyAtTheHeadItsDecisionAccepted(): void
     {
@@ -1237,7 +1279,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
      */
     private function rework(string $project = 'acme', string $number = '7', array $options = []): CommandTester
     {
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
+        $escalations = self::createStub(ChangeEscalations::class);
+        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));

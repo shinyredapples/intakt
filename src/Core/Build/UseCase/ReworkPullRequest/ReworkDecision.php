@@ -40,4 +40,16 @@ final readonly class ReworkDecision
     {
         return new self(ReworkRefusal::RunLimitReached, 0, $change);
     }
+
+    // With the pull request, because the task it answers is handed over at the review budget too.
+    public static function reviewBudgetReached(OpenChange $change): self
+    {
+        return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
+    }
+
+    // The refusals that hand the task over, so the command never builds a task that must wait for a person.
+    public function handsOver(): bool
+    {
+        return $this->change instanceof OpenChange && in_array($this->refusal, [ReworkRefusal::RunLimitReached, ReworkRefusal::ReviewBudgetReached], true);
+    }
 }
