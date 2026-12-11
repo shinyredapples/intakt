@@ -296,6 +296,10 @@ The claim is refuted only when the head holds exactly one matching declaration a
 
 A declaration proves that a name exists, not that it works, so `DecideRoundHandler` does not search for a finding whose text holds `implement` (in any letter case, such as "not implemented"); it goes to the verdict step.
 
+The target alone proves nothing about the claim, so `DecideRoundHandler::saysItIsAbsent()` also needs the finding's text to say that the target is absent: a clause that starts with the name and ends on its absence ("`Foo` is not declared.", "The class `Foo` is missing from the head"), or the name called missing ("a missing class `Foo`", "no class named Foo").
+
+The name is the target as written or its last part, never with another owner. Any other wording, such as "`Foo` is missing an authorization check" or an authorization bypass in `Foo::save`, keeps the finding for the verdict step.
+
 When a declaration is found, the finding is kept as a `DroppedFinding` with `dropKind` `DropKind::DeclaredName` and the reason `the checkout declares <name> at <path>:<line>`, redacted by the platform `Redactor` before it is stored. It is neither judged nor on the act list, and `Domain\CountedVote` counts it as set aside, so a `changes` verdict whose every finding was refuted counts as approval (see the counted votes above).
 
 When none is found (no PHP file declares it, two do, the only one is conditional, the checkout is gone, the target is not certain, or the finding says the name is not implemented), the finding skips the quote check, because a claim that a name is missing quotes the very name the change lacks, and goes to the verdict step.

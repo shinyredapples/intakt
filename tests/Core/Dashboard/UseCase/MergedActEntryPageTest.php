@@ -167,7 +167,7 @@ final class MergedActEntryPageTest extends WebTestCase
 
         self::assertSame(Decision::Approve, $review->decision);
         self::assertSame([], $review->actList);
-        self::assertSame([['P2', 'F1', 'The verdict step records a VerdictStepDone class that is not declared.', 'Refuted by the checkout']], $this->pageRows($page->filter('[data-dropped]')));
+        self::assertSame([['P2', 'F1', 'The VerdictStepDone class is not declared, yet the verdict step records it.', 'Refuted by the checkout']], $this->pageRows($page->filter('[data-dropped]')));
         self::assertSame('Dropped before the verdict step: the checkout declares VerdictStepDone at Core/Review/Contract/VerdictStepDone.php:11', $page->filter('[data-dropped] .fc-reason')->text());
     }
 
@@ -198,7 +198,7 @@ final class MergedActEntryPageTest extends WebTestCase
 
     private function claimingMissing(string $name): Finding
     {
-        $text = 'The verdict step records a `'.$name.'` class that is not declared.';
+        $text = 'The `'.$name.'` class is not declared, yet the verdict step records it.';
 
         return new Finding('A', Severity::P2, self::CITED_FILE, 1, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $name));
     }

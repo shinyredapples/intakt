@@ -906,6 +906,57 @@ final class DecideRoundTest extends KernelTestCase
         self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function claimsThatTheNameIsAbsent(): iterable
+    {
+        yield 'does not exist' => ['Thing does not exist.', 'Thing'];
+        yield 'missing from the head' => ['The class `Thing` is missing from the head, so the call fails.', 'Thing'];
+        yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing'];
+        yield 'no class named' => ['There is no class named Thing.', 'Thing'];
+        yield 'qualified as the target' => ['`App\\Thing` is undefined.', '\\App\\Thing'];
+    }
+
+    #[DataProvider('claimsThatTheNameIsAbsent')]
+    public function testAFindingSayingADeclaredNameIsAbsentIsRefuted(string $text, string $target): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $round = $this->roundReporting([$this->claiming($text, $target)]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertNull($judge->asked);
+        self::assertSame(['approve', 'approve'], array_values((array) $this->judgeDonePayloads()[0]['votes']));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function claimsThatAreNotAboutAbsence(): iterable
+    {
+        yield 'a bypass in the named class' => ['The `Thing` class skips the authorization check, so any user may save.'];
+        yield 'missing inside the named class' => ['The authorization check in `Thing` is missing.'];
+        yield 'missing something else' => ['`Thing` is missing an authorization check.'];
+        yield 'missing from a path' => ['The class `Thing` is missing from the authorization path.'];
+        yield 'another owner of the name' => ['`Other\\Thing` does not exist.'];
+    }
+
+    #[DataProvider('claimsThatAreNotAboutAbsence')]
+    public function testAFindingNamingADeclaredNameWithoutSayingItIsAbsentReachesTheJudge(string $text): void
+    {
+        $this->checkOutThingHolding(self::THING_CLASS);
+        $round = $this->roundReporting([$this->claiming($text, 'Thing')]);
+        $judge = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($judge)($this->judgingOf($round));
+
+        self::assertInstanceOf(VerdictStepRequest::class, $judge->asked);
+        self::assertSame([], $this->judgeDonePayloads()[0]['dropped']);
+        self::assertSame(['F1'], $this->judgeDonePayloads()[0]['act']);
+    }
+
     public function testAHeldCredentialInTheSearchedNameIsRecordedRedactedInTheRefutation(): void
     {
         $this->checkOutThingHolding(self::THING_CLASS);
@@ -1087,6 +1138,11 @@ final class DecideRoundTest extends KernelTestCase
         $this->checkout = new TemporaryRepository();
         $this->checkout->commitFile('src/Thing.php', $content);
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
+    }
+
+    private function claiming(string $text, string $target): Finding
+    {
+        return new Finding('A', Severity::P1, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
     }
 
     private function claimingMissing(string $id, string $name): Finding

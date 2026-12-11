@@ -111,7 +111,7 @@ final readonly class DecideRoundHandler
     {
         $target = $finding->search_target;
 
-        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget || $this->claimsNotImplemented($finding)) {
+        if (!$this->claimsAMissingName($finding) || !$target instanceof SearchTarget || $this->claimsNotImplemented($finding) || !$this->saysItIsAbsent($finding->text, $target->value)) {
             return null;
         }
 
@@ -129,6 +129,21 @@ final readonly class DecideRoundHandler
     private function claimsNotImplemented(Finding $finding): bool
     {
         return 1 === preg_match('/implement/i', $finding->text);
+    }
+
+    // Only when the text itself says the searched name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong; a wording this misses keeps the finding.
+    private function saysItIsAbsent(string $text, string $target): bool
+    {
+        $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
+        $names = array_unique([$value, preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '']);
+        $name = '`?(?<![\w\\\\:])(?:'.implode('|', array_map(static fn (string $one): string => preg_quote($one, '/'), $names)).')(?![\w\\\\:])(?:\(\))?`?';
+        $kind = '(?:class|interface|trait|enum|method|function|constant|property|type|case)';
+        $end = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)\b)';
+        $absent = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
+        $startsTheClause = '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?(?:'.$kind.'\s+)?'.$name.'(?:\s+'.$kind.')?(?:\s+(?:that|which))?\s+'.$absent.$end.'/i';
+        $namedAsMissing = '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+|\bno\s+'.$kind.'\s+(?:named\s+|called\s+)?)(?:'.$kind.'\s+)?'.$name.$end.'/i';
+
+        return 1 === preg_match($startsTheClause, $text) || 1 === preg_match($namedAsMissing, $text);
     }
 
     /**
