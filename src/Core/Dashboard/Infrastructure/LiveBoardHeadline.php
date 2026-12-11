@@ -75,7 +75,7 @@ final readonly class LiveBoardHeadline
                 $lock->release();
             }
 
-            if ($this->signatureOf($this->pages->board()) === $published) {
+            if ($this->signatureOf($this->pages->cardBoard()) === $published) {
                 return;
             }
         }
@@ -85,7 +85,7 @@ final readonly class LiveBoardHeadline
     private function publishedOnce(): string
     {
         $lastPushed = $this->recalled();
-        $board = $this->pages->board();
+        $board = $this->pages->cardBoard();
         $signature = $this->signatureOf($board);
 
         if ($signature === $lastPushed) {

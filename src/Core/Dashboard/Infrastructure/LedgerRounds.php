@@ -56,14 +56,19 @@ final class LedgerRounds
     /** @var array<string, array<string, ReviewerOutcome>> */
     private array $outcomes = [];
 
-    /** @var array<string, array{findings: list<RoundFinding>, dropped: list<RoundFinding>, everyRecorded: bool, fallback: ?bool, textRecorded: bool, at: DateTimeImmutable, votes: array<string, Decision>}> */
+    // Only the judge's marks are read on arrival, with the row kept, because a board card needs the call and its time while only a review page reads the findings the row holds.
+    /** @var array<string, array{judge: VerdictStepDone, row: RecordedEvent}> */
     private array $judged = [];
 
     /** @var array<string, ReplayMark> */
     private array $roundMarks = [];
 
-    /** @var array<string, array<string, list<string>>> */
-    private array $findingsByReviewer = [];
+    // Kept unread until a review page asks, because a board card never shows who reported what.
+    /** @var list<RecordedEvent> */
+    private array $reporterRows = [];
+
+    /** @var array<string, array<string, list<string>>>|null */
+    private ?array $findingsByReviewer = null;
 
     // Null for a reviewer whose row was written before reporters' severities were recorded, because such a round must be left out of the reviewer chart, never guessed.
     /** @var array<string, array<string, array<string, string>|null>> */
@@ -76,7 +81,8 @@ final class LedgerRounds
     /** @var list<RecordedEvent> */
     private array $usage = [];
 
-    private readonly LedgerTokens $tokens;
+    // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
+    private ?LedgerTokens $tokens = null;
 
     public function __construct(
         private readonly RoundPayloads $payloads,
@@ -87,7 +93,6 @@ final class LedgerRounds
         private readonly ReplayMarks $marks,
         private readonly CountedQuotes $quotes = new CountedQuotes(),
     ) {
-        $this->tokens = new LedgerTokens();
     }
 
     public function add(RecordedEvent $recorded): void
@@ -113,7 +118,7 @@ final class LedgerRounds
         }
 
         if (LedgerEventKind::ReviewerFindingsRecorded === $kind) {
-            $this->addReviewerFindings($recorded);
+            $this->reporterRows[] = $recorded;
 
             return;
         }
@@ -152,14 +157,57 @@ final class LedgerRounds
      */
     public function callsOf(array $rounds): array
     {
-        return $this->tokens->callsOf($rounds);
+        return $this->counted()->callsOf($rounds);
     }
 
-    // Each review is read from its first round in ledger order and its rounds are skipped after, so a change with several rounds is one review. The ids come from the rounds, not the keys, because PHP turns a key of digits into an integer.
+    // Complete with findings, reporters and tokens, for the pages that show or count them.
     /**
      * @return list<Review>
      */
     public function reviews(): array
+    {
+        $grouped = $this->grouped();
+
+        if ([] === $grouped) {
+            return [];
+        }
+
+        $costs = $this->costsOf(array_merge(...$grouped));
+
+        return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
+    }
+
+    // The same reviews as reviews(), placed, decided, priced and marked the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work.
+    /**
+     * @return list<Review>
+     */
+    public function cards(): array
+    {
+        $grouped = $this->grouped();
+
+        if ([] === $grouped) {
+            return [];
+        }
+
+        $costs = $this->costsOf(array_merge(...$grouped));
+
+        return array_map(fn (array $rounds): Review => $this->cardOn($rounds, $costs), $grouped);
+    }
+
+    // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
+    /**
+     * @return list<ReviewedRound>
+     */
+    public function listedInStartOrder(): array
+    {
+        return array_map($this->decidedAsOnThePage(...), array_values($this->started));
+    }
+
+    // Each review is read from its first round in ledger order and its rounds are skipped after, so a change with several rounds is one review. The ids come from the rounds, not the keys, because PHP turns a key of digits into an integer.
+    /**
+     * @return list<non-empty-list<ReviewedRound>>
+     */
+    private function grouped(): array
     {
         $grouped = [];
         $seen = [];
@@ -173,22 +221,7 @@ final class LedgerRounds
             }
         }
 
-        if ([] === $grouped) {
-            return [];
-        }
-
-        $costs = $this->costsOf(array_merge(...$grouped));
-
-        return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
-    }
-
-    // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
-    /**
-     * @return list<ReviewedRound>
-     */
-    public function listedInStartOrder(): array
-    {
-        return array_map($this->decidedAsOnThePage(...), array_values($this->started));
+        return $grouped;
     }
 
     /**
@@ -235,14 +268,38 @@ final class LedgerRounds
         return array_values(array_filter($rounds, static fn (ReviewedRound $round): bool => $round->change === $chosen->change));
     }
 
+    // Counted at once only after the tokens were first asked for, because a review read adds the rows of its calls after it asked which calls its rounds made.
     private function addUsage(RecordedEvent $recorded): void
     {
         $this->usage[] = $recorded;
+
+        if ($this->tokens instanceof LedgerTokens) {
+            $this->countUsage($this->tokens, $recorded);
+        }
+    }
+
+    private function countUsage(LedgerTokens $tokens, RecordedEvent $recorded): void
+    {
         $usage = $this->payloads->usageOf($recorded);
 
         if (null !== $usage) {
-            $this->tokens->add($usage);
+            $tokens->add($usage);
         }
+    }
+
+    private function counted(): LedgerTokens
+    {
+        if ($this->tokens instanceof LedgerTokens) {
+            return $this->tokens;
+        }
+
+        $tokens = new LedgerTokens();
+
+        foreach ($this->usage as $recorded) {
+            $this->countUsage($tokens, $recorded);
+        }
+
+        return $this->tokens = $tokens;
     }
 
     // The first readable start counts, as on the review list, so a repeated start cannot move or change the round.
@@ -261,26 +318,7 @@ final class LedgerRounds
         $judge = $this->payloads->judgeOf($recorded);
 
         if ($judge instanceof VerdictStepDone) {
-            $findings = $this->payloads->judgedFindingsOf($recorded);
-            $this->judged += [$judge->round => [
-                'findings' => $this->judgedFindings($judge, $findings ?? []),
-                'dropped' => $this->droppedFindings($recorded),
-                'everyRecorded' => $this->payloads->isEveryJudgedFindingRecorded($recorded, $judge),
-                'fallback' => $judge->fallback,
-                'textRecorded' => null !== $findings,
-                'at' => $recorded->recordedAt,
-                'votes' => $judge->votes,
-            ]];
-        }
-    }
-
-    private function addReviewerFindings(RecordedEvent $recorded): void
-    {
-        $row = $this->payloads->reviewerFindingsOf($recorded);
-
-        if ($row instanceof ReviewerFindingsRecorded) {
-            $this->findingsByReviewer[$row->round][$row->reviewer] = [...$row->findings];
-            $this->severitiesByReviewer[$row->round][$row->reviewer] = null === $row->severities ? null : array_map(static fn (Severity $severity): string => $severity->value, $row->severities);
+            $this->judged += [$judge->round => ['judge' => $judge, 'row' => $recorded]];
         }
     }
 
@@ -391,7 +429,15 @@ final class LedgerRounds
 
     private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
     {
-        return $this->decidedAsOnThePage($round->withTokens($this->tokens->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
+    /**
+     * @param non-empty-list<ReviewedRound> $rounds
+     */
+    private function cardOn(array $rounds, RoundCostList $costs): Review
+    {
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $this->timelineOf($rounds));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
@@ -415,31 +461,49 @@ final class LedgerRounds
     // The one place that decides a round's outcomes, findings, ending and state, so the review list and the review page never decide them apart.
     private function decidedAsOnThePage(ReviewedRound $round): ReviewedRound
     {
-        $completed = $this->withReporters($round->withOutcomes(array_values($this->outcomes[$round->round] ?? [])));
-
+        $completed = $this->withReporters($this->withOutcomesOf($round));
         $judged = $this->judged[$round->round] ?? null;
 
-        $completed = match ($judged['fallback'] ?? null) {
+        if (null === $judged) {
+            return $this->endedOrRunning($completed);
+        }
+
+        [$judge, $row] = [$judged['judge'], $judged['row']];
+        $completed = match ($judge->fallback) {
             true => $completed->judgedByFallback(),
             false => $completed->judgedOnItsOwnMarks(),
             null => $completed,
         };
 
-        if (null !== $judged && !$judged['everyRecorded']) {
+        if (!$this->payloads->isEveryJudgedFindingRecorded($row, $judge)) {
             $completed = $completed->withFindingsMissing();
         }
 
-        return match (true) {
-            null === $judged => $this->endedOrRunning($completed),
-            $judged['textRecorded'] => $this->decided($completed->judgedWith($judged['findings'], $judged['at'])->withDropped($judged['dropped']), $judged['votes']),
-            default => $this->decided($completed->judgedFromMarksOnly($judged['findings'], $judged['at'])->withDropped($judged['dropped']), $judged['votes']),
-        };
+        $findings = $this->payloads->judgedFindingsOf($row);
+        $marked = $this->judgedFindings($judge, $findings ?? []);
+        $completed = null === $findings ? $completed->judgedFromMarksOnly($marked, $row->recordedAt) : $completed->judgedWith($marked, $row->recordedAt);
+
+        return $this->decided($completed->withDropped($this->droppedFindings($row)), $judge->votes);
+    }
+
+    // Judged, ended or running and decided by the same rules as decidedAsOnThePage(), from the judge's marks alone, so a card sits in the column and shows the outcome its review page shows.
+    private function decidedForTheCard(ReviewedRound $round): ReviewedRound
+    {
+        $completed = $this->withOutcomesOf($round);
+        $judged = $this->judged[$round->round] ?? null;
+
+        return null === $judged ? $this->endedOrRunning($completed) : $this->decided($completed->judgedWith([], $judged['row']->recordedAt), $judged['judge']->votes);
+    }
+
+    private function withOutcomesOf(ReviewedRound $round): ReviewedRound
+    {
+        return $round->withOutcomes(array_values($this->outcomes[$round->round] ?? []));
     }
 
     // Left unrecorded unless every reviewer with a verdict has a readable row, because a round completed before the rows were written, or one whose row cannot be read, has no full record, and a partial one would turn a finding two reviewers reported into a one-reviewer catch.
     private function withReporters(ReviewedRound $round): ReviewedRound
     {
-        $reported = $this->findingsByReviewer[$round->round] ?? null;
+        $reported = $this->reportedByReviewer()[$round->round] ?? null;
 
         if (null === $reported) {
             return $round;
@@ -457,6 +521,30 @@ final class LedgerRounds
 
         // A reviewer's row written before severities were recorded leaves out only that reviewer's severities, so the finding page still shows what the others gave.
         return [] === $rated && [] !== $reported ? $round->withFindingsByReviewer($reported) : $round->withFindingsByReviewer($reported)->withSeveritiesByReviewer($rated);
+    }
+
+    // Read once, on the first round a review page completes; the latest row of a reviewer in a round wins.
+    /**
+     * @return array<string, array<string, list<string>>>
+     */
+    private function reportedByReviewer(): array
+    {
+        if (null !== $this->findingsByReviewer) {
+            return $this->findingsByReviewer;
+        }
+
+        $this->findingsByReviewer = [];
+
+        foreach ($this->reporterRows as $recorded) {
+            $row = $this->payloads->reviewerFindingsOf($recorded);
+
+            if ($row instanceof ReviewerFindingsRecorded) {
+                $this->findingsByReviewer[$row->round][$row->reviewer] = [...$row->findings];
+                $this->severitiesByReviewer[$row->round][$row->reviewer] = null === $row->severities ? null : array_map(static fn (Severity $severity): string => $severity->value, $row->severities);
+            }
+        }
+
+        return $this->findingsByReviewer;
     }
 
     private function endedOrRunning(ReviewedRound $round): ReviewedRound
