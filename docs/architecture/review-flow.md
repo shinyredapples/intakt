@@ -242,7 +242,7 @@ For a `claude_code` reviewer whose diff the prompt cuts, it first writes the who
 
 **A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)),.
 
-`ReviewerInJob::readWhole()` uses it to lift the cut-diff refusal when the named diff file was read whole. That untracked diff file does not replace this check: the approval also needs a read of a regular file of the head.
+`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole. That untracked diff file does not replace this check: the approval also needs a read of a regular file of the head.
 
 It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 
