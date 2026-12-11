@@ -198,7 +198,7 @@
     document.querySelector(".menu-btn")?.setAttribute("aria-expanded", m.classList.contains("open"));
   }
   /* The project filter and a column's page limit are separate: the filter marks what does not match (data-filtered),
-     the page limit then hides the matching cards past the first `pageLimit`, so filtering never undoes "Show more". */
+     the page limit then hides the matching cards past the pages shown so far (`pageLimit` each), so filtering never undoes "Show more". */
   function applyProjectFilter() {
     const p = localStorage.getItem("intakt-project") || "all";
     document.querySelectorAll("[data-project]").forEach((el) => {
@@ -220,11 +220,11 @@
   }
   function paginate(c) {
     if (!c.dataset.pageLimit) return;
-    const limit = +c.dataset.pageLimit, open = c.dataset.expanded === "1";
+    const limit = +c.dataset.pageLimit, shown = limit * (+c.dataset.pages || 1);
     const cards = [...c.querySelectorAll(".card")].filter((x) => !x.hasAttribute("data-filtered"));
-    cards.forEach((x, i) => (x.hidden = !open && i >= limit));
+    cards.forEach((x, i) => (x.hidden = i >= shown));
     const btn = c.querySelector(".more-btn");
-    if (btn) { btn.style.display = open || cards.length <= limit ? "none" : ""; btn.textContent = `Show ${cards.length - limit} more`; }
+    if (btn) { btn.style.display = cards.length <= shown ? "none" : ""; btn.textContent = `Show ${Math.min(limit, cards.length - shown)} more`; }
   }
   const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -514,7 +514,8 @@
         if (c.querySelectorAll(".card").length <= 12) return;
         c.dataset.pageLimit = "12";
         c.querySelector(".col-cards").insertAdjacentHTML("beforeend", `<button type="button" class="btn secondary sm more-btn"></button>`);
-        c.querySelector(".more-btn").onclick = () => { c.dataset.expanded = "1"; paginate(c); };
+        // Each click reveals the next 12, as DESIGN.md's crowded column says.
+        c.querySelector(".more-btn").onclick = () => { c.dataset.pages = String((+c.dataset.pages || 1) + 1); paginate(c); };
         paginate(c);
       });
     }
