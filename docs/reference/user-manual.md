@@ -2266,7 +2266,9 @@ First of all, plain code (no model) checks a finding that says a name is missing
 
 `Owner::member` matches only a method, constant or enum case of that class, and `Owner::member()` only a method with a body. A bare function, a call, an import, a comment, a string, a method without a body, or one whose body is empty or starts with `throw`, is not a declaration.
 
-The finding is refuted only when exactly one file declares it at its fully qualified name, and declares it in a place that always runs. A class with the same short name in another namespace is a different name and changes nothing; a second copy of the same fully qualified name, or a class declared only inside an `if`, a function, below a `return` or in a file with a `goto`, keeps the finding. A finding whose text holds `implement` (such as "not implemented") is not searched at all, because a declaration does not prove that the code works.
+The finding is refuted only when exactly one file declares it at its fully qualified name, and declares it in a place that always runs. A class with the same short name in another namespace is a different name and changes nothing; a second copy of the same fully qualified name, or a class declared only inside an `if`, a function, below a `return` or in a file with a `goto`, keeps the finding.
+
+A finding whose text holds `implement` (such as "not implemented") is not searched at all, because a declaration does not prove that the code works.
 
 A finding is searched only when its text says the name itself is absent ("`Foo` is not declared.", "a missing class `Foo`"); a finding that names the class for another problem, such as "`Foo` is missing an authorization check", is kept. A method's short name counts only beside its kind ("missing method `save`" for `Foo::save()`), so "returns before the missing save" keeps the finding.
 
