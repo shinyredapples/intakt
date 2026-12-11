@@ -164,7 +164,6 @@
       "0906de84d9ada164": 258,
       "5197a04a9d7b3ee6": 162,
       "583905fd7bdad50d": 589,
-      "5c73ec9475215d06": 158,
       "710eee2e5ac5f4ef": 181,
       "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
@@ -1436,7 +1435,6 @@
       "5ac82e7ba228353f": 135,
       "62a48029757ea74d": 200,
       "642b1ef65885f702": 156,
-      "c019726740aac722": 128,
       "e5fdeb2c7d41d9a7": 109,
       "fa75f3c391f11ffa": 82
     },
@@ -1763,7 +1761,6 @@
       "923f9e5c5a73bbae": 155,
       "92db7f4577439397": 385,
       "9388cad401dd6513": 241,
-      "94bfb88889f2794e": 84,
       "9746cd85bf06931c": 336,
       "978b1db5016a48e6": 123,
       "9913ebd5dc0a0f8c": 230,
@@ -1912,13 +1909,13 @@
     "docs/guide/steering-intakt.md": 2369,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6125,
-    "docs/guide/the-journey-of-a-task.md": 5334,
+    "docs/guide/the-journey-of-a-task.md": 5347,
     "docs/guide/why-isnt-anything-happening.md": 2933,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1655,
-    "docs/user/08-when-something-goes-wrong.md": 2659,
+    "docs/user/08-when-something-goes-wrong.md": 2657,
     "docs/user/README.md": 2454
   }
 }
