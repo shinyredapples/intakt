@@ -80,19 +80,6 @@ final readonly class MissingNameClaim
         return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])(?:\(\))?`?';
     }
 
-    // A reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") and a hypothetical are not the reviewer saying the name is absent.
-    private static function isAsserted(string $before, string $after): bool
-    {
-        return 1 !== preg_match(self::DIAGNOSTIC, $before)
-            && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
-            && !self::isConditional($before, $after);
-    }
-
-    private static function clauseEnding(string $before): string
-    {
-        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
-    }
-
     /**
      * @return list<string>
      */
@@ -109,6 +96,19 @@ final readonly class MissingNameClaim
     private static function kind(string $group): string
     {
         return '(?<'.$group.'>'.self::KINDS.')';
+    }
+
+    // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical is not the reviewer saying the name is absent.
+    private static function isAsserted(string $before, string $after): bool
+    {
+        return 1 !== preg_match(self::DIAGNOSTIC, $before)
+            && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
+            && !self::isConditional($before, $after);
+    }
+
+    private static function clauseEnding(string $before): string
+    {
+        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
     // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the sentence around the match counts, before it and after it ("a missing class Foo, if the fallback is enabled").
