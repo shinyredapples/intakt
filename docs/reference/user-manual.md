@@ -26,7 +26,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   - A check suite of no workflow run that is still queued with no check run is also ignored before those 30 minutes, as soon as every other run on the head has finished, because a suite that never starts is not CI; such suites alone on a head keep it waiting until the 30 minutes pass
 - Project mode per project: `live`, the default, or `reviewer-for-loop`; `mode: shadow` is no longer a mode and stops Intakt from starting (see [below](#project-mode))
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's Claude reviewer; its verdicts count, and the only thing it writes to the forge is its verdict on each head, as a commit status `intakt/review`, one pull request comment, the `status:` label of the pull request and, only when someone changed that label, one restoration comment (see [below](#reviewer-for-loop-mode))
-- Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
+- Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`, which the Docker image also runs at every start with `INTAKT_CONTAINER_ENGINE=docker`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
@@ -683,6 +683,8 @@ The dashboard still answers `http://localhost:7781` on the machine itself, but w
 ### Running Intakt in Docker with job containers
 
 With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container.
+
+Each start first removes what jobs of the last run left behind ([Job containers](#job-containers)), so the start stops with the reason when the socket is missing or the engine does not answer.
 
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
@@ -1774,7 +1776,17 @@ Build it again after an update that changes `docker/egress-proxy/`. Use Docker E
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
-Containers are removed when their job ends, with the job's proxy and network. If Intakt itself crashed while jobs ran, their containers and networks are removed before the next job starts (`job_container_removed` and `job_network_removed` in the ledger). To clean up at once, run:
+Containers are removed when their job ends, with the job's proxy and network. If Intakt itself crashed while jobs ran, their containers and networks are removed before the next job starts (`job_container_removed` and `job_network_removed` in the ledger).
+
+The Docker image also runs the sweep below at every start with `INTAKT_CONTAINER_ENGINE=docker` (in the environment or `.env.local`), before its workers start, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the restart policy tries again. With the variable empty, as on the demo, no sweep runs.
+
+Each job's container, proxy and network carry this install's id, made at its first start and kept in `var/data/install-id`, so two installs on one Docker Engine never remove each other's jobs.
+
+Jobs from before the id existed carry no id, so no automatic cleanup touches them: during an update another install on the same engine may still be running such a job. Once every install on the engine runs this version, remove them once with `php bin/console intakt:job:sweep --legacy`, which takes them as well, still only while no running job holds them.
+
+When two installs run a job of the same name at once, Docker refuses the second one. Keep the file: when it is damaged, the sweep at start and every job stop with a message naming it.
+
+To clean up at once, run:
 
 ```
 php bin/console intakt:job:sweep
@@ -1943,9 +1955,13 @@ The first file is the task's text, the second the `pull-request.md` the build wr
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
 
-For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
+For the weekly window Intakt also keeps the week's first reading. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
 
 The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
+
+From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
+
+A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
@@ -2057,7 +2073,9 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
-A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails with `A deploy is running`, and the drain stays. The deploy command that takes this lock is planned (`intakt:drain --wait`).
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running`, and the drain stays.
+
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
 Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
 
@@ -2740,7 +2758,9 @@ Only an issue intake would take is sized: it carries the project's eligibility l
 
 The answer is checked by plain code and recorded as a `task_sized` event with the outcome, the missing items, the size and the estimated lines, except for a task that is split (below), which records `task_split_planned` and `task_split` instead. A task that is not ready is parked with one question that names what is missing, and the same question is posted once as a comment on the issue. Before posting, the command reads the issue's comments: when the comment for this title and body is already there (the forge stored it but answered an earlier run as failed), it posts no second one, and when the comments cannot be read it posts nothing and fails. A task that is ready is recorded, and the readiness question of its latest sizing, if there is one, is removed. An answer that is not a valid verdict parks nothing and records the outcome `invalid`. The call's tokens are recorded against the task. A task whose latest verdict (ready or parked) is on the same title and body is not sized again, and costs no call; when that verdict parked it, the run only makes sure the comment is on the issue, so a run that failed after parking (the comment was not stored, or stored but answered as failed) is finished by running the command again. An edited one is sized again, also when the edit restores a text that was sized before. Two cases differ: a task with a split plan is never sized again, edited or not, and a task recorded as ready with size `split` before splitting existed is sized once more on the same text (both below). A second run while one is running fails at once. The command prints `outcome ready`, `outcome parked`, `outcome invalid`, `outcome split` or `outcome already_sized`; see [Task sizing](../architecture/task-sizing.md).
 
-A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`. The instructions ask for each part as a vertical slice: every class, method, option, column, dependency or extension point a part adds has its production caller in the same part, and a split that would leave one without a caller moves the caller into that part or merges the two parts. That is an instruction to the model; plain code checks only the line form.
+A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`.
+
+The instructions ask for each part as a vertical slice: every class, method, option, column, dependency or extension point a part adds has its production caller in the same part, and a split that would leave one without a caller moves the caller into that part or merges the two parts. That is an instruction to the model; plain code checks only the line form.
 
 A ready task (not a part) estimated at the project's split tier or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked.
 
