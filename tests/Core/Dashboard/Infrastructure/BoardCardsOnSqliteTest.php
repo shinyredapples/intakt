@@ -20,7 +20,7 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[CoversClass(LedgerRounds::class)]
 final class BoardCardsOnSqliteTest extends KernelTestCase
 {
-    private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,4000 @@\n";
+    private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -51,7 +51,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private function twoRoundsOfOneChange(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $diff = self::LARGE_DIFF.str_repeat("+a line of the change under review\n", 4000);
+        // Under 64 KiB, because the group also runs on MySQL and MariaDB, whose TEXT column holds no more.
+        $diff = self::LARGE_DIFF.str_repeat("+a line of the change under review\n", 1500);
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('a', 40), $diff);
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('b', 40), $diff);
     }
