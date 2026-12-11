@@ -37,7 +37,9 @@ final readonly class ReviewLaneHeads
     private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
+    private const string DUE_ORDER = 'look_again_at, id';
+    private const string COLUMNS ='id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -70,9 +72,24 @@ final readonly class ReviewLaneHeads
     public function due(DateTimeImmutable $now): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE look_again_at <= ? AND handed_over_at IS NULL ORDER BY look_again_at, id',
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE '.self::DUE.' ORDER BY '.self::DUE_ORDER,
             [$now],
             [self::UTC_INSTANT],
+        );
+
+        return array_map($this->headOf(...), $rows);
+    }
+
+    // Narrowed in the query, before any look, so a project's admission reads no other project's CI.
+    /**
+     * @return list<ReviewLaneHead>
+     */
+    public function dueIn(string $project, DateTimeImmutable $now): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
+            [$project, $now],
+            [Types::STRING, self::UTC_INSTANT],
         );
 
         return array_map($this->headOf(...), $rows);
