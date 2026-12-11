@@ -105,6 +105,21 @@ final class QueuePushedHeadTest extends KernelTestCase
         new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }
 
+    public function testAStaleRoundsHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
+    {
+        $unwritable = self::createStub(EntityManagerInterface::class);
+        $unwritable->method('getConnection')->willReturn(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with(
+            'Could not queue a stale round\'s head again in the review lane.',
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof TableNotFoundException),
+        );
+
+        $this->expectException(TableNotFoundException::class);
+
+        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());

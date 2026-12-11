@@ -37,6 +37,7 @@ final readonly class ReviewLaneHeads
     private const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
+    private const array ENTRY_TYPES = ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER];
     private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
@@ -56,10 +57,12 @@ final readonly class ReviewLaneHeads
     // One INSERT ... SELECT that finds no row of the change, so an entry of any commit, the same one included, stays untouched; a concurrent insert that wins between the check and the write meets the unique key, and the failure reaches the caller, whose next attempt finds the winner and changes nothing.
     public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
     {
+        [$expressions, $params, $types] = $this->expressionsOf($this->startingEntry($pushed, $at));
+
         $this->connection()->executeStatement(
-            'INSERT INTO review_lane_head (id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look) SELECT ?, ?, ?, ?, ?, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, 0 FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
-            [Uuid::v7(), $pushed->project, $pushed->change->value, $pushed->head->hash, $at, $pushed->project, $pushed->change->value],
-            [UuidType::NAME, Types::STRING, Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
+            'INSERT INTO review_lane_head ('.implode(', ', array_keys(self::ENTRY_TYPES)).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+            [...$params, $pushed->project, $pushed->change->value],
+            [...$types, Types::STRING, Types::STRING],
         );
     }
 
@@ -445,10 +448,18 @@ final readonly class ReviewLaneHeads
     // A new id marks the replacement as a new entry; the same head queued again matches no row here and is held already, so it keeps its times: nothing about its CI changed.
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
+        $entry = $this->startingEntry($pushed, $at);
+        unset($entry['project'], $entry['change_id']);
+        [$expressions, $params, $types] = $this->expressionsOf($entry);
+        $assignments = [];
+        foreach (array_keys($entry) as $position => $column) {
+            $assignments[] = $column.' = '.$expressions[$position];
+        }
+
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = 0 WHERE project = ? AND change_id = ? AND head <> ?',
-            [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
-            [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET '.implode(', ', $assignments).' WHERE project = ? AND change_id = ? AND head <> ?',
+            [...$params, $pushed->project, $pushed->change->value, $pushed->head->hash],
+            [...$types, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
@@ -462,11 +473,43 @@ final readonly class ReviewLaneHeads
 
     private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        $this->connection()->insert(
-            'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER],
-        );
+        $this->connection()->insert('review_lane_head', $this->startingEntry($pushed, $at), self::ENTRY_TYPES);
+    }
+
+    // The one home of what a new entry starts with: a head queued fresh, or replacing an older one, has seen no CI and no look.
+    /**
+     * @return array<string, mixed>
+     */
+    private function startingEntry(PushedHead $pushed, DateTimeImmutable $at): array
+    {
+        return ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0];
+    }
+
+    /**
+     * Nulls and integers go into the SQL as literals, so a SELECT list never binds an untyped NULL.
+     *
+     * @param array<string, mixed> $entry
+     *
+     * @return array{list<string>, list<mixed>, list<string>}
+     */
+    private function expressionsOf(array $entry): array
+    {
+        $expressions = [];
+        $params = [];
+        $types = [];
+        foreach ($entry as $column => $value) {
+            if (null === $value) {
+                $expressions[] = 'NULL';
+            } elseif (is_int($value)) {
+                $expressions[] = (string) $value;
+            } else {
+                $expressions[] = '?';
+                $params[] = $value;
+                $types[] = self::ENTRY_TYPES[$column];
+            }
+        }
+
+        return [$expressions, $params, $types];
     }
 
     private function connection(): Connection
