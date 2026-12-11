@@ -131,6 +131,7 @@ A **lock** is a "one at a time" sign on something that must not be used by two j
 - the moment of an update, so no job starts while Intakt is being replaced.
 
 Locks are short-lived: a job that waits for something outside (CI, you) gives its lock back and comes back later.
+
 ## Reviewers, substitutes and catch-ups
 
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
