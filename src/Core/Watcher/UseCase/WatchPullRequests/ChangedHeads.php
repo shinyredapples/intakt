@@ -6,9 +6,9 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -45,9 +45,10 @@ final readonly class ChangedHeads
         });
     }
 
+    // The write lock is taken before the first read in this transaction (the seen rows and the ledger are read, then written), because SQLite waits out another writer only before a transaction has read; the forge listing is already fetched, so the lock is not held over the network.
     private function recordListing(string $project, OpenChangeListing $listing): void
     {
-        $this->takeTheWriteLockFirstOnSqlite();
+        SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
         $changed = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
@@ -56,14 +57,6 @@ final readonly class ChangedHeads
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
         $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
-    }
-
-    // An empty write before the listing's first read, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read, and this transaction reads the seen rows and the ledger before it writes; without it the tick fails at once with "database is locked" and the message is dropped.
-    private function takeTheWriteLockFirstOnSqlite(): void
-    {
-        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            $this->connection->executeStatement('UPDATE watcher_seen_change SET queued_head = queued_head WHERE 1 = 0');
-        }
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
