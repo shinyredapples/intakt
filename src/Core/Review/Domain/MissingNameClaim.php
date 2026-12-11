@@ -15,10 +15,11 @@ final readonly class MissingNameClaim
 {
     private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
     private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
-    // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing.
-    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:anywhere|in|from)\s+(?:the\s+)?(?:head|checkout|change|codebase|repository|branch|diff|project)(?=\s*(?:[.,;!)]|$)))';
-    private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged)\b/i';
+    // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
+    private const string END = '(?=\s*(?:[.,;!)]|$)|\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project)(?=\s*(?:[.,;!)]|$)))';
+    private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
+    private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
     public function __construct(
@@ -44,11 +45,12 @@ final readonly class MissingNameClaim
         return 1 === preg_match('/implement/i', $text);
     }
 
-    // Only when the text itself says the name is absent, in a clause that starts with the name ("`Foo` is not declared.") or names it as missing ("missing class Foo"), because a target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong. The target's last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind ("method save"). Quoted text, a claim after a diagnostic word ("the factory reports a missing class Foo") and a text that also says the name exists are a reported error, not the reviewer's own claim.
+    // A target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong, so only the reviewer's own statement that the name is absent counts: quoted text is someone else's.
     private static function claimedIn(string $text, string $target): ?self
     {
         $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
         $full = self::spelledAsCode($value);
+        // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '');
         $own = preg_replace('/"[^"]*"|“[^”]*”|(?<!\w)\'[^\']*\'(?!\w)/u', '""', $text) ?? '';
 
@@ -57,7 +59,14 @@ final readonly class MissingNameClaim
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern) {
-            if (1 === preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE) && 1 !== preg_match(self::DIAGNOSTIC, substr($own, 0, $match[0][1])) && !self::isConditional(substr($own, 0, $match[0][1]), substr($own, $match[0][1] + strlen($match[0][0])))) {
+            if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+
+            $before = substr($own, 0, $match[0][1]);
+            $after = substr($own, $match[0][1] + strlen($match[0][0]));
+
+            if (self::isAsserted($before, $after)) {
                 return new self($target, self::kindWordOf($match));
             }
         }
@@ -65,9 +74,23 @@ final readonly class MissingNameClaim
         return null;
     }
 
+    // In the target's own letter case, because "the order does not exist" says nothing about the class `Order`.
     private static function spelledAsCode(string $name): string
     {
-        return '`?(?<![\w\\\\:])'.preg_quote($name, '/').'(?![\w\\\\:])(?:\(\))?`?';
+        return '`?(?<![\w\\\\:])(?-i:'.preg_quote($name, '/').')(?![\w\\\\:])(?:\(\))?`?';
+    }
+
+    // A reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") and a hypothetical are not the reviewer saying the name is absent.
+    private static function isAsserted(string $before, string $after): bool
+    {
+        return 1 !== preg_match(self::DIAGNOSTIC, $before)
+            && 1 !== preg_match(self::NEGATION, self::clauseEnding($before))
+            && !self::isConditional($before, $after);
+    }
+
+    private static function clauseEnding(string $before): string
+    {
+        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
     /**
@@ -78,7 +101,7 @@ final readonly class MissingNameClaim
         $name = '(?:(?:'.self::kind('before').'\s+)?'.$full.'(?:\s+'.self::kind('after').')?|'.self::kind('beforeLast').'\s+'.$last.'|'.$last.'\s+'.self::kind('afterLast').')';
 
         return [
-            '/(?:^|[.;:!?]\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i',
+            '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i',
             '/(?:\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.'|\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.'))'.self::END.'/i',
         ];
     }
@@ -91,7 +114,7 @@ final readonly class MissingNameClaim
     // Because a hypothetical ("if the loader meets a missing class") describes a failure path, which finding a declaration does not disprove; only the sentence around the match counts, before it and after it ("a missing class Foo, if the fallback is enabled").
     private static function isConditional(string $before, string $after): bool
     {
-        $sentence = (preg_replace('/^.*[.;:!?]\s+/s', '', $before) ?? '').' '.(preg_replace('/[.;:!?](?:\s.*)?$/s', '', $after) ?? '');
+        $sentence = self::clauseEnding($before).' '.(preg_replace('/[.;:!?](?:\s.*)?$/s', '', $after) ?? '');
 
         return 1 === preg_match(self::CONDITIONAL, $sentence);
     }

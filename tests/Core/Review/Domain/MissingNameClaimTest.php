@@ -35,6 +35,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing, so computing the total fails.', 'Thing::total', 'method'];
         yield 'a member by its kind and last part' => ['The handler calls a missing method `save`.', 'Thing::save()', 'method'];
+        yield 'after a sentence with a negation' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing', ''];
+        yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
     }
 
     /**
@@ -59,6 +61,14 @@ final class MissingNameClaimTest extends TestCase
         yield 'a name the finding says exists' => ['The handler calls a missing class `Thing`, though `Thing` exists in another namespace.', 'Thing'];
         yield 'a name called not implemented' => ['The `Thing` class is not implemented: it holds no method.', 'Thing'];
         yield 'a name missing its implementation' => ['`Thing::save()` is missing, its implementation was dropped.', 'Thing::save()'];
+        yield 'missing from the diff' => ['`Cart::total()` is missing from the diff.', 'Cart::total()'];
+        yield 'not declared in the change' => ['`Cart::total()` is not declared in the change.', 'Cart::total()'];
+        yield 'a tool failure' => ['PHPStan fails on an undefined method `Cart::save()`.', 'Cart::save()'];
+        yield 'a plain word in another letter case' => ['The order does not exist.', 'Order'];
+        yield 'a negated missing name' => ['There is no missing class `Thing`.', 'Thing'];
+        yield 'a negation before a qualified name in the clause' => ['The handler does not call `App\Other::run()` or a missing class `Thing`.', 'Thing'];
+        yield 'not a missing name' =>['The handler does not call a missing class `Thing`.', 'Thing'];
+        yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
     }
 
     /**
