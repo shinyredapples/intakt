@@ -265,7 +265,7 @@ final readonly class DockerEngine
     {
         $job = $this->ownJobOf($listed, $install);
 
-        if (null === $job || !is_array($listed)) {
+        if (!$job instanceof JobId || !is_array($listed)) {
             return null;
         }
 
@@ -282,7 +282,7 @@ final readonly class DockerEngine
     {
         $job = $this->ownJobOf($listed, $install);
 
-        if (null === $job || !is_array($listed)) {
+        if (!$job instanceof JobId || !is_array($listed)) {
             return null;
         }
 
