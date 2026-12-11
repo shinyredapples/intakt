@@ -133,7 +133,7 @@ final readonly class DeployOwnership
     {
         $deadline = $this->clock->now()->modify(self::WAIT);
 
-        // Tried once more at the deadline itself, so a lock given back right at the end of the wait is still taken; a retry that wakes after it is refused unasked.
+        // Tried once more at the deadline itself, so a lock given back right at the end of the wait is still taken, also when the sleep overshot the deadline.
         while (!$this->tryToTake($lock)) {
             if ($this->clock->now() >= $deadline) {
                 throw DeployInProgress::forAnotherDeploy($this->lockFile());
@@ -142,10 +142,6 @@ final readonly class DeployOwnership
             // Capped at the time left, because a full step could end after the deadline and skip the last try.
             $left = (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u');
             $this->clock->sleep(max(0.0, min(self::RETRY_SECONDS, $left)));
-
-            if ($this->clock->now() > $deadline) {
-                throw DeployInProgress::forAnotherDeploy($this->lockFile());
-            }
         }
     }
 }

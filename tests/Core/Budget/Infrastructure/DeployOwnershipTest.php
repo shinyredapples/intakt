@@ -50,20 +50,13 @@ final class DeployOwnershipTest extends TestCase
         self::assertSame(self::MICROSECONDS_OF_THE_WAIT, $clock->sleptMicroseconds());
     }
 
-    public function testADeployIsRefusedWhenItWakesLateAfterTheLockWasGivenBack(): void
+    public function testADeployTakesALockGivenBackWhileItsSleepOvershotTheEndOfItsWait(): void
     {
-        $clock = $this->clockThatGivesTheLockBackAfter(1, self::MICROSECONDS_OF_THE_WAIT + 1_000);
-        $worked = false;
+        $clock = $this->clockThatGivesTheLockBackAfter(1_970_000, self::MICROSECONDS_OF_THE_WAIT + 1_000);
 
-        try {
-            new DeployOwnership($this->directory, $clock)->claim(static function () use (&$worked): void {
-                $worked = true;
-            });
-            self::fail('The deploy should have been refused.');
-        } catch (DeployInProgress) {
-        }
+        $claimed = new DeployOwnership($this->directory, $clock)->claim(static fn (): string => 'claimed');
 
-        self::assertFalse($worked);
+        self::assertSame('claimed', $claimed);
     }
 
     public function testADeployNeverSleepsPastTheEndOfItsWaitAndTakesALockGivenBackBeforeIt(): void
