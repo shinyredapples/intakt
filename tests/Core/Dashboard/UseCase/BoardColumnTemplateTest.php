@@ -61,6 +61,19 @@ final class BoardColumnTemplateTest extends KernelTestCase
         self::assertCount(1, $html->filter('#col-done.collapsed'));
     }
 
+    private function boardWithThirteenDoneCardsAndOneInReview(): Board
+    {
+        $now = new DateTimeImmutable('2026-10-28T12:00:00+00:00');
+        $reviews = [];
+
+        foreach (range(1, 14) as $number) {
+            $round = new ReviewedRound(new RoundStart('round-'.$number, 'alpha', 2), new RoundPlace((string) $number, 1), $now, null);
+            $reviews[] = new Review([$number < 14 ? $round->judgedWith([], $now) : $round]);
+        }
+
+        return new Board($now, $reviews);
+    }
+
     private function rendered(Board $board, BoardColumnPage $page): Crawler
     {
         $twig = self::getContainer()->get('twig');
@@ -73,18 +86,5 @@ final class BoardColumnTemplateTest extends KernelTestCase
             'column' => BoardColumn::Done,
             'limit' => Board::PAGE_LIMIT,
         ]));
-    }
-
-    private function boardWithThirteenDoneCardsAndOneInReview(): Board
-    {
-        $now = new DateTimeImmutable('2026-10-28T12:00:00+00:00');
-        $reviews = [];
-
-        foreach (range(1, 14) as $number) {
-            $round = new ReviewedRound(new RoundStart('round-'.$number, 'alpha', 2), new RoundPlace((string) $number, 1), $now, null);
-            $reviews[] = new Review([$number < 14 ? $round->judgedWith([], $now) : $round]);
-        }
-
-        return new Board($now, $reviews);
     }
 }
