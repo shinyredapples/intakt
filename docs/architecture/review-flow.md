@@ -96,7 +96,7 @@ The Review callers (those two and the round budget in `DecidedRounds`) decide a 
 
 `ReviewChange` passes the panel's quorum; the others read the one `review_started` recorded. The readers read the round's votes once (`RoundLedgerReading::votesOf()`), not once per reviewer; `DecidedRounds` passes the votes it is counting instead.
 
-The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
+The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`, through `ChangeDecision::published()`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
 
 A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given.
 
@@ -160,7 +160,7 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
 
-Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (which `LoopReviewComment::verdict()` publishes as `changes`, for example under a majority quorum). Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when any judged finding of the round (`DecidedFindings::$findings`: the act list and the deferred ones, with the tags a repeat inherits) is tagged.
 
@@ -638,6 +638,7 @@ It reads only the change's own spellings (`ReviewRounds::ofEverySpelling()`: an 
 It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws `Contract\EscalationStillPending`.
 A `recurring_p1_found` of those rounds without an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for its round and key throws `Contract\EscalationStillPending`.
 Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed, else the first verdict's outcome, else null (no recurrence, or only failed escalations).
+Beside the standing recurring-P1 hand-over, a judged round on the latest head with budget `hand_over` throws `Contract\TaskHandedOverAtReviewBudget` (`BudgetHandOvers::refusalIn()`, [the round budget](#the-round-budget)); a later round on that head keeps it, and only a round on a newer head releases it, whatever that round finds.
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 

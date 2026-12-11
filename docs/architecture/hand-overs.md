@@ -34,7 +34,7 @@ Otherwise it skips step 1 when the item exists and repeats the rest, which are i
 
 ## The caller
 
-`intakt:build:rework` hands the task over on every refusal with `run_limit_reached` or `review_budget_reached` (both cause `review_cycles`, since the Maintainer decides a budget hand-over like one whose review cycles ran out), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
+`intakt:build:rework` hands the task over on every refusal with `run_limit_reached` or `review_budget_reached` (cause `review_cycles` and `review_budget`, from `ReworkDecision::handOverCause()`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
 A hand-over that stopped after its item is finished by the next request whatever that request would decide (#4503). Before it checks its options or decides anything, the command asks `UnfinishedHandOvers::ofPullRequest()` for every `task_handed_over` row of the project and pull request number without a `hand_over_completed` row of the same key that is still its task's current hand-over (no build step of the task recorded since, and no other hand-over of the same build completed).
 

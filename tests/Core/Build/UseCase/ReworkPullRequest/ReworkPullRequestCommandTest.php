@@ -297,7 +297,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         );
         self::assertSame([[LedgerEventKind::ReworkRefused, 'review_budget_reached']], $this->recorded());
         self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
-        self::assertSame(['review_cycles'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
         self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
     }
 

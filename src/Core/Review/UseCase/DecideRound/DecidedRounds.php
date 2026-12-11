@@ -12,7 +12,6 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
-use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
@@ -50,7 +49,7 @@ final readonly class DecidedRounds
         private RecordRecurringP1s $recurringP1s,
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
-        ChangeDecision $decision,
+        private ChangeDecision $decision,
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
     }
@@ -181,10 +180,9 @@ final readonly class DecidedRounds
     private function asksForChanges(ReviewRound $round, CountedVotes $counted, DecidedFindings $judged): bool
     {
         $votes = $this->roundDecision->votesOf($round, $counted->votes);
-        $decision = $this->roundDecision->of($round, $votes);
-        $openP1 = array_any($judged->actList, static fn (Finding $finding): bool => Severity::P1 === $finding->severity);
+        $published = $this->decision->published($this->roundDecision->of($round, $votes), $judged->actList);
 
-        return (Decision::Changes === $decision || (Decision::Approve === $decision && $openP1))
+        return Decision::Changes === $published
             && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
@@ -47,9 +48,13 @@ final readonly class ReworkDecision
         return new self(ReworkRefusal::ReviewBudgetReached, 0, $change);
     }
 
-    // The refusals that hand the task over, so the command never builds a task that must wait for a person.
-    public function handsOver(): bool
+    // The cause of a refusal that hands the task over, so the command never builds a task that must wait for a person and the Maintainer sees why it came.
+    public function handOverCause(): ?OutcomeCause
     {
-        return $this->change instanceof OpenChange && in_array($this->refusal, [ReworkRefusal::RunLimitReached, ReworkRefusal::ReviewBudgetReached], true);
+        return match ($this->refusal) {
+            ReworkRefusal::RunLimitReached => OutcomeCause::ReviewCycles,
+            ReworkRefusal::ReviewBudgetReached => OutcomeCause::ReviewBudget,
+            default => null,
+        };
     }
 }
