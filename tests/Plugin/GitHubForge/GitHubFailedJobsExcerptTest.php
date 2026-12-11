@@ -20,6 +20,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\FailedRunJob;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubText;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use LogicException;
@@ -36,6 +37,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(FailedRunJob::class)]
 #[CoversClass(FailedJobsResult::class)]
 #[CoversClass(CiExcerpt::class)]
+#[CoversClass(GitHubText::class)]
 #[UsesClass(CiExcerptEligibility::class)]
 #[UsesClass(CiLogExcerpt::class)]
 #[UsesClass(GitHubJobLogs::class)]
@@ -222,6 +224,29 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->answers['pull'] = json_encode(['number' => 7, 'merge_commit_sha' => $other], JSON_THROW_ON_ERROR);
 
         $this->assertCountWithoutLog($this->resultOfPullRequestSeven());
+    }
+
+    public function testParentsThatBothChangedTheWorkflowsSinceTheyPartedReturnTheCountWithoutAskingForTheLog(): void
+    {
+        $changed = $this->workflow('contained.yml')."# changed on both sides\n";
+        $this->repository->checkout('main');
+        $this->base = $this->repository->commitFile('.github/workflows/ci.yml', $changed);
+        $this->repository->checkout('head');
+        $this->repository->commitFile('src/first.php', "<?php\n");
+        $this->repository->commitFile('.github/workflows/ci.yml', $changed);
+        $this->headChanging('src/app.php', "<?php\n");
+
+        $this->assertCountWithoutLog($this->resultOfPullRequestSeven());
+    }
+
+    public function testAMainThatMovedOutsideTheWorkflowsSinceTheHeadPartedMayCarryTheExcerpt(): void
+    {
+        $this->repository->checkout('main');
+        $this->base = $this->repository->commitFile('docs/later.md', "later\n");
+        $this->repository->checkout('head');
+        $this->headChanging('src/app.php', "<?php\n");
+
+        self::assertNotNull($this->resultOfPullRequestSeven()->excerpt);
     }
 
     public function testARunListingWithoutTheBaseOfThisPullRequestReturnsTheCountWithoutAskingForTheLog(): void

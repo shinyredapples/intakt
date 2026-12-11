@@ -13,6 +13,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubText;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\IssueRead;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
@@ -34,6 +35,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(IssueRead::class)]
 #[UsesClass(NextLinks::class)]
 #[UsesClass(GitHubMoments::class)]
+#[UsesClass(GitHubText::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]

@@ -59,6 +59,26 @@ final readonly class MirrorCommits
         return (int) $seconds;
     }
 
+    // All of them, because a criss-cross history merges from a base git builds out of each one.
+    /**
+     * @return non-empty-list<string>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function mergeBasesOf(string $repository, CommitId $one, CommitId $other): array
+    {
+        $one = $this->exact($repository, $one);
+        $other = $this->exact($repository, $other);
+        $listed = $this->run($this->absolute($repository), ['merge-base', '--all', '--end-of-options', $one->hash, $other->hash]);
+        $bases = array_values(array_filter(explode("\n", trim($listed->getOutput())), static fn (string $base): bool => '' !== $base));
+        if (!$listed->isSuccessful() || [] === $bases) {
+            throw CommitNotRead::because(sprintf('%s and %s share no merge base', $one->hash, $other->hash));
+        }
+
+        return $bases;
+    }
+
     /**
      * @throws CommitNotRead
      */

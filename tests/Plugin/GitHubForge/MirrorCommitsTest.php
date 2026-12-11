@@ -99,6 +99,28 @@ final class MirrorCommitsTest extends TestCase
         new MirrorCommits(new HardenedGit())->committedAt($this->repository()->path.'/.git', new CommitId(str_repeat('0', 40)));
     }
 
+    public function testTwoCommitsOfOneHistoryNameTheCommitTheyParted(): void
+    {
+        $parted = $this->repository()->commitFile('a.txt', "a\n");
+        $this->repository()->checkoutNewBranch('side');
+        $side = $this->repository()->commitFile('b.txt', "b\n");
+        $this->repository()->checkout('main');
+        $main = $this->repository()->commitFile('c.txt', "c\n");
+
+        self::assertSame([$parted], new MirrorCommits(new HardenedGit())->mergeBasesOf($this->repository()->path.'/.git', new CommitId($main), new CommitId($side)));
+    }
+
+    public function testTwoCommitsWithoutAnySharedHistoryAreNotRead(): void
+    {
+        $main = $this->repository()->commitFile('a.txt', "a\n");
+        $this->repository()->checkoutOrphan('other');
+        $other = $this->repository()->commitFile('b.txt', "b\n");
+
+        $this->expectException(CommitNotRead::class);
+
+        new MirrorCommits(new HardenedGit())->mergeBasesOf($this->repository()->path.'/.git', new CommitId($main), new CommitId($other));
+    }
+
     protected function tearDown(): void
     {
         $this->repository?->remove();

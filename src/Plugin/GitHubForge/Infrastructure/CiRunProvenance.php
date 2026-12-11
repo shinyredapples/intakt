@@ -15,7 +15,7 @@ use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use JsonException;
 
-// GitHub's run answer names no merge commit, so the pull request's merge stands in only when its parents are the run's base and head, it was written before the run was created, and its workflows are the ones both parents hold.
+// GitHub's run answer names no merge commit, so the pull request's merge stands in only when its parents are the run's base and head, it was written before the run was created, and its workflows are the ones both parents and their merge bases hold.
 final readonly class CiRunProvenance
 {
     public function __construct(
@@ -31,7 +31,7 @@ final readonly class CiRunProvenance
     public function provesTheScanCovers(FailedRunJob $failed): bool
     {
         try {
-            $revisions = new CiRunRevisions($this->text($failed->run, 'head_sha'), $this->baseOf($failed), $this->mergeOf($failed));
+            $revisions = new CiRunRevisions(GitHubText::in($failed->run, 'head_sha'), $this->baseOf($failed), $this->mergeOf($failed));
             $mirror = $this->checkouts->mirrorOf($failed->project);
 
             return $this->eligibility->allowsAnExcerptOfRun($mirror, $revisions)
@@ -42,18 +42,6 @@ final readonly class CiRunProvenance
         }
     }
 
-    /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function text(array $entry, string $key): string
-    {
-        $value = $entry[$key] ?? null;
-
-        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
-    }
-
     // The base the run lists for this pull request, not the pull request's base now, because main may have moved since the run.
     /**
      * @throws ForgeReadFailed
@@ -62,7 +50,7 @@ final readonly class CiRunProvenance
     {
         $base = $this->listedPullRequest($failed)['base'] ?? null;
 
-        return $this->text(is_array($base) ? $base : [], 'sha');
+        return GitHubText::in(is_array($base) ? $base : [], 'sha');
     }
 
     /**
@@ -92,7 +80,7 @@ final readonly class CiRunProvenance
             throw new ForgeReadFailed('GitHub answered a pull request read with something other than JSON.', $invalid->getCode(), previous: $invalid);
         }
 
-        return $this->text(is_array($answer) ? $answer : [], 'merge_commit_sha');
+        return GitHubText::in(is_array($answer) ? $answer : [], 'merge_commit_sha');
     }
 
     // GitHub writes a new merge when the base moves and a rerun keeps its run's creation, so a merge written later is not the one the run checked out.
@@ -105,16 +93,19 @@ final readonly class CiRunProvenance
      */
     private function mergeWasWrittenBeforeTheRun(string $mirror, CiRunRevisions $revisions, array $run): bool
     {
-        return $this->commits->committedAt($mirror, new CommitId($revisions->merge)) <= $this->moments->parse($this->text($run, 'created_at'))->getTimestamp();
+        return $this->commits->committedAt($mirror, new CommitId($revisions->merge)) <= $this->moments->parse(GitHubText::in($run, 'created_at'))->getTimestamp();
     }
 
-    // Two merges of the same parents in the same second can still hold different trees, so the run's own merge stays unknown; a merge leaves a folder both parents hold as it is, so whichever merge ran, it held the workflows scanned here.
+    // GitHub's answers never name the merge the run checked out, so the run's workflows are bound without it: when neither parent touched the folder since every merge base they share, no file in it can differ between the sides or be renamed into it, so any merge git writes of the two parents holds exactly the folder scanned here.
     /**
      * @throws CommitNotRead
+     * @throws CommitIdMalformed
      * @throws RepositoryAttributesRefused
      */
     private function everyMergeOfTheParentsHoldsTheScannedWorkflows(string $mirror, CiRunRevisions $revisions): bool
     {
-        return $this->workflows->holdTheSameFolder($mirror, $revisions->base, $revisions->head, $revisions->merge);
+        $mergeBases = $this->commits->mergeBasesOf($mirror, new CommitId($revisions->base), new CommitId($revisions->head));
+
+        return $this->workflows->holdTheSameFolder($mirror, $revisions->base, $revisions->head, $revisions->merge, ...$mergeBases);
     }
 }

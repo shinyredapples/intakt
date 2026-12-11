@@ -68,7 +68,14 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->newestOfEachWorkflowAndEvent($runs), $this->failed(...));
 
-        return array_merge([], ...array_values(array_map(fn (array $run): array => array_map(static fn (array $job): array => ['run' => $run, 'job' => $job], $this->failedJobsOf($repository, $run)), $failedRuns)));
+        $failedJobs = [];
+        foreach ($failedRuns as $run) {
+            foreach ($this->failedJobsOf($repository, $run) as $job) {
+                $failedJobs[] = ['run' => $run, 'job' => $job];
+            }
+        }
+
+        return $failedJobs;
     }
 
     /**
@@ -101,7 +108,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private function runsOfPullRequest(int $number, CommitId $head, array $runs): array
     {
         // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide this one's failure.
-        return array_values(array_filter($runs, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash && in_array($number, $this->pullRequestsOf($run), true)));
+        return array_values(array_filter($runs, fn (array $run): bool => strtolower(GitHubText::in($run, 'head_sha')) === $head->hash && in_array($number, $this->pullRequestsOf($run), true)));
     }
 
     /**
@@ -114,7 +121,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $newest = [];
         foreach ($runs as $run) {
             // The workflow's ID is an integer, so the first colon ends it and no event name can make two keys meet.
-            $key = $this->positive($run, 'workflow_id').':'.$this->text($run, 'event');
+            $key = $this->positive($run, 'workflow_id').':'.GitHubText::in($run, 'event');
             if (!isset($newest[$key]) || $this->isNewer($run, $newest[$key])) {
                 $newest[$key] = $run;
             }
@@ -128,12 +135,12 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function failed(array $entry): bool
     {
-        $status = $this->text($entry, 'status');
+        $status = GitHubText::in($entry, 'status');
         if (!in_array($status, self::STATUSES, true)) {
             throw new ForgeReadFailed(sprintf('GitHub answered with the unknown status "%s".', $status));
         }
 
-        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), self::PASSED, true);
+        return 'completed' === $status && !in_array(GitHubText::in($entry, 'conclusion'), self::PASSED, true);
     }
 
     /**
@@ -189,16 +196,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     /**
-     * @param array<mixed> $entry
-     */
-    private function text(array $entry, string $key): string
-    {
-        $value = $entry[$key] ?? null;
-
-        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
-    }
-
-    /**
      * @param array<mixed> $run
      *
      * @return list<int>
@@ -238,6 +235,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function createdAt(array $entry): DateTimeImmutable
     {
-        return $this->moments->parse($this->text($entry, 'created_at'));
+        return $this->moments->parse(GitHubText::in($entry, 'created_at'));
     }
 }
