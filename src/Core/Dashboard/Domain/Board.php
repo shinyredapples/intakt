@@ -56,13 +56,11 @@ final readonly class Board
         return array_values(array_unique(array_map(static fn (Review $card): string => $card->project, $this->everyCardIn($column))));
     }
 
-    // The board shows this card while no project is chosen.
     public function isOnEveryProjectsPage(Review $card): bool
     {
         return in_array($card, $this->pageIn($card->column(), null), true);
     }
 
-    // The board shows this card while its project is chosen.
     public function isOnItsProjectsPage(Review $card): bool
     {
         return in_array($card, $this->pageIn($card->column(), $card->project), true);

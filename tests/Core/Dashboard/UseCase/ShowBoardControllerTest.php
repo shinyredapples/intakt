@@ -869,8 +869,9 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     public function testShowMoreOfAQuieterProjectOpensThatProjectsNextPage(): void
     {
         $this->newerReviewsOfABusyProject(Board::PAGE_LIMIT * 2 + 1);
+        $beforeNoon = new DateTimeImmutable('2026-10-28T11:59:00Z');
         foreach (range(1, Board::PAGE_LIMIT + 1) as $minute) {
-            $this->ledger->startRoundAt('quiet-'.$minute, new DateTimeImmutable(sprintf('2026-10-28T11:%02d:00Z', 59 - $minute)));
+            $this->ledger->startRoundAt('quiet-'.$minute, $beforeNoon->modify(sprintf('-%d minutes', $minute)));
             $this->ledger->judgeRound('quiet-'.$minute);
         }
         $this->browser->disableReboot();

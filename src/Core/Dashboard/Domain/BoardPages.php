@@ -49,7 +49,7 @@ final readonly class BoardPages
         return $reviews;
     }
 
-    // The shown cards of one view, keys kept; $every holds one column's cards in the board's order.
+    // Keys kept, because shownOf() names the reviews to price by their keys; $every must hold one column's cards in the board's order.
     /**
      * @template T of array-key
      *
