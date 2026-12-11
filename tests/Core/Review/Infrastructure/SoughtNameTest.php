@@ -46,6 +46,8 @@ final class SoughtNameTest extends TestCase
         yield 'a class-like kind on a member' => ['Cart::save', 'class'];
         yield 'any type on a member' => ['Cart::save', 'type'];
         yield 'a member kind on a class' => ['Cart', 'method'];
+        yield 'a constant called like a method' => ['Cart::CURRENCY()', 'constant'];
+        yield 'an enum case called like a method' => ['Status::Closed()', 'case'];
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
     }
 

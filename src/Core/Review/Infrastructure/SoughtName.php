@@ -19,6 +19,8 @@ final readonly class SoughtName
     private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
     private const array MEMBER_KINDS = ['method', 'function', 'constant', 'case'];
+    // A call marker names a callable, which a constant or an enum case declaration cannot disprove.
+    private const array NEVER_CALLED_KINDS = ['constant', 'case'];
 
     private function __construct(
         public string $classLike,
@@ -28,7 +30,7 @@ final readonly class SoughtName
     ) {
     }
 
-    // Null for a claim whose target is not a PHP name: a sentence, a path, a variable, a bare function call, or a kind word that does not fit the target's shape ("missing class `Cart::save`"), because none of them names one declaration to look for.
+    // Null for a claim whose target is no PHP name or whose kind word does not fit its shape, because none of them names one declaration to look for.
     public static function of(MissingNameClaim $claim): ?self
     {
         $plain = trim($claim->name);
@@ -36,7 +38,7 @@ final readonly class SoughtName
         $plain = $call ? substr($plain, 0, -strlen(self::CALL_PARENTHESES)) : $plain;
         [$classLike, $member] = 1 === preg_match('/^(.+)::('.self::NAME.')$/', $plain, $parts) ? [$parts[1], $parts[2]] : [$plain, null];
 
-        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member)) {
+        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member) || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
             return null;
         }
 

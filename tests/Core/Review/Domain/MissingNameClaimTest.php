@@ -64,6 +64,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'missing from the diff' => ['`Cart::total()` is missing from the diff.', 'Cart::total()'];
         yield 'not declared in the change' => ['`Cart::total()` is not declared in the change.', 'Cart::total()'];
         yield 'a tool failure' => ['PHPStan fails on an undefined method `Cart::save()`.', 'Cart::save()'];
+        yield 'a diagnostic named after the match' => ["`Thing` is undefined, according to the analyzer's diagnostic.", 'Thing'];
         yield 'a plain word in another letter case' => ['The order does not exist.', 'Order'];
         yield 'a negated missing name' => ['There is no missing class `Thing`.', 'Thing'];
         yield 'a negation before a qualified name in the clause' => ['The handler does not call `App\Other::run()` or a missing class `Thing`.', 'Thing'];
