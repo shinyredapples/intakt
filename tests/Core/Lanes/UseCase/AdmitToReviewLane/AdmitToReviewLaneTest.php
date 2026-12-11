@@ -109,6 +109,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private Ledger $recordsTo;
     /** @var list<string> */
     private array $asked = [];
+    private ?ReviewLaneAdmission $issuer = null;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -653,6 +654,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
 
         try {
+            self::assertNotNull($this->issuer);
             (void) $this->issuer->takeAdmitted($admitted);
             self::fail('A take outside a transaction must be refused.');
         } catch (AdmittedHeadTakenOutsideRoundTransaction) {
@@ -666,7 +668,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
 
         try {
-            (void) $this->takeThroughTheContract(clone $admitted);
+            $this->takeThroughTheContract(clone $admitted);
             self::fail('A copy of an admission must be refused.');
         } catch (AdmittedHeadMustComeFromTheLane) {
             self::assertSame(['widgets'], $this->stillQueued());
@@ -911,8 +913,6 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      *
      * @return list<AdmittedReviewHead>
      */
-    private ?ReviewLaneAdmission $issuer = null;
-
     private function admitIn(string $project, array $answers): array
     {
         $this->issuer = $this->lane($this->recordedPerCommit($answers));
