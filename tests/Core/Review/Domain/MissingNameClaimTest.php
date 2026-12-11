@@ -67,7 +67,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'a plain word in another letter case' => ['The order does not exist.', 'Order'];
         yield 'a negated missing name' => ['There is no missing class `Thing`.', 'Thing'];
         yield 'a negation before a qualified name in the clause' => ['The handler does not call `App\Other::run()` or a missing class `Thing`.', 'Thing'];
-        yield 'not a missing name' =>['The handler does not call a missing class `Thing`.', 'Thing'];
+        yield 'not a missing name' => ['The handler does not call a missing class `Thing`.', 'Thing'];
         yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
     }
 
