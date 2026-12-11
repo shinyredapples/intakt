@@ -66,6 +66,16 @@ final class DeployOwnershipTest extends TestCase
         self::assertFalse($worked);
     }
 
+    public function testADeployNeverSleepsPastTheEndOfItsWaitAndTakesALockGivenBackBeforeIt(): void
+    {
+        $clock = $this->clockThatGivesTheLockBackAfter(1_990_000, 75_000);
+
+        $claimed = new DeployOwnership($this->directory, $clock)->claim(static fn (): string => 'claimed');
+
+        self::assertSame('claimed', $claimed);
+        self::assertSame(self::MICROSECONDS_OF_THE_WAIT, $clock->sleptMicroseconds());
+    }
+
     public function testUndrainIsRefusedAtOnceWithoutWaitingForTheLock(): void
     {
         $clock = $this->clockThatGivesTheLockBackAfter(1);

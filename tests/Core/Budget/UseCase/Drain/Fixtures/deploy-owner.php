@@ -68,10 +68,11 @@ if (array_key_exists('deploy', $options)) {
         {
             if (!$this->reported) {
                 $this->reported = true;
+                // Taken before the report, so the time the report takes is not counted either.
+                $held = hrtime(true);
                 echo "waiting\n";
 
                 if ($this->holdAtTheFirstRetry) {
-                    $held = hrtime(true);
                     fgets(STDIN);
                     $this->heldMicroseconds = intdiv(hrtime(true) - $held, 1000);
                 }

@@ -139,7 +139,9 @@ final readonly class DeployOwnership
                 throw DeployInProgress::forAnotherDeploy($this->lockFile());
             }
 
-            $this->clock->sleep(self::RETRY_SECONDS);
+            // Capped at the time left, because a full step could end after the deadline and skip the last try.
+            $left = (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u');
+            $this->clock->sleep(max(0.0, min(self::RETRY_SECONDS, $left)));
 
             if ($this->clock->now() > $deadline) {
                 throw DeployInProgress::forAnotherDeploy($this->lockFile());
