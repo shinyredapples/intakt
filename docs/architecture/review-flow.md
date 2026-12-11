@@ -162,7 +162,7 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
 
-For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when any judged finding of the round (`DecidedFindings::$findings`: the act list and the deferred ones, with the tags a repeat inherits) is tagged.
+For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
 
 At or past the budget it gives `Contract\BudgetOutcome::HandOver` when a P1 on the act list is tagged and has `evidence`, else `Merge`. The tag and the evidence must be on the same P1.
 
@@ -172,7 +172,11 @@ Evidence means the finding's `evidence` field (a probe file and its output): the
 
 A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)).
 
-`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it. A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it.
+
+That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
+
+A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
 
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3, the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 

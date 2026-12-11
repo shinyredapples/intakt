@@ -18,7 +18,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** a task has no pull request, or an unmerged one.
 - **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget` (review budget used) or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
-- **What to do:** a task out of rework runs gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
+- **What to do:** a task out of rework runs or handed over at the review budget gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. In `php bin/console intakt:ledger:events`, both hand-overs record their cause (`review_cycles` or `review_budget`) in `cause` of a `task_handed_over` row. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
 
 ## Intakt stops at start with "not a log level"
 

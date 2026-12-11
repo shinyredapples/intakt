@@ -2159,7 +2159,7 @@ Since #4609, a split vote approves from the second reviewed head of a change. A 
 
 A split is one Code reviewer's approval beside one Code reviewer's request for changes with only P2 and P3 findings, none tagged `security`, `data loss` or `concurrency` (or of the `security` kind). That request then counts as approving and its P2s stay open; for a loop, they are published in the pull request text (see [Reviewer-for-loop mode](#reviewer-for-loop-mode)). The request must pass the same checks as an approval, or it never counts.
 
-Since #4610, a change has a round budget: 3 reviewed heads, or 5 while a finding still open on the head is tagged (a deferred one too). When a head at or past the budget ends as `changes` (also an approval that still lists a P1, which is published as `changes`), the judging records one of two outcomes in its `judge_done` ledger row, as `budget`:
+Since #4610, a change has a round budget: 3 reviewed heads, or 5 while a finding still open on the head is tagged (a deferred one too; a P3 the verdict step rejected or left unmarked is not open). When a head at or past the budget ends as `changes` (also an approval that still lists a P1, which is published as `changes`), the judging records one of two outcomes in its `judge_done` ledger row, as `budget`:
 
 - `hand_over` when a P1 to act on is tagged and carries `evidence` (the reviewer's probe file and a non-blank output). `intakt:build:rework` then refuses with `review_budget_reached` and hands the task over to the Maintainer, and `intakt:build:tier` and `intakt:build:model` choose no model for the change while that head is its latest (see [the architecture page](../architecture/review-flow.md#the-round-budget)).
 - `merge` otherwise. Merging such a head with one follow-up task is planned; today the outcome is only recorded and the change is sent back as before.
@@ -2725,7 +2725,7 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-Before the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run.
+Before the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run. When the latest round's head or its recorded verdict step cannot be read, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
 
 Each refusal at the limit or the round budget then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 

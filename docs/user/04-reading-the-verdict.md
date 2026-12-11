@@ -77,7 +77,7 @@ From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five with a tagged finding open. At that budget, a tagged P1 a test proved goes to the Maintainer instead of rework; anything else is marked ready to merge (planned: with one follow-up task).
+A change gets three reviewed commits, five while a finding still open is tagged. The budget decides only when a commit at it is sent back. Then a tagged P1 a test proved goes to the Maintainer instead of rework. Any other send-back records that the change may merge, but today it is still sent back as usual (planned: merged with one follow-up task).
 
 ## The rest of the page
 
