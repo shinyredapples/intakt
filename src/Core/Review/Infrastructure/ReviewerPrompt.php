@@ -9,6 +9,7 @@ use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
+use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
@@ -38,7 +39,8 @@ final readonly class ReviewerPrompt
     // Public, because a review job without a file tool cannot read what was cut and replaces this advice.
     public const string READ_WHAT_WAS_CUT = 'read what you need with your tools';
 
-    private const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
+    // Public, because a review job whose CLI can read the file holding a cut diff replaces it.
+    public const string CUT_APPROVAL_REFUSED = 'Intakt refuses an approval of a review in which a text was cut, so report every finding you have.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
@@ -105,7 +107,15 @@ final readonly class ReviewerPrompt
         private ?ReviewerMemory $memory = null,
         // Defaulted because the assembly has no state or settings to wire, so every place that builds the prompt gets the same one.
         private PromptAssembly $assembly = new PromptAssembly(),
+        // Null in the container's service, because only a review job whose checkout holds the whole diff gets a copy naming the file (withTheDiffIn()).
+        private ?string $diffFile = null,
     ) {
+    }
+
+    // A copy, because the service the container shares must keep no file of one review.
+    public function withTheDiffIn(string $file): self
+    {
+        return clone ($this, ['diffFile' => $file]);
     }
 
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
@@ -115,7 +125,7 @@ final readonly class ReviewerPrompt
         $messages = [
             $this->assembly->systemWithRole($docs ? self::TECHNICAL_WRITER_INSTRUCTIONS : self::INSTRUCTIONS, $conversation),
             $this->assembly->user('The task of the change:', $this->cut->fenced(UntrustedSource::Task, $brief->change->task)),
-            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->cut->fenced(UntrustedSource::Diff, $brief->change->diff)),
+            $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->diffOf($brief)),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
@@ -138,9 +148,25 @@ final readonly class ReviewerPrompt
         return MessageBag::forId($conversation->id, ...$messages, ...$this->retryNoticesOf($conversation));
     }
 
+    // The whole diff in the same fence the prompt wraps its excerpt in, because the file reaches the model through its Read tool as data too.
+    public function fencedWholeDiffOf(ReviewBrief $brief): string
+    {
+        return $this->fence->wrap(UntrustedSource::Diff, $brief->change->diff)->rendered();
+    }
+
     public function cutsInputOf(ReviewBrief $brief): bool
     {
-        return $this->cut->cuts($brief->change->task) || $this->cut->cuts($brief->change->diff);
+        return $this->cutsTheTaskOf($brief) || $this->cutsTheDiffOf($brief);
+    }
+
+    public function cutsTheTaskOf(ReviewBrief $brief): bool
+    {
+        return $this->cut->cuts($brief->change->task);
+    }
+
+    public function cutsTheDiffOf(ReviewBrief $brief): bool
+    {
+        return $this->cut->cuts($brief->change->diff);
     }
 
     // The tool answers are prompt input too, so they reach the model through the same fence as the task.
@@ -159,6 +185,13 @@ final readonly class ReviewerPrompt
             // The contract class in the refusal, because its message reaches VerdictUnreadable and must stay the same.
             return $answer instanceof ReviewerAnswer ? $answer->toVerdict() : throw new UnexpectedResultTypeException(Verdict::class, get_debug_type($answer));
         });
+    }
+
+    private function diffOf(ReviewBrief $brief): FencedText
+    {
+        $diff = $brief->change->diff;
+
+        return null === $this->diffFile ? $this->cut->fenced(UntrustedSource::Diff, $diff) : $this->cut->fencedWithCopyIn(UntrustedSource::Diff, $diff, $this->diffFile);
     }
 
     /**

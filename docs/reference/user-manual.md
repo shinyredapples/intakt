@@ -47,14 +47,14 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is partly in place: a task that takes a build slot is built, and freeing the slot afterwards is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
-  Work that waits for CI, whose CI failed, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
+  Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed will count once reviews take work from the review lane, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task stays taken, also after its build (see [Running a build](#running-a-build)).
-- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that exists as code picks heads with finished CI first, then one pending for 30 minutes.
+- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. A step that exists as code picks one project's heads at a time, without reading another project's CI: finished CI first, then one pending for 30 minutes.
 
-  A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
+  A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing. Nothing calls either step yet: reviews start once CI is green (see [The review lane's queue](../architecture/lanes.md#the-review-lanes-queue)).
 - The same queue's step for a missed CI start exists as code too, and nothing calls it yet either: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
 - The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
@@ -664,7 +664,8 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
   When one of them stops, for any reason, it is started again a second later and the container logs `intakt: async ended with status 137, starting it again` (`scheduler_watcher` for the scheduler, `scheduler_resume` for the resume worker).
 
   A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
-- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back. The image has a health check (`intakt-healthcheck`) that runs `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)) and asks the dashboard every 30 seconds and, in the demo, also waits for the seed; read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
+- Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
+- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy; in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ### Behind a reverse proxy
 
@@ -753,7 +754,9 @@ unhealthy: the hub reports unhealthy
 
 `php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds two the board cannot report about itself: the `web server` and the background `workers`. It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers` and `forge`: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. It changes nothing and calls no model. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>` (the same `Host` header the container's health check sends, though the health check asks `/` and the doctor asks `/status`), and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
+
+The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it.
 
 Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
 
@@ -1713,6 +1716,10 @@ The same command also creates the tables where Intakt will keep what it read fro
 
 Intakt uses SQLite unless you set `DATABASE_URL` (in `.env.local` or the real environment) to another database; MySQL, MariaDB and PostgreSQL are tested too, for example `DATABASE_URL="postgresql://intakt@localhost:5432/intakt"`. Intakt finds out the MySQL or MariaDB server version itself on the first connection. For PostgreSQL it does not ask the server and always uses its support for PostgreSQL 12 and later, the newest it has.
 
+An SQLite database keeps the journal mode it has: Intakt does not convert it.
+
+Opening a review round, starting a reviewer (also starting one over after its agent session was lost), recording a round's verdicts, or the watcher's look at the open pull requests, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
+
 The test environment appends `_test` to the database name, so tests against `intakt` use the database `intakt_test`. In CI, a pull request runs the tests on MySQL, MariaDB and PostgreSQL only when it touches persistence (the ledger, migrations, Doctrine's configuration, the Composer files or the CI definition under `.github/workflows/` and `.github/ci/`, or adds a line naming Doctrine in `src/`).
 
 When that check fails, the CI run fails rather than skipping them, and a full push run on main runs them. A push whose commit already passed as the head of a pull request into main skips them, and the nightly full run on main (or the next direct push or release commit) catches what the filter misses. SQLite runs on every change.
@@ -1835,7 +1842,7 @@ The script a review job runs is `docker/job/review.sh`. Before it starts the rev
 
 - the checkout must be a real folder, not a link;
 - every file and folder of it must be read-only;
-- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine);
+- the checkout must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine, and so is the one diff file described below);
 - and with no repository setting or local attributes file beyond what a fresh clone writes.
 
 A folder the commit holds as a submodule must be empty, as a fresh clone leaves it, so nothing can hide there or run from there; a submodule whose path has a control character, a double quote or a backslash is refused.
@@ -1847,6 +1854,12 @@ No hook in the checkout's `.git/hooks` runs during the checks, and no attributes
 The checks need git 2.40 or later in the review image: Debian 12 and Ubuntu 22.04 install an older git, so with one of them as your image's last stage every review is refused (`refused: the checkout checks need git 2.40 or later, found: git version 2.39.5`, say); Debian 13 and Ubuntu 24.04 are fine.
 
 If any check fails, the reviewer never starts, and the job's `review.log` says why, for example `refused: the checkout differs from the head`. Only when `review.log` itself cannot be opened does the job end with exit 1 and no reason.
+
+When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file. A Codex reviewer, or a review whose task alone is cut, gets no such file.
+
+The script allows that one regular file, with exactly that name, only for Claude Code. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
+
+An `approve` of a review whose diff was cut counts only when the job's own record (the Claude Code CLI's result for the `Read` call, never the model's text) shows one whole, uncut read of that file: the result must show the file from its first line through its last, and partial reads never add up. Without that read, for a Codex reviewer, or when the task was cut too, it stays `blocked` with `cut-approval`.
 
 ### The review size limit
 
@@ -2196,6 +2209,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **A rate-limited sample review** ends the same way at once, without waiting for the judging, when the provider limited a reviewer of the sample project. The reason reads `no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for`.
 - **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
   - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
+  - `read the checkout` needs one successful read, which may show only part of a file (in a review job; an in-process reviewer's cut answer still blocks an approval). A review job also records which of its reads its CLI showed as a whole file, uncut; for a cut diff, that record decides whether the approval counts (see `cut-approval`), but it never replaces this read of the checkout.
   - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
   - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
 
@@ -2410,11 +2424,11 @@ Otherwise a side asks for changes when any of its reviews does. Findings are mat
 
 Each reviewer is named by its role, tier and the model its calls ran on (for example `role-1 (standard, model big)`), so runs of one role answered by another model are counted apart. A reviewer that failed before any call has no model and is named `model not recorded` in its run's line; in the totals it joins the line of its role and tier when that role and tier has exactly one model line (for example `role-1 (standard, model big)`), and keeps its own `model not recorded` totals line when it has several model lines or none, since the model it would have used is then unknown. Every figure is labeled as measured. It also writes everything into one JSON file under `var/bench/`, named after the moment of the run in UTC (for example `var/bench/20261115T103000Z-1a2b3c.json`), and prints its path: the Intakt version, the hashes of the review prompts and of the bench files, and per change whether its runs agreed and, per run, the decision, the judge's act list and per reviewer its models, the caught and missed defects (each miss with its cause), the false alarms, the other findings, a harness failure, the tokens and the time. **It calls your paid models** for every change and every repeat, so it too runs only when you ask, and nothing in `bin/check` or CI runs it. When a review cannot run (for example the project maps no model to a tier its panel needs), it stops with the error, exits with 1 and writes no file. Comparing result files with each other comes later.
 
-**What a run costs.** Each review of a bench change is one round of the project's panel: every reviewer reviews the change once. The judge is called once when a finding is left that plain code does not mark (a P3, a finding not every reviewer raised, or any finding the quote check kept when the reviewers' decisions differ); otherwise the round is decided without it. A run reviews the eight changes `--repeat` times.
+**What a run costs.** Each review of a bench change is one round of the project's panel: every reviewer reviews the change once. The Code reviewers' verdict step makes one model call when a finding is left that plain code does not mark (a P3, a finding not every reviewer raised, or any finding the quote check kept when the reviewers' decisions differ); otherwise the round is decided without that call. A run reviews the eight changes `--repeat` times.
 
-On the demo panel of the project `sample` (two reviewers, `correctness` and `security`), `--repeat=3` makes 24 rounds: 48 reviewer reviews and at most 24 judge calls, all billed to your keys or token. A reviewer may send several model requests in one review while it reads the change through its tools.
+On the demo panel of the project `sample` (two reviewers, `correctness` and `security`), `--repeat=3` makes 24 rounds: 48 reviewer reviews and at most 24 calls of the Code reviewers' verdict step, all billed to your keys or token. A reviewer may send several model requests in one review while it reads the change through its tools.
 
-The report's `calls` is the number of usage reservations (one per started review call), not of single model requests, so the tokens of those requests are summed under one call and `calls` can be lower than the requests sent. The report and the result file count the reviewers' tokens only, not the judge's. Intakt prints no price for a bench run: multiply the reported tokens by your provider's prices for a figure in money.
+The report's `calls` is the number of usage reservations (one per started review call), not of single model requests, so the tokens of those requests are summed under one call and `calls` can be lower than the requests sent. The report and the result file count the reviewers' tokens only, not those of the Code reviewers' verdict step. Intakt prints no price for a bench run: multiply the reported tokens by your provider's prices for a figure in money.
 
 **Reading a bench result.** Read the failure causes first: a `harness failure` means the run says nothing about the reviewer (the provider or a tool failed) and is left out of the defect, false alarm and agreement counts (its rounds, calls and tokens are still totaled), and a miss with cause `bench` points at the bench, not the model. Then, per reviewer, the totals line answers the three questions of [the bench page's table](../bench.md#review-bench):
 
@@ -2445,7 +2459,7 @@ Open `http://localhost:7781`. While no review has run yet, `/` sends you to the 
 - **Watching a recorded review** needs no key. When the demo run can be played, **Play the demo run** sits under the title as the step's one main button, with "1 minute · no key" above it (see [Playing the demo run in the dashboard](#playing-the-demo-run-in-the-dashboard)); otherwise one plain line says that this install has no recorded review.
 - **Running it live with your key**: go to step 3, **AI account** (the line under the title says so while no provider has a key), paste the key or token and press **Keep the key**, restart Intakt (`docker compose restart intakt`) so the sample project gets its reviewers, then go to step 5 and press **Start the first review** under **First review**. It reviews the sample change, the same review as `intakt:demo` below, and opens its live review page, where each reviewer and then the verdict appear as they come in.
 
-Between the two, three small pictures show what a review does: the reviewer (Read), the judge (Check) and the developer (To fix).
+Between the two, three small pictures show what a review does: the Code reviewers (**Read**, "Two AI labs"), the owl of their verdict step (**Check**, "The owl") and the Developer (**To fix**, "Only what matters").
 
 Once a review has run, `/` opens the board on a computer and Waiting on you on a phone, or the newest review when every card is Done, nothing is running and nothing waits on you (the board is then at `/?board=1`, which the Now entry of the menu opens), and the Projects page's **Set up Intakt** button leads to the setup wizard's first step. Keeping a repository address, creating the GitHub App and adding more than one key from the browser are not built yet: they are done in configuration today (`config/intakt.yaml` or the file `INTAKT_CONFIG` names, `.env.local`, and [Intakt's GitHub App](#intakts-github-app)).
 

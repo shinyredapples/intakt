@@ -43,16 +43,22 @@ final readonly class ClaudeCodeJobEvents
      */
     public function readFiles(): array
     {
-        $answered = array_map(static fn (array $block): mixed => $block['tool_use_id'] ?? null, array_filter($this->blocksOf('user'), $this->succeeded(...)));
-        $files = [];
-        foreach ($this->blocksOf('assistant') as $block) {
-            $file = $this->fileReadBy($block);
-            if (null !== $file && is_string($block['id'] ?? null) && in_array($block['id'], $answered, true)) {
-                $files[] = $file;
-            }
-        }
+        $results = $this->toolResults();
 
-        return $files;
+        return array_column($this->answeredReads($results), 1);
+    }
+
+    // Such a read whose one result the CLI itself describes as that file from its first line through its last, uncut, because a successful read may hold only a part (an offset, a limit, a page cut at the CLI's token cap) and several parts never prove that the reviewer saw them all.
+    /**
+     * @return list<string>
+     */
+    public function completelyReadFiles(): array
+    {
+        $results = $this->toolResults();
+        $whole = new ClaudeCodeWholeFileResults($results)->byCall();
+        $complete = array_filter($this->answeredReads($results), static fn (array $read): bool => ($whole[$read[0]] ?? null) === ReviewJob::CHECKOUT.'/'.$read[1]);
+
+        return array_column($complete, 1);
     }
 
     // The usage of the final result, read by the same extractor as for the CLI in the app's own process, because that result covers every turn of the run; without one, or with one that counted nothing, the usage of each assistant message, because a CLI killed by its time or memory limit never writes its result and an error result may count nothing of what the messages spent.
@@ -104,17 +110,32 @@ final readonly class ClaudeCodeJobEvents
         return array_last(array_filter($this->events, static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null)));
     }
 
+    // Each tool result of the user events once, with what its event says of it, so every check of a result (its success, its uniqueness, its whole-file proof) reads the same decoding; the CLI's own description counts only for an event that holds this result alone, because it writes one per event.
+    /**
+     * @return list<array{id: mixed, succeeded: bool, described: mixed}>
+     */
+    private function toolResults(): array
+    {
+        $results = [];
+        foreach ($this->events as $event) {
+            $message = 'user' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
+            $blocks = array_values(array_filter($this->contentOf($message), static fn (array $block): bool => 'tool_result' === ($block[self::TYPE] ?? null)));
+            foreach ($blocks as $block) {
+                $results[] = ['id' => $block['tool_use_id'] ?? null, 'succeeded' => $this->succeeded($block), 'described' => 1 === count($blocks) ? $event['tool_use_result'] ?? null : null];
+            }
+        }
+
+        return $results;
+    }
+
     /**
      * @return list<array<mixed>>
      */
-    private function blocksOf(string $type): array
+    private function contentOf(mixed $message): array
     {
-        $blocks = [];
-        foreach ($this->events as $event) {
-            $blocks = [...$blocks, ...$this->contentOf($type === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null)];
-        }
+        $content = is_array($message) ? $message['content'] ?? null : null;
 
-        return $blocks;
+        return is_array($content) ? array_values(array_filter($content, is_array(...))) : [];
     }
 
     /**
@@ -123,7 +144,40 @@ final readonly class ClaudeCodeJobEvents
     private function succeeded(array $block): bool
     {
         // Only a missing or false error flag, because a flag of another type (null or the string "true") is no answer the CLI gives for a read that worked.
-        return 'tool_result' === ($block[self::TYPE] ?? null) && (!array_key_exists('is_error', $block) || false === $block['is_error']);
+        return !array_key_exists('is_error', $block) || false === $block['is_error'];
+    }
+
+    /**
+     * @param list<array{id: mixed, succeeded: bool, described: mixed}> $results
+     *
+     * @return list<array{string, string}>
+     */
+    private function answeredReads(array $results): array
+    {
+        $answered = array_column(array_filter($results, static fn (array $result): bool => $result['succeeded']), 'id');
+        $reads = [];
+        foreach ($this->assistantBlocks() as $block) {
+            $file = $this->fileReadBy($block);
+            $id = $block['id'] ?? null;
+            if (null !== $file && is_string($id) && in_array($id, $answered, true)) {
+                $reads[] = [$id, $file];
+            }
+        }
+
+        return $reads;
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function assistantBlocks(): array
+    {
+        $blocks = [];
+        foreach ($this->events as $event) {
+            $blocks = [...$blocks, ...$this->contentOf('assistant' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null)];
+        }
+
+        return $blocks;
     }
 
     /**
@@ -135,16 +189,6 @@ final readonly class ClaudeCodeJobEvents
         $path = is_array($input) ? $input['file_path'] ?? null : null;
 
         return is_string($path) && $this->inTheCheckout($path) ? substr($path, strlen(ReviewJob::CHECKOUT.'/')) : null;
-    }
-
-    /**
-     * @return list<array<mixed>>
-     */
-    private function contentOf(mixed $message): array
-    {
-        $content = is_array($message) ? $message['content'] ?? null : null;
-
-        return is_array($content) ? array_values(array_filter($content, is_array(...))) : [];
     }
 
     // Under the mount point with no step up, no "." segment and nothing of git's own folder, because the CLI resolves a dotted path itself and could leave the checkout, and .git holds no file of the change; whether the head holds the path as a regular file is for ReviewJob's caller, which counts the read.

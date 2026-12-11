@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
@@ -351,6 +352,7 @@ final readonly class ReviewRounds
         // The connection's transaction rather than wrapInTransaction, because that closes the entity manager when the work fails, and a worker handles its next message with the same one.
         try {
             return $this->entities->getConnection()->transactional(function () use ($work): mixed {
+                SqliteWriteLock::takeFirst($this->entities->getConnection(), 'change_findings', 'rounds');
                 $result = $work();
                 $this->entities->flush();
 

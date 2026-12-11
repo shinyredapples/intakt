@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 
 final readonly class ChangedHeads
 {
@@ -22,6 +25,7 @@ final readonly class ChangedHeads
         private Connection $connection,
         private ChangesHandedToIntakt $handedToIntakt,
         private ReviewLaneQueue $reviewLane,
+        private ClosedChangeCleanup $closedHeads,
     ) {
     }
 
@@ -32,23 +36,27 @@ final readonly class ChangedHeads
      */
     public function enqueue(string $project): void
     {
-        $this->find->whileListing($project, function (Closure $listChanged) use ($project): void {
-            $this->connection->transactional(fn () => $this->recordListing($project, $listChanged));
+        $this->find->whileListing($project, function () use ($project): void {
+            // Fetched before the transaction, because the forge call is a network round trip and the transaction holds the write lock on SQLite.
+            $listing = $this->find->fetchListing($project);
+            $this->connection->transactional(fn () => $this->recordListing($project, $listing));
             // After the commit, because the lane's queue must run outside a caller's transaction; still under the listing's lock, because an overlapping tick that listed a newer head must not queue it before this tick queues the older one.
             $this->queueInTheReviewLane($project);
         });
     }
 
-    /**
-     * @param Closure(): list<OpenChange> $listChanged
-     */
-    private function recordListing(string $project, Closure $listChanged): void
+    // The write lock is taken before the first read in this transaction (the seen rows and the ledger are read, then written), because SQLite waits out another writer only before a transaction has read; the forge listing is already fetched, so the lock is not held over the network.
+    private function recordListing(string $project, OpenChangeListing $listing): void
     {
-        $changed = $listChanged();
+        SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
+        $changed = $this->find->recordListing($project, $listing);
+        $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
-        $this->handedToIntakt->recognizeAmong($project, $this->find->openOf($project));
+        $this->handedToIntakt->recognizeAmong($project, $open);
         $this->pending->enqueue($project, $changed);
         $this->recordForgotten($project, $this->pending->forgetClosed($project));
+        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
+        $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.

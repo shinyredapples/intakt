@@ -8,6 +8,7 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -45,6 +46,7 @@ final readonly class StartedRounds
         $queued = null;
 
         try {
+            SqliteWriteLock::takeFirst($connection, 'watcher_started_round', 'stale');
             $stored = $this->roundAt($project, $change);
             $queued = $this->startUnlessStarted($stored, $start);
             $this->ensureStillInTransaction($connection, $queued);

@@ -114,7 +114,7 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
 
-Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`.
+Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`, except for a `claude_code` job whose cut diff is only the diff and whose own events show a whole read of the diff file (`ReviewerInJob::stillCut()`).
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
@@ -240,9 +240,13 @@ A head or base it cannot read is `canary_failed` with a logged warning; `isLeftE
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
+For a `claude_code` reviewer whose diff the prompt cuts, it first writes the whole diff into a file at the clone's root (`HeadClones::placeTheDiffIn()`) and names it in the prompt's cut notice ([The cut diff as a file](review-job.md#the-cut-diff-as-a-file)).
+
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 
-**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing.
+**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
+
+`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole. That untracked diff file does not replace this check: the approval also needs a read of a regular file of the head.
 
 It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 

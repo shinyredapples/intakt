@@ -24,6 +24,8 @@ final readonly class JobPrompt
 
     private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
 
+    private const string CUT_APPROVAL_UNLESS_READ = 'Intakt refuses an approval of a review in which a text was cut, unless a note names a file that holds the whole text and you read that whole file in one read that returns the whole file, uncut; it always refuses when another text was cut, so report every finding you have.';
+
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
     ) {
@@ -51,7 +53,7 @@ final readonly class JobPrompt
     private function toolsOf(string $instructions, string $form): string
     {
         if (CitingVerdict::class !== $form) {
-            return $instructions;
+            return str_replace(ReviewerPrompt::CUT_APPROVAL_REFUSED, self::CUT_APPROVAL_UNLESS_READ, $instructions);
         }
 
         $withoutReadTools = (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);

@@ -1,0 +1,2 @@
+## Symfony components
+| Doctrine bridge debug middleware (`DebugDataHolder`) and the profiler's `db` collector | a test reads the SQL the board's card read sends to SQLite, and the board measurement fixture reads a request's profile, to show that no board query selects a stored round's diff | in progress | #4836 (part 1 of #4833), `tests/Core/Dashboard/Infrastructure/BoardCardsOnSqliteTest.php`, `tests/Fixtures/Dashboard/measure-board.php` |
