@@ -45,14 +45,17 @@ final readonly class ReviewerLeases
 
         $row = Uuid::fromString($reviewerId);
 
-        return $this->inOneTransaction(function () use ($row, $now): RoundReviewer {
+        $take = function () use ($row, $now): RoundReviewer {
             $reviewer = $this->lockedRow($row);
             $this->decide($reviewer, $now);
             // Loaded here, because a resume writes no ledger row that would load the round, and the reads after this one clear the entity manager, after which the unloaded round can no longer load.
             $this->entities->initializeObject($reviewer->round());
 
             return $reviewer;
-        }, $row);
+        };
+
+        // A finished reviewer is only read, so its delivery never waits for another worker's write.
+        return $this->inOneTransaction($this->isFinished($row) ? $take : $this->afterTheWriteLock($take), $row);
     }
 
     // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed.
@@ -133,7 +136,8 @@ final readonly class ReviewerLeases
     {
         $now = $this->clock->now();
 
-        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction(function () use ($reviewer, $now): ?RoundReviewer {
+        // After the write lock, because the restart records the reviewer's start in the ledger within this transaction.
+        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction($this->afterTheWriteLock(function () use ($reviewer, $now): ?RoundReviewer {
             $stored = $this->lockedRow($reviewer->id());
 
             if (!$this->isStillHeldBy($reviewer, $stored)) {
@@ -149,7 +153,7 @@ final readonly class ReviewerLeases
             $this->moves->restart($stored, $now);
 
             return $stored;
-        }, $reviewer->id()));
+        }), $reviewer->id()));
     }
 
     // Not counted as a restart, because only a stopped worker may use the one retry.
@@ -162,6 +166,40 @@ final readonly class ReviewerLeases
                 $this->moves->requeue($stored);
             }
         }, $reviewer->id());
+    }
+
+    // Read outside the transaction, so the answer only chooses whether the start waits for the write lock; the decision itself is made again on the locked row.
+    private function isFinished(Uuid $reviewerId): bool
+    {
+        $this->entities->clear();
+
+        return true === $this->entities->find(RoundReviewer::class, $reviewerId)?->isFinished();
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return Closure(): T
+     */
+    private function afterTheWriteLock(Closure $work): Closure
+    {
+        return function () use ($work): mixed {
+            $this->takeTheWriteLockFirstOnSqlite();
+
+            return $work();
+        };
+    }
+
+    // An empty write as the transaction's first statement, because SQLite lets a transaction wait out another writer through its busy timeout only before it has read: a start that read its row first and then appended reviewer_started while another connection wrote was refused at once with "database is locked".
+    private function takeTheWriteLockFirstOnSqlite(): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE 1 = 0');
+        }
     }
 
     /**
