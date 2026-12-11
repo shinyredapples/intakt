@@ -18,14 +18,14 @@ final readonly class OrphanedJobs
     ) {
     }
 
-    // Networks after containers, because the engine removes no network a container still uses.
+    // Networks after containers, because the engine removes no network a container still uses; the scope with unlabeled resources is only the owner's sweep's, because those may be an older install's live jobs during an upgrade.
     /**
      * @return list<JobContainer>
      */
-    public function removeAll(?JobId $held = null): array
+    public function removeAll(?JobId $held = null, SweepScope $scope = SweepScope::ThisInstall): array
     {
-        $removed = array_values(array_filter($this->engine->jobContainers(), fn (JobContainer $container): bool => $this->removeContainer($container, $held)));
-        array_map(fn (JobNetwork $network): bool => $this->removeNetwork($network, $held), $this->engine->jobNetworks());
+        $removed = array_values(array_filter($this->engine->jobContainers($scope), fn (JobContainer $container): bool => $this->removeContainer($container, $held)));
+        array_map(fn (JobNetwork $network): bool => $this->removeNetwork($network, $held), $this->engine->jobNetworks($scope));
         array_map(fn (JobId $job): bool => $this->whileFree($job, null, fn () => $this->outputs->remove($job)), $this->outputs->leftOver());
 
         return $removed;
@@ -43,7 +43,7 @@ final readonly class OrphanedJobs
     private function removeNetwork(JobNetwork $network, ?JobId $held): bool
     {
         return $this->whileFree($network->job, $held, function () use ($network): void {
-            $this->engine->removeNetwork($network->name);
+            $this->engine->removeNetwork($network->id);
             $this->ledger->networkRemoved($network);
         });
     }

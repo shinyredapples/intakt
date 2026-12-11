@@ -35,6 +35,11 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
         return new self(sprintf('The egress proxy %s did not get ready, because %s; the job was not started.', $proxy, $reason));
     }
 
+    public static function installUnknown(string $file, string $reason): self
+    {
+        return new self(sprintf('The install id in %s, which labels this install\'s job containers and networks, cannot be used (%s); no job resource is touched without it.', $file, $reason));
+    }
+
     public static function unexpected(string $call): self
     {
         return new self(sprintf('The Docker Engine answered %s with an unexpected body.', $call));
