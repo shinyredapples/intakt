@@ -475,6 +475,14 @@ final readonly class RoundFixture
         return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard())($command);
     }
 
+    // One reviewer, opened by another worker on the entity manager the test hands in; its ledger is in memory because the Doctrine ledger writes through the fixture's own connection.
+    public function startByAnotherWorker(EntityManagerInterface $entities, string $change): string
+    {
+        $ledger = new InMemoryLedger();
+
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities, $ledger), $this->roundLedger($ledger), new RecordingBus()), $this->guard())($this->commandFor($change, 1));
+    }
+
     public function findingStore(): StoredFindings
     {
         return $this->storedFindingsOn($this->entities);

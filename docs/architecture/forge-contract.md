@@ -93,7 +93,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
 
-Nothing calls it yet: reading the log, the workflow gate, redaction, the cap on characters and delivery to the Developer are part 4, so a red-CI rework still carries no excerpt.
+Nothing calls it yet: reading the log, redaction, the cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt. The workflow gate that decides whether an excerpt may go back at all is `CiExcerptEligibility` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)).
 
 - **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an RFC 3339 offset from `-23:59` to `+23:59`), or a failed step that completed before it could have started is `ForgeReadFailed`.
 - **Offsets:** a moment with an offset such as `+00:00` or `+02:00` is read as the same instant as its `Z` form, fraction included.
@@ -193,11 +193,15 @@ An outside app that adds its first check run only after that is not waited for. 
 
 Red CI is the exception to the removal above (#4780): `AdmitHeads` gives a red decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So a red head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round at the next read.
 
+For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810).
+
 `WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. A head sent back for a failed boot carries no read-again time and is still removed, because a CI rerun does not change whether it boots. Tests: `WatchPullRequestsHandlerTest`.
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 
 After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
+
+Inside that transaction, `ChangedHeads` also hands the open pull requests to Lanes' `Contract\ClosedChangeCleanup::forgetClosed()`, which takes the entries of every other pull request of the project out of the queue, so a closed or merged pull request no longer holds the review cap ([Closed pull requests](lanes.md#the-review-lanes-queue)).
 
 While the network is offline, the tick looks at no heads and a head whose step fails records nothing against it ([Network outages](network-outages.md#the-watcher-waits-while-offline)). When the network drops during a tick, `RoundStarts::startFor()` queues no round: it asks `StartGuard::decideRound()` first and returns on `offline` or `paused`, storing nothing, so the head stays due and a later tick starts it once the network is back. A `StartRefused` from the review start itself is a wait too, never a head failure ([Network outages](network-outages.md#starts-wait-while-offline)).
 

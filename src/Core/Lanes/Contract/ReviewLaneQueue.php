@@ -15,4 +15,10 @@ interface ReviewLaneQueue
      * @throws Exception
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
+
+    // For a head the watcher sent back (red CI or a failed boot): the lane never offers it again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
+    /**
+     * @throws Exception
+     */
+    public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void;
 }
