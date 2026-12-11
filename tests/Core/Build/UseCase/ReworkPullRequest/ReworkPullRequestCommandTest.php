@@ -94,6 +94,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
+use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
@@ -283,6 +284,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     // None by default, because a pull request reaches the review budget's hand-over only after its reviewed heads ran out.
     private ?string $budgetHandedOverHead = null;
 
+    private bool $budgetUnreadable = false;
+
     public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void
     {
         $this->openedHere();
@@ -319,6 +322,17 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->budgetHandedOverHead = str_repeat('e', 40);
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
+    }
+
+    public function testAReviewBudgetThatCannotBeReadLeavesTheReworkUndecidedWithoutARun(): void
+    {
+        $this->openedHere();
+        $this->budgetUnreadable = true;
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertSame("rework not decided: The review budget of pull request 7 of project \"acme\" cannot be read, so it may have handed the task over; the rework waits until its review rounds read again.\n", $display);
+        self::assertSame([[], null], [$this->recorded(), $this->clonedBranch]);
     }
 
     public function testAnAcceptedReworkClonesThePullRequestsBranchOnlyAtTheHeadItsDecisionAccepted(): void
@@ -1280,7 +1294,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function rework(string $project = 'acme', string $number = '7', array $options = []): CommandTester
     {
         $escalations = self::createStub(ChangeEscalations::class);
-        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => $this->budgetUnreadable ? throw EscalationStillPending::of($change) : 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());

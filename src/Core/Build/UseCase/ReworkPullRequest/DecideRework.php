@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
+use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -126,7 +127,7 @@ final readonly class DecideRework
     private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
     {
         // Before the run limit and without a run, because a head the review budget handed over goes to the Maintainer (docs/design/05-architecture/07-reviews.md#review-convergence) and must not start a build.
-        if ($this->escalations->handedOverAtReviewBudget($request->project, $change->id->value, $change->head->hash)) {
+        if ($this->handedOverAtReviewBudget($request, $change)) {
             $this->runs->recordRefused($request, $change, ReworkRefusal::ReviewBudgetReached);
 
             return ReworkDecision::reviewBudgetReached($change);
@@ -143,5 +144,18 @@ final readonly class DecideRework
         $this->runs->recordAccepted($request, $change, $runs + 1);
 
         return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
+    }
+
+    // Undecided, never accepted, because a budget that cannot be read may be the one that handed this head to the Maintainer.
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function handedOverAtReviewBudget(ReworkRequest $request, OpenChange $change): bool
+    {
+        try {
+            return $this->escalations->handedOverAtReviewBudget($request->project, $change->id->value, $change->head->hash);
+        } catch (EscalationStillPending) {
+            throw ReworkNotDecided::budgetUnread($request);
+        }
     }
 }

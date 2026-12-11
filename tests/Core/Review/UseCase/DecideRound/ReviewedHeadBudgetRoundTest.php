@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
@@ -197,6 +199,37 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $this->fixture->startAtHead(self::CHANGE, $this->head(6));
 
         self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(6)));
+    }
+
+    // Refused, not accepted, because a rework built on a head that cannot be compared could be the one the budget handed over.
+    public function testARoundWhoseHeadCannotBeReadLeavesTheReworkPending(): void
+    {
+        $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = 'broken'");
+        $this->fixture->entities->clear();
+
+        $this->expectException(EscalationStillPending::class);
+
+        $this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(1));
+    }
+
+    public function testAVerdictStepRowOnTheLatestHeadThatCannotBeReadLeavesTheReworkPending(): void
+    {
+        $round = $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"'.$round.'","act":"broken"}'))->succeeded());
+
+        $this->expectException(EscalationStillPending::class);
+
+        $this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(1));
+    }
+
+    public function testAVerdictStepRowOnAnOlderHeadThatCannotBeReadLeavesNoHandOver(): void
+    {
+        $older = $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"'.$older.'","act":"broken"}'))->succeeded());
+        $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
+
+        self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(2)));
     }
 
     public function testANewHeadAfterTheHandOverReleasesTheBuild(): void

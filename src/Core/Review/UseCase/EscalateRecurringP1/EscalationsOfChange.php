@@ -90,7 +90,18 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         $ofChange = $this->rounds->ofEverySpelling($project, $change);
         $latest = array_first($ofChange);
 
-        if (!$latest instanceof ReviewRound || $head !== $this->headOf($latest)) {
+        if (!$latest instanceof ReviewRound) {
+            return false;
+        }
+
+        $latestHead = $this->headOf($latest);
+
+        // Pending, as the recurring-P1 check is, because a latest round whose head cannot be read may be on the head the budget handed over.
+        if (null === $latestHead) {
+            throw EscalationStillPending::of($change);
+        }
+
+        if ($head !== $latestHead) {
             return false;
         }
 

@@ -67,6 +67,24 @@ final class ReviewedHeadBudgetTest extends TestCase
         self::assertNull(new ReviewedHeadBudget()->outcomeOfRejection(3, $judged));
     }
 
+    public function testATaggedP3TheVerdictStepRejectedDoesNotExtendTheBudget(): void
+    {
+        $p1 = $this->finding('F1', Severity::P1);
+        $rejected = $this->finding('F2', Severity::P3, [FindingTag::Security]);
+        $judged = DecidedFindings::of(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Reject)]), [$p1, $rejected]);
+
+        self::assertSame(BudgetOutcome::Merge, new ReviewedHeadBudget()->outcomeOfRejection(3, $judged));
+    }
+
+    public function testATaggedP3WithoutAMarkDoesNotExtendTheBudget(): void
+    {
+        $p1 = $this->finding('F1', Severity::P1);
+        $unmarked = $this->finding('F2', Severity::P3, [FindingTag::Security]);
+        $judged = DecidedFindings::of(new VerdictStepCall([new DecidedFinding('F1', Mark::Act)]), [$p1, $unmarked]);
+
+        self::assertSame(BudgetOutcome::Merge, new ReviewedHeadBudget()->outcomeOfRejection(3, $judged));
+    }
+
     public function testATaggedP1WithAReproducingInputOnTheFifthReviewedHeadGoesToTheMaintainer(): void
     {
         self::assertSame(BudgetOutcome::HandOver, $this->outcomeAt(5, $this->demonstrated($this->finding('F1', Severity::P1, [FindingTag::Security]))));
