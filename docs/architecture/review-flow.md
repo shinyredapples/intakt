@@ -286,13 +286,13 @@ Before the quote check, `DecideRoundHandler` looks at each finding whose `search
 
 A call, an import, `Foo::class`, a comment, a string, an interface method, an abstract method, a method whose body is empty or starts with `throw`, or a function declared inside a method proves nothing.
 
-It also marks a declaration conditional when the file may run without declaring it: inside any brace other than a namespace's (a branch, a loop, a function), below a top-level `return`, `exit`, `throw` or `__halt_compiler`, or anywhere in a file with a colon block (`endif`, `endwhile`, `endfor`, `endforeach`, `endswitch`, `enddeclare`). A member of a conditional class-like is conditional too.
+It also marks a declaration conditional when the file may run without declaring it: inside any brace other than a namespace's (a branch, a loop, a function), below a top-level `return`, `exit`, `throw` or `__halt_compiler`, or anywhere in a file with a colon block (`endif`, `endwhile`, `endfor`, `endforeach`, `endswitch`, `enddeclare`) or a `goto`, which may jump over any line. A member of a conditional class-like is conditional too.
 
 `Infrastructure\SoughtName` resolves the value to one class-like by its fully qualified name. `Ns\Name` (a leading `\` ignored) is taken as written. A bare `Name` resolves as PHP would in the finding's cited file, through that file's namespace and class imports (`Infrastructure\PhpNameScope`); without a cited PHP file of the head that parses and holds one namespace, the target is not certain and nothing refutes it.
 
 `Name` matches only a class, interface, trait or enum at that fully qualified name. `Owner::member` matches only a member of that class-like, and `Owner::member()` only a method with a body. A bare function, a sentence, a path or a variable never refutes.
 
-The claim is refuted only when the head holds exactly one matching declaration and it is not conditional, so a fixture declaring the same short name in another namespace, a second copy of the class, or a class declared only inside a branch keeps the finding.
+The claim is refuted only when the head holds exactly one declaration at that fully qualified name and it is not conditional. A class with the same short name in another namespace does not match and changes nothing; a second declaration of the same fully qualified name, or a class declared only inside a branch, keeps the finding.
 
 A declaration proves that a name exists, not that it works, so `DecideRoundHandler` does not search for a finding whose text holds `implement` (in any letter case, such as "not implemented"); it goes to the verdict step.
 

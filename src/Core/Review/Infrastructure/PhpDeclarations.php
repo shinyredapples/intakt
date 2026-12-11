@@ -22,21 +22,21 @@ final readonly class PhpDeclarations
     private const array OPENING_BRACES = ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES];
     // Statements after which the rest of the file may never run, so a declaration below one is not certain.
     private const array LEAVING = [T_RETURN, T_EXIT, T_THROW, T_HALT_COMPILER];
-    // Ends of blocks written with a colon, because such a block has no braces to tell which declarations sit inside it.
-    private const array ALTERNATIVE_ENDS = [T_ENDIF, T_ENDWHILE, T_ENDFOR, T_ENDFOREACH, T_ENDSWITCH, T_ENDDECLARE];
+    // Ends of blocks written with a colon, because such a block has no braces to tell which declarations sit inside it, and a goto, because it may jump over any line of the file.
+    private const array UNSTRUCTURED = [T_ENDIF, T_ENDWHILE, T_ENDFOR, T_ENDFOREACH, T_ENDSWITCH, T_ENDDECLARE, T_GOTO];
     // An owner no sought name can carry, so a member of an anonymous class is never found.
     private const string ANONYMOUS = '';
     // Marks a braced namespace's brace, because it opens no class-like and makes nothing inside it conditional; a backslash, because no class can carry it as its name.
     private const string NAMESPACE_BLOCK = '\\';
 
-    // Each declaration says whether it is conditional: inside a function, a branch or a loop, below a statement that may leave the file, or in a file with colon blocks, because the file may run without declaring it.
+    // Each declaration says whether it is conditional: inside a function, a branch or a loop, below a statement that may leave the file, or in a file with colon blocks or a goto, because the file may run without declaring it.
     /**
      * @return list<Declaration>
      */
     public function in(string $code): array
     {
         $tokens = $this->significantTokensOf($code);
-        $alternative = [] !== array_filter($tokens, static fn (PhpToken $token): bool => $token->is(self::ALTERNATIVE_ENDS));
+        $alternative = [] !== array_filter($tokens, static fn (PhpToken $token): bool => $token->is(self::UNSTRUCTURED));
         $scope = ['namespace' => '', 'owners' => [], 'pending' => null, 'halted' => false, 'alternative' => $alternative];
         $found = [];
 
