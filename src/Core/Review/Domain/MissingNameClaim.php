@@ -110,17 +110,17 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::CONDITIONAL, $clause);
     }
 
+    private static function clauseEnding(string $before): string
+    {
+        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
+    }
+
     // Because finding a declaration disproves only the absence claim, a finding that says anything more must stay for the verdict step: another sentence ("The handler also skips authorization."), the rest of the claim's own sentence (", and the handler skips authorization", ", so the call fails", ", on `OtherCart`") or the source it names (", according to the analyzer").
     private static function isAloneInText(string $before, string $clause, string $after): bool
     {
         $outside = substr($before, 0, strlen($before) - strlen($clause)).$after;
 
         return 1 !== preg_match('/\w/u', $outside);
-    }
-
-    private static function clauseEnding(string $before): string
-    {
-        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
     /**
