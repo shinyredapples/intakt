@@ -30,27 +30,27 @@ final class DockerEngineTest extends TestCase
 {
     public function testOnlyContainersOfThisInstallAreListedAndUnlabeledOnesOnlyWhenLegacyIsAsked(): void
     {
-        $engine = $this->engineAnswering(json_encode([
+        $listing = json_encode([
             ['Id' => 'abc123', 'Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]],
             ['Id' => 'abc456', 'Labels' => ['intakt.job' => 'build-2']],
             ['Id' => 'def456', 'Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]],
             ['Id' => 'def789', 'Labels' => ['intakt.job' => 'build-4', 'intakt.install' => '']],
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR);
 
-        self::assertEquals([new JobContainer('abc123', new JobId('build-1'))], $engine->jobContainers());
-        self::assertEquals([new JobContainer('abc123', new JobId('build-1')), new JobContainer('abc456', new JobId('build-2'))], $engine->jobContainers(legacy: true));
+        self::assertEquals([new JobContainer('abc123', new JobId('build-1'))], $this->engineAnswering($listing)->jobContainers());
+        self::assertEquals([new JobContainer('abc123', new JobId('build-1')), new JobContainer('abc456', new JobId('build-2'))], $this->engineAnswering($listing)->jobContainers(legacy: true));
     }
 
     public function testOnlyNetworksOfThisInstallAreListedWithTheirIdsAndUnlabeledOnesOnlyWhenLegacyIsAsked(): void
     {
-        $engine = $this->engineAnswering(json_encode([
+        $listing = json_encode([
             ['Id' => 'feed01', 'Name' => 'intakt-job-build-1', 'Labels' => ['intakt.job' => 'build-1', 'intakt.install' => FakeDockerEngine::INSTALL_ID]],
             ['Id' => 'feed02', 'Name' => 'intakt-job-build-2', 'Labels' => ['intakt.job' => 'build-2']],
             ['Id' => 'feed03', 'Name' => 'intakt-job-build-3', 'Labels' => ['intakt.job' => 'build-3', 'intakt.install' => FakeDockerEngine::OTHER_INSTALL_ID]],
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR);
 
-        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1'))], $engine->jobNetworks());
-        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1')), new JobNetwork('feed02', 'intakt-job-build-2', new JobId('build-2'))], $engine->jobNetworks(legacy: true));
+        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1'))], $this->engineAnswering($listing)->jobNetworks());
+        self::assertEquals([new JobNetwork('feed01', 'intakt-job-build-1', new JobId('build-1')), new JobNetwork('feed02', 'intakt-job-build-2', new JobId('build-2'))], $this->engineAnswering($listing)->jobNetworks(legacy: true));
     }
 
     public function testAListedNetworkIdThatCouldLeaveTheApiPathIsRefused(): void
