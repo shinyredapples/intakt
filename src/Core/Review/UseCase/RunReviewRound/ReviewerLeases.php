@@ -289,6 +289,11 @@ final readonly class ReviewerLeases
         return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
     }
 
+    private function onSqlite(): bool
+    {
+        return $this->entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform;
+    }
+
     // Read outside the transaction, so the answer only chooses whether the start waits for the write lock; the decision itself is made again on the locked row.
     private function isFinished(Uuid $reviewerId): bool
     {
@@ -316,11 +321,6 @@ final readonly class ReviewerLeases
     private function takeTheWriteLockFirstOnSqlite(): void
     {
         SqliteWriteLock::takeFirst($this->entities->getConnection(), 'round_reviewer', 'interruptions');
-    }
-
-    private function onSqlite(): bool
-    {
-        return $this->entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     /**
