@@ -142,6 +142,11 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         return $pages->cardBoard();
     }
 
+    private function judge(string $round): void
+    {
+        $this->append(LedgerEventKind::JudgeDone, ['round' => $round, 'act' => [], 'follow_ups' => []]);
+    }
+
     // A second apart, so the board's newest-first order is the order they started in.
     /**
      * @return list<string>
@@ -160,11 +165,6 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         }
 
         return $started;
-    }
-
-    private function judge(string $round): void
-    {
-        $this->append(LedgerEventKind::JudgeDone, ['round' => $round, 'act' => [], 'follow_ups' => []]);
     }
 
     /**
