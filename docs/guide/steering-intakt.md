@@ -57,7 +57,7 @@ You can ask Intakt which reviewers a change would get, before any review runs an
 
 Ask which tier (strong, standard or light) a build would start on, without model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints tier and reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label.
 
-After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
+After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. It also prints an error when the change's latest head used its review budget with a proven tagged P1 (the task then goes to the Maintainer), until a review starts on a newer head, whatever it later finds. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
 First builds and reworks use the labels' tier; no setback or escalation raises it yet.
 
