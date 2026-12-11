@@ -77,6 +77,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'an independent allegation before the claim' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing'];
         yield 'a call marker the target lacks' => ['`helper()` does not exist.', 'helper'];
         yield 'another owner before the last part' => ['The call to `OtherCart` uses a missing method `save`.', 'Cart::save()'];
+        yield 'another owner in plain code before the last part' => ['The call to OtherCart uses a missing method `save`.', 'Cart::save()'];
+        yield 'another allegation joined before the claim' => ['The handler skips authorization and calls a missing class `Thing`.', 'Thing'];
         yield 'a quoted qualifier after the claim' => ['`Thing` is undefined, "in the generated client".', 'Thing'];
         yield 'a curly-quoted qualifier after the claim' => ['`Thing` is undefined, ‘in the generated client’.', 'Thing'];
         yield 'a place that is no whole head' => ['`Thing` is not declared anywhere.', 'Thing'];
