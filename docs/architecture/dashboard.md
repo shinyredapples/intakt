@@ -611,7 +611,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The project filter takes the first option the server marked selected (`linked_project`, when the install lists exactly that name), sets the select to it and stores it under `intakt-project`, so the shown and the stored choice are one. Else it takes the project stored there when it is still one of its options, else All projects.
 
-  It then hides (`hidden`) every `data-project` element of another project, and shows each `data-project-empty` element only while no `data-project` element inside its parent is shown (#1214). It keeps its `title` at the chosen option's name, then dispatches `intakt:project-shown` on the document (for `assets/column-more.js`, Crowded column above).
+  It then hides (`hidden`) every `data-project` element of another project, and shows each `data-project-empty` element only while no `data-project` element inside its parent is shown (#1214). It keeps its `title` at the chosen option's name, then dispatches `intakt:project-shown` on the document (for `assets/board-edge.js`, `assets/board-map.js`, `assets/board-octopus.js` and `assets/history-filter.js`).
 
   On a change it stores the choice, filters again and drops `project` from the address with `history.replaceState()` (keeping Turbo's state), so a reload keeps the choice, all in the browser without a request. Storage that refuses access is ignored, so the rail, the theme and the filter still work for the page.
 
