@@ -54,12 +54,6 @@ final readonly class AdmitHeads
         return new HeadDecision($change, $admission, $this->readAgainAtFor($admission));
     }
 
-    // Red and cancelled CI too, because a CI rerun can turn the same head green without a new head or a new listing (#4780).
-    private function readAgainAtFor(HeadAdmission $admission): ?DateTimeImmutable
-    {
-        return in_array($admission, [HeadAdmission::Pending, HeadAdmission::Red, HeadAdmission::CiCancelled], true) ? $this->readAgainAt() : null;
-    }
-
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -67,6 +61,12 @@ final readonly class AdmitHeads
     private function isStillTheHeadOf(string $project, OpenChange $change): bool
     {
         return $this->changes->isHeadOf($project, $change->id, $change->head);
+    }
+
+    // Red and cancelled CI too, because a CI rerun can turn the same head green without a new head or a new listing (#4780).
+    private function readAgainAtFor(HeadAdmission $admission): ?DateTimeImmutable
+    {
+        return in_array($admission, [HeadAdmission::Pending, HeadAdmission::Red, HeadAdmission::CiCancelled], true) ? $this->readAgainAt() : null;
     }
 
     private function readAgainAt(): DateTimeImmutable

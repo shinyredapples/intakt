@@ -56,7 +56,7 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 - **What you see:** no review; the ledger's `head_red` line has the cause `ci_cancelled`.
 - **Why:** an unreplaced cancelled CI run counts as red.
-- **What to do:** rerun CI or push again. Intakt reads the head again, so a rerun that passes starts the review.
+- **What to do:** rerun CI or push again.
 
 ## The network is down
 
