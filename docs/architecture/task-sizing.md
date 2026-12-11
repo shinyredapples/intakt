@@ -22,7 +22,7 @@ Otherwise it asks `SizingVendor::size()` once. When the answer says the task is 
 
 `SizingVendor` (`Plugin/Vendor/Contract/`) is its own interface, so the other implementations of `Vendor` need no sizing stub. `SymfonyAiSizingVendor` implements it: it resolves the standard tier for `SizingRequest::$project`, reserves a usage row that names the task, runs `SizingAgent` on a `TierRoutedPlatform`, then settles the row, or leaves it unsettled and rethrows the failure typed (`TypedProviderFailure`), as the judge does.
 
-`SizingAgent` calls an agent with no tools and `PlatformSubscriber::RESPONSE_FORMAT => SizingVerdict::class`. `SizingPrompt` builds the messages only through `PromptAssembly`; the title and the body of the task are fenced as untrusted (`UntrustedSource::Task`). The prompt asks for the size the task earns by itself, never a decision to split, and for size `split` the parts in the split line form of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 3). `SplitTask` splits every ready task of size `split`, and plain code applies the split tier (below).
+`SizingAgent` calls an agent with no tools and `PlatformSubscriber::RESPONSE_FORMAT => SizingVerdict::class`. `SizingPrompt` builds the messages only through `PromptAssembly`; the title and the body of the task are fenced as untrusted (`UntrustedSource::Task`). The prompt asks for the size the task earns by itself, never a decision to split, and for size `split` the parts in the split line form of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 3), each a vertical slice (below). `SplitTask` splits every ready task of size `split`, and plain code applies the split tier (below).
 
 ## The split tier
 
@@ -102,7 +102,7 @@ Tests:
 - `SizeTaskTest`: overlap forced by a re-entrant run inside the vendor call, failed park and comment, a comment stored but answered with 502 and its retry, an edit that makes the task ready, repeat sizing.
 - `SizingRetryTest`: a retry after a comment stored but answered with 502 asks no second model call, whatever that call would answer.
 - `SizingASampleTaskTest`: the whole path over a scripted platform. Its split case and its cases one line below and at the default tier, a project's tier and the one-account tier are in the `persistence` group, on `DoctrineLedger`.
-- `SizingAgentTest`: the first call sends the unchanged instructions, the call for parts its own.
+- `SizingAgentTest`: the first call sends the unchanged instructions, the call for parts its own; both carry the vertical-slice sentence.
 - `SplitLinesTest`, `GitHubTaskPartsTest`, `EligibleTasksTest`, `SizeTaskCommandTest`, `SymfonyAiSizingVendorTest`, `GitHubTaskCommentsTest`.
 
 The umbrella's close is tested with intake ([Work intake](work-intake.md#closing-an-umbrella)).
