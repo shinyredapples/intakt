@@ -10,6 +10,7 @@ use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -30,14 +31,14 @@ final readonly class FindChangedPullRequests
      */
     public function __invoke(string $project): array
     {
-        return $this->seen->whileListing($project, fn (): array => $this->listChanged($project));
+        return $this->seen->whileListing($project, fn (): array => $this->recordListing($project, $this->fetchListing($project)));
     }
 
     // The work is given the listing to run and holds the listing's lock until it returns, so what the work decides from the listing and records, committed included, is not decided again by an overlapping listing.
     /**
      * @template T
      *
-     * @param Closure(Closure(): list<OpenChange>): T $work
+     * @param Closure(): T $work
      *
      * @return T
      *
@@ -46,7 +47,7 @@ final readonly class FindChangedPullRequests
      */
     public function whileListing(string $project, Closure $work): mixed
     {
-        return $this->seen->whileListing($project, fn (): mixed => $work(fn (): array => $this->listChanged($project)));
+        return $this->seen->whileListing($project, $work);
     }
 
     // As the last listing that completed saw them, so an unchanged listing still names every open pull request.
@@ -77,16 +78,21 @@ final readonly class FindChangedPullRequests
         }
     }
 
+    // A network round trip, so a caller that writes under a lock fetches before it takes the lock and records afterwards.
     /**
-     * @return list<OpenChange>
-     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function listChanged(string $project): array
+    public function fetchListing(string $project): OpenChangeListing
     {
-        $listing = $this->forge->listOpen($project, $this->seen->validatorOf($project));
+        return $this->forge->listOpen($project, $this->seen->validatorOf($project));
+    }
 
+    /**
+     * @return list<OpenChange>
+     */
+    public function recordListing(string $project, OpenChangeListing $listing): array
+    {
         if ($listing->isUnchanged()) {
             $this->logger->info('Listed the open pull requests: unchanged.', ['project' => $project, 'status' => 304, 'changed' => 0]);
 
