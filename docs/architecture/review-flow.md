@@ -186,7 +186,7 @@ Each finding also records its `file` and `line`, and its `title` and `kind` as t
 
 The review page shows the entry as one card named by its own id, with the merged ids as secondary text (`Also reported as F4`), and no card for a finding it merged (see [Dashboard](dashboard.md)).
 
-Tests: `ReviewChangeTest` (one entry naming both ids, a rejected P3 apart and a rejected P1 joined at one place, different lines), `OnePerPlaceTest` (also a link into an entry from the place of another, in either panel order, a chain within five lines, and a chain of links past five lines that keeps the far finding apart, and an owner entry that turns `developer` when a developer P1 or P2 merges into it), `ReviewReportTest` (the joined ids) and `ReviewOutputTest` (the `merged` field).
+Tests: `ReviewChangeTest` (one entry naming both ids, a rejected P3 apart and a rejected P1 joined at one place, different lines), `OnePerPlaceTest` (also a link into an entry from the place of another, in either panel order, a chain within five lines, and a chain of links past five lines that keeps the far finding apart, an owner entry a developer P1 or P2 turns `developer`), `ReviewReportTest` (the joined ids) and `ReviewOutputTest` (the `merged` field).
 
 `RoundLedgerPayloadsTest` covers the recorded entry, its survivor's title and kind, and an older row read with null for both. `tests/Core/Mcp/Contract/FindingTitleAndKindContractTest.php` covers title and kind in `review_verdicts`, `review_act_list`, the findings resource and the `judge_done` event read back from SQLite.
 
