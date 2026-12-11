@@ -24,9 +24,9 @@ final readonly class DecidingWorkflowRun
         return self::newestOf($runs, array_keys(array_filter($runs, static fn (CiRun $run): bool => CiRunState::Failed === $run->state)));
     }
 
-    // Only a failure, because a cancelled run is left to the watcher's origin, whose rule alone says whether it still turns the head red; a newer cancelled run hands the count back to the failure.
+    // Only a failure, because a cancelled run is left to the watcher's origin, whose rule alone says whether it still turns the head red; a newer cancelled run hands the count back to the failure. The runs' origins leave the pull request out, so its place in a run's list does not matter.
     /**
-     * @param list<CiRun> $others runs of this pull request, their origins without the pull request
+     * @param list<CiRun> $others
      */
     public static function isSettledFailure(CiRun $run, array $others): bool
     {
