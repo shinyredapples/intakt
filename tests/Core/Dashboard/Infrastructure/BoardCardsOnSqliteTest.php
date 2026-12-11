@@ -112,6 +112,23 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame([$oldest], $this->roundsOf($pages->reviewOf($oldest)));
     }
 
+    public function testAPageDeepInACrowdedColumnMarksOnlyItsWindowOfCardsWhateverPageItAsksFor(): void
+    {
+        $this->aCrowdedBoard();
+        $queries = $this->queries();
+        $queries->reset();
+
+        // Pages of one card, so the window of ten pages is smaller than the column; six digits ask for far more pages than it has.
+        $board = $this->pages()->cardBoardOf(self::getContainer()->get(Ledger::class)->readInOrder(), new BoardPages(limit: 1, column: BoardColumn::Done, pages: 999999));
+
+        $done = $board->cardsIn(BoardColumn::Done);
+        self::assertSame([BoardPages::WINDOW, self::JUDGED, self::JUDGED - BoardPages::WINDOW, 0], [count($done), $board->countOf(BoardColumn::Done), $board->skippedIn(BoardColumn::Done), $board->leftIn(BoardColumn::Done)]);
+        $shownRounds = array_sum(array_map(static fn (Review $card): int => count($card->rounds), [...$done, ...$board->cardsIn(BoardColumn::InReview)]));
+        $reads = $this->storedRoundReadsIn($queries);
+        self::assertCount($shownRounds, $reads);
+        $this->assertOnlyReplayMarksAreRead($reads);
+    }
+
     private function twoRoundsOfOneChange(): void
     {
         $fixture = new RoundFixture(self::getContainer());

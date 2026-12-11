@@ -214,6 +214,16 @@
         document.querySelectorAll('[data-project-empty]').forEach((line) => {
             line.hidden = [...line.parentElement.querySelectorAll('[data-project]')].some((item) => !item.hidden);
         });
+        // A board page link (Show more, Show the newest) names the chosen project, so the page it opens keeps it where the browser cannot store the choice.
+        document.querySelectorAll('a[data-board-page]').forEach((link) => {
+            const address = new URL(link.href);
+            if (chosen === '') {
+                address.searchParams.delete('project');
+            } else {
+                address.searchParams.set('project', chosen);
+            }
+            link.href = address.href;
+        });
         shownFilter.title = shownFilter.selectedOptions[0].textContent;
         // The board's edges, column map and asleep octopus measure what the filter left shown, so they hear of each run.
         document.dispatchEvent(new Event('intakt:project-shown'));

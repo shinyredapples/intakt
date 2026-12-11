@@ -38,6 +38,9 @@ final readonly class ShowBoardController
     // At most six digits, so the number of cards it asks for stays an integer.
     private const string PAGES = '/^[1-9][0-9]{0,5}$/';
 
+    // The parameter the top bar's project filter and the other pages' project links use.
+    private const string PROJECT = 'project';
+
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -88,15 +91,17 @@ final readonly class ShowBoardController
             'columns' => $board->shownColumns(),
             'coming_next' => $board->comingNext(),
             'infrastructure' => $this->infrastructureRow(),
+            // A Show more link carries the chosen project, so the next page keeps it even where the browser cannot store the choice; the filter offers only listed names, so an unknown one shows every project.
+            'linked_project' => $this->textOf($request, self::PROJECT),
         ])));
     }
 
     // A column or a page count the board does not know (an old or edited address) opens the first page, so a stale link still shows the board.
     private function pagesOf(Request $request): BoardPages
     {
-        $slug = $request->query->getString(DashboardRoutes::BOARD_COLUMN);
+        $slug = $this->textOf($request, DashboardRoutes::BOARD_COLUMN);
         $column = array_find(BoardColumn::cases(), static fn (BoardColumn $column): bool => $column->slug() === $slug);
-        $pages = $request->query->getString(DashboardRoutes::BOARD_PAGES);
+        $pages = $this->textOf($request, DashboardRoutes::BOARD_PAGES) ?? '';
 
         if (!$column instanceof BoardColumn || 1 !== preg_match(self::PAGES, $pages)) {
             return new BoardPages();
@@ -106,6 +111,14 @@ final readonly class ShowBoardController
             column: $column,
             pages: (int) $pages,
         );
+    }
+
+    // Read from the whole query, because InputBag refuses an array-valued parameter (column[]=done) with a 400 before the board could fall back to its first page.
+    private function textOf(Request $request, string $name): ?string
+    {
+        $value = $request->query->all()[$name] ?? null;
+
+        return is_string($value) ? $value : null;
     }
 
     /**

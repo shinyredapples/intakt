@@ -762,6 +762,8 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         yield 'a page count of zero' => ['/?board=1&column=in-review&pages=0'];
         yield 'a page count that is no number' => ['/?board=1&column=in-review&pages=two'];
         yield 'a page count past six digits' => ['/?board=1&column=in-review&pages=1000000'];
+        yield 'a page count given as a list' => ['/?board=1&column=in-review&pages[]=2'];
+        yield 'a column given as a list' => ['/?board=1&column[]=in-review&pages=2'];
     }
 
     #[DataProvider('unknownPages')]
@@ -774,13 +776,46 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(12, $column->filter('.col-cards > article'));
     }
 
-    public function testAPageCountOfSixDigitsShowsEveryCard(): void
+    public function testAPageCountPastTheColumnsLastPageShowsItsLastPage(): void
     {
         $this->startRoundsOf(13);
 
         $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages=999999'), 'In review');
 
         self::assertCount(13, $column->filter('.col-cards > article'));
+        self::assertCount(0, $column->filter('.more-link, .newest-link'));
+    }
+
+    public function testAPageDeepInALongColumnShowsOnlyTheWindowOfPagesBeforeItAndLinksTheNewestAgain(): void
+    {
+        $this->startRoundsOf(Board::PAGE_LIMIT * (BoardPages::WINDOW + 1) + 1);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 1)), 'In review');
+
+        self::assertCount(Board::PAGE_LIMIT * BoardPages::WINDOW, $column->filter('.col-cards > article'));
+        self::assertSame('#13', $column->filter('article .top .num')->first()->text());
+        $newest = $column->filter('.col-cards > a.newest-link');
+        self::assertSame(['Show the 12 newest', '/?board=1#col-in-review'], [$newest->text(), $newest->attr('href')]);
+        self::assertSame('/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 2).'#col-in-review', $column->filter('.more-link')->attr('href'));
+    }
+
+    public function testAShowMoreAddressWithAProjectChoosesItInTheProjectFilter(): void
+    {
+        $this->startRoundsOf(13);
+
+        $page = $this->browser->request('GET', '/?board=1&column=in-review&pages=2&project=alpha');
+
+        self::assertSame('alpha', $page->filter('#projfilter option[selected]')->attr('value'));
+    }
+
+    public function testAProjectGivenAsAListLeavesTheFilterOnAllProjects(): void
+    {
+        $this->startRoundsOf(13);
+
+        $page = $this->browser->request('GET', '/?board=1&project[]=alpha');
+
+        self::assertSame(200, $this->browser->getResponse()->getStatusCode());
+        self::assertCount(0, $page->filter('#projfilter option[selected][value="alpha"]'));
     }
 
     public function testWorkingNowListsAReviewInProgressPastItsColumnsFirstPage(): void

@@ -39,13 +39,28 @@ final readonly class Board
      */
     public function cardsIn(BoardColumn $column): array
     {
-        return array_slice($this->everyCardIn($column), 0, $this->pages->shownIn($column));
+        $every = $this->everyCardIn($column);
+        $skipped = $this->pages->skippedIn($column, count($every));
+
+        return array_slice($every, $skipped, $this->pages->shownUntil($column, count($every)) - $skipped);
     }
 
-    // The page a column's Show more opens, which shows the cards of every page up to it, so the reader keeps the cards they already scrolled past.
+    // The page a column's Show more opens, which shows the cards of every page up to it within BoardPages::WINDOW, so the reader keeps the cards they just scrolled past.
     public function nextPageOf(BoardColumn $column): int
     {
-        return $this->pages->nextPageOf($column);
+        return $this->pages->nextPageOf($column, $this->countOf($column));
+    }
+
+    // The newer cards a page deep in a long column leaves out, so the column can offer its newest again.
+    public function skippedIn(BoardColumn $column): int
+    {
+        return $this->pages->skippedIn($column, $this->countOf($column));
+    }
+
+    // The older cards after the shown ones, which Show more offers.
+    public function leftIn(BoardColumn $column): int
+    {
+        return max(0, $this->countOf($column) - $this->pages->shownUntil($column, $this->countOf($column)));
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.

@@ -276,6 +276,7 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 .col-head h3 { margin: 0; font-size: var(--t15); font-weight: 600; }
 .col-cards { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s8); }
 .more-link { width: 100%; }
+.newest-link { width: 100%; }
 .col-fold { display: none; }
 .col-hide { margin-left: auto; height: 28px; }
 .col-hide:focus-visible { outline-offset: -2px; }

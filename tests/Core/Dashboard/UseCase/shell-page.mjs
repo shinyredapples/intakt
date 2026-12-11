@@ -276,7 +276,9 @@ export class Browser {
         }
         // The rows' empty line as the server renders them: hidden, its container holding the rows.
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
-        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        // A board column's Show more link as the server renders it, without a project.
+        const boardPageLink = { href: 'http://localhost/?board=1&column=done&pages=2#col-done' };
+        const allShown = { 'a[data-board-page]': [boardPageLink], '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
         // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
         const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
         if (this.history) {
@@ -310,6 +312,7 @@ export class Browser {
             document: context.document,
             phoneWidth,
             historyStatus,
+            boardPageLink: () => boardPageLink.href,
             theme: () => root.dataset.theme,
             rail: () => root.dataset.rail,
             flip: (toggle = 0) => themeToggles[toggle].dispatch('click'),

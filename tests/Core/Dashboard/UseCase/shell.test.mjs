@@ -307,6 +307,28 @@ test('the project filter still filters when storage refuses access', () => {
     assert.deepEqual(page.shownRows(), ['alpha']);
 });
 
+test('a board page link carries the chosen project when storage refuses access', () => {
+    const page = new Browser('light', { storageRefused: true, address: 'http://localhost/?board=1' }).open();
+
+    page.chooseProject('alpha');
+
+    assert.equal(page.boardPageLink(), 'http://localhost/?board=1&column=done&pages=2&project=alpha#col-done');
+});
+
+test('a board page link drops the project once all projects are chosen', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1&project=alpha' }).open();
+
+    page.chooseProject('');
+
+    assert.equal(page.boardPageLink(), 'http://localhost/?board=1&column=done&pages=2#col-done');
+});
+
+test('a board page link names no project on a phone, because its top bar has no project filter', () => {
+    const page = new Browser('light', { phone: true, address: 'http://localhost/?board=1&project=alpha' }).open();
+
+    assert.equal(page.boardPageLink(), 'http://localhost/?board=1&column=done&pages=2#col-done');
+});
+
 test('a phone shows every project, because its top bar has no project filter', () => {
     const browser = new Browser('light', { phone: true });
     browser.storage.set('intakt-project', 'alpha');

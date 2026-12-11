@@ -7,13 +7,16 @@
 {% set folded = board.startsCollapsed(column) %}
 {% set slug = column.slug %}
 {% set count = board.countOf(column) %}
-{% set left = count - cards|length %}
+{% set left = board.leftIn(column) %}
+{% set skipped = board.skippedIn(column) %}
 {# Backlog and Done stay open on phones because DESIGN.md asks for it. A jump from the column map or the phone switcher focuses the column (assets/board-map.js), so it takes the focus without being a Tab stop. #}
 <section class="col{{ needs ? ' col-needs' }}{{ folded ? ' collapsed' }}" id="col-{{ slug }}" aria-label="{{ column.value }}" tabindex="-1">
     {# The name is built from hidden words around the visible ones rather than an aria-label, so it contains what a speech user sees and says (WCAG 2.5.3). #}
     {% if folds %}<button type="button" class="col-fold" aria-expanded="{{ folded ? 'false' : 'true' }}" aria-controls="cards-{{ slug }}"><span><span class="sr-only">Show </span>{{ column.value }}</span>{{ include('dashboard/components/count.html.twig', {n: count}, with_context = false) }}<span class="sr-only"> {{ count == 1 ? 'task' : 'tasks' }}</span></button>{% endif %}
     <div class="col-head"><h3>{{ column.value }}</h3>{{ include('dashboard/components/count.html.twig', {n: count, needs: needs and cards is not empty}, with_context = false) }}{% if folds %}<button type="button" class="btn quiet sm col-hide" aria-label="Hide {{ column.value }}">Hide</button>{% endif %}</div>
     <div class="col-cards" id="cards-{{ slug }}">
+    {# A page deep in a long column shows a window of pages (BoardPages::WINDOW), so it says it left newer cards out and links them again. The shell carries the chosen project into both links (data-board-page). #}
+    {% if skipped > 0 %}<a class="btn secondary sm newest-link" data-board-page href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG')): 1, _fragment: 'col-' ~ slug}) }}">Show the {{ skipped }} newest</a>{% endif %}
     {% for review in cards %}
         {{ include('dashboard/_board_card.html.twig', {review: review}, with_context = false) }}
     {% else %}
@@ -21,6 +24,6 @@
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
     {# The fragment brings the reader back to this column, which may lie past the edge of a wide board. #}
-    {% if left > 0 %}<a class="btn secondary sm more-link" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG')): 1, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_COLUMN')): slug, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_PAGES')): board.nextPageOf(column), _fragment: 'col-' ~ slug}) }}">Show {{ min(left, limit) }} more</a>{% endif %}
+    {% if left > 0 %}<a class="btn secondary sm more-link" data-board-page href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG')): 1, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_COLUMN')): slug, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_PAGES')): board.nextPageOf(column), _fragment: 'col-' ~ slug}) }}">Show {{ min(left, limit) }} more</a>{% endif %}
     </div>
 </section>
