@@ -35,8 +35,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
-    // At most six digits, so the number of cards it asks for stays an integer.
-    private const string PAGES = '/^[1-9][0-9]{0,5}$/';
+    // At most six digits, so the number of cards it asks for stays an integer; \z, since $ also matches before a final newline.
+    private const string PAGES = '/^[1-9][0-9]{0,5}\z/';
 
     private const string PROJECT = 'project';
 

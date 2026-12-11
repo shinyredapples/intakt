@@ -764,6 +764,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         yield 'a page count past six digits' => ['/?board=1&column=in-review&pages=1000000'];
         yield 'a page count given as a list' => ['/?board=1&column=in-review&pages[]=2'];
         yield 'a column given as a list' => ['/?board=1&column[]=in-review&pages=2'];
+        yield 'a page count ending in a newline' => ['/?board=1&column=in-review&pages=2%0A'];
     }
 
     #[DataProvider('unknownPages')]
