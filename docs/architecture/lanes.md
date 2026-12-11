@@ -421,7 +421,7 @@ After that transaction commits, still under the listing's lock, `ChangedHeads` h
 
 Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head a stale round decided about. `QueuePushedHead` passes it to `ReviewLaneHeads::queueUnlessQueued()`, one `INSERT ... SELECT ... WHERE NOT EXISTS` for the project and change, due at the clock's now: an empty queue gets the head, and any existing entry, the same commit or a newer one, stays untouched.
 
-A concurrent insert that wins between the check and the write meets the unique key or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since. Failures are logged and rethrown like `queue()`. Nothing calls it yet: the watcher's use is a later part of #4752.
+A re-queue that loses the race to a concurrent insert between the check and the write fails with the unique violation or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since. Failures are logged and rethrown like `queue()`. Nothing calls it yet: the watcher's use is a later part of #4752.
 
 After each successful queue `SeenListings::markQueued()` writes the head to `queued_head` with one plain statement, only while the row still holds that head. Because a listing empties `queued_head` on a different head, a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
 
