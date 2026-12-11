@@ -360,7 +360,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `assets/column-more.js` exports `showMoreCards(page)`, a plain module like `assets/column-fold.js`, imported by the layout's head after it. It runs on load and on each `intakt:project-shown` event, which the layout's shell script dispatches on the document after every project filter run (load, a choice, a width change, a pushed project list, a Turbo visit).
 
-  It marks `data-off-page` every card and link whose scopes leave out the filter's value (on a phone, which has no filter, the scope the request linked to, `data-scope` of `.col-cards`, or `''`), so a choice shows that project's first page without a request. Builder choice: the limit is rendered by the server, so the board shows 12 cards before the module runs.
+  It marks `data-off-page` every card and link whose scopes leave out the filter's value (on a phone, which has no filter, the scope the request linked to, `data-scope` of `.col-cards`, read once at load so a live column replacement keeps it, or `''`; a project with no card on the board counts as none), so a choice shows that project's first page without a request. Builder choice: the limit is rendered by the server, so the board shows 12 cards before the module runs.
 
   Long titles: `.card .title` clamps to three lines and breaks long words. The shared Card's number is a `span.num` that truncates with an ellipsis and carries its whole text in `title`, and `.pname` (`flex: none`) keeps up to 60% of the row, so a change named like a branch no longer wraps the corner and squeezes the project name.
 
