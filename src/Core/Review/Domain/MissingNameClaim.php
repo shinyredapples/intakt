@@ -14,13 +14,15 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class MissingNameClaim
 {
     private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
+    // Without "case", because "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
+    private const string KINDS_AFTER_NAME = 'class|interface|trait|enum|method|function|constant|property|type';
     private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
-    private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
+    private const string NEGATION = '/\b(?:no|not|never|without|nor|nothing|nobody|none)\b|n\'t\b/i';
     // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim.
     private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
@@ -129,7 +131,7 @@ final readonly class MissingNameClaim
 
     private static function kind(string $group): string
     {
-        return '(?<'.$group.'>'.self::KINDS.')';
+        return '(?<'.$group.'>'.(in_array($group, ['after', 'afterLast'], true) ? self::KINDS_AFTER_NAME : self::KINDS).')';
     }
 
     // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical ("if the loader meets a missing class") is not the reviewer saying the name is absent.
