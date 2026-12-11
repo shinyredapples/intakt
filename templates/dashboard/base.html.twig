@@ -210,6 +210,11 @@
         document.querySelectorAll('[data-project]').forEach((item) => {
             item.hidden = chosen !== '' && item.dataset.project !== chosen;
         });
+        // A board column carries the page of every project and each project's own (data-board-view), so the filter shows the one of the chosen view and no card of another.
+        const view = chosen === '' ? 'all' : 'project';
+        document.querySelectorAll('[data-board-view]').forEach((item) => {
+            item.hidden = (chosen !== '' && item.dataset.project !== chosen) || !item.dataset.boardView.split(' ').includes(view);
+        });
         // A container whose rows the filter hid shows its empty line, so a project without rows there says so instead of leaving a bare heading.
         document.querySelectorAll('[data-project-empty]').forEach((line) => {
             line.hidden = [...line.parentElement.querySelectorAll('[data-project]')].some((item) => !item.hidden);

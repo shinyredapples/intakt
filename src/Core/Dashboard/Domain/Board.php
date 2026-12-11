@@ -33,33 +33,58 @@ final readonly class Board
         return [] === $this->cards;
     }
 
-    // Only the column's shown page, because the card read completes (prices and marks) no other card; countOf() still counts them all.
+    // The cards of the column's shown page over every project and of each project's shown page, in the board's order, because the card read completes (prices and marks) no other card and the browser's project filter picks among these; countOf() still counts them all.
     /**
      * @return list<Review>
      */
     public function cardsIn(BoardColumn $column): array
     {
-        $every = $this->everyCardIn($column);
-        $skipped = $this->pages->skippedIn($column, count($every));
+        $shown = [
+            ...$this->pageIn($column, null),
+            ...array_merge(...array_map(fn (string $project): array => $this->pageIn($column, $project), $this->projectsIn($column))),
+        ];
 
-        return array_slice($every, $skipped, $this->pages->shownUntil($column, count($every)) - $skipped);
+        return array_values(array_filter($this->everyCardIn($column), static fn (Review $card): bool => in_array($card, $shown, true)));
     }
 
-    // The page a column's Show more opens, which shows the cards of every page up to it within BoardPages::WINDOW, so the reader keeps the cards they just scrolled past.
-    public function nextPageOf(BoardColumn $column): int
+    // The projects whose cards the column holds, in the board's order, because each has a page of its own.
+    /**
+     * @return list<string>
+     */
+    public function projectsIn(BoardColumn $column): array
     {
-        return $this->pages->nextPageOf($column, $this->countOf($column));
+        return array_values(array_unique(array_map(static fn (Review $card): string => $card->project, $this->everyCardIn($column))));
+    }
+
+    // The board shows this card while no project is chosen.
+    public function isOnEveryProjectsPage(Review $card): bool
+    {
+        return in_array($card, $this->pageIn($card->column(), null), true);
+    }
+
+    // The board shows this card while its project is chosen.
+    public function isOnItsProjectsPage(Review $card): bool
+    {
+        return in_array($card, $this->pageIn($card->column(), $card->project), true);
+    }
+
+    // The page a view's Show more opens, which shows the cards of every page up to it within BoardPages::WINDOW, so the reader keeps the cards they just scrolled past; a null project is the view of every project.
+    public function nextPageOf(BoardColumn $column, ?string $project): int
+    {
+        return $this->pages->nextPageOf($column, $project, $this->countIn($column, $project));
     }
 
     // The newer cards a page deep in a long column leaves out, so the column can offer its newest again.
-    public function skippedIn(BoardColumn $column): int
+    public function skippedIn(BoardColumn $column, ?string $project): int
     {
-        return $this->pages->skippedIn($column, $this->countOf($column));
+        return $this->pages->skippedIn($column, $project, $this->countIn($column, $project));
     }
 
-    public function leftIn(BoardColumn $column): int
+    public function leftIn(BoardColumn $column, ?string $project): int
     {
-        return max(0, $this->countOf($column) - $this->pages->shownUntil($column, $this->countOf($column)));
+        $count = $this->countIn($column, $project);
+
+        return max(0, $count - $this->pages->shownUntil($column, $project, $count));
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
@@ -204,9 +229,22 @@ final readonly class Board
     /**
      * @return list<Review>
      */
+    private function pageIn(BoardColumn $column, ?string $project): array
+    {
+        return array_values($this->pages->pageIn($column, $project, $this->everyCardIn($column)));
+    }
+
+    /**
+     * @return list<Review>
+     */
     private function everyCardIn(BoardColumn $column): array
     {
         return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
+    }
+
+    private function countIn(BoardColumn $column, ?string $project): int
+    {
+        return null === $project ? $this->countOf($column) : count(array_filter($this->everyCardIn($column), static fn (Review $card): bool => $card->project === $project));
     }
 
     /**

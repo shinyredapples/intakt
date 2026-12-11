@@ -16,9 +16,11 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Clock\ClockInterface;
 
 // On the stored rounds a real round opening writes, diff included, because only the database's own query log shows which columns a read selects.
 #[Group('persistence')]
@@ -93,6 +95,28 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->assertOnlyReplayMarksAreRead($reads);
     }
 
+    public function testWorkingNowListsEveryReviewInProgressWhileOnlyTheShownCardsReadTheirReplayMarks(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        foreach (range(1, Board::PAGE_LIMIT + 1) as $change) {
+            $this->startedLater($fixture, $change, '+a line of the change under review');
+        }
+        // The board reads at the fixture's time, so every round is still running.
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt($fixture->clock->now()->format('c'));
+        $queries = $this->queries();
+        $queries->reset();
+
+        $board = $this->pages()->cardBoard();
+
+        self::assertCount(Board::PAGE_LIMIT + 1, $board->workingNow());
+        self::assertCount(Board::PAGE_LIMIT, $board->cardsIn(BoardColumn::InReview));
+        $reads = $this->storedRoundReadsIn($queries);
+        self::assertCount(Board::PAGE_LIMIT, $reads);
+        $this->assertOnlyReplayMarksAreRead($reads);
+    }
+
     public function testTheNextPageOfACrowdedColumnShowsItsOldestCardWhichOpensItsReview(): void
     {
         $changes = $this->aCrowdedBoard();
@@ -126,7 +150,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         ));
 
         $done = $board->cardsIn(BoardColumn::Done);
-        self::assertSame([BoardPages::WINDOW, self::JUDGED, self::JUDGED - BoardPages::WINDOW, 0], [count($done), $board->countOf(BoardColumn::Done), $board->skippedIn(BoardColumn::Done), $board->leftIn(BoardColumn::Done)]);
+        // The project's own first page adds the newest card, because the filter shows it when the project is chosen.
+        self::assertSame([BoardPages::WINDOW + 1, self::JUDGED, self::JUDGED - BoardPages::WINDOW, 0], [count($done), $board->countOf(BoardColumn::Done), $board->skippedIn(BoardColumn::Done, null), $board->leftIn(BoardColumn::Done, null)]);
         $shownRounds = array_sum(array_map(static fn (Review $card): int => count($card->rounds), [...$done, ...$board->cardsIn(BoardColumn::InReview)]));
         $reads = $this->storedRoundReadsIn($queries);
         self::assertCount($shownRounds, $reads);

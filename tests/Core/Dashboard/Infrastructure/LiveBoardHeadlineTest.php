@@ -125,7 +125,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertCount(0, $done->filter('.more-link'));
     }
 
-    public function testAPushedDoneColumnLeavesOutAProjectsCardsPastTheLimitAndCountsThemInItsLink(): void
+    public function testAPushedDoneColumnCarriesAProjectsCardPastTheLimitOnlyOnThatProjectsOwnPage(): void
     {
         $ledger = new DashboardLedger();
         $this->judgeRoundsOf($ledger, Board::PAGE_LIMIT);
@@ -134,8 +134,9 @@ final class LiveBoardHeadlineTest extends KernelTestCase
 
         $done = $this->pushedDoneColumnFrom($ledger);
 
-        self::assertCount(0, $done->filter('article[data-project="beta"]'));
-        self::assertSame('Show 1 more', $done->filter('.col-cards > a.more-link')->text());
+        self::assertSame('project', $done->filter('article[data-project="beta"]')->attr('data-board-view'));
+        self::assertSame('Show 1 more', $done->filter('.col-cards > a.more-link[data-board-view="all"]')->text());
+        self::assertCount(0, $done->filter('.more-link[data-project="beta"]'));
     }
 
     public function testAnEmptyDoneColumnPushedAfterTheFirstRoundStillSaysWhatLandsThere(): void

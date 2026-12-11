@@ -315,6 +315,28 @@ test('a board page link carries the chosen project when storage refuses access',
     assert.equal(page.boardPageLink(), 'http://localhost/?board=1&column=done&pages=2&project=alpha#col-done');
 });
 
+test('the board shows the page of every project while no project is chosen', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1' }).open();
+
+    assert.deepEqual(page.shownBoardItems(), ['beta card', 'more of every project']);
+});
+
+test('choosing a quieter project shows its own page and its own show more without a reload', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1' }).open();
+
+    page.chooseProject('alpha');
+
+    assert.deepEqual(page.shownBoardItems(), ['alpha card', 'more of alpha']);
+});
+
+test('choosing all projects again brings back the page of every project', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1&project=alpha' }).open();
+
+    page.chooseProject('');
+
+    assert.deepEqual(page.shownBoardItems(), ['beta card', 'more of every project']);
+});
+
 test('a board page link drops the project once all projects are chosen', () => {
     const page = new Browser('light', { address: 'http://localhost/?board=1&project=alpha' }).open();
 

@@ -735,7 +735,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         self::assertSame(['#12', '#13'], array_slice($column->filter('article .top .num')->each(static fn (Crawler $number): string => $number->text()), 11));
         self::assertSame('13', $column->filter('.col-head .count')->text());
-        self::assertCount(0, $column->filter('.more-link'));
+        self::assertCount(0, $column->filter('.more-link[data-board-view="all"]'));
     }
 
     public function testShowMoreOfOneColumnLeavesTheOtherAtItsFirstPage(): void
@@ -784,7 +784,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages=999999'), 'In review');
 
         self::assertCount(13, $column->filter('.col-cards > article'));
-        self::assertCount(0, $column->filter('.more-link, .newest-link'));
+        self::assertCount(0, $column->filter('.more-link[data-board-view="all"], .newest-link[data-board-view="all"]'));
+    }
+
+    public function testShowMoreWithoutAProjectLeavesEachProjectsOwnPageAtItsFirst(): void
+    {
+        $this->startRoundsOf(13);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages=2'), 'In review');
+
+        self::assertCount(12, $column->filter('article[data-board-view~="project"]'));
+        self::assertSame('/?board=1&column=in-review&pages=2&project=alpha#col-in-review', $column->filter('.more-link[data-project="alpha"]')->attr('href'));
     }
 
     public function testAPageDeepInALongColumnShowsOnlyTheWindowOfPagesBeforeItAndLinksTheNewestAgain(): void
@@ -793,11 +803,25 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 1)), 'In review');
 
-        self::assertCount(Board::PAGE_LIMIT * BoardPages::WINDOW, $column->filter('.col-cards > article'));
-        self::assertSame('#13', $column->filter('article .top .num')->first()->text());
-        $newest = $column->filter('.col-cards > a.newest-link');
-        self::assertSame(['Show the 12 newest', '/?board=1#col-in-review'], [$newest->text(), $newest->attr('href')]);
-        self::assertSame('/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 2).'#col-in-review', $column->filter('.more-link')->attr('href'));
+        $everyProject = $column->filter('.col-cards > article[data-board-view~="all"]');
+        self::assertCount(Board::PAGE_LIMIT * BoardPages::WINDOW, $everyProject);
+        self::assertSame('#13', $everyProject->filter('.top .num')->first()->text());
+        $newest = $column->filter('.col-cards > a.newest-link[data-board-view="all"]');
+        self::assertSame(['Show the newest 12', '/?board=1#col-in-review'], [$newest->text(), $newest->attr('href')]);
+        self::assertSame('/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 2).'#col-in-review', $column->filter('.more-link[data-board-view="all"]')->attr('href'));
+    }
+
+    public function testTheNewestLinkOpensTheFirstPageItNames(): void
+    {
+        $this->startRoundsOf(Board::PAGE_LIMIT * (BoardPages::WINDOW + 1) + 1);
+        $this->browser->disableReboot();
+        $deep =$this->column($this->browser->request('GET', '/?board=1&column=in-review&pages='.(BoardPages::WINDOW + 1)), 'In review');
+        $newest = $deep->filter('.col-cards > a.newest-link[data-board-view="all"]');
+
+        $column = $this->column($this->browser->request('GET', (string) $newest->attr('href')), 'In review');
+
+        self::assertSame('Show the newest '.Board::PAGE_LIMIT, $newest->text());
+        self::assertCount(Board::PAGE_LIMIT, $column->filter('.col-cards > article[data-board-view~="all"]'));
     }
 
     public function testAShowMoreAddressWithAProjectChoosesItInTheProjectFilter(): void
@@ -827,6 +851,37 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         self::assertCount(12, $this->column($page, 'In review')->filter('article'));
         self::assertStringContainsString('round-13', $page->filter('#working-now')->html());
+    }
+
+    public function testTheBoardFilteredToAQuieterProjectShowsItsNewestCardPastAFullPageOfNewerReviews(): void
+    {
+        $this->newerReviewsOfABusyProject(Board::PAGE_LIMIT * 2 + 1);
+        $this->ledger->startRoundAt('quiet-latest', new DateTimeImmutable('2026-10-28T11:59:00Z'));
+        $this->ledger->judgeRound('quiet-latest');
+
+        $page = $this->browser->request('GET', '/?board=1&project=alpha');
+
+        self::assertSame('alpha', $page->filter('#projfilter option[selected]')->attr('value'));
+        self::assertSame((string) (Board::PAGE_LIMIT * 2 + 2), $page->filter('#col-done .col-head .count')->text());
+        self::assertSame(['project'], $page->filter('#col-done article[data-project="alpha"]')->each(static fn (Crawler $card): string => (string) $card->attr('data-board-view')));
+    }
+
+    public function testShowMoreOfAQuieterProjectOpensThatProjectsNextPage(): void
+    {
+        $this->newerReviewsOfABusyProject(Board::PAGE_LIMIT * 2 + 1);
+        foreach (range(1, Board::PAGE_LIMIT + 1) as $minute) {
+            $this->ledger->startRoundAt('quiet-'.$minute, new DateTimeImmutable(sprintf('2026-10-28T11:%02d:00Z', 59 - $minute)));
+            $this->ledger->judgeRound('quiet-'.$minute);
+        }
+        $this->browser->disableReboot();
+        $more = $this->column($this->browser->request('GET', '/?board=1&project=alpha'), 'Done')->filter('.more-link[data-project="alpha"]');
+
+        $column = $this->column($this->browser->request('GET', (string) $more->attr('href')), 'Done');
+
+        self::assertSame(['Show 1 more', '/?board=1&column=done&pages=2&project=alpha#col-done'], [$more->text(), $more->attr('href')]);
+        $alpha = $column->filter('article[data-project="alpha"][data-board-view~="project"] .top .num')->each(static fn (Crawler $number): string => $number->text());
+        self::assertSame(['#quiet-1', '#quiet-'.(Board::PAGE_LIMIT + 1)], [$alpha[0], array_last($alpha)]);
+        self::assertCount(Board::PAGE_LIMIT, $column->filter('article[data-board-view~="all"]'));
     }
 
     public function testACrowdedColumnCountsEveryCardNotOnlyTheShownOnes(): void
@@ -1420,6 +1475,15 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     {
         $container = self::getContainer();
         $container->set(SampleChangeSource::class, new SampleChangeSource($container->get(TierResolver::class), '/repos/sample'));
+    }
+
+    // Started at the page's own time, so each is newer than any round of alpha started before noon.
+    private function newerReviewsOfABusyProject(int $changes): void
+    {
+        foreach (range(1, $changes) as $change) {
+            $this->ledger->startRound('busy-'.$change, 'busy');
+            $this->ledger->judgeRound('busy-'.$change);
+        }
     }
 
     private function startRoundsOf(int $changes): void

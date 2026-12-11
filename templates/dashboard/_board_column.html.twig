@@ -1,5 +1,5 @@
 {# One board column, shared by the page and by the columns LiveBoardHeadline pushes, so a pushed column shows the cards of a page loaded after it with the first page of every column. #}
-{# Only the cards of the column's shown pages, across every project even under the project filter, because the board reads no other card; Show more opens the board with one page more of this column. #}
+{# The cards of the column's shown page over every project and of each project's own, because the board reads no other card; each card and link names the views that show it (data-board-view: "all" while no project is chosen, "project" while its own is), so the project filter switches pages without a reload. #}
 {% set cards = board.cardsIn(column) %}
 {% set needs = column == constant('Intakt\\Core\\Dashboard\\Domain\\BoardColumn::WaitingOnYou') %}
 {# A column that can fold always carries its strip and Hide, even when it starts open, because the layout puts this tab's own fold back on a pushed column and a folded column needs its strip to open again. #}
@@ -7,23 +7,32 @@
 {% set folded = board.startsCollapsed(column) %}
 {% set slug = column.slug %}
 {% set count = board.countOf(column) %}
-{% set left = board.leftIn(column) %}
-{% set skipped = board.skippedIn(column) %}
+{% set views = [null]|merge(board.projectsIn(column)) %}
+{% set route = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD') %}
+{% set flag = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG') %}
 {# Backlog and Done stay open on phones because DESIGN.md asks for it. A jump from the column map or the phone switcher focuses the column (assets/board-map.js), so it takes the focus without being a Tab stop. #}
 <section class="col{{ needs ? ' col-needs' }}{{ folded ? ' collapsed' }}" id="col-{{ slug }}" aria-label="{{ column.value }}" tabindex="-1">
     {# The name is built from hidden words around the visible ones rather than an aria-label, so it contains what a speech user sees and says (WCAG 2.5.3). #}
     {% if folds %}<button type="button" class="col-fold" aria-expanded="{{ folded ? 'false' : 'true' }}" aria-controls="cards-{{ slug }}"><span><span class="sr-only">Show </span>{{ column.value }}</span>{{ include('dashboard/components/count.html.twig', {n: count}, with_context = false) }}<span class="sr-only"> {{ count == 1 ? 'task' : 'tasks' }}</span></button>{% endif %}
     <div class="col-head"><h3>{{ column.value }}</h3>{{ include('dashboard/components/count.html.twig', {n: count, needs: needs and cards is not empty}, with_context = false) }}{% if folds %}<button type="button" class="btn quiet sm col-hide" aria-label="Hide {{ column.value }}">Hide</button>{% endif %}</div>
     <div class="col-cards" id="cards-{{ slug }}">
-    {# A page deep in a long column shows a window of pages (BoardPages::WINDOW), so it says it left newer cards out and links them again. The shell carries the chosen project into both links (data-board-page). #}
-    {% if skipped > 0 %}<a class="btn secondary sm newest-link" data-board-page href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG')): 1, _fragment: 'col-' ~ slug}) }}">Show the {{ skipped }} newest</a>{% endif %}
+    {# A page deep in a long column shows a window of pages (BoardPages::WINDOW), so it says it left newer cards out and links them again. Each link keeps its view's project, and the shell sets the chosen one (data-board-page). #}
+    {% for project in views %}
+        {% set skipped = board.skippedIn(column, project) %}
+        {% if skipped > 0 %}<a class="btn secondary sm newest-link" data-board-page {{ _self.view(project) }} href="{{ path(route, {(flag): 1, project: project, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif %}
+    {% endfor %}
     {% for review in cards %}
-        {{ include('dashboard/_board_card.html.twig', {review: review}, with_context = false) }}
+        {{ include('dashboard/_board_card.html.twig', {review: review, views: (board.isOnEveryProjectsPage(review) ? ['all'] : [])|merge(board.isOnItsProjectsPage(review) ? ['project'] : [])}, with_context = false) }}
     {% else %}
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
     {# The fragment brings the reader back to this column, which may lie past the edge of a wide board. #}
-    {% if left > 0 %}<a class="btn secondary sm more-link" data-board-page href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_FLAG')): 1, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_COLUMN')): slug, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_PAGES')): board.nextPageOf(column), _fragment: 'col-' ~ slug}) }}">Show {{ min(left, limit) }} more</a>{% endif %}
+    {% for project in views %}
+        {% set left = board.leftIn(column, project) %}
+        {% if left > 0 %}<a class="btn secondary sm more-link" data-board-page {{ _self.view(project) }} href="{{ path(route, {(flag): 1, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_COLUMN')): slug, (constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::BOARD_PAGES')): board.nextPageOf(column, project), project: project, _fragment: 'col-' ~ slug}) }}">Show {{ min(left, limit) }} more</a>{% endif %}
+    {% endfor %}
     </div>
 </section>
+
+{% macro view(project) %}{% if project is null %}data-board-view="all"{% else %}data-project="{{ project }}" data-board-view="project"{% endif %}{% endmacro %}

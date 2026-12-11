@@ -95,7 +95,7 @@ final readonly class ShowBoardController
         ])));
     }
 
-    // A column or a page count the board does not know (an old or edited address) opens the first page, so a stale link still shows the board.
+    // A column or a page count the board does not know (an old or edited address) opens the first page, so a stale link still shows the board. A named project's pages are cut over its own cards, because the project filter then shows only those.
     private function pagesOf(Request $request): BoardPages
     {
         $slug = $this->textOf($request, DashboardRoutes::BOARD_COLUMN);
@@ -109,6 +109,7 @@ final readonly class ShowBoardController
         return new BoardPages(
             column: $column,
             pages: (int) $pages,
+            project: $this->textOf($request, self::PROJECT),
         );
     }
 

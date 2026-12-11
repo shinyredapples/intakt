@@ -278,7 +278,11 @@ export class Browser {
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
         // A board column's Show more link as the server renders it, without a project.
         const boardPageLink = { href: 'http://localhost/?board=1&column=done&pages=2#col-done' };
-        const allShown = { 'a[data-board-page]': [boardPageLink], '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        // A board column's cards and links as the server names their views: a beta card on the page of every project and on beta's, an alpha card only on alpha's own page, and one Show more of each view.
+        const boardItem = (name, boardView, project) => Object.assign(new FakeElement(page), { name, hidden: false, dataset: project === undefined ? { boardView } : { boardView, project } });
+        const boardCards = [boardItem('beta card', 'all project', 'beta'), boardItem('alpha card', 'project', 'alpha')];
+        const boardItems = [...boardCards, boardItem('more of every project', 'all'), boardItem('more of alpha', 'project', 'alpha')];
+        const allShown = { 'a[data-board-page]': [boardPageLink], '[data-board-view]': boardItems, '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards, ...boardCards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
         // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
         const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
         if (this.history) {
@@ -313,6 +317,7 @@ export class Browser {
             phoneWidth,
             historyStatus,
             boardPageLink: () => boardPageLink.href,
+            shownBoardItems: () => boardItems.filter((item) => !item.hidden).map((item) => item.name),
             theme: () => root.dataset.theme,
             rail: () => root.dataset.rail,
             flip: (toggle = 0) => themeToggles[toggle].dispatch('click'),
