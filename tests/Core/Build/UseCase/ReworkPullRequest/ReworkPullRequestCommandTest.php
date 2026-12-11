@@ -280,7 +280,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private int $taskReads = 0;
 
-    // The head of the pull request the review budget handed over, none by default.
+    // None by default, because a pull request reaches the review budget's hand-over only after its reviewed heads ran out.
     private ?string $budgetHandedOverHead = null;
 
     public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void

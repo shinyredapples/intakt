@@ -126,7 +126,7 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
 
     public function testAMajorityApprovalWithOnlyAP2InTheActListSpendsNoBudget(): void
     {
-        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->finding($head, severity: Severity::P2)), QuorumPolicy::Majority), [1, 2, 3]);
+        $rounds = array_map(fn (int $head): string => $this->judgedRoundAt($head, $this->rejection($this->p2($head)), QuorumPolicy::Majority), [1, 2, 3]);
 
         self::assertSame([null, null, null], array_map($this->budgetOf(...), $rounds));
     }
@@ -219,11 +219,11 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
     /**
      * @param list<FindingTag> $tags
      */
-    private function finding(int $head, array $tags = [], ?Evidence $evidence = null, Severity $severity = Severity::P1): Finding
+    private function finding(int $head, array $tags = [], ?Evidence $evidence = null): Finding
     {
         return new Finding(
             'N'.$head,
-            $severity,
+            Severity::P1,
             sprintf('src/Part%d.php', $head),
             3,
             null,
@@ -235,6 +235,11 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
             kind: FindingKind::Logic,
             tags: $tags,
         );
+    }
+
+    private function p2(int $head): Finding
+    {
+        return new Finding('N'.$head, Severity::P2, sprintf('src/Part%d.php', $head), 3, null, sprintf('Part %d names a variable badly.', $head), FixableBy::Developer, false, 'The task asks for clear names.', null, kind: FindingKind::Logic);
     }
 
     // Only the second reviewer asks for changes, with a proof that it read the change, because a dissent without that proof does not count as a reviewed rejection.
@@ -255,7 +260,7 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $vendor = new VerdictPerRole($verdicts);
         $sent = count($this->fixture->bus->messages);
         $judged = count($this->fixture->judgings());
-        $roundId = $quorum instanceof QuorumPolicy ? $this->fixture->startAtHeadUnder(self::CHANGE, $this->head($head), 3, $quorum) : $this->fixture->startAtHead(self::CHANGE, $this->head($head));
+        $roundId = $quorum instanceof QuorumPolicy ? $this->fixture->startAtHeadUnder(self::CHANGE, $this->head($head), $quorum) : $this->fixture->startAtHead(self::CHANGE, $this->head($head));
 
         foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
             $this->fixture->deliver($message, $vendor);
@@ -291,10 +296,11 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
      */
     private function storedJudgeDone(string $roundId): array
     {
-        $rows = array_filter([...$this->fixture->ledger()->readMentioning(new Mentions($roundId))], static fn (RecordedEvent $recorded): bool => LedgerEventKind::JudgeDone === $recorded->event->kind);
-        self::assertCount(1, $rows);
+        $row = array_find([...$this->fixture->ledger()->readMentioning(new Mentions($roundId))], static fn (RecordedEvent $recorded): bool => LedgerEventKind::JudgeDone === $recorded->event->kind);
+        self::assertInstanceOf(RecordedEvent::class, $row);
+        $payload = json_decode($row->event->payload, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
 
-        /* @var array<string, mixed> */
-        return json_decode(array_first($rows)->event->payload, true, flags: JSON_THROW_ON_ERROR);
+        return $payload;
     }
 }

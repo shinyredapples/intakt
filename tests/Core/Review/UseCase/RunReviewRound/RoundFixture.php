@@ -227,10 +227,10 @@ final readonly class RoundFixture
         return $this->startWith($this->commandAt($change, $head, 2), $this->bus);
     }
 
-    // As startAtHead(), with as many reviewers as the test names under its quorum, so a round can be decided by a quorum other than all.
-    public function startAtHeadUnder(string $change, string $head, int $reviewers, QuorumPolicy $quorum): string
+    // As startAtHead(), with three reviewers under the quorum the test names, so two approvals can carry a round a third rejects.
+    public function startAtHeadUnder(string $change, string $head, QuorumPolicy $quorum): string
     {
-        $panel = new Panel($this->panelOf($reviewers)->reviewers, $quorum);
+        $panel = new Panel($this->panelOf(3)->reviewers, $quorum);
 
         return $this->startWith(new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel, $head)), $panel, new RequestedRound($change)), $this->bus);
     }
