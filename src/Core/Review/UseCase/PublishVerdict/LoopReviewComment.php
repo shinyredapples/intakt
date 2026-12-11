@@ -58,15 +58,6 @@ final readonly class LoopReviewComment
         return implode("\n", [...$lines, '```json', $json, '```']);
     }
 
-    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
-    /**
-     * @return array{id: string, severity: string, fixable_by: string}
-     */
-    private function routingOf(Finding $finding): array
-    {
-        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
-    }
-
     // Null unless the published verdict approves with recorded open P2s, so the pull request text changes only for a split approval; each line protected as the comment's own lines are.
     public function openP2Section(): ?string
     {
@@ -78,6 +69,15 @@ final readonly class LoopReviewComment
         $listed = array_map(fn (Finding $finding): string => '- '.$this->lineOf($finding), $open);
 
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
+    }
+
+    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
+    /**
+     * @return array{id: string, severity: string, fixable_by: string}
+     */
+    private function routingOf(Finding $finding): array
+    {
+        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }
 
     // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
