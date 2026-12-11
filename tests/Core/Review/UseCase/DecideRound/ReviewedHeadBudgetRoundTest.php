@@ -292,7 +292,7 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     private function storedJudgeDone(string $roundId): array
     {
