@@ -46,17 +46,20 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $file = $entities->getConnection()->fetchAssociative('PRAGMA database_list')['file'] ?? null;
         self::assertIsString($file);
+        self::assertNotSame('', $file);
         $peer = new PDO('sqlite:'.$file);
         $peer->exec('PRAGMA busy_timeout = 0');
-        $busyWhileReading = null;
+        $peerWroteWhileReading = false;
         $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturnCallback(static function () use ($peer, &$busyWhileReading): ChangeText {
+        $texts->method('publishedOf')->willReturnCallback(static function () use ($peer, &$peerWroteWhileReading): ChangeText {
             try {
                 $peer->exec('BEGIN IMMEDIATE');
                 $peer->exec('ROLLBACK');
-                $busyWhileReading = false;
+                $peerWroteWhileReading = true;
             } catch (PDOException $failure) {
-                $busyWhileReading = self::SQLITE_BUSY === ($failure->errorInfo[1] ?? null);
+                if (self::SQLITE_BUSY !== ($failure->errorInfo[1] ?? null)) {
+                    throw $failure;
+                }
             }
 
             return new ChangeText('fix: keep the watched title in the task', '');
@@ -73,6 +76,6 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard)
             ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 
-        self::assertFalse($busyWhileReading);
+        self::assertTrue($peerWroteWhileReading);
     }
 }
