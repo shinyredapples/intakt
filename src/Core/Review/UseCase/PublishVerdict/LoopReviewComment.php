@@ -71,15 +71,6 @@ final readonly class LoopReviewComment
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
     }
 
-    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
-    /**
-     * @return array{id: string, severity: string, fixable_by: string}
-     */
-    private function routingOf(Finding $finding): array
-    {
-        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
-    }
-
     // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
     private function lineOf(Finding $finding): string
     {
@@ -108,5 +99,14 @@ final readonly class LoopReviewComment
     private function withoutCommentOpener(string $line): string
     {
         return str_replace(self::COMMENT_OPENER, '&lt;!--', $line);
+    }
+
+    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872).
+    /**
+     * @return array{id: string, severity: string, fixable_by: string}
+     */
+    private function routingOf(Finding $finding): array
+    {
+        return ['id' => $finding->id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }
 }
