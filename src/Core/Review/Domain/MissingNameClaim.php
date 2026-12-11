@@ -19,7 +19,7 @@ final readonly class MissingNameClaim
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
-    private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since)\b/i';
+    private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor)\b|n\'t\b/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
@@ -127,7 +127,7 @@ final readonly class MissingNameClaim
         $short = preg_replace('/^.*\\\\/', '', $owner) ?? '';
         $plain = preg_replace('/`[^`]*`/', '', self::clauseEnding($before)) ?? '';
 
-        if (1 === preg_match('/(?<!^)(?<!\.\s)\b(?!'.preg_quote($short, '/').'\b)[A-Z]\w*/', ltrim($plain))) {
+        if (1 === preg_match('/(?<!^)(?<!\.\s)\b(?!'.preg_quote($short, '/').'\b)\w*[A-Z]\w*/', ltrim($plain))) {
             return true;
         }
 
