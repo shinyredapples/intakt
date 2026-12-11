@@ -127,7 +127,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The board page and its pushed columns read `cardBoard()` and `cardBoardOf(events)` instead (#4836, part 1 of #4833): `LedgerRounds::cards()` groups, sorts, decides, prices and marks the same reviews with the same rules, so the columns, counts and Working now match the complete board (test `LedgerReviewPagesTest`).
 
-  A card's rounds hold no findings, dropped findings, reporters or tokens, which no card shows. `LedgerRounds` keeps a `judge_done` row's marks on arrival and reads its findings, the `reviewer_findings_recorded` rows and the usage rows' tokens only when a review page completes a round. Opening a card reads its review with `reviewOf()` (test `BoardCardsOnSqliteTest`).
+  A card's rounds hold no findings, dropped findings, reporters or tokens, which no card shows. `LedgerRounds` keeps a `judge_done` row's marks on arrival and reads its findings, the `reviewer_findings_recorded` rows (through `Infrastructure/LedgerReporters`) and the usage rows' tokens only when a review page completes a round. Opening a card reads its review with `reviewOf()` (test `BoardCardsOnSqliteTest`).
 
   A review is a card: `Review::latest()` is its latest round (its id is the card's link target `dashboard_show_review`, with its `number` and `reviewers`), `Review::column()` is `In review` while that round is `in progress` and `Done` once it is judged, `Review::$project` is the card's project, `Review::cost()` its cost, and each round carries its own replay mark (`ReviewedRound::$mark`, see Replay mark below).
 
