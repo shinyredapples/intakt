@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
@@ -356,7 +357,7 @@ final class LedgerReviewPagesTest extends TestCase
 
         $review = $this->pagesOn(new ReviewBoundLedger($ledger))->reviewOf($round);
 
-        self::assertSame(['F1', 'F2'], array_map(static fn (RoundFinding $finding): string => $finding->id, $review->latest()->findings ?? []));
+        self::assertSame(['F1', 'F2'], array_map(static fn (RoundFinding $finding): string => $finding->id, $review?->latest()->findings ?? []));
     }
 
     public function testTheCardBoardPlacesDecidesPricesAndMarksEveryCardAsTheFullBoard(): void
@@ -387,14 +388,14 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startReviewer('r1', 'correctness');
         $ending = new RoundEnding(RoundEnds::NoOutcomeInTime, 'No outcome in time.', new DateTimeImmutable('2026-10-28T13:00:00+00:00'));
 
-        $board = $this->pagesOn($ledger, ending: $ending)->cardBoard();
+        $board = $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus()), new FixedRoundEndings($ending))->cardBoard();
 
         self::assertSame([1, []], [$board->countOf(BoardColumn::InReview), $board->workingNow()]);
         self::assertSame(ReviewOutcome::Blocked, $board->cardsIn(BoardColumn::InReview)[0]->latest()->reviewOutcome());
     }
 
     /**
-     * @return array<string, list<array{list<string>, ?string, float, ?string, ?string, int}>>
+     * @return array<string, list<array{list<string>, ?string, ?float, ?string, ?string, int}>>
      */
     private function shownOn(Board $board): array
     {
@@ -426,10 +427,15 @@ final class LedgerReviewPagesTest extends TestCase
      * @param list<string>              $replays
      * @param array<string, ReplayMark> $stored
      */
-    private function pagesOn(Ledger $ledger, array $replays = [], array $stored = [], ?RoundEnding $ending = null): LedgerReviewPages
+    private function pagesOn(Ledger $ledger, array $replays = [], array $stored = []): LedgerReviewPages
+    {
+        return $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus($replays, $stored)), new FixedRoundEndings());
+    }
+
+    private function pagesWith(Ledger $ledger, ReplayMarks $marks, RoundEndings $endings): LedgerReviewPages
     {
         $costs = new FixedRoundCosts(Cost::inUsd(0.5));
 
-        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings($ending), new ReplayMarks(new ReplayMarkBus($replays, $stored)));
+        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
     }
 }

@@ -64,21 +64,28 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return $queries;
     }
 
-    /**
-     * @return list<string>
-     */
-    private function storedRoundReadsIn(DebugDataHolder $queries): array
-    {
-        $sqls = array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData())));
-
-        return array_values(array_filter($sqls, static fn (string $sql): bool => str_contains($sql, 'review_round')));
-    }
-
     private function pages(): LedgerReviewPages
     {
         $pages = self::getContainer()->get(LedgerReviewPages::class);
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
         return $pages;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedRoundReadsIn(DebugDataHolder $queries): array
+    {
+        $logged = array_merge(...array_values(array_filter($queries->getData(), is_array(...))));
+        $reads = [];
+
+        foreach (array_map(static fn (mixed $query): mixed => is_array($query) ? $query['sql'] ?? null : null, $logged) as $sql) {
+            if (is_string($sql) && str_contains($sql, 'review_round')) {
+                $reads[] = $sql;
+            }
+        }
+
+        return $reads;
     }
 }
