@@ -1,28 +1,44 @@
-{# One board column, shared by the page and by the columns LiveBoardHeadline pushes, so a pushed column shows the cards of a page loaded after it, except that it carries only the first limit of them, across every project even under the project filter, and a link to the board for the rest. #}
-{% set cards = board.cardsIn(column) %}
-{# A pushed column carries at most limit cards, because it goes to every page on the shell topic and Done grows with the install's history; a load of the board shows the rest. #}
-{% set left_out = pushed|default(false) ? max(0, cards|length - limit) : 0 %}
-{% set cards = cards|slice(0, cards|length - left_out) %}
+{# One board column, shared by the page and by the columns LiveBoardHeadline pushes. The page renders the column's page (Board::pageOf): the first page over every project, each project's first page and the requested page, each card and page link marked with the scopes whose shown page holds it, so assets/column-more.js shows the page of the project the filter shows without a request. A pushed column carries only the first limit cards across every project, even under the project filter, and a link to the board for the rest. #}
+{% set pushed = pushed|default(false) %}
+{% set board_route = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD') %}
+{% set slug = column.slug %}
+{% if pushed %}
+    {# A pushed column carries at most limit cards, because it goes to every page on the shell topic and Done grows with the install's history; its link opens the next page over every project, which holds the first cards it left out. #}
+    {% set every_card = board.cardsIn(column) %}
+    {% set left_out = max(0, every_card|length - limit) %}
+    {% set cards = every_card|slice(0, limit) %}
+{% else %}
+    {% set left_out = 0 %}
+    {% set cards = page.cards|filter(review => page.scopesOf(review) is not empty) %}
+{% endif %}
 {% set needs = column == constant('Intakt\\Core\\Dashboard\\Domain\\BoardColumn::WaitingOnYou') %}
 {# A column that can fold always carries its strip and Hide, even when it starts open, because the layout puts this tab's own fold back on a pushed column and a folded column needs its strip to open again. #}
 {% set folds = column.startsCollapsed %}
 {% set folded = board.startsCollapsed(column) %}
-{% set slug = column.slug %}
 {% set count = board.countOf(column) %}
-{% set crowded = cards|length > limit %}
 {# Backlog and Done stay open on phones because DESIGN.md asks for it. A jump from the column map or the phone switcher focuses the column (assets/board-map.js), so it takes the focus without being a Tab stop. #}
-<section class="col{{ needs ? ' col-needs' }}{{ folded ? ' collapsed' }}" id="col-{{ slug }}" aria-label="{{ column.value }}" tabindex="-1"{% if crowded %} data-page-limit="{{ limit }}"{% endif %}>
+<section class="col{{ needs ? ' col-needs' }}{{ folded ? ' collapsed' }}" id="col-{{ slug }}" aria-label="{{ column.value }}" tabindex="-1">
     {# The name is built from hidden words around the visible ones rather than an aria-label, so it contains what a speech user sees and says (WCAG 2.5.3). #}
     {% if folds %}<button type="button" class="col-fold" aria-expanded="{{ folded ? 'false' : 'true' }}" aria-controls="cards-{{ slug }}"><span><span class="sr-only">Show </span>{{ column.value }}</span>{{ include('dashboard/components/count.html.twig', {n: count}, with_context = false) }}<span class="sr-only"> {{ count == 1 ? 'task' : 'tasks' }}</span></button>{% endif %}
     <div class="col-head"><h3>{{ column.value }}</h3>{{ include('dashboard/components/count.html.twig', {n: count, needs: needs and cards is not empty}, with_context = false) }}{% if folds %}<button type="button" class="btn quiet sm col-hide" aria-label="Hide {{ column.value }}">Hide</button>{% endif %}</div>
-    <div class="col-cards" id="cards-{{ slug }}">
+    <div class="col-cards" id="cards-{{ slug }}"{% if not pushed %} data-scope="{{ scope }}"{% endif %}>
     {% for review in cards %}
-        {{ include('dashboard/_board_card.html.twig', {review: review, past_limit: loop.index > limit}, with_context = false) }}
+        {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? null : page.scopesOf(review), scope: scope|default('')}, with_context = false) }}
     {% else %}
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
-    {% if crowded %}<button type="button" class="btn secondary sm more-btn">Show {{ cards|length - limit }} more</button>{% endif %}
-    {% if left_out > 0 %}<a class="btn secondary sm more-link" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {board: 1}) }}">Show {{ left_out }} more</a>{% endif %}
+    {% if not pushed %}
+    {# One pair of links per scope, marked like a card, so the filter shows the links of its own scope's page. The link back names the page it opens. #}
+    {%- for link_scope in page.scopes -%}
+        {%- set shown = page.pageIn(link_scope) -%}
+        {%- set next = page.nextCountIn(link_scope) -%}
+        {%- set project = link_scope is same as('') ? null : link_scope -%}
+        {%- set off_page = link_scope is not same as(scope) -%}
+        {% if shown > 1 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif %}
+        {% if next > 0 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, column: slug, page: shown + 1, _fragment: 'col-' ~ slug}) }}">Show {{ next }} more</a>{% endif %}
+    {%- endfor %}
+    {% endif %}
+    {% if left_out > 0 %}<a class="btn secondary sm more-link" href="{{ path(board_route, {board: 1, column: slug, page: 2, _fragment: 'col-' ~ slug}) }}">Show {{ min(left_out, limit) }} more</a>{% endif %}
     </div>
 </section>

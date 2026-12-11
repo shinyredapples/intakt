@@ -103,11 +103,26 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertCount(Board::PAGE_LIMIT, $done->filter('article[data-project]'));
     }
 
-    public function testAPushedDoneColumnLinksTheCardsItLeftOutToTheBoard(): void
+    public function testAPushedDoneColumnLinksToTheBoardPageHoldingTheCardsItLeftOut(): void
     {
         $more = $this->pushedDoneColumnOf(Board::PAGE_LIMIT + 3)->filter('.col-cards > a.more-link');
 
-        self::assertSame(['Show 3 more', '/?board=1'], [$more->text(), $more->attr('href')]);
+        self::assertSame(['Show 3 more', '/?board=1&column=done&page=2#col-done'], [$more->text(), $more->attr('href')]);
+    }
+
+    public function testAPushedDoneColumnCountsOnlyTheNextPageInItsLink(): void
+    {
+        $more = $this->pushedDoneColumnOf(Board::PAGE_LIMIT * 2 + 3)->filter('.col-cards > a.more-link');
+
+        self::assertSame('Show 12 more', $more->text());
+    }
+
+    // The project filter alone picks among a pushed column's cards until live updates page by project, so no card of it is off the page.
+    public function testAPushedDoneColumnsCardsCarryNoPageScopes(): void
+    {
+        $done = $this->pushedDoneColumnOf(2);
+
+        self::assertCount(0, $done->filter('[data-scopes], [data-off-page], .col-cards[data-scope]'));
     }
 
     public function testAPushedDoneColumnStillCountsEveryCard(): void
@@ -122,7 +137,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         $done = $this->pushedDoneColumnOf(Board::PAGE_LIMIT);
 
         self::assertCount(Board::PAGE_LIMIT, $done->filter('article[data-project]'));
-        self::assertCount(0, $done->filter('.more-link, .more-btn, [data-past-limit]'));
+        self::assertCount(0, $done->filter('.more-link'));
     }
 
     public function testAPushedDoneColumnLeavesOutAProjectsCardsPastTheLimitAndCountsThemInItsLink(): void

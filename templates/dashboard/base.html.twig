@@ -215,7 +215,7 @@
             line.hidden = [...line.parentElement.querySelectorAll('[data-project]')].some((item) => !item.hidden);
         });
         shownFilter.title = shownFilter.selectedOptions[0].textContent;
-        // assets/column-more.js counts a crowded column's page limit over the cards left shown, so it hears of each run.
+        // assets/column-more.js shows each column's page of the project left shown, so it hears of each run.
         document.dispatchEvent(new Event('intakt:project-shown'));
     };
     const showMore = (open) => {
@@ -284,10 +284,9 @@
             }
             if (event.target.getAttribute('action') === 'replace' && replaced?.matches('.board > .col')) {
                 const render = event.detail.render;
-                // The pushed column comes from the server with its start state and every card shown, so the person's own fold, Show more and project choice are put back on it; the Show more mark goes back before the filter runs, because assets/column-more.js reads it there.
+                // The pushed column comes from the server with its start state and every card it carries shown, so the person's own fold and project choice are put back on it.
                 event.detail.render = (stream) => {
                     const collapsed = replaced.classList.contains('collapsed');
-                    const expanded = replaced.hasAttribute('data-expanded');
                     const opened = replaced.hasAttribute('data-opened');
                     // A replaced column is new markup, so a card the person had focused is found again by its link, and a glossary term inside it by its place among the card's focusable terms (their ids are random per render); without this the keyboard falls back to the page start at every push.
                     const focused = replaced.contains(document.activeElement) ? document.activeElement : null;
@@ -302,7 +301,6 @@
                     const pushed = document.getElementById(replaced.id);
                     pushed?.classList.toggle('collapsed', collapsed);
                     pushed?.querySelector('.col-fold')?.setAttribute('aria-expanded', String(!collapsed));
-                    pushed?.toggleAttribute('data-expanded', expanded);
                     pushed?.toggleAttribute('data-opened', opened);
                     showProject();
                     if (columnFocused) {

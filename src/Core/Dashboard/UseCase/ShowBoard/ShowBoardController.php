@@ -6,6 +6,8 @@ namespace Intakt\Core\Dashboard\UseCase\ShowBoard;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -33,6 +35,10 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
+    // The query parameters of a column's Show more link, which also names the project.
+    public const string COLUMN = 'column';
+    public const string PAGE = 'page';
+
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -69,9 +75,13 @@ final readonly class ShowBoardController
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
+        $project = $this->knownProject($board, $request->query->getString('project'));
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
+            'pages' => $this->columnPagesOf($board, $project, $request),
+            'scope' => $project ?? '',
+            'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($events),
@@ -120,6 +130,30 @@ final readonly class ShowBoardController
         }
 
         return $this->redirectTo(DashboardRoutes::SHOW_REVIEW, ['round' => $newest->latest()->round]);
+    }
+
+    // A link to a project with no card on the board shows every project, because a scope no card carries would show no card at all.
+    private function knownProject(Board $board, string $project): ?string
+    {
+        $known = array_any(BoardColumn::cases(), static fn (BoardColumn $column): bool => array_any($board->cardsIn($column), static fn (Review $card): bool => $card->project === $project));
+
+        return $known ? $project : null;
+    }
+
+    // Only the column a Show more link names gets its later page, by the slug its id carries; every other column shows its first pages.
+    /**
+     * @return array<string, BoardColumnPage>
+     */
+    private function columnPagesOf(Board $board, ?string $project, Request $request): array
+    {
+        $paged = $request->query->getString(self::COLUMN);
+        $pages = [];
+
+        foreach ($board->shownColumns() as $column) {
+            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $request->query->getInt(self::PAGE, 1) : 1);
+        }
+
+        return $pages;
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.

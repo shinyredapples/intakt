@@ -124,6 +124,11 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number]);
     }
 
+    public function startRoundOfProjectAt(string $change, string $project, DateTimeImmutable $at): void
+    {
+        $this->add(LedgerEventKind::ReviewStarted, ['round' => 'round-'.$project.'-'.$change, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1], $at);
+    }
+
     public function startRecordedRoundOf(string $change, string $round, int $number): void
     {
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number, 'repository' => '/repos/alpha', 'base' => 'main', 'task' => 'Add the thing.']);

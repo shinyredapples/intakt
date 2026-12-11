@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\InfrastructureFigure;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -17,6 +18,7 @@ use Twig\Environment;
 
 // On the page test case, because the layout around the board reads the ledger, which these tests answer from memory.
 #[CoversClass(Board::class)]
+#[UsesClass(BoardColumnPage::class)]
 #[UsesClass(InfrastructureRow::class)]
 #[UsesClass(InfrastructureFigure::class)]
 final class BoardComingNextTemplateTest extends DashboardPageTestCase
@@ -86,6 +88,8 @@ final class BoardComingNextTemplateTest extends DashboardPageTestCase
 
         return $twig->render('dashboard/board.html.twig', [
             'board' => $board,
+            'pages' => array_combine(array_column(BoardColumn::cases(), 'value'), array_map($board->pageOf(...), BoardColumn::cases())),
+            'scope' => '',
             'failing' => [],
             'failing_mains' => [],
             'not_fetched' => [],
