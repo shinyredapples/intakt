@@ -55,6 +55,41 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertSame([self::NEXT, '10:01:30'], [$queued?->head, $queued?->lookAgainAt->format('H:i:s')]);
     }
 
+    public function testAStaleRoundsHeadRequeuedIntoAnEmptyQueueIsDueAtTheClocksNow(): void
+    {
+        new QueuePushedHead($this->heads(), $this->clock, new NullLogger())->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+
+        self::assertSame([self::HEAD, '2026-12-07 10:00:00'], [$queued?->head, $queued?->lookAgainAt->format('Y-m-d H:i:s')]);
+    }
+
+    public function testAStaleRoundsHeadRequeuedWhileTheSameCommitIsQueuedKeepsTheEntryAsItIs(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->heads()->recordPending($before ?? self::fail('queued'), $this->clock->now(), 1);
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertEquals($before, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    public function testAStaleRoundsHeadRequeuedAfterANewerHeadWasQueuedLeavesTheNewerHead(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+        $newer = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertEquals($newer, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
     public function testAHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
     {
         $unwritable = self::createStub(EntityManagerInterface::class);

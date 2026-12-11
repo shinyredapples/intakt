@@ -53,6 +53,20 @@ final readonly class ReviewLaneHeads
         }
     }
 
+    // One INSERT ... SELECT that finds no row of the change, so an entry of any commit, the same one included, stays untouched; a concurrent insert that wins between the statement's check and its write meets the unique key and also leaves the winner in place.
+    public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
+    {
+        try {
+            $this->connection()->executeStatement(
+                'INSERT INTO review_lane_head (id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look) SELECT ?, ?, ?, ?, ?, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, 0 FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+                [Uuid::v7(), $pushed->project, $pushed->change->value, $pushed->head->hash, $at, $pushed->project, $pushed->change->value],
+                [UuidType::NAME, Types::STRING, Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
+            );
+        } catch (UniqueConstraintViolationException) {
+            // A turn queued a head for the change between the check and the write; whatever it queued is the newer word.
+        }
+    }
+
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(
