@@ -19,6 +19,7 @@ use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundSource;
 use Intakt\Core\Dashboard\Domain\RoundStart;
+use Intakt\Core\Dashboard\Infrastructure\LedgerReporters;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
@@ -81,6 +82,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(RoundPayloads::class)]
 #[CoversClass(LedgerPayloads::class)]
 #[CoversClass(LedgerTokens::class)]
+#[CoversClass(LedgerReporters::class)]
 #[UsesClass(ReplayMarks::class)]
 #[UsesClass(ReviewStarted::class)]
 #[UsesClass(ReviewerStarted::class)]
