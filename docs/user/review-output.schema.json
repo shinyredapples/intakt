@@ -89,6 +89,6 @@
                 }
             }
         },
-        "probes": {"enum": ["unavailable", "not_yet_built"]}
+        "probes": {"enum": ["unavailable", "available", "canary_failed"]}
     }
 }
