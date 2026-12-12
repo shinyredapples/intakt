@@ -115,6 +115,45 @@ final class SteeringTrustCheckTest extends TestCase
         self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
     }
 
+    // Only the author rule trusts a foreign App with write access; its labels and comments keep not steering (#4967, maintainer decision 3).
+    public function testAForeignAppWithWriteAccessStillNeverSteersAndItsPermissionIsNotAsked(): void
+    {
+        self::assertSame(SteeringTrust::ForeignBot, $this->check(RecordedTrust::APP_WRITER));
+        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+    }
+
+    public function testAnAppWithWriteAccessCanWrite(): void
+    {
+        self::assertTrue($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_WRITER));
+    }
+
+    public function testAnAppWithReadAccessCannotWrite(): void
+    {
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::READER));
+    }
+
+    public function testAPersonWithWriteAccessIsNoAppThatCanWrite(): void
+    {
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::WRITER));
+    }
+
+    public function testAnAppWhosePermissionAnswerNamesAnotherAccountFailsTheCheck(): void
+    {
+        $this->expectException(TrustNotChecked::class);
+
+        (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'impostor');
+    }
+
+    public function testAMalformedAppLoginFailsTheCheckWithoutARequest(): void
+    {
+        try {
+            (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'acme builder[bot]');
+            self::fail('A malformed login was asked about.');
+        } catch (TrustNotChecked) {
+            self::assertSame([], $this->github->requested);
+        }
+    }
+
     public function testAnAccountGitHubCallsABotDoesNotSteerWhateverItsPermission(): void
     {
         self::assertSame(SteeringTrust::ForeignBot, $this->check(RecordedTrust::BOT_BY_TYPE));

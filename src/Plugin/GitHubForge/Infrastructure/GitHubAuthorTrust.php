@@ -11,7 +11,7 @@ use NoDiscard;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// The steering rule decides, so an author is trusted exactly when its label or comment would steer; asked on each call, because write access can be taken away between two heads.
+// A person is trusted exactly when their label or comment would steer, and an App when its installation can write the repository, because an App that can push already has that access; asked on each call, because write access can be taken away between two heads.
 final readonly class GitHubAuthorTrust implements AuthorTrust
 {
     public function __construct(
@@ -38,21 +38,34 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     private function trustOfAuthor(PullRequestAddress $pull): bool
     {
         $answer = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value);
-        $login = $this->authorOf($answer);
-        $fromTheBaseRepository = $this->isFromTheBaseRepository($answer, $pull);
+        [$login, $type] = $this->authorOf($answer);
 
-        return $fromTheBaseRepository && $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers();
+        if (!$this->isFromTheBaseRepository($answer, $pull)) {
+            return false;
+        }
+
+        $repository = $pull->owner.'/'.$pull->repository;
+
+        // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
+        return match ($type) {
+            'User' => $this->trust->check($repository, $login)->steers(),
+            'Bot' => $this->trust->canAppWrite($repository, $login),
+            default => false,
+        };
     }
 
     /**
      * @param array<mixed> $answer
+     *
+     * @return array{string, string}
      */
-    private function authorOf(array $answer): string
+    private function authorOf(array $answer): array
     {
         $user = $answer['user'] ?? null;
         $login = is_array($user) ? ($user['login'] ?? null) : null;
+        $type = is_array($user) ? ($user['type'] ?? null) : null;
 
-        return is_string($login) ? $login : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        return is_string($login) && is_string($type) ? [$login, $type] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }
 
     /**

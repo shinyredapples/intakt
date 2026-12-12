@@ -23,8 +23,12 @@ final class RecordedTrust
     public const string FOREIGN_BOT = 'dependabot[bot]';
     public const string READER_SLUG = 'acme-reader';
     public const string READER = 'acme-reader[bot]';
+    public const string APP_WRITER = 'acme-builder[bot]';
+    public const string APP_ADMIN = 'acme-deployer[bot]';
 
     private const array PERMISSIONS = [
+        self::APP_WRITER => 'permission_app_writer.json',
+        self::APP_ADMIN => 'permission_app_admin.json',
         self::WRITER => 'permission_writer.json',
         self::TRIAGE => 'permission_triage.json',
         self::READ => 'permission_reader.json',
@@ -47,6 +51,12 @@ final class RecordedTrust
     public const string PULL_FROM_FORK = 'https://github.com/acme/widget/pull/9';
     public const string PULL_FROM_DELETED_FORK = 'https://github.com/acme/widget/pull/10';
     public const string PULL_WITHOUT_HEAD_REPO = 'https://github.com/acme/widget/pull/11';
+    public const string PULL_BY_APP_WRITER = 'https://github.com/acme/widget/pull/12';
+    public const string PULL_BY_APP_READER = 'https://github.com/acme/widget/pull/13';
+    public const string PULL_BY_APP_FROM_FORK = 'https://github.com/acme/widget/pull/14';
+    public const string PULL_BY_ORGANIZATION = 'https://github.com/acme/widget/pull/15';
+    public const string PULL_BY_BOT_TYPED_WRITER = 'https://github.com/acme/widget/pull/16';
+    public const string PULL_BY_APP_ADMIN = 'https://github.com/acme/widget/pull/17';
     public const string PULL_UNKNOWN = 'https://github.com/acme/widget/pull/99';
 
     private const array PULLS = [
@@ -61,6 +71,12 @@ final class RecordedTrust
         9 => 'pull_from_fork.json',
         10 => 'pull_from_deleted_fork.json',
         11 => 'pull_without_head_repo.json',
+        12 => 'pull_by_app_writer.json',
+        13 => 'pull_by_app_reader.json',
+        14 => 'pull_by_app_from_fork.json',
+        15 => 'pull_by_organization.json',
+        16 => 'pull_by_bot_typed_writer.json',
+        17 => 'pull_by_app_admin.json',
     ];
 
     /** @var list<string> */

@@ -46,6 +46,19 @@ final readonly class SteeringTrustCheck
         return $this->trustOfIdentity($repository, $login, $identity);
     }
 
+    // Apart from check(), because only a pull request's author is trusted for its App installation's write access, while a foreign App's labels and comments keep not steering: docs/design/05-architecture/14-threat-model.md
+    /**
+     * @throws TrustNotChecked
+     */
+    #[NoDiscard('an App author nobody looks at may run code on the host')]
+    public function canAppWrite(string $repository, string $login): bool
+    {
+        $this->refuseMalformed($repository, $login);
+        $permission = $this->permissionOf($repository, $login);
+
+        return $permission['bot'] && $permission['writes'];
+    }
+
     private function refuseMalformed(string $repository, string $login): void
     {
         if (1 !== preg_match(self::REPOSITORY, $repository)) {
