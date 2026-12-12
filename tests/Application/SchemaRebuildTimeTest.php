@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Process\Process;
 
 #[CoversClass(SchemaRebuildTime::class)]
@@ -18,26 +18,22 @@ final class SchemaRebuildTimeTest extends TestCase
 
     public function testTheReportAddsUpTheTimeOfEveryRebuild(): void
     {
-        $clock = new MockClock();
         $time = new SchemaRebuildTime($this->file);
 
-        $time->measure(static fn () => $clock->sleep(1.5), $clock);
-        $time->measure(static fn () => $clock->sleep(0.25), $clock);
+        $time->measure(static fn () => null, self::ticks(0, 1_500_000_000));
+        $time->measure(static fn () => null, self::ticks(5, 250_000_005));
 
         self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 1.750 s over 2 rebuilds.'.PHP_EOL, $this->reportOf($time));
     }
 
     public function testARebuildThatFailsIsStillCounted(): void
     {
-        $clock = new MockClock();
         $time = new SchemaRebuildTime($this->file);
 
         try {
-            $time->measure(static function () use ($clock): void {
-                $clock->sleep(2.0);
-
+            $time->measure(static function (): void {
                 throw new RuntimeException('The schema could not be created.');
-            }, $clock);
+            }, self::ticks(0, 2_000_000_000));
         } catch (RuntimeException) {
         }
 
@@ -46,9 +42,8 @@ final class SchemaRebuildTimeTest extends TestCase
 
     public function testARunReportsItsTotalOnlyOnce(): void
     {
-        $clock = new MockClock();
         $time = new SchemaRebuildTime($this->file);
-        $time->measure(static fn () => $clock->sleep(1.0), $clock);
+        $time->measure(static fn () => null, self::ticks(0, 1_000_000_000));
         $this->reportOf($time);
 
         self::assertSame('', $this->reportOf($time));
@@ -66,7 +61,6 @@ final class SchemaRebuildTimeTest extends TestCase
 
     public function testARebuildIsKeptWhenItsTimeCannotBeRecorded(): void
     {
-        $clock = new MockClock();
         $stream = fopen('php://memory', 'w+');
         self::assertIsResource($stream);
         $file = $this->file.'-missing/time';
@@ -74,7 +68,7 @@ final class SchemaRebuildTimeTest extends TestCase
 
         new SchemaRebuildTime($file, $stream)->measure(static function () use (&$rebuilt): void {
             $rebuilt = true;
-        }, $clock);
+        }, self::ticks(0, 1));
 
         self::assertTrue($rebuilt);
         self::assertSame(sprintf('Schema rebuild time could not be recorded in %s.%s', $file, PHP_EOL), stream_get_contents($stream, offset: 0));
@@ -88,11 +82,20 @@ final class SchemaRebuildTimeTest extends TestCase
         try {
             new SchemaRebuildTime($this->file.'-missing/time', $stream)->measure(static function (): never {
                 throw new RuntimeException('The schema could not be created.');
-            }, new MockClock());
+            }, self::ticks(0, 1));
             self::fail('The rebuild failure was swallowed.');
         } catch (RuntimeException $failure) {
             self::assertSame('The schema could not be created.', $failure->getMessage());
         }
+    }
+
+    public function testAWallClockStepDuringARebuildDoesNotChangeItsTime(): void
+    {
+        $time = new SchemaRebuildTime($this->file);
+
+        $time->measure(static fn () => null);
+
+        self::assertMatchesRegularExpression('/: \d+\.\d{3} s over 1 rebuilds\./', $this->reportOf($time));
     }
 
     public function testARunStartedBeforeAnIsolatedFirstRebuildStillReportsOnceAfterItsSummary(): void
@@ -136,6 +139,16 @@ final class SchemaRebuildTimeTest extends TestCase
             chmod($this->file, 0o600);
             unlink($this->file);
         }
+    }
+
+    /**
+     * @return Closure(): int
+     */
+    private static function ticks(int ...$values): Closure
+    {
+        return static function () use (&$values): int {
+            return array_shift($values) ?? 0;
+        };
     }
 
     private function reportOf(SchemaRebuildTime $time): string

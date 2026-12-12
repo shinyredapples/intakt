@@ -8,7 +8,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
-use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 final class EmptyDatabase
@@ -54,7 +53,7 @@ final class EmptyDatabase
             }
 
             // Measured on the server engines, so that whether to keep their schema between tests is decided from data (#4948).
-            SchemaRebuildTime::ofThisRun()->measure($rebuild, new NativeClock());
+            SchemaRebuildTime::ofThisRun()->measure($rebuild);
 
             return;
         }

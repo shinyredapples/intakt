@@ -18,7 +18,7 @@ It rebuilds the schema when the current mapping's create statements (`SchemaTool
 
 It quotes the table and trigger names it deletes from and drops through the platform, and on MySQL, MariaDB and PostgreSQL it always drops and creates the schema, as before. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
 
-On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with Symfony's `NativeClock` and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
+On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 
 The test bootstrap (`tests/bootstrap.php`) names the file and registers a shutdown function before any test, so an isolated first rebuild still adds to the PHPUnit process's total; the first rebuild creates the file, and the shutdown function after PHPUnit's summary writes the total and count to stderr once and removes the file.
 

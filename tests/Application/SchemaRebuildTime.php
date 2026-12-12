@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Closure;
-use Psr\Clock\ClockInterface;
 
 final readonly class SchemaRebuildTime
 {
@@ -35,15 +34,19 @@ final readonly class SchemaRebuildTime
         return $time;
     }
 
-    // A failed rebuild still spent its time, so it is counted too.
-    public function measure(Closure $rebuild, ClockInterface $clock): void
+    // A failed rebuild still spent its time, so it is counted too; the time comes from a monotonic counter in nanoseconds, so a wall-clock step cannot skew or negate it.
+    /**
+     * @param (Closure(): int)|null $nanoseconds
+     */
+    public function measure(Closure $rebuild, ?Closure $nanoseconds = null): void
     {
-        $start = $clock->now();
+        $nanoseconds ??= static fn (): int => hrtime(true);
+        $start = $nanoseconds();
 
         try {
             $rebuild();
         } finally {
-            $microseconds = (int) $clock->now()->format('Uu') - (int) $start->format('Uu');
+            $microseconds = intdiv($nanoseconds() - $start, 1000);
             if (false === @file_put_contents($this->file, $microseconds.PHP_EOL, FILE_APPEND | LOCK_EX)) {
                 fwrite($this->diagnostics, sprintf('Schema rebuild time could not be recorded in %s.%s', $this->file, PHP_EOL));
             }
