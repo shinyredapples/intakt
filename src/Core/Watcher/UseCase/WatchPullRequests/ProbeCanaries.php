@@ -42,7 +42,7 @@ final readonly class ProbeCanaries
         });
     }
 
-    // The head's review budget pays for its canary, because it runs on behalf of that review.
+    // A fresh budget, because the canary checks the path, not the head's code.
     public function afterHeadBoot(BootAt $head, HeadDecision $green, BootKey $main): void
     {
         $this->guarded(function () use ($head, $green, $main): void {
@@ -110,13 +110,15 @@ final readonly class ProbeCanaries
         }
     }
 
-    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools. Main's canary runs here only when none is stored and this worker takes the claim over.
+    // Compared with main's stored canary, because a head can break its own probe path (its bootstrap, its own lock file) with no fault of the tools. With none stored, main's canary runs here only if this worker takes the claim over, a failure on main's lock too.
     private function pathBroken(BootAt $head, BootKey $main, ProbeOutcome $outcome): bool
     {
-        return match ($outcome->state) {
-            ProbeState::MainLockFailed => true,
-            ProbeState::HeadLockFailed => false,
-            default => $this->ledger->mainCanaryFailed($main) ?? ($this->claims->claim($main) && $this->mainCanaryFails($main, new BootAt($head->project, $head->source, $main->main, $head->image))),
-        };
+        if (ProbeState::HeadLockFailed === $outcome->state) {
+            return false;
+        }
+
+        $stored = $this->ledger->mainCanaryFailed($main);
+
+        return null === $stored ? $this->claims->claim($main) && $this->mainCanaryFails($main, new BootAt($head->project, $head->source, $main->main, $head->image)) : $stored || ProbeState::MainLockFailed === $outcome->state;
     }
 }

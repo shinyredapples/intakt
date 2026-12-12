@@ -53,6 +53,7 @@ use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -401,12 +402,22 @@ final class BootGateTest extends KernelTestCase
     }
 
     // Forced order, because the window is narrow in a real run: the second worker boots a head on main's stored pass and its head canary fails while the first worker's main canary still runs.
-    public function testAHeadCanaryThatFailsWhileMainsCanaryRunsInAnotherWorkerRunsMainsCanaryOnceWithOneAlert(): void
+    /**
+     * @return iterable<string, array{ProbeOutcome}>
+     */
+    public static function headCanaryFailures(): iterable
     {
-        $failing = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
-        $this->mainCanary = $failing;
-        $this->duringMainCanary = function () use ($failing): void {
-            $this->headCanary = $failing;
+        yield 'a failing run' => [ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0)];
+        yield "main's lock file" => [ProbeOutcome::mainLockFailed('composer install failed')];
+    }
+
+    // One alert at main and one at a head, because only the first worker's head reads main's stored failure; the head run during main's canary raises none.
+    #[DataProvider('headCanaryFailures')]
+    public function testAHeadCanaryThatFailsWhileMainsCanaryRunsInAnotherWorkerRunsMainsCanaryOnceWithOneAlert(ProbeOutcome $head): void
+    {
+        $this->mainCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
+        $this->duringMainCanary = function () use ($head): void {
+            $this->headCanary = $head;
             $this->gate()->admit($this->project(), $this->green());
         };
 
@@ -415,7 +426,7 @@ final class BootGateTest extends KernelTestCase
         self::assertNull($this->duringMainCanary);
         self::assertCount(1, $this->canariesAt(str_repeat('f', 40)));
         self::assertCount(2, $this->canariesAt(str_repeat('b', 40)));
-        self::assertCount(1, array_filter($this->linesOf(LedgerEventKind::ProbePathBroken), static fn (array $line): bool => !array_key_exists('change', $line)));
+        self::assertSame([0, 1], array_map(static fn (array $line): int => (int) array_key_exists('change', $line), $this->linesOf(LedgerEventKind::ProbePathBroken)));
         self::assertCount(2, $this->linesOf(LedgerEventKind::ProbesUnavailable));
     }
 
