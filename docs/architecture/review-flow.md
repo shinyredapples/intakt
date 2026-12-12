@@ -274,13 +274,13 @@ A head or base it cannot read is `canary_failed` with a logged warning; `isLeftE
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
-For a `claude_code` reviewer whose diff the prompt cuts, it first writes the whole diff into a file at the clone's root (`HeadClones::placeTheDiffIn()`) and names it in the prompt's cut notice ([The cut diff as a file](review-job.md#the-cut-diff-as-a-file)).
+For a `claude_code` or `codex` reviewer whose diff the prompt cuts, it first writes the whole diff into a file at the clone's root (`HeadClones::placeTheDiffIn()`) and names it in the prompt's cut notice ([The cut diff as a file](review-job.md#the-cut-diff-as-a-file)).
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 
 **A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
 
-`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole. That untracked diff file does not replace this check: the approval also needs a read of a regular file of the head.
+`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole; for a `codex` job it uses `ReviewJobAnswer::showsAWholeDiffRead()`, a completed `read_diff` call whose logged result is exactly the file's text. That untracked diff file does not replace this check: a `claude_code` approval also needs a read of a regular file of the head, and a `codex` approval its cited line.
 
 It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 
