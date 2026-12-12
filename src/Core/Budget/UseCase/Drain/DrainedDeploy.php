@@ -58,8 +58,9 @@ final readonly class DrainedDeploy
         $end = $this->ends->read(SharedHold::Drain, self::DRAIN_FOR);
         $owners = $this->holds->endOf(SharedHold::Drain);
         // An owner's drain that ends later keeps its end, so a deploy killed before its cleanup never shortens it.
-        $this->holds->place(SharedHold::Drain, max($end, $owners ?? $end));
-        $io->writeln(sprintf('Draining until %s UTC for the deploy: free build slots take no task while running builds and review rounds end.', $end->format('Y-m-d H:i:s')));
+        $placed = max($end, $owners ?? $end);
+        $this->holds->place(SharedHold::Drain, $placed);
+        $io->writeln(sprintf('Draining until %s UTC for the deploy: free build slots take no task while running builds and review rounds end.', $placed->format('Y-m-d H:i:s')));
 
         $run = $this->idleThenRun($command, $end->modify(self::CLEANUP_ROOM), $io);
 

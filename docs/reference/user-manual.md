@@ -2022,7 +2022,7 @@ Nothing places a cooldown or a budget back-off yet: the AI company answers that 
 
 Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
 
-The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
+The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute. While a drained deploy runs its command, no new review round opens either ([Deploying under a drain](#deploying-under-a-drain)).
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -2098,13 +2098,13 @@ php bin/console intakt:drain --wait -- ./deploy.sh new-image
 Every word after `--` is the command, passed as it is, with no shell. Without a command, or with an end and a command but no `--wait`, the drain command refuses and drains nothing. In order, the deploy:
 
 1. Takes the deploy lock (above) and keeps it to the end.
-2. Places a drain until two hours from now, the age at which a drain becomes a notice. It replaces the end of a drain you placed yourself.
-3. Waits, checking every two seconds, until no build and no review round runs, and prints what it waits for (`Waiting for 1 build(s) and 0 review round(s) to end.`). A build counts until it is recorded as finished, even while its slot stays taken. A review round counts until it is judged, its judging failed, or its longest wait passed. A pull request waiting for CI, or a reviewer waiting in the queue, does not count.
-4. Runs the command in a session of its own, with its output passed through.
+2. Places a drain until two hours from now, the age at which a drain becomes a notice. A drain you placed yourself that ends later keeps its end.
+3. Waits, checking every two seconds, until no build and no review round runs, and prints what it waits for (`Waiting for 1 build(s) and 0 review round(s) to end.`). A build counts only while it runs: a slot kept for a parked rework, or for a build still in the queue, does not. A review round counts until it is judged, its judging failed, or its longest wait passed. A pull request waiting for CI, or a reviewer waiting in the queue, does not count.
+4. Runs the command in a session of its own, with its output passed through. From the last check until the drain is lifted, no review round and no queued build starts: a round the watcher would start waits for a later tick, and a queued build comes back later.
 5. Ends the command's processes: SIGTERM, then SIGKILL to what is left after 10 seconds.
-6. Lifts the drain and exits with the command's exit code, so a failed deploy fails the call too.
+6. Lifts its drain (a drain you placed before the deploy goes back to its own end) and exits with the command's exit code, so a failed deploy fails the call too.
 
-A slot whose build never ran (a rework, which queues no build yet, or a task that stopped being eligible) has no finished record, so the deploy waits for it until its time runs out. Review rounds can still start while the deploy waits or runs, because a drain does not hold the review lane: idle means idle when it was checked.
+While the deploy only waits, review rounds still start, as during any drain; it counts them before it runs the command.
 
 The deploy has until a minute before its drain's end. If the install is not idle by then, it runs nothing. If the command still runs then, it is stopped with its processes. Either way the drain is lifted and the call exits with 1. Ctrl-C, SIGTERM or SIGHUP stops it the same way and exits with 128 plus the signal's number.
 
