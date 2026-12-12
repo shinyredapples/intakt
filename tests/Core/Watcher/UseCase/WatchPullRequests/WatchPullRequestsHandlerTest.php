@@ -870,7 +870,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testANewerHeadQueuedBeforeThisTickTookItsLockIsTheHeadThisTickSettles(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T09:00:00Z'));
-        // Queued in the review lane too, as the other tick's listing does.
+        // Queued in the review lane too, because the other tick's listing queues each head it records there.
         $this->locks->beforeChangeLock = function (): void {
             new PendingHeads($this->entities, $this->clock)->enqueue('alpha', [RecordedForge::change('7', self::GREEN, '2026-11-02T09:30:00Z')]);
             new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
@@ -2458,7 +2458,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return $this->reviewLaneAdmission()(1);
     }
 
-    // The tick's own admission step, over the recorded CI and the mock clock, with the lane lock of the container.
+    // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
         $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi($this->failedJobs ?? new UncountedFailedJobs(), $this->reviewLaneHeads(), $this->laneLedger ?? self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
