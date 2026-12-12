@@ -11,6 +11,7 @@ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Throwable;
 
 // The receiver every consumer of the async queue takes its messages from: each row it hands out carries the lock that marks its consumer alive, so a recovery after a restart can tell a live delivery from an abandoned one.
 final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, MessageCountAwareInterface, KeepaliveReceiverInterface
@@ -101,7 +102,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
                     $held[] = $envelope->with($delivery);
                 }
             }
-        } catch (DeliveryLockFailed $failure) {
+        } catch (Throwable $failure) {
             array_map($this->release(...), $held);
 
             throw $failure;
@@ -113,11 +114,35 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     // A row another consumer still holds was redelivered after the timeout while its handler lives: it is skipped with that lock untouched, so the worker goes on with the rest of the fetch.
     private function holdOrSkip(Envelope $envelope): ?HeldDelivery
     {
+        $deliveryId = $this->deliveryIdOf($envelope);
+
         try {
-            return $this->locks->hold($this->deliveryIdOf($envelope));
+            $held = $this->locks->hold($deliveryId);
         } catch (DeliveryLockFailed $failure) {
             return $failure->liveElsewhere ? null : throw $failure;
         }
+
+        return $this->stillQueued($deliveryId, $held);
+    }
+
+    // The fetch does not keep a consumer from settling the row: one that held it may ack it while this fetch decodes it, and its release is what lets this lock through, so a row gone by now is skipped instead of run twice.
+    private function stillQueued(string $deliveryId, HeldDelivery $held): ?HeldDelivery
+    {
+        try {
+            $queued = $this->receiver->find($deliveryId) instanceof Envelope;
+        } catch (Throwable $failure) {
+            $held->release();
+
+            throw $failure;
+        }
+
+        if (!$queued) {
+            $held->release();
+
+            return null;
+        }
+
+        return $held;
     }
 
     private function deliveryIdOf(Envelope $envelope): string

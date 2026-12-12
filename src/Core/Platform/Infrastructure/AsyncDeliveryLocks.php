@@ -50,7 +50,7 @@ final readonly class AsyncDeliveryLocks
         return $held;
     }
 
-    // Null only while another holder has the delivery's lock; otherwise when its last holder touched it, or the epoch when no holder left a marker.
+    // A live holder reads as null and never as a time, because recovery may give back only a delivery nobody holds, and a missing marker must read as long free rather than as an error.
     public function lockedAt(string $deliveryId): ?DateTimeImmutable
     {
         $marker = $this->markerOf($deliveryId);

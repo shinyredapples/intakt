@@ -8,9 +8,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
-2. Read its six lines: the web server, the worker threads, the server metrics, the Mercure hub (live updates), the workers (the background workers that move reviews and builds) and the forge (the GitHub App). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. Open **You** in the menu. Anything only you can decide is there. If it says **Nothing needs you**, see the cases below.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing.
+2. Read its six lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
+3. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -64,11 +64,6 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** the round did not end within its upper wait. Usually no background worker was running.
   Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
-
-## A worker stopped while it held a message
-
-- **Why:** workers mark the messages they hold, but a stopped worker's message still waits 90 minutes.
-- **What to do:** wait.
 
 ## The cost reads "unknown"
 

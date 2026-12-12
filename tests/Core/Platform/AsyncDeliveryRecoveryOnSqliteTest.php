@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -88,9 +89,9 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testTheClaimShutsOutASecondClaimantWhileDoctrineHasTakenTheRowButNotYetItsLock(): void
     {
         $id = $this->queued();
-        $insideTheFetch = [];
+        $insideTheFetch = null;
         $paused = new SerializerPausedInsideTheFetch(function () use (&$insideTheFetch, $id): void {
-            $insideTheFetch = [
+            $insideTheFetch ??= [
                 'row delivered' => null !== $this->deliveredAt($id),
                 'delivery locked' => !$this->locks()->lockedAt($id) instanceof DateTimeImmutable,
                 'claim taken by another' => $this->claimTakenExclusively(),
@@ -136,6 +137,28 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertInstanceOf(HeldDelivery::class, $liveEnvelope->last(HeldDelivery::class));
     }
 
+    public function testARowItsFirstConsumerAcknowledgesWhileASecondFetchDecodesItIsNotHandedOutAgain(): void
+    {
+        $id = $this->queued();
+        $first = $this->receiver();
+        [$firstEnvelope] = $first->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+        $acknowledged = false;
+        $paused = new SerializerPausedInsideTheFetch(static function () use (&$acknowledged, $first, $firstEnvelope): void {
+            if (!$acknowledged) {
+                $acknowledged = true;
+                $first->ack($firstEnvelope);
+            }
+        });
+
+        $fetchedBySecond = $this->receiver($paused)->get();
+
+        self::assertTrue($acknowledged);
+        self::assertSame([], $fetchedBySecond);
+        self::assertFalse($this->connection()->fetchOne('SELECT id FROM messenger_messages WHERE id = ?', [$id]));
+        self::assertNotNull($this->locks()->lockedAt($id));
+    }
+
     public function testKeepaliveMovesTheRowsDeliveryAndItsMarkerForward(): void
     {
         $id = $this->queued();
@@ -158,20 +181,24 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $jobPid = $this->folder.'/job.pid';
         $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($jobPid): string {
             $held = $this->receiver()->get();
-            new Process([PHP_BINARY, '-r', 'file_put_contents($argv[1].".part", (string) getmypid()); rename($argv[1].".part", $argv[1]); sleep(60);', $jobPid])->start();
+            $job = new Process([PHP_BINARY, '-r', 'file_put_contents($argv[1].".part", (string) getmypid()); rename($argv[1].".part", $argv[1]); sleep(60);', $jobPid]);
+            $job->start();
             $this->waitForFile($jobPid);
             $consumer->mark('job started');
             sleep(60);
 
-            return count($held).' held';
+            return count($held).' held by '.$job->getPid();
         });
         $consumer->waitFor('job started');
-        $job = (int) file_get_contents($jobPid);
+        $job = $this->pidIn($jobPid);
 
-        $consumer->abandon();
-        $jobAlive = posix_kill($job, 0);
-        $lockedAt = $this->locks()->lockedAt($id);
-        posix_kill($job, SIGKILL);
+        try {
+            $consumer->abandon();
+            $jobAlive = posix_kill($job, 0);
+            $lockedAt = $this->locks()->lockedAt($id);
+        } finally {
+            posix_kill($job, SIGKILL);
+        }
 
         self::assertTrue($jobAlive);
         self::assertNotNull($lockedAt);
@@ -245,9 +272,25 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $deadline = hrtime(true) + 10_000_000_000;
 
-        while (!is_file($file) && hrtime(true) < $deadline) {
+        while (!is_file($file)) {
+            if (hrtime(true) >= $deadline) {
+                throw new RuntimeException(sprintf('The file "%s" did not appear within 10 seconds.', $file));
+            }
+
             usleep(5_000);
         }
+    }
+
+    // Checked before any signal is sent, because posix_kill() with 0 or a negative id signals a whole process group, the test runner included.
+    private function pidIn(string $file): int
+    {
+        $pid = file_get_contents($file);
+
+        if (false === $pid || 1 !== preg_match('/^[1-9]\d*$/', $pid)) {
+            self::fail(sprintf('The file "%s" holds no process id.', $file));
+        }
+
+        return (int) $pid;
     }
 
     private function transport(SerializerInterface $serializer): DoctrineTransport
