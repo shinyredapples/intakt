@@ -418,7 +418,8 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 - A look whose forge read overlaps a later look can have its newer observation refused: look 1 takes its number, its read stalls, look 2 reads red and writes it, then look 1 sees green and is refused. The head then stays `ForCi`, outside the cap, until the next look takes a higher number and writes the mark.
 - The store accepts that limit: no order kept only inside the store can tell which forge answer is newer, a number taken after the read fails the same way in the mirror case, and the forge's own run times cannot order the reads. The cost is one head too few in the cap until the next look.
 - `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first, leaving out heads handed over (`handed_over_at` set).
-- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. Marked or not, it moves `look_again_at` a year ahead, so no lane turn marks the head finished until a push replaces the entry or a green read by the watcher re-queues it. It sets `ci_mark_look` to the look count, so an earlier look cannot write its result back. Without a time (`ReviewLaneQueue::clearFinishedMarkOfRedHead()`), it does the same but keeps `look_again_at`.
+- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. Marked or not, it moves `look_again_at` a year ahead, so no lane turn marks the head finished until a push replaces the entry or a green read by the watcher re-queues it. It sets `ci_mark_look` to the look count, so an earlier look cannot write its result back.
+- Without a time (`ReviewLaneQueue::clearFinishedMarkOfRedHead()`), `clearFinishedMark()` does the same but keeps `look_again_at`.
 - `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
@@ -445,7 +446,9 @@ After every listing `ChangedHeads` queues each seen head that differs from it, s
 
 **Clearing the mark of a head sent back** (issue #4810, part 1 of #4751). A look marks a green head's `ci_finished_at` even when the lane lock is busy and nothing is admitted, and only a later look clears it. A head the watcher then sends back (red CI on its next read, or a green head that fails its boot) is never offered by the lane again, so its mark would hold the install-wide review cap until the next push.
 
-`HeadsWithoutRound::settled()` (in `Core/Watcher`) therefore calls `Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again. `QueuePushedHead` passes it to `ReviewLaneHeads::clearFinishedMark()`. It changes no admission rule: the queue row and its look count stay, and the clear moves the due time a year ahead (until a push), whether or not a look had marked the head. A red head calls `clearFinishedMarkOfRedHead()` instead, which keeps the due time, so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
+`HeadsWithoutRound::settled()` (in `Core/Watcher`) therefore calls `Contract\ReviewLaneQueue::clearFinishedMark(project, change, head)` for every decision that goes back, before the pending row is forgotten or its failures cleared, so a failed write throws, leaves the head pending and the next tick settles it again. `QueuePushedHead` passes it to `ReviewLaneHeads::clearFinishedMark()`. It changes no admission rule: the queue row and its look count stay, and the clear moves the due time a year ahead (until a push), whether or not a look had marked the head.
+
+A red head calls `clearFinishedMarkOfRedHead()` instead, which keeps the due time, so the lane's own look still sends it back, also after a send-back whose failed-job count could not be read or an admission that failed.
 
 `WatchPullRequestsHandlerTest::testAGreenHeadThatFailsToBootLeavesNoFinishedMarkHoldingTheReviewCap`, `testAHeadMarkedFinishedWhileTheLaneLockWasHeldLosesTheMarkWhenItsNextReadIsRed`, `testAHeadThatFailsToBootBeforeAnyLaneLookIsNotMarkedFinishedByALaterLaneTurn`, `testAClearAfterALookStartedKeepsThatLookFromMarkingTheHeadFinished` and `testClearingTheMarkOfAnotherCommitLeavesTheFinishedMarkOfTheQueuedHeadAlone` cover it.
 
@@ -515,9 +518,15 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 ### Admission in the watcher's tick
 
-Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes)` once with the changes it holds. A tick that holds no head asks nothing. Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
+Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes)` once with the changes it holds. A tick that holds no head asks nothing.
 
-The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()` and `StartedRounds::offerUnlessStarted()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::hasStartedAt()`, the start's own rule). It runs inside `PendingHeads::whileStillPending()`: one transaction that first locks the head's pending row (`FOR UPDATE`, or SQLite's write lock) and offers nothing once the row is gone or holds a newer head. A listing that closes the pull request deletes that row in the transaction that forgets the change's lane entries, so it either went first and nothing is offered, or it waits and then forgets the offered entry. A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.
+Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
+
+The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()` and `StartedRounds::offerUnlessStarted()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::hasStartedAt()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.
+
+It runs inside `PendingHeads::whileStillPending()`: one transaction that first locks the head's pending row (`FOR UPDATE`, or SQLite's write lock) and offers nothing once the row is gone or holds a newer head.
+
+A listing that closes the pull request deletes that row in the transaction that forgets the change's lane entries, so it either went first and nothing is offered, or it waits and then forgets the offered entry.
 
 So a CI rerun that turns a red head green, or a stale round's head, is admitted in that same tick. A failed write is logged by the lane, and the head stays due.
 
@@ -529,7 +538,9 @@ Without a matching admission the start throws `StaleReviewAdmission` before it q
 
 A take that returns false (a push replaced the entry, a hand-over holds it, a newer look changed its CI, or a later admission chose it again) throws `StaleReviewAdmission` inside the transaction: the round rolls back, its kept snapshot is discarded and no `round_queued` line is written. Nothing queues the head again after it, so a newer head a push queued stays, and a pull request a listing closed meanwhile keeps no entry.
 
-A head whose entry of exactly that commit the lane handed over (review cycles used up, or a missed CI start) gets no admission, so `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again. A lookup that fails is logged as a warning and leaves that head alone pending and unread; the tick goes on with the other heads.
+A head whose entry of exactly that commit the lane handed over (review cycles used up, or a missed CI start) gets no admission, so `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again.
+
+A lookup that fails is logged as a warning and leaves that head alone pending and unread; the tick goes on with the other heads.
 
 ### The review cycle limit
 
