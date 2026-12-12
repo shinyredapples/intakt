@@ -14,7 +14,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class MissingNameClaim
 {
     private const string KINDS_AFTER_NAME = 'class|interface|trait|enum|method|function|constant|property|type';
-    // "case" only before the name: "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
+    // "case" only before the name, and never with "missing" or "absent": "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
     private const string KINDS = self::KINDS_AFTER_NAME.'|case';
     private const string UNDECLARED = 'does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is nowhere declared|cannot be found|is not found';
     // Only beside a kind word, because "`parent::__construct()` is missing" usually means a missing call, which a declaration cannot disprove.
@@ -149,7 +149,13 @@ final readonly class MissingNameClaim
      */
     private static function saysItIsUndeclared(array $match): bool
     {
-        return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
+        $kind = self::kindWordOf($match);
+
+        if ('case' === $kind && 1 === preg_match('/\b(?:missing|absent)\b/i', $match[0][0])) {
+            return false;
+        }
+
+        return '' === ($match['missing'][0] ?? '') || '' !== $kind;
     }
 
     // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word.

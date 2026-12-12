@@ -116,6 +116,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'the owner as the caller of the last part' => ['`Cart` calls a missing method `save`.', 'Cart::save()'];
         yield 'the owner in plain words as the caller of the last part' => ['Cart calls a missing method `save`.', 'Cart::save()'];
         yield 'the owner in another letter case as the receiver' => ['The call to cart uses a missing method `save`.', 'Cart::save()'];
+        yield 'a case word before the name, as for a missing match arm' => ['The case `Status::Closed` is missing.', 'Status::Closed'];
+        yield 'a missing case before the name' => ['The handler uses a missing case `Status::Closed`.', 'Status::Closed'];
         yield 'a case word after the name, as for a missing match arm' => ['The `Status::Closed` case is missing.', 'Status::Closed'];
         yield 'a case word after the last part' => ['The call to `Status` uses a missing `Closed` case.', 'Status::Closed'];
         yield 'an error as the subject' => ['The error references an undefined class `Thing`.', 'Thing'];
