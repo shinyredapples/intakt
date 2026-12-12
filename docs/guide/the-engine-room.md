@@ -197,7 +197,7 @@ AI subscriptions come with allowances that refill over time, usually a **five-ho
 
 Today Intakt keeps each account's latest readings and decides whether another job may start there: not at a window's ceiling (90% by default), with a lower five-hour ceiling when ahead of the weekly pace, and a second job only on a fresh reading with room to spare.
 
-A held account starts at the exact second Intakt names; an old reading still counts, so a job may start as soon as the ceilings allow it, which can be before the refill when the weekly pace rises or a lowered ceiling runs out.
+A held account starts at the exact second Intakt names; old readings still count, and a start may precede the refill.
 
 The same decision also knows an account's **cooldown** (after the AI company said its limit is reached, that account waits until the reset the company named; other accounts carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
 
