@@ -233,7 +233,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
     }
 
-    // As a round published before migration Version20261212100000 is stored: the time of its publication, without the status.
+    // Cleared in the database, because a round published before migration Version20261212100000 kept only the time of its publication.
     private function forgetThePublishedStatus(): void
     {
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
