@@ -146,7 +146,7 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::ProbesUnavailable, $this->headOf($project, $green) + ['reason' => $reason]);
     }
 
-    // An infrastructure alert when main's own canary fails, because then the probe path is broken for every head of the project; keyed like main's boot result, so a head compares with it instead of running main's canary again.
+    // An infrastructure alert, because then the probe path is broken for every head; keyed like main's boot result, so a head compares with it.
     public function probePathBrokenAtMain(BootKey $key, string $reason): void
     {
         $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $reason]);
@@ -158,7 +158,7 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::MainCanaryPassed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint]);
     }
 
-    // Read from main's own lines (its alert or its pass), because main's canary runs once after the boot pass that is stored, and a head that reads the stored pass must compare with that canary's result; null when no canary of that main and tool fingerprint is stored, as for a pass stored before the canary ran.
+    // Read from main's own lines, because a head compares with the canary main ran after its stored pass; null when none is stored yet.
     public function mainCanaryFailed(BootKey $key): ?bool
     {
         $lines = $this->ledger->readOfKindsMentioning(new Mentions('"main":'.json_encode($key->main->hash, JSON_THROW_ON_ERROR)), LedgerEventKind::ProbePathBroken, LedgerEventKind::MainCanaryPassed);
@@ -175,7 +175,7 @@ final readonly class WatcherLedger
         return $failed;
     }
 
-    // Raised from a head's canary only when main's canary failed too or the install failed on main's lock file, because otherwise the head may have broken its own path.
+    // Only when main's stored canary failed or the install failed on main's lock file, because otherwise the head may have broken its own path.
     public function probePathBrokenAtHead(string $project, HeadDecision $green, string $reason): void
     {
         $this->append(LedgerEventKind::ProbePathBroken, $this->headOf($project, $green) + ['reason' => $reason]);

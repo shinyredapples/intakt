@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
-// No reviewer has a probe tool yet (#4555), so no case claims a probe of a reviewer ran: Available and CanaryFailed report the canary at the head, Unavailable an install without an engine, which never gets probes (decision of 2026-11-13).
+// Available and CanaryFailed report the canary at the head, because no reviewer has a probe tool yet (#4555); Unavailable is an install without an engine.
 enum ProbeAvailability: string
 {
     case Unavailable = 'unavailable';

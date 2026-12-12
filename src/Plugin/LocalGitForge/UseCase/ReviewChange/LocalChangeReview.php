@@ -54,7 +54,7 @@ final readonly class LocalChangeReview
         return $this->ofChange($input, $this->changeOf($input), $progress);
     }
 
-    // The branch's head and base now, resolved once, so a caller that reports more about the review (its probes line) names the same commits the review reads.
+    // The branch's head and base, resolved once, so the probes line names the commits the review reads.
     public function changeOf(ReviewChangeInput $input): Change
     {
         return $this->forgeFor($input)->change(new ChangeId($input->change));

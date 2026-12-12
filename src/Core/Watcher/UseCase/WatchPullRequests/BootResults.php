@@ -46,7 +46,7 @@ final readonly class BootResults
     ) {
     }
 
-    // The step after a pass runs only when main booted now and this worker stored the pass, so a pass read from the store runs no canary, and of two workers that boot the same main only the one whose row is kept runs it.
+    // Only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it.
     /**
      * @param Closure(BootKey): void $afterFreshPass
      */

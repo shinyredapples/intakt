@@ -21,7 +21,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Runs Intakt's own canary through the probe path after a boot that passed, so a broken path marks probes unavailable and raises an infrastructure alert instead of reading as findings against the head; nothing here throws, because the canary only serves the review.
+// Runs Intakt's canary after a boot that passed, so a broken probe path marks probes unavailable and alerts instead of reading as findings; it never throws, because it only serves the review.
 final readonly class ProbeCanaries
 {
     public function __construct(

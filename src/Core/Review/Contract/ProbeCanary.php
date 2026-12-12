@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
-// Intakt's own fixed probe, which must print its known line through the probe path; one home for the watcher's canary after a boot and the probes line of the review output, so both judge the path the same way.
+// Intakt's own fixed probe, which must print its known line; one home for the watcher's canary and the probes line, so both judge the path alike.
 final readonly class ProbeCanary
 {
     public const string KNOWN_LINE = 'intakt probe canary: the instance answered';
@@ -31,7 +31,7 @@ final readonly class ProbeCanary
         return new ProbeFile(self::NAME, self::SCRIPT);
     }
 
-    // Null when the canary passed; otherwise the reason, unredacted, because the reason carries a tool's output and each caller redacts it where it stores or shows it.
+    // Null when the canary passed; else the reason, unredacted, because each caller redacts it where it stores or shows it.
     public static function failureOf(ProbeOutcome $outcome): ?string
     {
         return match (true) {

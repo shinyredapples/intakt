@@ -16,7 +16,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// Runs Intakt's canary at the reviewed head with the base's harness, so the probes line reports the probe path a reviewer's probes would take; it never throws, because the line only reports a review that already ended.
+// Runs Intakt's canary at the reviewed head with the base's harness; it never throws, because the probes line only reports a review that already ended.
 final readonly class HeadProbes
 {
     // The probe runs in the local sandbox, not in a job, so no image names its tools.
@@ -29,7 +29,7 @@ final readonly class HeadProbes
     ) {
     }
 
-    // At the head and with the base the review read, so a push to the branch or the base during the review cannot make the line describe other commits; read from isLeftEmpty(), not isConfigured(), so a refused value still prints the review.
+    // The commits the review read, so a push meanwhile cannot change the line; isLeftEmpty(), not isConfigured(), so a refused value still prints the review.
     public function at(ReviewChangeInput $input, Change $reviewed): ProbeAvailability
     {
         if ($this->engine->isLeftEmpty()) {
