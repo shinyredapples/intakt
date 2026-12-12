@@ -45,7 +45,7 @@ final class ShiftingLockFiles
             return $this->metadata(0o040700, 1);
         }
 
-        return match (self::modeOf($path)) {
+        return match ($this->modeOf($path)) {
             self::FAILING_STAT => false,
             self::ALWAYS_REPLACED => $this->metadata(0o100600, 3),
             self::REPLACED_ONCE => $this->replacedOnce($path),
@@ -60,7 +60,7 @@ final class ShiftingLockFiles
 
     public function stream_open(string $path): bool
     {
-        $this->mode = self::modeOf($path);
+        $this->mode = $this->modeOf($path);
 
         return true;
     }
@@ -96,7 +96,7 @@ final class ShiftingLockFiles
         return ['dev' => 1, 'ino' => $inode, 'mode' => $mode, 'nlink' => 1, 'uid' => posix_getuid(), 'gid' => posix_getgid(), 'rdev' => 0, 'size' => 0, 'atime' => 0, 'mtime' => 0, 'ctime' => 0, 'blksize' => -1, 'blocks' => -1];
     }
 
-    private static function modeOf(string $path): string
+    private function modeOf(string $path): string
     {
         return (string) parse_url($path, PHP_URL_HOST);
     }
