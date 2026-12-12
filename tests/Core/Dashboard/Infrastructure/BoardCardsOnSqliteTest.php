@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -27,7 +28,6 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use DateTimeImmutable;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 
 // On the stored rounds a real round opening writes, diff included, because only the database's own query log shows which columns a read selects.
@@ -92,7 +92,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testALocalBranchJudgedAsChangesStaysDone(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $fixture->judgeRound('feat/local', self::changes());
+        $fixture->judgeRound('feat/local', $this->changes());
 
         self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::Done));
     }
@@ -100,7 +100,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testAnApprovalThatAskedTheOwnerWaitsOnYou(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $fixture->publishRound(self::PULL.'5', self::approval());
+        $fixture->publishRound(self::PULL.'5', $this->approval());
         $fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::HEAD);
         $this->listedOpen(self::PULL.'5');
 
@@ -111,8 +111,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testAPullRequestTheWatcherNoLongerListsOpenIsDoneWhateverItsVerdict(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $fixture->publishRound(self::PULL.'1', self::changes());
-        $fixture->publishRound(self::PULL.'5', self::approval());
+        $fixture->publishRound(self::PULL.'1', $this->changes());
+        $fixture->publishRound(self::PULL.'5', $this->approval());
         $fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::HEAD);
         $this->listedOpen(self::PULL.'7');
 
@@ -124,18 +124,18 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testAnOpenPullRequestListedInAnotherSpellingStillFollowsItsStatus(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $fixture->publishRound(self::PULL.'1', self::changes());
+        $fixture->publishRound(self::PULL.'1', $this->changes());
         $this->listedOpen('https://github.com/Acme/Widgets/pull/101');
 
         self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::InReview));
     }
 
-    private static function changes(): Verdict
+    private function changes(): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The total drops the discount.', FixableBy::Builder, false, null, null)], [], []);
     }
 
-    private static function approval(): Verdict
+    private function approval(): Verdict
     {
         return new Verdict(Decision::Approve, [], [], []);
     }
@@ -144,12 +144,12 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private function ordinaryWaits(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $fixture->publishRound(self::PULL.'1', self::changes());
+        $fixture->publishRound(self::PULL.'1', $this->changes());
         $fixture->recordRedCi(self::PULL.'1', SampleIdentity::HEAD);
-        $fixture->publishRound(self::PULL.'2', self::changes());
-        $fixture->publishRound(self::PULL.'3', self::approval());
-        $fixture->publishRound(self::PULL.'4', self::approval(), new Labels('maintainer-merge'));
-        $fixture->publishRound(self::PULL.'5', self::approval());
+        $fixture->publishRound(self::PULL.'2', $this->changes());
+        $fixture->publishRound(self::PULL.'3', $this->approval());
+        $fixture->publishRound(self::PULL.'4', $this->approval(), new Labels('maintainer-merge'));
+        $fixture->publishRound(self::PULL.'5', $this->approval());
         $fixture->recordRedCi(self::PULL.'5', SampleIdentity::NEW_HEAD);
         $this->listedOpen(self::PULL.'1', self::PULL.'2', self::PULL.'3', self::PULL.'4', self::PULL.'5');
     }
