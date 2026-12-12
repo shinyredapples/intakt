@@ -506,7 +506,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     {
         return match (true) {
             1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture('pull_titled.json')),
-            str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing),['response_headers' => ['ETag' => 'W/"recorded"']]),
+            str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
             default => new MockResponse($this->fixture('suites_none.json')),
