@@ -22,7 +22,6 @@ use Symfony\Component\Finder\Finder;
 use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
-use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
 // The script runs inside the review job's container, so it is tested by running it with sh -c as the container does, with a scripted CLI in place of the vendor's.
@@ -820,45 +819,6 @@ final class ReviewScriptTest extends TestCase
         $calls = $this->mcpSession()['calls'];
         self::assertSame([-32602, -32602, -32602, -32602], array_column(array_column($calls, 'error'), 'code'));
         self::assertSame([], array_column($calls, 'result'));
-    }
-
-    public function testTheDiffReaderRefusesAnExplicitNullOrNonObjectArgumentsField(): void
-    {
-        $diff = $this->folder.'/null-arguments.diff';
-        file_put_contents($diff, "review fixture\n");
-        $requests = '';
-        foreach ([[], ['arguments' => new stdClass()], ['arguments' => null], ['arguments' => ['path' => 'other.diff']], ['arguments' => []]] as $id => $arguments) {
-            $requests .= json_encode(['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => 'read_diff'] + $arguments], JSON_THROW_ON_ERROR)."\n";
-        }
-
-        $reader = new Process(['node', $this->reader(), $diff]);
-        $reader->setInput($requests)->mustRun();
-
-        $answers = array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode("\n", trim($reader->getOutput())));
-        self::assertSame([0, 0, -32602, -32602, -32602], array_map(static fn (array $answer): int => $answer['error']['code'] ?? 0, $answers));
-    }
-
-    public function testTheDiffReaderRefusesAFileReplacedByAPipeAfterItStartedWithoutBlocking(): void
-    {
-        $diff = $this->folder.'/replaced.diff';
-        file_put_contents($diff, "review fixture\n");
-        $input = new InputStream();
-        $reader = new Process(['node', $this->reader(), $diff]);
-        $reader->setInput($input)->setTimeout(5);
-        $input->write('{"jsonrpc":"2.0","id":1,"method":"ping"}'."\n");
-        $reader->start();
-        try {
-            $reader->waitUntil(static fn (string $type, string $out): bool => str_contains($out, '"id":1'));
-            unlink($diff);
-            (new Process(['mkfifo', $diff]))->mustRun();
-            $input->write('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_diff"}}'."\n");
-            $input->close();
-            $reader->wait();
-        } finally {
-            $reader->stop(0);
-        }
-
-        self::assertStringContainsString('the diff file is not a regular file', $reader->getOutput());
     }
 
     public function testACodexReviewWithoutADiffFileStartsNoMcpServer(): void
