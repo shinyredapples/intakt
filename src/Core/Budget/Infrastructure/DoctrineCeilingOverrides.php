@@ -56,10 +56,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     /**
      * @param list<int> $positions
      */
-    // One transaction, so an end that fails rolls the override back too and the back-off stays.
-    // A budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays.
-    // One clock read after the update, because an override that expired meanwhile must not end a back-off; it is then stored alone.
-    // No later read or restore, because only a write stalled past the caller's margin can expire after that read, an accepted limit.
+    // One transaction, so an end that fails or comes too late rolls back and the back-off stays.
     #[NoDiscard]
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): bool
     {
@@ -111,24 +108,25 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->persist($override);
         $this->entities->flush();
         $ended = $this->endBudgetBackOffs($positions, $override->placedAt);
+        // One read and no restore after the commit, because only a write stalled past the caller's margin can still expire after it, an accepted limit.
         if ($this->clock->now() >= $override->until) {
             throw CeilingOverrideExpiredDuringWrite::rollBack();
         }
 
-        return $ended > 0;
+        return $ended;
     }
 
     // Only a back-off still running at the placement, so one that already ended keeps its own end.
     /**
      * @param list<int> $positions
      */
-    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): int
+    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): bool
     {
         if ([] === $positions) {
-            return 0;
+            return false;
         }
 
-        return (int) $this->entities->createQuery(
+        $changed = $this->entities->createQuery(
             'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
             .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
         )
@@ -136,6 +134,8 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->setParameter('hold', SharedHold::BudgetBackOff)
             ->setParameter('positions', $positions)
             ->execute();
+
+        return is_numeric($changed) && $changed > 0;
     }
 
     // A new object, because the rolled-back one keeps the position the database handed out and never stored.
