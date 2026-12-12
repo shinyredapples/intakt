@@ -55,9 +55,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
      * @param list<int>       $positions
      * @param Closure(): bool $stillActive
      */
-    // One transaction, so an end that fails rolls the override back too and the back-off stays.
-    // A budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays.
-    // An override that expired before the update lifts nothing, so the transaction is undone and the override stored alone.
+    // One transaction, so a failed end or an override expired by the update leaves the back-off; one whose position was not read rests on a reading the decision never saw.
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions, Closure $stillActive): bool
     {
         try {
