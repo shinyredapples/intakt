@@ -84,7 +84,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     #[DataProvider('reportsWithAValueToDrop')]
     public function testAValueOutsideTheAllowlistIsDroppedAndMarksTheReportUnparsed(array $report, string $dropped): void
     {
-        $sandbox = $this->sandboxWithReport(self::json($report));
+        $sandbox = $this->sandboxWithReport($this->json($report));
 
         $run = $this->parse($sandbox);
 
@@ -96,7 +96,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     public function testATestIdOf160CharactersIsKept(): void
     {
         $id = 'Intakt\Tests\Gates\SampleTest::test'.str_repeat('a', 125);
-        $sandbox = $this->sandboxWithReport(self::json(self::report(['tests'], [$id])));
+        $sandbox = $this->sandboxWithReport($this->json(self::report(['tests'], [$id])));
 
         $this->parse($sandbox);
 
@@ -108,7 +108,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $gates = $this->gateNames(6);
         $tests = $this->testIds(21);
-        $sandbox = $this->sandboxWithReport(self::json(self::report($gates, $tests)));
+        $sandbox = $this->sandboxWithReport($this->json(self::report($gates, $tests)));
 
         $this->parse($sandbox);
 
@@ -119,7 +119,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $gates = $this->gateNames(5);
         $tests = $this->testIds(20);
-        $sandbox = $this->sandboxWithReport(self::json(self::report($gates, $tests)));
+        $sandbox = $this->sandboxWithReport($this->json(self::report($gates, $tests)));
 
         $this->parse($sandbox);
 
@@ -129,7 +129,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     public function testInvalidValuesDoNotTakeTheSlotsOfValidOnes(): void
     {
         $gates = $this->gateNames(5);
-        $sandbox = $this->sandboxWithReport(self::json(self::report(['deploy', ...$gates], ['not an id', ...$this->testIds(20)])));
+        $sandbox = $this->sandboxWithReport($this->json(self::report(['deploy', ...$gates], ['not an id', ...$this->testIds(20)])));
 
         $this->parse($sandbox);
 
@@ -271,7 +271,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     /**
      * @param array<string, mixed> $value
      */
-    private static function json(array $value): string
+    private function json(array $value): string
     {
         return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
