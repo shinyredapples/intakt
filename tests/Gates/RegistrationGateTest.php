@@ -35,6 +35,8 @@ final class RegistrationGateTest extends SandboxTestCase
     private const string MARKER = 'markeroftheenvironment';
     private const string UNOBSERVED = 'Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.';
     private const string REPLACEMENT = 'Route "probe_show_probe" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.';
+    private const string LOST = 'Attribute route "probe_show_probe" was replaced, and the gate cannot tell the final name of the route in its place, so that route cannot be judged: a route registered in config may not replace one an attribute import loaded. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.';
+    private const string PREFIXED_IMPORT = "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n    name_prefix: p_\n";
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -320,6 +322,124 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'the file' => ["probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
         yield 'the class' => ["probe_import:\n    resource: '".self::CONTROLLER."'\n    type: attribute\n"];
         yield 'after a config route the import replaces' => ["probe_show_probe:\n    path: /config-only\n    controller: ".self::CONTROLLER."::raw\nprobe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
+    }
+
+    public function testConfigRoutesWithoutAControllerThatReplaceBothAttributeRoutesFailTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        self::assertSame([self::REPLACEMENT, str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::REPLACEMENT)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteWithoutAControllerOnlyTheBootsFirstLoadRegistersFailsTheGate(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', "probe_show_probe:\n    path: /probe\n");
+
+        self::assertSame([self::REPLACEMENT], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAVendorRouteUnderThePrefixedNameOfARouteOfANamePrefixedImportFailsTheGateAsAReplacement(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', self::PREFIXED_IMPORT."p_probe_show_probe:\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n");
+
+        self::assertContains(str_replace('"probe_show_probe"', '"p_probe_show_probe"', self::REPLACEMENT), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAVendorRouteAtTheBareNameOfARouteOfANamePrefixedImportIsNoReplacement(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', self::PREFIXED_IMPORT."probe_show_probe:\n    path: /elsewhere\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertCount(2, $findings, implode("\n", $findings));
+        self::assertStringStartsWith('Route "p_probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
+        self::assertStringStartsWith('Route "p_probe_show_probe_raw" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[1]);
+    }
+
+    public function testConfigRoutesWithoutAControllerThatReplaceBothRoutesInsideAnImportWithANamePrefixFailTheGateAsLost(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        self::assertSame([self::LOST, str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::LOST)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testConfigRoutesThatReplaceBothRoutesInsideAnImportWithANamePrefixBeforeABareImportFailTheGateAsLost(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/routes/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /probe\nprobe_show_probe_raw:\n    path: /probe/raw\n");
+
+        self::assertSame([self::LOST, str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::LOST)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteThatReplacesARouteInsideAnImportWithANamePrefixFailsTheGateUnderItsPrefixedName(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/../config/nested/probe.yaml')->namePrefix('p_');");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /probe\n");
+
+        self::assertContains(str_replace('"probe_show_probe"', '"p_probe_show_probe"', self::REPLACEMENT), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testConfigRoutesWithoutAControllerThatReplaceAPrefixedImportOnlyTheBootsFirstLoadRegistersFailTheGateAsLost(): void
+    {
+        $sandbox = $this->sandboxLoadingRoutesInBoot('probe.yaml', self::PREFIXED_IMPORT."p_probe_show_probe:\n    path: /probe\np_probe_show_probe_raw:\n    path: /probe/raw\n");
+
+        self::assertSame([str_replace('"probe_show_probe"', '"p_probe_show_probe"', self::LOST), str_replace('"probe_show_probe"', '"p_probe_show_probe_raw"', self::LOST)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testASecondImportOfTheSameControllerUnderTheSameNamePrefixReportsNoReplacementOfARouteAtTheBareName(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/probe.yaml', self::PREFIXED_IMPORT.str_replace('probe_import:', 'probe_import_again:', self::PREFIXED_IMPORT)."probe_show_probe:\n    path: /elsewhere\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertCount(2, $findings, implode("\n", $findings));
+        self::assertStringStartsWith('Route "p_probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
+        self::assertStringStartsWith('Route "p_probe_show_probe_raw" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[1]);
+    }
+
+    public function testConfigRoutesWithoutAControllerThatReplaceAnImportTheBootsFirstLoadPrefixesFromTheSameFilesFailTheGateAsLost(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesInBoot($sandbox);
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix(\$this->routesLoaded ? '' : 'p_');\n        if (!\$this->routesLoaded) {\n            \$routes->add('p_probe_show_probe', '/probe');\n            \$routes->add('p_probe_show_probe_raw', '/probe/raw');\n        }");
+
+        self::assertSame([str_replace('"probe_show_probe"', '"p_probe_show_probe"', self::LOST), str_replace('"probe_show_probe"', '"p_probe_show_probe_raw"', self::LOST)], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testASecondImportOfTheSameControllerUnderAnEnclosingNamePrefixReportsNoReplacementOfARouteAtTheBareName(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $sandbox->write('config/routes/nested.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_import_again:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n");
+        $sandbox->write('config/routes/vendor.yaml', "probe_show_probe:\n    path: /elsewhere\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /probe}\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertNotContains(self::REPLACEMENT, $findings, implode("\n", $findings));
+        self::assertContains(self::LOST, $findings, implode("\n", $findings));
+    }
+
+    public function testAnAttributeRouteThatDeclaresANullCanonicalRoutePassesTheGateWhenBootLoadsRoutes(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesInBoot($sandbox);
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe'", "name: 'probe_show_probe', defaults: ['_canonical_route' => null]");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
@@ -1198,7 +1318,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router exited with 1', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('kernel broke', $run->findingsOf('registration'));
     }
 
@@ -1210,7 +1330,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:container printed no service list in JSON, so the services cannot be read', $run->findingsOf('registration'));
         self::assertStringNotContainsString('boom', $run->findingsOf('registration'));
     }
 
@@ -1435,11 +1555,16 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
-        $this->replaceIn($kernel, '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+        $this->loadRoutesInBoot($sandbox);
         $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.{php,yaml}', 'glob');\n        }\n");
         $sandbox->write('config/first-load/'.$file, $firstLoadRoutes);
 
         return $sandbox;
+    }
+
+    private function loadRoutesInBoot(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
     }
 
     private function abstractEndpointSandbox(): Sandbox
