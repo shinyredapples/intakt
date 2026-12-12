@@ -19,6 +19,7 @@ final readonly class MissingNameClaim
     private const string UNDECLARED = 'does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is nowhere declared|cannot be found|is not found';
     // Only beside a kind word, because "`parent::__construct()` is missing" usually means a missing call, which a declaration cannot disprove.
     private const string MISSING = 'is missing|is absent';
+    private const string ABSENT_ADJECTIVES = 'undefined|undeclared|nonexistent|non-existent|missing';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
@@ -109,7 +110,7 @@ final readonly class MissingNameClaim
 
         return [
             '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+(?:'.self::UNDECLARED.'|(?<missing>'.self::MISSING.'))'.self::END.'/i' => null,
-            '/\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.self::END.'/i' => self::USING_VERB,
+            '/\b(?:'.self::ABSENT_ADJECTIVES.')\s+'.$name.self::END.'/i' => self::USING_VERB,
             '/\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.')'.self::END.'/i' => self::HEAD_SUBJECT,
         ];
     }
@@ -173,11 +174,16 @@ final readonly class MissingNameClaim
     // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner, spelled as the target spells it, as the receiver of the call ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means; an owner as the subject ("`Cart` calls") is the caller, and the receiver may be any dependency. A short owner ("`Cart`" for `Shop\Cart`) does not count, because an import may make it another class.
     private static function leavesTheOwnerOpen(string $before, string $value, string $matched): bool
     {
-        $owner = preg_replace('/(?:::|\\\\)[^:\\\\]*$/', '', $value) ?? '';
-
-        if ($owner === $value || str_contains($matched, $value)) {
+        if (str_contains($matched, $value)) {
             return false;
         }
+
+        // A namespace has no receiver: only a member's owner can be named as the receiver of a call.
+        if (!str_contains($value, '::')) {
+            return true;
+        }
+
+        $owner = preg_replace('/::[^:]*$/', '', $value) ?? '';
 
         $clause = self::clauseEnding($before);
         $receiver = '`?(?<![\w\\\\])(?-i:'.preg_quote($owner, '/').')(?![\w\\\\])`?';
@@ -225,12 +231,16 @@ final readonly class MissingNameClaim
     // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
     private static function claim(string $target, string $kind, string $clause): ?self
     {
+        if ('' === $kind && 1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?$/i', $clause)) {
+            return new self($target, 'class');
+        }
+
         return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
     }
 
     // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
     private static function callsTheName(string $clause): bool
     {
-        return 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:undefined|undeclared|nonexistent|non-existent|missing)\s+)?$/i', $clause);
+        return 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?$/i', $clause);
     }
 }

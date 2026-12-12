@@ -34,6 +34,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
         yield 'fully qualified as the target' => ['`\App\Thing` is undefined.', '\App\Thing', ''];
         yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
+        yield 'instantiating a missing name means a class' => ['The handler instantiates a missing `Thing`.', 'Thing', 'class'];
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
@@ -51,6 +52,7 @@ final class MissingNameClaimTest extends TestCase
      */
     public static function wordingsThatAreNoAbsenceClaim(): iterable
     {
+        yield 'a namespace named as the receiver of a class' => ['The call to `Cart` uses a missing class `Thing`.', 'Cart\\Thing'];
         yield 'a bypass in the named class' => ['The `Thing` class skips the authorization check, so any user may save.', 'Thing'];
         yield 'missing inside the named class' => ['The authorization check in `Thing` is missing.', 'Thing'];
         yield 'missing something else' => ['`Thing` is missing an authorization check.', 'Thing'];
