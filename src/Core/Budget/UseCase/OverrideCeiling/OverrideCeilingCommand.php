@@ -136,7 +136,7 @@ final readonly class OverrideCeilingCommand
             return false;
         }
 
-        // The decision and the insert take time: an override whose expiry passes meanwhile lifts nothing, so the check runs inside the transaction.
+        // The decision and the insert take time: an override whose expiry passes meanwhile lifts nothing, so the check runs inside the transaction and again once it committed.
         return $this->overrides->recordEndingBudgetBackOff($override, $backOffs, fn (): bool => $this->clock->now() < $override->until);
     }
 }

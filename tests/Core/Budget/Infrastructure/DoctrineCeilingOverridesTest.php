@@ -20,6 +20,7 @@ use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\BeforeADatabaseStep;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -212,6 +213,46 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(CeilingOverrideRecord::class)->count());
         self::assertSame([['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
         self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
+    }
+
+    public function testAnOverrideThatExpiresWhileItsCommitStallsGivesTheBudgetBackOffItsEndBack(): void
+    {
+        $this->holds()->hold(SharedHold::FailureBackOff, $this->at('+15 minutes'));
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $clock = $this->clock;
+        $stalling = $this->onItsOwnConnection(new Configuration()->setMiddlewares([BeforeADatabaseStep::commit(static function () use ($clock): void {
+            $clock->modify('2026-12-08T10:00:02Z');
+        })]));
+        $override = $this->main(UsageWindow::FiveHour, 95.0, [self::NOW, '+1 second']);
+
+        $ended = $stalling->recordEndingBudgetBackOff($override, $stalling->budgetBackOffPositions($this->clock->now()), static fn (): bool => $clock->now() < $override->until);
+
+        self::assertFalse($ended);
+        self::assertSame([['failure-back-off', '2026-12-08 10:15:00'], ['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+        self::assertSame([SharedHold::FailureBackOff, SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
+        self::assertSame(1, $this->entities->getRepository(CeilingOverrideRecord::class)->count());
+    }
+
+    public function testABudgetBackOffAnotherWriterEndedAfterAStalledCommitKeepsThatEnd(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $clock = $this->clock;
+        $connection = $this->entities->getConnection();
+        $stalling = $this->onItsOwnConnection(new Configuration()->setMiddlewares([BeforeADatabaseStep::commit(static function () use ($clock): void {
+            $clock->modify('2026-12-08T10:00:02Z');
+        })]));
+        $override = $this->main(UsageWindow::FiveHour, 95.0, [self::NOW, '+1 second']);
+
+        $ended = $stalling->recordEndingBudgetBackOff($override, $stalling->budgetBackOffPositions($this->clock->now()), static function () use ($clock, $connection, $override): bool {
+            if ($clock->now() >= $override->until) {
+                $connection->executeStatement("UPDATE budget_shared_hold SET until = '2026-12-08 10:00:01'");
+            }
+
+            return $clock->now() < $override->until;
+        });
+
+        self::assertFalse($ended);
+        self::assertSame([['budget-back-off', '2026-12-08 10:00:01']], $this->storedHolds());
     }
 
     public function testAnOverrideKeepsACrashBackOffInEffectWhileItEndsTheBudgetBackOff(): void

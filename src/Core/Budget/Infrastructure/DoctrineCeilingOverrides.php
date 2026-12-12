@@ -55,17 +55,20 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
      * @param list<int>       $positions
      * @param Closure(): bool $stillActive
      */
-    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. $stillActive is asked after the update, as the last step before the commit, because an override that expired while it was written lifts nothing: the whole transaction is then undone and the override is stored alone. The result says whether the back-offs ended.
+    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. An override that expired while it was written lifts nothing, so $stillActive is asked twice: after the update, where the whole transaction is then undone and the override is stored alone, and after the commit, because a commit can stall past the expiry and only then make the override visible; the ended back-offs then get their own ends back. The result says whether the back-offs ended.
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions, Closure $stillActive): bool
     {
         try {
-            $this->entities->getConnection()->transactional(function () use ($override, $positions, $stillActive): void {
+            $ended = $this->entities->getConnection()->transactional(function () use ($override, $positions, $stillActive): array {
                 $this->entities->persist($override);
                 $this->entities->flush();
+                $ended = $this->runningBudgetBackOffs($positions, $override->placedAt);
                 $this->endBudgetBackOffs($positions, $override->placedAt);
                 if (!$stillActive()) {
                     throw new OverrideExpiredWhileEnding();
                 }
+
+                return $ended;
             });
         } catch (OverrideExpiredWhileEnding) {
             $this->entities->detach($override);
@@ -80,6 +83,11 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         }
 
         $this->entities->detach($override);
+        if (!$stillActive()) {
+            $this->restoreBudgetBackOffs($ended, $override->placedAt);
+
+            return false;
+        }
 
         return true;
     }
@@ -101,6 +109,50 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->getArrayResult();
 
         return new ActiveCeilingOverrides(array_map(static fn (array $row): array => ['window' => $row['usageWindow'], 'ceiling' => (float) $row['ceiling'], 'until' => $row['until']], $rows));
+    }
+
+    // The same rows the update below ends, with the end each had, read in its transaction so a restore puts back exactly what it changed.
+    /**
+     * @param list<int> $positions
+     *
+     * @return list<array{position: int|string, until: DateTimeImmutable}>
+     */
+    private function runningBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): array
+    {
+        if ([] === $positions) {
+            return [];
+        }
+
+        /** @var list<array{position: int|string, until: DateTimeImmutable}> */
+        return $this->entities->createQuery(
+            'SELECT h.position, h.until FROM '.SharedHoldRecord::class.' h'
+            .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
+        )
+            ->setParameter('hold', SharedHold::BudgetBackOff)
+            ->setParameter('positions', $positions)
+            ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
+            ->getArrayResult();
+    }
+
+    // Only a row still ended at the placement gets its end back, so an end another writer set since is kept.
+    /**
+     * @param list<array{position: int|string, until: DateTimeImmutable}> $ended
+     */
+    private function restoreBudgetBackOffs(array $ended, DateTimeImmutable $placedAt): void
+    {
+        $this->entities->getConnection()->transactional(function () use ($ended, $placedAt): void {
+            foreach ($ended as $row) {
+                $this->entities->createQuery(
+                    'UPDATE '.SharedHoldRecord::class.' h SET h.until = :until'
+                    .' WHERE h.hold = :hold AND h.position = :position AND h.until = :placedAt',
+                )
+                    ->setParameter('until', $row['until'], 'utc_datetime_immutable')
+                    ->setParameter('hold', SharedHold::BudgetBackOff)
+                    ->setParameter('position', (int) $row['position'])
+                    ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
+                    ->execute();
+            }
+        });
     }
 
     // Only a back-off still running at the placement, so one that already ended keeps its own end.

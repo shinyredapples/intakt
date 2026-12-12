@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\OverrideCeiling;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -36,9 +37,9 @@ use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingCommand;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingInput;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideNotUnderstood;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\BeforeADatabaseStep;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
-use Pdo\Sqlite;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -252,22 +253,33 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->readMainAt(92.0);
         $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
         $clock = $this->clock;
-        $native = $this->entities->getConnection()->getNativeConnection();
-        self::assertInstanceOf(Sqlite::class, $native);
-        $native->createFunction('advance_probe_clock', static function () use ($clock): int {
+        $tester = $this->overrideCommandWith(BeforeADatabaseStep::statementStartingWith('UPDATE budget_shared_hold ', static function () use ($clock): void {
             $clock->pinAt('2026-12-08T10:00:02Z');
-
-            return 1;
-        }, 0);
-        $this->entities->getConnection()->executeStatement('CREATE TEMP TRIGGER advance_on_backoff BEFORE UPDATE ON budget_shared_hold BEGIN SELECT advance_probe_clock(); END');
-        $overrides = new DoctrineCeilingOverrides($this->entities);
-        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($this->measured(), $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
-        $tester = new CommandTester(new Command(null, $command));
+        }));
 
         $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
 
         $tester->assertCommandIsSuccessful();
         self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
+        self::assertCount(1, $this->storedRows());
+        self::assertStringNotContainsString('has ended', $tester->getDisplay());
+    }
+
+    public function testAnOverrideThatExpiresWhileItsCommitStallsLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $clock = $this->clock;
+        $tester = $this->overrideCommandWith(BeforeADatabaseStep::commit(static function () use ($clock): void {
+            $clock->pinAt('2026-12-08T10:00:02Z');
+        }));
+
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
+        self::assertCount(1, $this->storedRows());
         self::assertStringNotContainsString('has ended', $tester->getDisplay());
     }
 
@@ -396,6 +408,16 @@ final class OverrideCeilingCommandTest extends KernelTestCase
             $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z')))),
             $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage($weekly, new DateTimeImmutable('2026-12-14T08:00:00Z')))),
         ]);
+    }
+
+    // The overrides on a connection of their own, as in the owner's process, with a step the middleware stalls at on every database.
+    private function overrideCommandWith(BeforeADatabaseStep $step): CommandTester
+    {
+        $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([$step]));
+        $overrides = new DoctrineCeilingOverrides(new EntityManager($connection, $this->entities->getConfiguration()));
+        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($this->measured(), $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
+
+        return new CommandTester(new Command(null, $command));
     }
 
     private function measured(): MeasuredUse
