@@ -18,6 +18,7 @@ use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Domain\ChangeRound;
+use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
@@ -167,10 +168,20 @@ final readonly class ReviewRounds
     public function latestPublicationOf(string $project, string $change): ?array
     {
         /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedStatusAt AS publishedStatusAt, r.publishedAt AS publishedAt, r.verdictsStale AS verdictsStale', $project, $change)->getArrayResult();
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.verdictsStale AS verdictsStale', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => ReviewRound::statusOfThePublication($latest['published'], $latest['publishedStatusAt'], $latest['publishedAt'], $latest['verdictsStale'])];
+        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
+    }
+
+    /**
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool} $row
+     */
+    private function keptStatusOf(array $row): ?HeadStatus
+    {
+        $publication = new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt']);
+
+        return $row['verdictsStale'] ? $publication->statusOfAMarkedRound() : $publication->status();
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.

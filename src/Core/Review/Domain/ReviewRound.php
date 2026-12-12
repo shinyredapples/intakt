@@ -59,17 +59,8 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(options: ['default' => false])]
     private bool $replay = false;
 
-    // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
-    #[ORM\Column(name: 'published_at', nullable: true)]
-    private ?DateTimeImmutable $publishedAt = null;
-
-    // Kept with the publication, because the label and the board place a published round by the status the forge took, and deciding it again from the ledger would read the whole ledger for every card.
-    #[ORM\Column(name: 'published_status', length: 16, nullable: true, enumType: HeadStatus::class)]
-    private ?HeadStatus $publishedStatus = null;
-
-    // The publication time the status was taken with, because the release before this column updates only published_at when it publishes the round again after a rollback, and the status then no longer says what the forge shows.
-    #[ORM\Column(name: 'published_status_at', nullable: true)]
-    private ?DateTimeImmutable $publishedStatusAt = null;
+    #[ORM\Embedded(class: KeptPublication::class, columnPrefix: false)]
+    private KeptPublication $publication;
 
     public function __construct(
         #[ORM\Id]
@@ -80,6 +71,7 @@ final class ReviewRound implements HasPlace
         private ChangeRound $change,
     ) {
         $this->reviewers = new ArrayCollection();
+        $this->publication = new KeptPublication();
         $this->subject = $target->subject;
         $this->identity = $target->identity->recorded();
     }
@@ -131,24 +123,12 @@ final class ReviewRound implements HasPlace
 
     public function recordPublication(DateTimeImmutable $at, HeadStatus $status): void
     {
-        $this->publishedAt = $at;
-        $this->publishedStatus = $status;
-        $this->publishedStatusAt = $at;
-    }
-
-    // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept. The times hold whole seconds, so a withdrawal that release published in the same second is told apart by the stale mark instead: a marked round publishes only failure (VerdictForTheLoop), and any other kept status predates the mark.
-    public static function statusOfThePublication(?HeadStatus $status, ?DateTimeImmutable $statusAt, ?DateTimeImmutable $publishedAt, bool $verdictsStale): ?HeadStatus
-    {
-        if (!$statusAt instanceof DateTimeImmutable || $statusAt->getTimestamp() !== $publishedAt?->getTimestamp()) {
-            return null;
-        }
-
-        return $verdictsStale && HeadStatus::Failure !== $status ? null : $status;
+        $this->publication = new KeptPublication($at, $status, $at);
     }
 
     public function publishedAt(): ?DateTimeImmutable
     {
-        return $this->publishedAt;
+        return $this->publication->at;
     }
 
     public function markAsReplay(): void

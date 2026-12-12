@@ -800,9 +800,9 @@ The record sets the round's `published_at` column to the clock's moment, its `pu
 
 A later write for the same round, such as a stale mark's withdrawal, sets all three again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one; nothing rebuilds it.
 
-`ReviewRound::statusOfThePublication()` gives the stored status only while `published_status_at` holds the same second as `published_at`. A rollback keeps the database, and the release before this migration updates only `published_at` when it publishes a round again (a withdrawal, say), so its status then no longer counts.
+The three columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_status_at` holds the same second as `published_at`. A rollback keeps the database, and the release before this migration updates only `published_at` when it publishes a round again (a withdrawal, say), so its status then no longer counts.
 
-The columns hold whole seconds, so a withdrawal the release before publishes in the same second leaves both equal. The stale mark tells it apart: a marked round publishes only `failure` (`VerdictForTheLoop`), so on a round whose `verdicts_stale` is set, any other stored status predates the mark and does not count either.
+The columns hold whole seconds, so a withdrawal the release before publishes in the same second leaves both equal. The stale mark tells it apart: a marked round publishes only `failure` (`VerdictForTheLoop`), so for a round whose `verdicts_stale` is set, `ReviewRounds::latestPublicationOf()` asks `KeptPublication::statusOfAMarkedRound()`, which counts only `failure`; any other stored status predates the mark (test `KeptPublicationTest`).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
