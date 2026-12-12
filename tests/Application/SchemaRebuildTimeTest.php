@@ -105,7 +105,7 @@ final class SchemaRebuildTimeTest extends TestCase
 
     private function engineRun(int $status): Process
     {
-        $run = new Process([PHP_BINARY, __DIR__.'/Fixtures/server-engine-run.php', (string) $status], env: [SchemaRebuildTime::FILE_VARIABLE => false]);
+        $run = new Process([PHP_BINARY, __DIR__.'/Fixtures/server-engine-run.php'], env: [SchemaRebuildTime::FILE_VARIABLE => false, 'ENGINE_EXIT_STATUS' => (string) $status]);
         $run->run();
 
         return $run;

@@ -12,6 +12,7 @@ $clock = new MockClock();
 SchemaRebuildTime::ofThisRun()->measure(static fn () => $clock->sleep(0.25), $clock);
 SchemaRebuildTime::ofThisRun()->measure(static fn () => $clock->sleep(0.25), $clock);
 
-echo 'Tests: 2, Assertions: 2, Failures: '.$argv[1].'.'.PHP_EOL;
+$status = (int) getenv('ENGINE_EXIT_STATUS');
+echo 'Tests: 2, Assertions: 2, Failures: '.$status.'.'.PHP_EOL;
 
-exit((int) $argv[1]);
+exit($status);
