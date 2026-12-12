@@ -111,7 +111,7 @@ Each change under review is one card, in In review while its latest round runs a
 
 Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you.
 
-A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
+A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. If the pull request is reopened, the watcher records `head_reopened` and the card goes back to the column of its status. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
 
 The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
 

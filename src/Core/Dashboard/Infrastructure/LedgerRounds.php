@@ -134,6 +134,12 @@ final class LedgerRounds
             return;
         }
 
+        if (LedgerEventKind::HeadReopened === $kind) {
+            $this->closed->reopen($recorded, $this->added);
+
+            return;
+        }
+
         $this->addReviewerRow($recorded);
     }
 

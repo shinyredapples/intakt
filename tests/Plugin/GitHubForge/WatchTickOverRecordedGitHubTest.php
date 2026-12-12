@@ -292,6 +292,35 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
 
+    // Reopened at the head it was closed at, because the watcher starts no new round for a head it already reviewed, so only the reopening line undoes the close (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhosePullRequestIsReopenedAtTheSameHeadLeavesDone(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    public function testAPullRequestListedForTheFirstTimeGetsNoReopeningLine(): void
+    {
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        self::assertStringNotContainsString('head_reopened', $this->recordedEvents());
+    }
+
     /**
      * @return iterable<string, array{array<string, Verdict>, ?HeadStatus, BoardColumn}>
      */

@@ -85,6 +85,17 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadForgotten, ['project' => $project, 'change' => $closed->id->value, 'head' => $closed->head->hash], $this->subjectOf($project, $closed->id->value));
     }
 
+    // Not a state line, because a reopened pull request's head is read again as a new one, and its own state line follows.
+    public function headReopened(string $project, OpenChange $reopened): void
+    {
+        $this->append(LedgerEventKind::HeadReopened, ['project' => $project, 'change' => $reopened->id->value, 'head' => $reopened->head->hash], $this->subjectOf($project, $reopened->id->value));
+    }
+
+    public function wasForgotten(string $project, OpenChange $change): bool
+    {
+        return $this->ledger->newestOfKindAbout(LedgerEventKind::HeadForgotten, $this->subjectOf($project, $change->id->value)) instanceof RecordedEvent;
+    }
+
     public function changeHandedToIntakt(string $project, OpenChange $change): void
     {
         $this->append(LedgerEventKind::ChangeHandedToIntakt, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
