@@ -14,9 +14,12 @@ enum RoundStatusLabel: string
 
     public const string FAMILY_PREFIX = 'status:';
 
-    // Derived from the stored status, so a status the round gains cannot be mirrored under a label spelled twice.
+    // A pull request waiting on its builder, CI or the merge keeps in review, because only a decision the owner has to make now may say waiting on you.
     public static function of(ReviewStatus $status): self
     {
-        return self::from(self::FAMILY_PREFIX.$status->value);
+        return match ($status) {
+            ReviewStatus::InReview, ReviewStatus::WithBuilder, ReviewStatus::Approved => self::InReview,
+            ReviewStatus::WaitingOnYou => self::WaitingOnYou,
+        };
     }
 }

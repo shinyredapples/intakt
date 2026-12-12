@@ -6,9 +6,24 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsk;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -21,6 +36,8 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
+#[UsesClass(VerdictForTheLoop::class)]
+#[UsesClass(OwnerAsks::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -44,9 +61,51 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testAJudgedRoundWhoseVerdictWasPublishedIsWaitingOnYou(): void
+    public function testAPublishedApprovalWaitsForCiOrTheMerge(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedRequestForChangesWaitsForTheBuilder(): void
+    {
+        $this->publishedRound(HeadStatus::Failure);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnApprovalPublishedAsAnOwnerAskIsWaitingOnYou(): void
+    {
+        $this->publishedRound(HeadStatus::Pending);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testARequestForChangesPublishedBeforeItsStatusWasKeptWaitsForTheBuilder(): void
+    {
+        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [$this->p1()], [], [])]);
+        $this->forgetThePublishedStatus();
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnApprovalPublishedBeforeItsStatusWasKeptWaitsForCiOrTheMerge(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+        $this->forgetThePublishedStatus();
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnOwnerAskPublishedBeforeItsStatusWasKeptIsWaitingOnYou(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Pending);
+        $round = $this->fixture->transactions()->stored($roundId);
+        $head = $round->identity()->commits->head;
+        $ask = new OwnerAsk(ProtectedChanges::touching(new Paths('bin/check')), new PublishedVerdict($head, HeadStatus::Pending, 'Intakt approves this head; it touches protected paths and waits for the owner.', 'Approved.', new ReviewToken($roundId)));
+        new OwnerAsks(new HandedOverChanges($this->fixture->ledger()), self::createStub(ProtectedHeads::class), $this->fixture->ledger())->record($round, $ask);
+        $this->forgetThePublishedStatus();
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -58,14 +117,31 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $status->of('alpha', RoundFixture::CHANGE));
 
         $writer = $this->fixture->anotherWorkersRounds();
-        $writer->recordPublication($writer->stored($roundId));
+        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure);
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $status->of('alpha', RoundFixture::CHANGE));
+        self::assertSame(ReviewStatus::WithBuilder, $status->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testTheStatusReadSelectsNoDiff(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $this->latestStatus()->of('alpha', RoundFixture::CHANGE);
+
+        $reads = array_filter(
+            array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData()))),
+            static fn (string $sql): bool => str_contains($sql, 'FROM review_round'),
+        );
+        self::assertCount(1, $reads);
+        self::assertDoesNotMatchRegularExpression('/\.diff\b/', implode("\n", $reads));
     }
 
     public function testANewRoundAfterAPublishedVerdictIsInReviewAgain(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
 
         $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
 
@@ -74,7 +150,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testAPublishedVerdictOfAnotherProjectLeavesTheChangeWithoutStatus(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
 
         self::assertNull($this->latestStatus()->of('beta', RoundFixture::CHANGE));
     }
@@ -144,7 +220,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     private function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->fixture->transactions());
+        return $this->fixture->latestStatus();
     }
 
     private function roundOf(string $change): void
@@ -152,17 +228,36 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->startFor($change, $this->fixture->bus, 2);
     }
 
-    private function publishedRound(): void
+    private function p1(): Finding
     {
-        $roundId = $this->judgedRound();
-        $rounds = $this->fixture->transactions();
-
-        $rounds->recordPublication($rounds->stored($roundId));
+        return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
     }
 
-    private function judgedRound(): string
+    // Cleared in the database, because a round published before migration Version20261212100000 kept only the time of its publication.
+    private function forgetThePublishedStatus(): void
     {
-        $vendor = new VerdictPerRole([]);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
+    }
+
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function publishedRound(HeadStatus $status, array $verdicts = []): string
+    {
+        $roundId = $this->judgedRound($verdicts);
+        $rounds = $this->fixture->transactions();
+
+        $rounds->recordPublication($rounds->stored($roundId), $status);
+
+        return $roundId;
+    }
+
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function judgedRound(array $verdicts = []): string
+    {
+        $vendor = new VerdictPerRole($verdicts);
         $sent = count($this->fixture->bus->messages);
         $judged = count($this->fixture->judgings());
         $roundId = $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);

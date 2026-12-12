@@ -36,7 +36,7 @@ When you have played the demo run, a **Demo review** toggle sits at the top. Pre
 
 ## Up next: the rounds going on now
 
-At the bottom of Trends, **Up next** lists the review rounds the board shows under In review, also before the first review and with the demo left out.
+At the bottom of Trends, **Up next** lists the review rounds that are still open (a pull request in In review that waits for its builder has none), also before the first review and with the demo left out.
 
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".

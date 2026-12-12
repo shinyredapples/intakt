@@ -126,6 +126,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -835,14 +836,15 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAJudgedRoundWhosePublicationHasNotRunStaysInReviewUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $this->latest = $fixture->latestStatus();
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change(RoundFixture::CHANGE, self::GREEN, '2026-11-02T09:00:00Z'));
         $roundId = $this->judgedRound($fixture);
         $this->tick();
         $judged = $this->statusLabels->on(RoundFixture::CHANGE);
         $rounds = $fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId));
+        // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
 
         $this->tick();
 

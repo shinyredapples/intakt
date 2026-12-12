@@ -100,7 +100,7 @@ final readonly class PublishVerdictHandler
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
         if ($published && HeadStatus::Error !== $verdict->status) {
-            $this->rounds->recordPublication($round);
+            $this->rounds->recordPublication($round, $verdict->status);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.

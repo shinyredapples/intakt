@@ -14,6 +14,9 @@ final class RoundStatusLabelTest extends TestCase
 {
     public function testEveryStoredStatusHasItsStatusLabel(): void
     {
-        self::assertSame([RoundStatusLabel::InReview, RoundStatusLabel::WaitingOnYou], array_map(RoundStatusLabel::of(...), ReviewStatus::cases()));
+        self::assertSame(
+            ['in-review' => RoundStatusLabel::InReview, 'with-builder' => RoundStatusLabel::InReview, 'approved' => RoundStatusLabel::InReview, 'waiting-on-you' => RoundStatusLabel::WaitingOnYou],
+            array_combine(array_column(ReviewStatus::cases(), 'value'), array_map(RoundStatusLabel::of(...), ReviewStatus::cases())),
+        );
     }
 }

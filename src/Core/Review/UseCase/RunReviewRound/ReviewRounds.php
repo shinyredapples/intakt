@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -21,6 +22,7 @@ use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
@@ -149,24 +151,26 @@ final readonly class ReviewRounds
      */
     public function ofEverySpelling(string $project, string $change): array
     {
-        $canonical = ChangeAddress::canonical($change);
-        $number = ChangeAddress::pullRequestNumber($change);
-
-        // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and the canonical filter below drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.
-        $spelling = null === $number ? 'r.change.change = :change' : 'LOCATE(:change, r.change.change) > 0';
         // Refreshed, because a worker keeps its entity manager between messages, and a round it loaded earlier would hide the state and the publication other workers committed since.
         /** @var list<ReviewRound> $rounds */
-        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND %s ORDER BY r.change.number DESC', ReviewRound::class, $spelling))
-            ->setParameter('project', $project)
-            ->setParameter('change', null === $number ? $canonical : '/pull/'.$number)
+        $rounds = $this->spellingsQuery('r', $project, $change)
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
-        $ofChange = array_values(array_filter($rounds, static fn (ReviewRound $round): bool => ChangeAddress::canonical($round->change()) === $canonical));
 
-        return [
-            ...array_filter($ofChange, static fn (ReviewRound $round): bool => $round->change() === $canonical),
-            ...array_filter($ofChange, static fn (ReviewRound $round): bool => $round->change() !== $canonical),
-        ];
+        return $this->newestFirst($rounds, static fn (ReviewRound $round): string => $round->change(), $change);
+    }
+
+    // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
+    /**
+     * @return array{state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}|null
+     */
+    public function latestPublicationOf(string $project, string $change): ?array
+    {
+        /** @var list<array{change: string, state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedAt AS publishedAt', $project, $change)->getArrayResult();
+        $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
+
+        return null === $latest ? null : ['state' => $latest['state'], 'published' => $latest['published'], 'publishedAt' => $latest['publishedAt']];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
@@ -205,9 +209,9 @@ final readonly class ReviewRounds
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
-    public function recordPublication(ReviewRound $round): void
+    public function recordPublication(ReviewRound $round, HeadStatus $status): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now()));
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status));
     }
 
     /**
@@ -245,6 +249,37 @@ final readonly class ReviewRounds
     public function openFindingsOf(ReviewRound $round): array
     {
         return $this->findings->openFor($round);
+    }
+
+    // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.
+    private function spellingsQuery(string $select, string $project, string $change): Query
+    {
+        $number = ChangeAddress::pullRequestNumber($change);
+        $spelling = null === $number ? 'r.change.change = :change' : 'LOCATE(:change, r.change.change) > 0';
+
+        return $this->entities->createQuery(sprintf('SELECT %s FROM %s r WHERE r.subject.project = :project AND %s ORDER BY r.change.number DESC', $select, ReviewRound::class, $spelling))
+            ->setParameter('project', $project)
+            ->setParameter('change', null === $number ? ChangeAddress::canonical($change) : '/pull/'.$number);
+    }
+
+    // The canonical sequence first, because the rounds migration Version20261122100000 left under another spelling predate it; among those the highest number decides, as judgedUnderAnOldSpelling() orders them.
+    /**
+     * @template T
+     *
+     * @param list<T>            $rounds
+     * @param Closure(T): string $changeOf
+     *
+     * @return list<T>
+     */
+    private function newestFirst(array $rounds, Closure $changeOf, string $change): array
+    {
+        $canonical = ChangeAddress::canonical($change);
+        $ofChange = array_values(array_filter($rounds, static fn (mixed $round): bool => ChangeAddress::canonical($changeOf($round)) === $canonical));
+
+        return [
+            ...array_filter($ofChange, static fn (mixed $round): bool => $changeOf($round) === $canonical),
+            ...array_filter($ofChange, static fn (mixed $round): bool => $changeOf($round) !== $canonical),
+        ];
     }
 
     /**
