@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final class PrivateKeyBlock
 {
     // Each edge is matched inside a lookahead, because an end line and a begin line can share one run of dashes and neither may use it up.
-    private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|'.Redaction::PRIVATE_KEY_END.')/';
+    private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|(?<end>'.Redaction::PRIVATE_KEY_END.'))/';
 
     private bool $open = false;
 
@@ -20,16 +20,29 @@ final class PrivateKeyBlock
     public function startsInside(string $visible): bool
     {
         $inside = $this->open;
-        $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
         if (false === $found) {
             $this->open = true;
 
             return true;
         }
 
-        // The last edge of a line decides, because one line can end a block and open the next.
-        if (0 < $found) {
-            $this->open = null !== array_last($edges)['begin'];
+        $beginEnds = -1;
+        $lastEndStarts = -1;
+        foreach ($edges as $edge) {
+            if (null !== $edge['begin'][0]) {
+                $beginEnds = $edge['begin'][1] + strlen($edge['begin'][0]);
+            }
+            if (null !== $edge['end'][0]) {
+                $lastEndStarts = $edge['end'][1];
+            }
+        }
+
+        // A begin line stays open unless an end line starts after it ended, as redaction reads it: an end line that shares the begin line's last dashes does not close it, and one line can end a block and open the next.
+        if (0 <= $beginEnds) {
+            $this->open = $lastEndStarts < $beginEnds;
+        } elseif (0 <= $lastEndStarts) {
+            $this->open = false;
         }
 
         return $inside;
