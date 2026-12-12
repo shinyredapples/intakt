@@ -84,7 +84,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testARequestForChangesPublishedBeforeItsStatusWasKeptWaitsForTheBuilder(): void
     {
-        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
+        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [$this->p1()], [], [])]);
         $this->forgetThePublishedStatus();
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
@@ -228,7 +228,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->startFor($change, $this->fixture->bus, 2);
     }
 
-    private static function p1(): Finding
+    private function p1(): Finding
     {
         return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
     }

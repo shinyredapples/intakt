@@ -74,6 +74,17 @@ final readonly class OwnerAsks
         }
     }
 
+    public function wasAskedOn(ReviewRound $round, string $head): bool
+    {
+        foreach ($this->ledger->readMentioning(new Mentions($head)) as $recorded) {
+            if (LedgerEventKind::OwnerAsked === $recorded->event->kind && $this->names($recorded, $round, $head)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function partsOf(CommitId $head, ProtectedChanges $changes): CommentBodies
     {
         $lines = [sprintf(self::HEADING, $head->hash), '', self::ASK];
@@ -111,17 +122,6 @@ final readonly class OwnerAsks
         $spelled = mb_scrub(addcslashes($path, "\0..\37\177\\"), 'UTF-8');
 
         return '- <code>'.preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', $spelled).'</code>';
-    }
-
-    public function wasAskedOn(ReviewRound $round, string $head): bool
-    {
-        foreach ($this->ledger->readMentioning(new Mentions($head)) as $recorded) {
-            if (LedgerEventKind::OwnerAsked === $recorded->event->kind && $this->names($recorded, $round, $head)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // The change without letter case, as the hand-over is read, because two rounds may name one pull request in two spellings.
