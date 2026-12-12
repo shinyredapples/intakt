@@ -152,7 +152,7 @@ final class HeadProbesTest extends TestCase
         return new HeadProbes(new ContainerEngine($engine), new ProbeRun(), new NullLogger())->at($this->inputFor('main'), $reviewed instanceof Change ? $reviewed : $this->reviewedAt($reviewed));
     }
 
-    // Read as the review reads it, with the base's tip resolved once.
+    // Through the forge, because the review resolves the base's tip the same way and the canary must take that one.
     private function reviewedAt(CommitId $head): Change
     {
         return new CommitSnapshots()->forgeFor(new ChangeSource($this->repository->path, 'main'))->changeAt(new ChangeId('feature'), $head);

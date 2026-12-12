@@ -384,7 +384,7 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
-    // The ledger is emptied as if the worker that claimed main's canary stopped before it stored an outcome; once the claim is older than its hold, a head takes it over.
+    // The ledger is emptied, because that is how a worker that stopped before it stored main's canary outcome leaves it; its claim then needs to be taken over once older than its hold.
     public function testAFailedHeadCanaryRunsMainsCanaryOnceWhenNoneIsStoredAndMainsClaimIsOlderThanItsHold(): void
     {
         $this->gate()->admit($this->project(), $this->green());
@@ -416,7 +416,7 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
-    // Forced order: the first worker stored main's fresh pass and its main canary is still running when a second worker boots a head on that stored pass and the head's canary fails; main's canary runs once and its alert is raised once, by the first worker.
+    // Forced order, because the window is narrow in a real run: the second worker boots a head on main's stored pass and its head canary fails while the first worker's main canary still runs.
     public function testAHeadCanaryThatFailsWhileMainsCanaryRunsInAnotherWorkerRunsMainsCanaryOnceWithOneAlert(): void
     {
         $failing = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);

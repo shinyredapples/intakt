@@ -34,13 +34,11 @@ final readonly class ProbeCanaries
     ) {
     }
 
-    // A budget of its own, because main's canary serves every head of the project rather than one review.
+    // A budget of its own, because main's canary serves every head of the project rather than one review; claimed already, because the row of main's fresh pass this worker stored is inserted with the claim.
     public function afterMainBoot(BootKey $key, BootAt $main): void
     {
         $this->guarded(function () use ($key, $main): void {
-            if ($this->claims->claim($key)) {
-                $this->mainCanaryFails($key, $main);
-            }
+            $this->mainCanaryFails($key, $main);
         });
     }
 

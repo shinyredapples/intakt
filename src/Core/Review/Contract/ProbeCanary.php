@@ -36,7 +36,7 @@ final readonly class ProbeCanary
     {
         return match (true) {
             ProbeState::Ran !== $outcome->state => $outcome->output,
-            0 === $outcome->exitCode && in_array(self::KNOWN_LINE, preg_split('/\r?\n/', $outcome->output) ?: [], true) => null,
+            0 === $outcome->exitCode && in_array(self::KNOWN_LINE, explode("\n", str_replace("\r\n", "\n", $outcome->output)), true) => null,
             default => sprintf('the canary probe ended with exit code %d without its line: %s', $outcome->exitCode, trim($outcome->output)),
         };
     }

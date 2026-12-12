@@ -47,7 +47,7 @@ final readonly class BootRecord
     #[ORM\Column(name: 'alert_pending', options: ['default' => false])]
     private bool $alertPending;
 
-    // When a worker claimed main's canary for this pass (MainCanaryClaims), so main's canary runs once per main and tool fingerprint; null until claimed, and only written by that conditional update.
+    // When a worker claimed main's canary for this pass, so main's canary runs once per main and tool fingerprint: a booted row is inserted claimed by the worker that stores it, because that insert is the one only one worker wins; MainCanaryClaims takes over a claim older than its hold. Null for a failed or crashed row, which runs no canary.
     #[ORM\Column(name: self::CANARY_CLAIMED_AT, type: self::DATE_TYPE, nullable: true)]
     private ?DateTimeImmutable $canaryClaimedAt;
 
@@ -63,23 +63,23 @@ final readonly class BootRecord
         $this->state = $outcome->state;
         $this->reason = $outcome->reason;
         $this->alertPending = BootState::Failed === $outcome->state;
-        $this->canaryClaimedAt = null;
+        $this->canaryClaimedAt = BootState::Booted === $outcome->state ? $recordedAt : null;
     }
 
     /**
-     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, recorded_at: DateTimeImmutable}
+     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, recorded_at: DateTimeImmutable, canary_claimed_at: ?DateTimeImmutable}
      */
     public function row(): array
     {
-        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, 'recorded_at' => $this->recordedAt];
+        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, 'recorded_at' => $this->recordedAt, self::CANARY_CLAIMED_AT => $this->canaryClaimedAt];
     }
 
     /**
-     * @return array{alert_pending: string, recorded_at: string}
+     * @return array{alert_pending: string, recorded_at: string, canary_claimed_at: string}
      */
     public static function rowTypes(): array
     {
-        return ['alert_pending' => 'boolean', 'recorded_at' => 'utc_datetime_immutable'];
+        return ['alert_pending' => 'boolean', 'recorded_at' => self::DATE_TYPE, self::CANARY_CLAIMED_AT => self::DATE_TYPE];
     }
 
     /**

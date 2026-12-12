@@ -875,9 +875,9 @@ Both run in a sandbox that hides your repository, its Git folder, Intakt's own f
 
 The canary runs after main boots, but not when main's result was kept from an earlier boot (or another worker booted the same main at the same time), and after each trusted author's head boots. Each review has a probe budget of 10 runs and 300 seconds of probe time; a probe gets at most what is left (and never more than 240 seconds), and one that passes its limit ends as timed out.
 
-When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head still goes to review. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed after main booted, or `composer install` failed with the same `composer.json` and `composer.lock` as main. A `composer.lock` missing at both commits counts as main's too. Main's canary result is kept (`main_canary_passed` when it passed), and it is run again for the head only when no result is kept for that main.
+When the head's canary fails, the ledger records `probes_unavailable` with the reason, and the head still goes to review. When the probe path itself is broken, the ledger also records the alert `probe_path_broken`: main's own canary failed after main booted, or `composer install` failed with the same `composer.json` and `composer.lock` as main. Main's canary result is kept (`main_canary_passed` when it passed), and it is run again for the head only when no result is kept for that main.
 
-A failure with the head's own manifest or lock file, without a lock file, or one only the head shows, raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). No reviewer runs probes yet.
+A failure with the head's own manifest or lock file (one that differs from main's, or one only the head has) raises no alert ([Boot step](../architecture/boot-step.md#the-probe-canary)). A `composer.lock` missing at both commits counts as main's when `composer.json` is the same at both, so that install failure alerts. No reviewer runs probes yet.
 
 ## Walking the user journeys
 

@@ -12,7 +12,7 @@ use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Symfony\Component\Clock\ClockInterface;
 
-// Main's canary is claimed with one conditional update of main's stored boot pass, keyed like main's canary outcome, so of the worker that stored the pass and a head worker whose canary failed while main's ran, only the one that changes the row runs main's canary and raises its alert.
+// A head takes over main's canary with one conditional update of main's stored boot pass, keyed like main's canary outcome, because the worker that stored the pass holds the claim from its insert: while that worker's canary runs, a head whose canary failed changes no row, so main's canary runs once and raises one alert.
 final readonly class MainCanaryClaims
 {
     // Above the probe step's install limit (600 seconds) plus its probe limit (240 seconds) and the export around them, so a claim this old belongs to a worker that stopped before it stored main's canary outcome, and another worker may take it over.
@@ -24,7 +24,7 @@ final readonly class MainCanaryClaims
     ) {
     }
 
-    // False when no booted row is stored for the key, or another worker holds a claim younger than HOLD; a row is never inserted here, because a claim needs main's stored pass.
+    // False when no booted row is stored for the key, or another worker holds a claim younger than HOLD; a row stored before claims existed holds none. A row is never inserted here, because a claim needs main's stored pass.
     public function claim(BootKey $key): bool
     {
         $now = $this->clock->now();
