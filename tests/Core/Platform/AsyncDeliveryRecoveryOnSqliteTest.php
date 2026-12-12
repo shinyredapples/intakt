@@ -91,7 +91,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame('acknowledged', $consumer->outcome());
     }
 
-    // Built as two containers on one volume build them, each with its own receiver, locks and recovery, sharing only the database and the lock directory; dropping the outgoing envelope frees its lock the way that consumer's end does.
+    // Separate instances on one directory, because two containers on one volume share only the database and that directory; the outgoing envelope is dropped, because that frees its lock the way that consumer's end does.
     public function testASecondContainerOnTheSameLockDirectoryLeavesALiveDeliveryAloneUntilItsConsumerEnds(): void
     {
         $sent = $this->sent(new Envelope(new PublishWaitingPage()));
