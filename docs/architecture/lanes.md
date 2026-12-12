@@ -517,7 +517,7 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project)` once. A tick that holds no head asks nothing, because every admission chooses the project's heads again, which makes the admission of a start still in flight stale.
 
-The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::awaitsRound()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.
+The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::hasStartedAt()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.
 
 So a CI rerun that turns a red head green, or a stale round's head, is admitted in that same tick. A failed write is logged by the lane, and the head stays due.
 

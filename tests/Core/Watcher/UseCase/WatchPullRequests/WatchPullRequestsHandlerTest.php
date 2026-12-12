@@ -1651,6 +1651,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count([]));
     }
 
+    // The lane here cannot count failed jobs, so its red entry for the commit stays until the green rerun's offer refreshes it.
     public function testARedHeadWhoseCiIsRerunGreenOnTheSameCommitStartsARoundAtItsNextReadAgainTime(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));

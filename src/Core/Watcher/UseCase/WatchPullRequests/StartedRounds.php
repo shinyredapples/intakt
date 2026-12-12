@@ -64,12 +64,6 @@ final readonly class StartedRounds
         }
     }
 
-    // The same rule as the start's own read, so a head is offered to the review lane exactly when a start would queue its round.
-    public function awaitsRound(string $project, OpenChange $change): bool
-    {
-        return !$this->isStarted($this->roundAt($project, $change));
-    }
-
     /**
      * @return list<StartedRound>
      */
