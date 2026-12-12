@@ -43,7 +43,7 @@ final readonly class SettleHeads
         }
     }
 
-    // Matched by project, change and commit, so an admission of an older or newer head of the same change never starts the decided one; and only one given on finished CI, because a head the lane admits by age on its own pending read is not the head this tick read green.
+    // Matched by project, change and commit, so an admission of another head of the change never starts this one; and only on finished CI, because the lane may admit by age on its own pending read.
     /**
      * @param list<AdmittedReviewHead> $admitted
      */

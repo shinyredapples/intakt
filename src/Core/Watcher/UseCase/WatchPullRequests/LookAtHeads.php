@@ -21,7 +21,7 @@ final readonly class LookAtHeads
     ) {
     }
 
-    // Admitted after the decisions and before the settlement, so a head the watcher found green starts only when the lane admits that same head now; offered to the lane first, so a green head the lane parked or no longer holds can be admitted in this tick.
+    // Admitted after the decisions and before the settlement, so a green head starts only when the lane admits it now; offered first, so a head the lane parked or no longer holds can be admitted in this tick.
     public function lookAtDue(WatchedProject $project): void
     {
         $this->locks->whileHoldingDue($project->name, function (array $heads) use ($project): void {
