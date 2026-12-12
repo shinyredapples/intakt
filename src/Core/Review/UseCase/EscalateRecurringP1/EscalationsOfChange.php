@@ -83,21 +83,35 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         throw $refusal ?? EscalationStillPending::of($change);
     }
 
-    // Only while the latest round is on the head the caller names, because a newer head releases the hand-over; one read, because the rework decision is made for the head it checked.
+    // Only while the latest round is on the head the caller names, because a newer head releases the hand-over.
     #[Override]
     public function handedOverAtReviewBudget(string $project, string $change, string $head): bool
     {
         $ofChange = $this->rounds->ofEverySpelling($project, $change);
-        $latest = array_first($ofChange);
 
-        // Pending, as the recurring-P1 check is, because a latest round whose head cannot be read may be on the head the budget handed over.
-        if (!$latest instanceof ReviewRound || $head !== ($this->headOf($latest) ?? throw EscalationStillPending::of($change))) {
-            return false;
+        // Settled as the outcome is, because a round opened on the checked head after the rounds were read records its hand-over under an id the ledger read would not name.
+        for ($read = 1; $read <= self::READS; ++$read) {
+            $latest = array_first($ofChange);
+
+            // Pending, as the recurring-P1 check is, because a latest round whose head cannot be read may be on the head the budget handed over.
+            if (!$latest instanceof ReviewRound || $head !== ($this->headOf($latest) ?? throw EscalationStillPending::of($change))) {
+                return false;
+            }
+
+            $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
+            $handedOver = $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change) instanceof TaskHandedOverAtReviewBudget;
+            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
+            $reread = $this->rounds->ofEverySpelling($project, $change);
+
+            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
+                return $handedOver;
+            }
+
+            $ofChange = $reread;
         }
 
-        $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
-
-        return $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change) instanceof TaskHandedOverAtReviewBudget;
+        // A change that keeps moving on the checked head is refused, never accepted, because its hand-over may be the one still being recorded.
+        throw EscalationStillPending::of($change);
     }
 
     // What the ledger holds for the key in that round, so a redelivered or busy message neither asks a model again nor records its outcome twice.

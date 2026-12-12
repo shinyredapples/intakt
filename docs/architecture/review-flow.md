@@ -172,7 +172,7 @@ Evidence means the finding's `evidence` field (a probe file and its output): the
 
 A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)).
 
-`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it.
+`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, from a settled read like the outcome's (rounds, ledger, then both again; a round opened meanwhile on that head is read on the next pass, and a change still moving after three passes throws `EscalationStillPending`), so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it.
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 

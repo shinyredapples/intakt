@@ -33,6 +33,7 @@ use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\BeforeEachReadMentioning;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -230,6 +231,35 @@ final class ReviewedHeadBudgetRoundTest extends KernelTestCase
         $this->judgedRoundAt(2, $this->rejection($this->finding(2)));
 
         self::assertFalse($this->fixture->escalationsOfChange()->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(2)));
+    }
+
+    // The hand-over is recorded by a newer round on the checked head after the rounds were read, because that round's events name an id the first read did not choose.
+    public function testAHandOverRecordedByARoundOpenedDuringTheReadRefusesTheRework(): void
+    {
+        foreach ([1, 2, 3, 4] as $head) {
+            $this->judgedRoundAt($head, $this->rejection($this->finding($head, [FindingTag::Security], $this->probe())));
+        }
+
+        $this->judgedRoundAt(5, ['Look at part 1.' => Verdict::unreadApproval(), 'Look at part 2.' => Verdict::unreadApproval()]);
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read): void {
+            if (1 === $read) {
+                self::assertSame(BudgetOutcome::HandOver, $this->budgetOf($this->judgedRoundAt(5, $this->rejection($this->finding(5, [FindingTag::Security], $this->probe())))));
+            }
+        });
+
+        self::assertTrue($this->fixture->escalationsOfChange($ledger)->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(5)));
+    }
+
+    public function testAChangeThatKeepsOpeningRoundsOnTheCheckedHeadLeavesTheReworkPending(): void
+    {
+        $this->judgedRoundAt(1, $this->rejection($this->finding(1)));
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (): void {
+            $this->fixture->startAtHead(self::CHANGE, $this->head(1));
+        });
+
+        $this->expectException(EscalationStillPending::class);
+
+        $this->fixture->escalationsOfChange($ledger)->handedOverAtReviewBudget('alpha', self::CHANGE, $this->head(1));
     }
 
     public function testANewHeadAfterTheHandOverReleasesTheBuild(): void
