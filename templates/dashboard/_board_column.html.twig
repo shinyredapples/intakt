@@ -29,7 +29,7 @@
     {% if folds %}<button type="button" class="col-fold" aria-expanded="{{ folded ? 'false' : 'true' }}" aria-controls="cards-{{ slug }}"><span><span class="sr-only">Show </span>{{ column.value }}</span>{{ include('dashboard/components/count.html.twig', {n: count}, with_context = false) }}<span class="sr-only"> {{ count == 1 ? 'task' : 'tasks' }}</span></button>{% endif %}
     <div class="col-head"><h3>{{ column.value }}</h3>{{ include('dashboard/components/count.html.twig', {n: count, needs: needs and cards is not empty}, with_context = false) }}{% if folds %}<button type="button" class="btn quiet sm col-hide" aria-label="Hide {{ column.value }}">Hide</button>{% endif %}</div>
     {# The later page belongs to the project choice the request named, so assets/column-more.js shows it only while that choice stays; the layout drops both marks when the reader chooses again. #}
-    <div class="col-cards" id="cards-{{ slug }}"{% if not pushed and page.paged %} data-paged-scope="{{ page.shownScope }}" data-paged-project="{{ page.pagedScope }}"{% endif %}>
+    <div class="col-cards" id="cards-{{ slug }}"{% if not pushed and page.paged %} data-paged-scope="{{ page.shownScope }}" data-paged-project="{{ page.pagedProject }}"{% endif %}>
     {% for review in cards %}
         {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? ['', review.project] : page.scopesOf(review), scope: scope}, with_context = false) }}
     {% else %}

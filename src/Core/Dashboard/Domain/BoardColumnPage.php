@@ -18,7 +18,7 @@ final readonly class BoardColumnPage
         public int $count,
         private array $projectCounts,
         private array $cardScopes,
-        private string $pagedScope,
+        private string $pagedProject,
         private int $pagedPage,
     ) {
     }
@@ -57,15 +57,15 @@ final readonly class BoardColumnPage
     }
 
     // The project the request names, or '' for every project, so the browser knows whose choice the later page belongs to.
-    public function pagedScope(): string
+    public function pagedProject(): string
     {
-        return $this->pagedScope;
+        return $this->pagedProject;
     }
 
     // The paged column's cards start off the page unless they hold this scope, because the server shows the request's page before assets/column-more.js runs.
     public function shownScope(): string
     {
-        return $this->isPaged() ? self::pageScope($this->pagedScope, $this->pagedPage) : $this->pagedScope;
+        return $this->isPaged() ? self::pageScope($this->pagedProject, $this->pagedPage) : $this->pagedProject;
     }
 
     public function pageIn(string $scope): int
@@ -76,7 +76,7 @@ final readonly class BoardColumnPage
     // The project whose cards a scope pages, null for every project, so a later page's links name the project the request named.
     public function projectIn(string $scope): ?string
     {
-        $project = $this->isPaged() && $scope === $this->shownScope() ? $this->pagedScope : $scope;
+        $project = $this->isPaged() && $scope === $this->shownScope() ? $this->pagedProject : $scope;
 
         return '' === $project ? null : $project;
     }

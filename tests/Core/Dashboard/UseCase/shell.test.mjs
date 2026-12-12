@@ -293,13 +293,36 @@ test('choosing a project on a later board page drops the column marks of that pa
 });
 
 // The board accepts a project any card carries, so a link to a project the picker does not list must not leave the stored project hiding its cards.
-test('a board link to a project the picker does not list shows every project over the stored one', () => {
+test('a board link to a project the picker does not list chooses it there over the stored one without storing it', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'beta'], rows: ['quiet', 'alpha'] });
     browser.storage.set('intakt-project', 'alpha');
 
     const page = browser.open();
 
-    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.boardScope(), browser.storage.get('intakt-project')], ['', ['quiet', 'alpha'], 'quiet', 'alpha']);
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.boardScope(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], 'quiet', 'alpha']);
+});
+
+test('a board link to a project the picker does not list adds it in the server order as the page option a pushed list keeps', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1&project=gamma', projects: ['alpha', 'zeta'], rows: ['gamma'] }).open();
+    const added = () => page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]);
+    const before = added();
+
+    page.pushStream('projfilter', ['alpha', 'zeta']);
+
+    assert.deepEqual([before, added(), page.projectFilter.value], [[['', false], ['alpha', false], ['gamma', true], ['zeta', false]], [['', false], ['alpha', false], ['gamma', true], ['zeta', false]], 'gamma']);
+});
+
+// With the linked project chosen in the picker, All projects is a change, so the reader can leave the linked scope even when no other project is listed.
+test('choosing All projects after a link to a project the picker does not list shows every projects first page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: [], rows: ['quiet', 'alpha', 'alpha'], cardScopes: [['quiet'], ['', 'alpha'], ['']] });
+    globalThis.matchMedia = () => ({ matches: false });
+    const page = browser.open();
+    showMoreCards(page.document);
+    const before = page.shownCards();
+
+    page.chooseProject('');
+
+    assert.deepEqual([before, page.shownCards(), page.boardScope()], [['quiet'], ['alpha', 'alpha'], '']);
 });
 
 // The layout's filter hides cards and assets/column-more.js only marks pages, so the two together must leave the linked project's first page in sight on a desktop.

@@ -254,8 +254,17 @@
         // Set as well as stored, so the shown and the stored choice are one even if a page marked more than one option.
         projectFilter.value = linkedProject.value;
         store('intakt-project', linkedProject.value);
-    } else if (boardPage(new URL(location.href)) || unlistedScope) {
-        // The page holds every project's later cards, or an unlisted project's cards, which the stored project would hide; the stored choice stays for the next page.
+    } else if (unlistedScope) {
+        // The picker names the cards the board shows, so All projects is a change that leaves them even when no other project is listed. The option is the page's own, kept over a pushed list, and not stored, so the stored choice stays for the next page.
+        const linkedOption = new Option(boardScope, boardScope);
+        linkedOption.dataset.pageOption = '';
+        const [all, ...named] = [...projectFilter.options];
+        const after = named.findIndex((option) => nameOrder(option.value, boardScope) > 0);
+        named.splice(after < 0 ? named.length : after, 0, linkedOption);
+        projectFilter.replaceChildren(all, ...named);
+        projectFilter.value = boardScope;
+    } else if (boardPage(new URL(location.href))) {
+        // The page holds every project's later cards, which the stored project would hide; the stored choice stays for the next page.
         projectFilter.value = '';
     } else if ([...projectFilter.options].some((option) => option.value === storedProject)) {
         projectFilter.value = storedProject;

@@ -227,6 +227,11 @@ export class Browser {
             URL,
             Event,
             TextEncoder,
+            Option: class {
+                constructor(text, value) {
+                    Object.assign(this, { textContent: text, value, defaultSelected: false, dataset: {} });
+                }
+            },
         };
         const window = {
             page,
@@ -336,7 +341,11 @@ export class Browser {
 
                 return event;
             },
+            // As in a browser, picking the option already chosen is no change.
             chooseProject: (value) => {
+                if (projectFilter.value === value) {
+                    return;
+                }
                 projectFilter.value = value;
                 projectFilter.dispatch('change');
             },

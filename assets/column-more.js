@@ -15,7 +15,7 @@ export function showMoreCards(page) {
 
 function showPages(page, linked) {
     const filter = page.getElementById('projfilter');
-    // The board accepts a project any card carries, but the picker lists only the install's projects, so a linked project it cannot hold keeps its page instead of the All projects the picker falls back to.
+    // The board accepts a project any card carries, but the picker lists only the install's projects until the layout adds the linked one, so a linked project it does not hold keeps its page whatever the picker shows.
     const listed = filter !== null && [...filter.options].some((option) => option.value === linked);
     const chosen = listed && !matchMedia(PHONE).matches ? filter.value : linked;
     page.querySelectorAll(PAGED).forEach((item) => {
