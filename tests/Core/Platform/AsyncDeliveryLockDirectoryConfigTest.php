@@ -20,10 +20,10 @@ final class AsyncDeliveryLockDirectoryConfigTest extends TestCase
         $root = dirname(__DIR__, 3);
         $services = Yaml::parseFile($root.'/config/services.yaml', Yaml::PARSE_CONSTANT | Yaml::PARSE_CUSTOM_TAGS);
         preg_match('/DATABASE_URL="sqlite:\/\/\/(%kernel\.project_dir%\/[^"]+)"/', (string) file_get_contents($root.'/Dockerfile'), $database);
+        $parameters = is_array($services) && is_array($services['parameters'] ?? null) ? $services['parameters'] : [];
         $volume = 'var/data/';
 
-        self::assertIsArray($services);
         self::assertStringStartsWith(self::PROJECT.$volume, $database[1] ?? '');
-        self::assertSame(self::PROJECT.$volume.'locks/async-deliveries', $services['parameters'][PlatformServices::ASYNC_DELIVERY_LOCKS] ?? null);
+        self::assertSame(self::PROJECT.$volume.'locks/async-deliveries', $parameters[PlatformServices::ASYNC_DELIVERY_LOCKS] ?? null);
     }
 }
