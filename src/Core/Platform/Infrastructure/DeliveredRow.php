@@ -21,7 +21,7 @@ final readonly class DeliveredRow
         $headers = $row['headers'] ?? null;
         $deliveredAt = $row['delivered_at'] ?? null;
 
-        if (!(is_int($id) || is_string($id)) || !is_string($body) || !is_string($headers) || !is_string($deliveredAt)) {
+        if (!is_int($id) && !is_string($id) || !is_string($body) || !is_string($headers) || !is_string($deliveredAt)) {
             return null;
         }
 
