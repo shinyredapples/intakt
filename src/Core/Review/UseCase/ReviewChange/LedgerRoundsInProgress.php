@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundsInProgress;
-use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -35,7 +36,7 @@ final readonly class LedgerRoundsInProgress implements RoundsInProgress
         foreach ($this->ledger->readOfKind(LedgerEventKind::ReviewStarted) as $recorded) {
             $started = $this->payloads->of($recorded, ReviewStarted::class);
 
-            if (null !== $started && !isset($judged[$started->round]) && null === $lookup->ofUnjudged($started->round, $started->reviewers, $recorded->recordedAt)) {
+            if (null !== $started && !isset($judged[$started->round]) && !$lookup->ofUnjudged($started->round, $started->reviewers, $recorded->recordedAt) instanceof RoundEnding) {
                 ++$running;
             }
         }

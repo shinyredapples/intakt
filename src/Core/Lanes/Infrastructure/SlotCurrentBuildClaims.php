@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Infrastructure;
 
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
-use Intakt\Core\Lanes\Contract\SlotClaim;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
@@ -29,7 +28,7 @@ final readonly class SlotCurrentBuildClaims implements CurrentBuildClaims
             return true;
         });
 
-        /** @var list<SlotClaim> $claims */
+        /* @var list<SlotClaim> $claims */
         return $claims;
     }
 }
