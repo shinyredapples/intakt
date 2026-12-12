@@ -29,6 +29,7 @@ use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
 use Intakt\Core\Job\Infrastructure\JobContainerRequest;
 use Intakt\Core\Job\Infrastructure\JobContainers;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobLedger;
 use Intakt\Core\Job\Infrastructure\JobLocks;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
@@ -55,6 +56,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(JobLocks::class)]
 #[UsesClass(OrphanedJobs::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(EngineAnswer::class)]
 #[UsesClass(EgressProxy::class)]
 #[UsesClass(EgressProxyDefinition::class)]
@@ -122,7 +124,7 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
         $jobs = new JobLedger($ledger);
-        $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $outputs = new JobOutputDirectories($this->root);
         $locks = new JobLocks(new LockFactory(new InMemoryStore()));
 

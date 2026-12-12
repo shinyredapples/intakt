@@ -7,6 +7,7 @@ namespace Intakt\Core\Job\UseCase\SweepJobContainers;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -17,10 +18,10 @@ final readonly class SweepJobContainersCommand
     {
     }
 
-    public function __invoke(SymfonyStyle $io): int
+    public function __invoke(SymfonyStyle $io, #[MapInput] SweepJobContainersInput $input): int
     {
         try {
-            $removed = $this->orphans->removeAll();
+            $removed = $this->orphans->removeAll(scope: $input->scope());
         } catch (DockerEngineFailed $failure) {
             $io->error($failure->getMessage());
 

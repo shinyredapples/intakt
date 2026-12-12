@@ -133,13 +133,19 @@ On a row-locking database the hold writer does not wait for the admission lock. 
 
 ### A deploy owns its drain
 
-Built in issue #4740 (part 1 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.
+Built in issues #4740 and #4741 (parts 1 and 2 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.
 
 It opens the file with mode `ce` (close-on-exec) and calls `flock()` itself, not Symfony Lock's `FlockStore`, so a command the owner execs does not inherit the lock. The lock is released when the handle closes or the owner dies, `kill -9` included: recovery needs no cleanup.
 
-Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place. Taking the lock while deploying (`intakt:drain --wait`) is planned.
+Another holder throws `DeployInProgress`; a directory that cannot be made, a file that cannot be opened or a lock that fails otherwise throws `DeployLockUnreadable`. `intakt:undrain` deletes the owner's drain inside `whileOwned()`, so no owner takes the lock between the check and the delete, and prints either failure and exits 1 with the drain in place.
 
-`DeployDrainTest` runs separate processes on one SQLite file and one share directory: a test owner (`Fixtures/deploy-owner.php`, the container's own `DeployOwnership`) reports its claim before the test runs `bin/console intakt:undrain`; the killed-owner cases kill it with `SIGKILL` first, one while its exec'd child still runs; two cases make the lock directory a file or put it under one.
+A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
+
+Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller, the deploy command (`intakt:drain --wait`), is planned.
+
+`DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
+
+It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
 
 ### A long drain is an owner notice
 
@@ -335,7 +341,7 @@ A refused append is logged. With the limit above 0 it holds new tasks, logged as
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
-The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing records shares or reads that median yet.
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing records shares or reads that median yet. It also forecasts one account's room at its weekly reset ([Weekly room forecast](measured-use.md#weekly-room-forecast)), which nothing reads yet.
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
