@@ -184,6 +184,14 @@ final class ReviewerInJobTest extends TestCase
         self::assertEquals(new Evidence(self::PROBE, "total: 3\n"), $verdict->findings[0]->evidence);
     }
 
+    public function testTheJobsPromptTellsTheReviewerHowToRunAProbeAndCiteIt(): void
+    {
+        $this->reviewInJob($this->approving());
+
+        self::assertStringContainsString('run_probe takes a PHP probe you wrote', $this->seen['prompt']);
+        self::assertStringContainsString('{"probe": "<the file name>", "output": ""}', $this->seen['prompt']);
+    }
+
     public function testAFindingWhoseEvidenceNamesNoProbeIntaktRanCarriesNoEvidence(): void
     {
         $probes = new JobProbes();

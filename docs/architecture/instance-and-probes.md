@@ -94,7 +94,7 @@ PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_
 
 **The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
 
-The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result; no reviewer has a probe tool yet (#4555).
+The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result. A reviewer in a review job runs probes through it with its `run_probe` tool, after a canary of its own, within one `ProbeBudget::forOneReview()` per reviewer ([Review job](review-job.md#the-probe-tool), #4555); a reviewer in the app's own process has no probe tool.
 
 The image ships the sandbox's `unshare`, `mount` and `setpriv`, and `composer` and `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`.
 

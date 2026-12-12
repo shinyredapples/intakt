@@ -128,7 +128,7 @@ Once CI passes, the review lane admits it and the project starts, the **Code rev
 ```mermaid
 flowchart TD
   pr[Pull request, CI green,<br/>let in by the review lane] --> panel[Each reviewer reads it,<br/>on its own]
-  panel --> probes[Planned: reviewers may run small tests<br/>in a sealed sandbox]
+  panel --> probes[A reviewer in its review job may run small tests<br/>in a sealed sandbox with no internet]
   probes --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
   verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]
   judge --> count[Plain code counts the votes]
