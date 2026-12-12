@@ -48,7 +48,7 @@ final readonly class CheckSummary
             $inTheEndSecond = false === $moment?->isBeforeTheSecondOf($gateStepEnd);
             $state = match (true) {
                 $state[4] => $this->pastTheNextStepsHeader($state, $text),
-                $this->opensAStepByTheStart($moment, $gateStepStart, $text) && !($inTheEndSecond && null !== $state[3]) => [true, false, null, null, false],
+                $this->opensAStepByTheStart($moment, $gateStepStart, $text) && (!$inTheEndSecond || null === $state[3]) => [true, false, null, null, false],
                 $inTheEndSecond && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
                 default => $this->after($state, $text),
             };
