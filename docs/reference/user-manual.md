@@ -105,7 +105,11 @@ The role doing the work stands on the current step: the beaver on Build, the mee
 
 While a review runs, the part that names what the Code reviewers are reviewing is a link: clicking it opens the review page of the first change it names. It keeps up as reviewers start and rounds change while the live connection is up. On a phone (narrower than 761 pixels) it counts the running changes instead of naming them ("The Code reviewers are reviewing 3 changes."), so it stays within two lines; the Status page names them.
 
-Each change under review is one card, in In review while its latest round runs and in Done once that round is judged. A pull request's card follows its status label instead once the forge took the verdict ([The status label of a pull request](#the-status-label-of-a-pull-request)): a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you. The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
+Each change under review is one card, in In review while its latest round runs and in Done once that round is judged.
+
+A pull request's card follows its status label instead once the forge took the verdict ([The status label of a pull request](#the-status-label-of-a-pull-request)): a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you.
+
+The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
 
 The card then shows "Review of" the change, its round (with the word's explanation when you point at it), the number of reviewers and the cost so far, and opens the review page of its latest round. A round from before Intakt recorded its change shows its round id instead.
 
@@ -1592,7 +1596,19 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status). Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge). An `error` status does not count as published. For a round published before Intakt kept the status the forge took, Intakt decides that status again from the round's verdict and from a recorded ask for your approval, as the publication decided it. The board places the pull request's card from the same status ([The dashboard](#the-dashboard)). The label comes from the round Intakt stores, never from the labels that are on the pull request. It is reconciled when a worker takes up a round's queued start message (after the round is stored, so a round that was never stored gets no label), right after a verdict is published, and on every watcher pass over the project's open pull requests. Every watcher pass tries the label, but a label someone changed is repaired only by the first pass that writes it successfully (a pass that reaches GitHub without writing does not repair it), and that pass posts one comment saying so when a person's change was undone. The comment is attempted right after the first label write of that pass; if posting it fails it is not retried (so it is never doubled), and any remaining label write of that pass waits for a later pass, which posts no comment. A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status).
+
+Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
+
+An `error` status does not count as published. For a round published before Intakt kept the status the forge took, Intakt decides that status again from the round's verdict and from a recorded ask for your approval, as the publication decided it.
+
+The board places the pull request's card from the same status ([The dashboard](#the-dashboard)). The label comes from the round Intakt stores, never from the labels that are on the pull request.
+
+The label is reconciled when a worker takes up a round's queued start message (after the round is stored, so a round that was never stored gets no label), right after a verdict is published, and on every watcher pass over the project's open pull requests. Every watcher pass tries the label, but a label someone changed is repaired only by the first pass that writes it successfully (a pass that reaches GitHub without writing does not repair it).
+
+That pass posts one comment saying so when a person's change was undone. The comment is attempted right after the first label write of that pass; if posting it fails it is not retried (so it is never doubled), and any remaining label write of that pass waits for a later pass, which posts no comment.
+
+A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
 
 A watcher pass that starts while the network is offline reconciles no labels and leaves the pending heads as they were.
 

@@ -792,7 +792,9 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The record sets the round's `published_at` column to the clock's moment and its `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), under the round's row lock (migrations `Version20261125100000` and `Version20261212100000`, both nullable, with no backfill). A later write for the same round, such as a stale mark's withdrawal, sets both again. Rounds decided before the first migration read as not published; rounds published before the second have no stored status, and the status reader decides it again (below).
+The record sets the round's `published_at` column to the clock's moment and its `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), under the round's row lock (migrations `Version20261125100000` and `Version20261212100000`, both nullable, with no backfill).
+
+A later write for the same round, such as a stale mark's withdrawal, sets both again. Rounds decided before the first migration read as not published; rounds published before the second have no stored status, and the status reader decides it again (below).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -814,7 +816,9 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`; a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
+
+In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, the same three published before their status was kept (decided again: waiting for the builder, approved, waiting on you), a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
