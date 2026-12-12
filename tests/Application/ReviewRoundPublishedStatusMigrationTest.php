@@ -39,7 +39,7 @@ final class ReviewRoundPublishedStatusMigrationTest extends TestCase
         self::assertSame([null], $connection->fetchFirstColumn('SELECT published_status FROM review_round'));
     }
 
-    // Its publication time moves away from the time the status was taken with, which is how the reader tells the status no longer holds.
+    // Checked on the columns, because the reader tells a status that no longer holds only by the publication time moving away from the time the status was taken with.
     public function testTheReleaseBeforePublishesAKeptRoundAgainWithoutTouchingTheStatusTime(): void
     {
         $connection = $this->roundsOnSqlite();

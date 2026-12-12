@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -14,7 +15,6 @@ use Intakt\Core\Dashboard\Domain\ReviewerProgress;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\CatchUpOwed;
@@ -76,14 +76,13 @@ final class LedgerRounds
     // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
     private ?LedgerTokens $tokens = null;
 
-    // Places in the order rows were added, not times, because a pull request closed in the same second its round started must not count as closed after it; the head_forgotten lines nested by project and canonical change rather than joined into one key, because a project name or an address may hold any separator.
+    // Places in the order rows were added, because LedgerClosedChanges compares a close with a round's start by place.
     private int $added = 0;
 
     /** @var array<string, int> */
     private array $startedAs = [];
 
-    /** @var array<string, array<string, int>> */
-    private array $forgotten = [];
+    private readonly LedgerClosedChanges $closed;
 
     public function __construct(
         private readonly RoundPayloads $payloads,
@@ -97,6 +96,7 @@ final class LedgerRounds
         private readonly ?LatestRoundStatus $statuses = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
+        $this->closed = new LedgerClosedChanges();
     }
 
     public function add(RecordedEvent $recorded): void
@@ -129,7 +129,7 @@ final class LedgerRounds
         }
 
         if (LedgerEventKind::HeadForgotten === $kind) {
-            $this->addForgotten($recorded);
+            $this->closed->add($recorded, $this->added);
 
             return;
         }
@@ -334,17 +334,6 @@ final class LedgerRounds
         }
     }
 
-    private function addForgotten(RecordedEvent $recorded): void
-    {
-        $fields = PayloadFields::of($recorded);
-        $project = $fields->text('project');
-        $change = $fields->text('change');
-
-        if (null !== $project && null !== $change) {
-            $this->forgotten[$project][ChangeAddress::canonical($change)] = $this->added;
-        }
-    }
-
     private function addReviewerRow(RecordedEvent $recorded): void
     {
         $row = $this->payloads->reviewerRowOf($recorded);
@@ -425,10 +414,9 @@ final class LedgerRounds
         return Timeline::Current === $timeline ? $this->statuses?->ofRound($latest->project, $latest->change, $latest->round) : null;
     }
 
-    // Closed when the watcher forgot a head of the pull request after its latest round started, because a reopened pull request with a new head starts a round after the line.
-    private function closedAfter(ReviewedRound $latest): bool
+    private function closedAfter(ReviewedRound $latest): ChangeState
     {
-        return ($this->forgotten[$latest->project][ChangeAddress::canonical($latest->change)] ?? 0) > ($this->startedAs[$latest->round] ?? PHP_INT_MAX);
+        return $this->closed->stateAfter($latest->project, $latest->change, $this->startedAs[$latest->round] ?? PHP_INT_MAX);
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.

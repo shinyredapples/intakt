@@ -239,6 +239,18 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->startFor($change, $this->fixture->bus, 2);
     }
 
+    // Cleared in the database, because a round published before migration Version20261212110000 kept only the time of its publication.
+    private function forgetThePublishedStatus(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
+    }
+
+    // Only the time, as the release before writes a publication, because a rollback keeps the database and that release knows no status column.
+    private function publishAgainAsTheReleaseBefore(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = '2099-01-01 10:00:00'");
+    }
+
     private function resetQueries(): DebugDataHolder
     {
         $queries = self::getContainer()->get('doctrine.debug_data_holder');
@@ -263,18 +275,6 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         }
 
         return $reads;
-    }
-
-    // Cleared in the database, because a round published before migration Version20261212110000 kept only the time of its publication.
-    private function forgetThePublishedStatus(): void
-    {
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
-    }
-
-    // Only the time, as the release before writes a publication, because a rollback keeps the database and that release knows no status column.
-    private function publishAgainAsTheReleaseBefore(): void
-    {
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = '2099-01-01 10:00:00'");
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Review::class)]
 #[CoversClass(ReviewedRound::class)]
 #[UsesClass(RoundFinding::class)]
+#[UsesClass(ChangeState::class)]
 #[UsesClass(RoundPlace::class)]
 #[UsesClass(RoundStart::class)]
 #[UsesClass(TokenFigures::class)]
@@ -187,7 +189,7 @@ final class ReviewTest extends TestCase
     #[DataProvider('statusesAClosedPullRequestLeavesBehind')]
     public function testAJudgedReviewOfAClosedPullRequestIsDoneWhateverItsStatus(ReviewStatus $status): void
     {
-        self::assertSame(BoardColumn::Done, new Review([$this->judged('round-a', 1)], Timeline::Current, $status, closed: true)->column());
+        self::assertSame(BoardColumn::Done, new Review([$this->judged('round-a', 1)], Timeline::Current, $status, ChangeState::Closed)->column());
     }
 
     /**
@@ -201,7 +203,7 @@ final class ReviewTest extends TestCase
 
     public function testARunningRoundOfAClosedPullRequestStaysInReview(): void
     {
-        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, closed: true)->column());
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, ChangeState::Closed)->column());
     }
 
     private function round(string $id, ?int $number): ReviewedRound

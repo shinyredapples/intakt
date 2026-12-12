@@ -16,7 +16,7 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private bool $closed = false)
+    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private ChangeState $pullRequest = ChangeState::Open)
     {
         $this->project = $rounds[0]->project;
         $this->change = $rounds[0]->change;
@@ -47,7 +47,7 @@ final readonly class Review
     public function column(): BoardColumn
     {
         // A judged review of a closed or merged pull request waits on nobody, whatever its status says, because no builder, CI run or owner acts on it any more.
-        if ($this->closed && $this->latest()->isJudged()) {
+        if (ChangeState::Closed === $this->pullRequest && $this->latest()->isJudged()) {
             return BoardColumn::Done;
         }
 

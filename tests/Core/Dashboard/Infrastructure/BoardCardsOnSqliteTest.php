@@ -7,8 +7,10 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -45,6 +47,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[Group('persistence')]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(LedgerClosedChanges::class)]
+#[UsesClass(ChangeState::class)]
 #[CoversClass(Review::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
 #[UsesClass(RoundStatusMirror::class)]
@@ -148,7 +152,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
     }
 
-    // The board waiting_for_owner lists is boardOf(); both reads take the snapshot the caller read, and that snapshot does not hold the newer round yet.
+    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardBoardOf(), each on the snapshot its caller read.
     public function testABoardFromALedgerSnapshotWithoutTheStoredLatestRoundIgnoresItsStatus(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -188,7 +192,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
     }
 
-    // As ChangedHeads records a closed pull request whose head was still pending.
+    // Appended as ChangedHeads writes it, because the board learns of a closed pull request only from that line.
     private function forgetTheHead(RoundFixture $fixture): void
     {
         self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadForgotten, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'alpha'))->succeeded());
