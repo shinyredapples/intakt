@@ -131,7 +131,7 @@ final readonly class AbandonedAsyncDeliveries
 
         $message = $envelope->getMessage();
 
-        // Symfony's serializers return an undecodable row as an envelope whose message is the failure, instead of throwing.
+        // Left alone because Symfony's serializers return an undecodable row as an envelope whose message is the failure, so only its own message could tell whether recovery may give it back.
         if ($message instanceof MessageDecodingFailedException) {
             return false;
         }

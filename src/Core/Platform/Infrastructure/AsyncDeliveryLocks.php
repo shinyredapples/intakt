@@ -85,7 +85,7 @@ final readonly class AsyncDeliveryLocks
         new Filesystem()->mkdir($this->directory);
     }
 
-    // Null when another process holds the file; a file that is gone by now is made again, and released by whoever holds it.
+    // Null when another process holds the file, because a file lock is exclusive per open file; one removed meanwhile is made again so the lock is never taken on a deleted path.
     private function lockedAt(string $path): ?HeldDelivery
     {
         $handle = fopen($path, 'c');

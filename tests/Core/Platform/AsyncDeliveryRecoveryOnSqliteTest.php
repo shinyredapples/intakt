@@ -145,7 +145,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame($afterTheFailedOne, $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id'));
     }
 
-    // The first consumer's envelope is dropped, which frees its lock the way its death does, while the second consumer that Doctrine handed the same row to after redeliver_timeout still works on it.
+    // The first consumer's envelope is dropped because that frees its lock the way its death does, while the second consumer that Doctrine handed the same row to after redeliver_timeout still works on it.
     public function testRecoveryLeavesADeliveryHandedOutAgainAloneWhenItsFirstConsumerIsGone(): void
     {
         $sent = $this->sent(new Envelope(new PublishWaitingPage()));

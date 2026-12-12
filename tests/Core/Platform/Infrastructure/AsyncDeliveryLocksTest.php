@@ -83,7 +83,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         $locks->removeIdle();
 
         self::assertInstanceOf(HeldDelivery::class, $held);
-        self::assertCount(1, glob($this->directory.'/deliveries/8-*.lock') ?: []);
+        self::assertCount(1, (array) glob($this->directory.'/deliveries/8-*.lock'));
         self::assertFileDoesNotExist($this->directory.'/deliveries/9-a.lock');
     }
 
