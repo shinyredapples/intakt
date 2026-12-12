@@ -12,6 +12,7 @@ use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
+// It tests a Node script, not a PHP class, so there is nothing for CoversClass to name.
 #[CoversNothing]
 final class DiffReaderScriptTest extends TestCase
 {
@@ -41,20 +42,56 @@ final class DiffReaderScriptTest extends TestCase
         self::assertSame([0, 0, -32602, -32602, -32602], $codes);
     }
 
-    public function testTheDiffReaderRefusesAFileReplacedByAPipeAfterItStartedWithoutBlocking(): void
+    public function testTheDiffReaderKeepsReadingTheFileItStartedWithWhenAPipeTakesItsPathWithoutBlocking(): void
     {
         $diff = $this->folder.'/replaced.diff';
         file_put_contents($diff, "review fixture\n");
-        $input = new InputStream();
         $mkfifo = $this->commandNamed('mkfifo');
+
+        $output = $this->readAfterSwap($diff, static function () use ($diff, $mkfifo): void {
+            unlink($diff);
+            new Process([$mkfifo, $diff])->mustRun();
+        });
+
+        self::assertStringContainsString('review fixture', $output);
+    }
+
+    public function testTheDiffReaderKeepsReadingTheFileItStartedWithWhenAnotherFileIsRenamedOverItsPath(): void
+    {
+        $diff = $this->folder.'/artifact.diff';
+        file_put_contents($diff, 'supplied diff');
+        file_put_contents($this->folder.'/other', 'unrelated fixture');
+
+        $output = $this->readAfterSwap($diff, fn () => rename($this->folder.'/other', $diff));
+
+        self::assertStringContainsString('supplied diff', $output);
+        self::assertStringNotContainsString('unrelated fixture', $output);
+    }
+
+    public function testTheDiffReaderReturnsADiffLargerThanAPipeBuffer(): void
+    {
+        $diff = $this->folder.'/large.diff';
+        $content = str_repeat("+a line of the large diff\n", 20000);
+        file_put_contents($diff, $content);
+
+        $reader = new Process([$this->commandNamed('node'), self::READER, $diff]);
+        $reader->setInput('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_diff"}}'."\n")->setTimeout(10)->mustRun();
+
+        $answer = json_decode(trim($reader->getOutput()), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+        self::assertSame($content, $answer['result']['content'][0]['text']);
+    }
+
+    private function readAfterSwap(string $diff, callable $swap): string
+    {
+        $input = new InputStream();
         $reader = new Process([$this->commandNamed('node'), self::READER, $diff]);
         $reader->setInput($input)->setTimeout(5);
         $input->write('{"jsonrpc":"2.0","id":1,"method":"ping"}'."\n");
         $reader->start();
         try {
             $reader->waitUntil(static fn (string $type, string $out): bool => str_contains($out, '"id":1'));
-            unlink($diff);
-            new Process([$mkfifo, $diff])->mustRun();
+            $swap();
             $input->write('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_diff"}}'."\n");
             $input->close();
             $reader->wait();
@@ -62,7 +99,7 @@ final class DiffReaderScriptTest extends TestCase
             $reader->stop(0);
         }
 
-        self::assertStringContainsString('the diff file is not a regular file', $reader->getOutput());
+        return $reader->getOutput();
     }
 
     protected function setUp(): void

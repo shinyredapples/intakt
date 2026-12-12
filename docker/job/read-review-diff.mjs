@@ -1,5 +1,5 @@
 // read_diff takes no argument, so no model input can name another path than the one file the job started the reader with.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const TOOL = 'read_diff';
@@ -17,8 +17,10 @@ if (files.length !== 1 || files[0] === '') {
     process.exit(2);
 }
 const diff = files[0];
-// Checked at the start too, so a server given a missing file or a link fails to start and the CLI, which requires it, refuses the run.
-if (!isARegularFile(diff)) {
+// Opened once, so a rename or link put at the path after the start cannot change what is read; a server given a
+// missing file or a link fails to start and the CLI, which requires it, refuses the run.
+const descriptor = openTheDiff();
+if (descriptor === null) {
     process.stderr.write('the diff file is not a regular file\n');
     process.exit(1);
 }
@@ -38,12 +40,20 @@ lines.on('line', (line) => {
     answer(message);
 });
 
-function isARegularFile(path) {
+// O_NOFOLLOW refuses a link; O_NONBLOCK so a pipe cannot block the open before the check refuses it.
+function openTheDiff() {
+    let opened;
     try {
-        return lstatSync(path).isFile();
+        opened = openSync(diff, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        if (fstatSync(opened).isFile()) {
+            return opened;
+        }
+        closeSync(opened);
     } catch {
-        return false;
+        return null;
     }
+
+    return null;
 }
 
 function answer(message) {
@@ -106,25 +116,23 @@ function readTheDiff(params) {
     return wholeFile();
 }
 
-// O_NOFOLLOW and the check on the open file, so a link put in place after the start is never followed;
-// O_NONBLOCK so a pipe put in place after the start cannot block the open before the check refuses it.
+// Read from position 0 of the file opened at the start, never from the path.
 function wholeFile() {
-    let descriptor;
     try {
-        descriptor = openSync(diff, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    } catch {
-        throw new Refused(INVALID_PARAMS, 'the diff file cannot be read');
-    }
-    try {
-        if (!fstatSync(descriptor).isFile()) {
-            throw new Refused(INVALID_PARAMS, 'the diff file is not a regular file');
+        const size = fstatSync(descriptor).size;
+        const buffer = Buffer.alloc(size);
+        let done = 0;
+        while (done < size) {
+            const count = readSync(descriptor, buffer, done, size - done, done);
+            if (count === 0) {
+                break;
+            }
+            done += count;
         }
 
-        return readFileSync(descriptor, 'utf8');
-    } catch (failure) {
-        throw failure instanceof Refused ? failure : new Refused(INVALID_PARAMS, 'the diff file cannot be read');
-    } finally {
-        closeSync(descriptor);
+        return buffer.subarray(0, done).toString('utf8');
+    } catch {
+        throw new Refused(INVALID_PARAMS, 'the diff file cannot be read');
     }
 }
 
