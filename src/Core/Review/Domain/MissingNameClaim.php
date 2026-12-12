@@ -61,23 +61,38 @@ final readonly class MissingNameClaim
         $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
         $own = self::withoutQuotedText($text);
 
-        if (1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own)) {
+        if (self::saysItExists($own, $full, $last)) {
             return null;
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern => $lead) {
-            if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
-                continue;
-            }
+            $match = self::claimingMatch($pattern, $lead, $own, $value);
 
-            [$before, $after] = self::aroundMatch($own, $match[0]);
-
-            if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
+            if (null !== $match) {
                 return new self($target, self::kindWordOf($match));
             }
         }
 
         return null;
+    }
+
+    private static function saysItExists(string $own, string $full, string $last): bool
+    {
+        return 1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own);
+    }
+
+    /**
+     * @return ?array<int|string, array{string, int}>
+     */
+    private static function claimingMatch(string $pattern, ?string $lead, string $own, string $value): ?array
+    {
+        if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
+
+        [$before, $after] = self::aroundMatch($own, $match[0]);
+
+        return self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0]) ? $match : null;
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
