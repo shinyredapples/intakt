@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -146,6 +148,20 @@ final readonly class BuildSlots
         );
     }
 
+    // A slot taken before claims kept their moment has no claim a build was queued for, so it is left out.
+    /**
+     * @return list<SlotClaim>
+     */
+    public function claims(): array
+    {
+        $rows = $this->connection->fetchAllAssociative('SELECT b.number, l.project, l.task, b.claimed_at FROM build_slot b JOIN lane_task l ON l.id = b.task WHERE b.claimed_at IS NOT NULL ORDER BY b.number');
+
+        return array_map(
+            static fn (array $row): SlotClaim => new SlotClaim((string) $row['project'], (int) $row['task'], (int) $row['number'], self::momentOf((int) $row['claimed_at'])),
+            $rows,
+        );
+    }
+
     public function holding(string $project, int $task): ?int
     {
         $number = $this->connection->fetchOne(
@@ -208,6 +224,15 @@ final readonly class BuildSlots
             $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
             default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
         };
+    }
+
+    // In UTC with its microseconds, the inverse of microsecondsOf(), so the claim read back is the one its build was queued with.
+    private static function momentOf(int $microseconds): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat('U.u', sprintf('%d.%06d', intdiv($microseconds, 1_000_000), $microseconds % 1_000_000), new DateTimeZone('UTC'));
+        assert(false !== $moment);
+
+        return $moment;
     }
 
     private function rollBackKeepingTheFailure(): void

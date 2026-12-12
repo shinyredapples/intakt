@@ -7,6 +7,13 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployRun;
+use Intakt\Core\Budget\UseCase\Drain\DeployStop;
+use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
+use Intakt\Core\Budget\UseCase\Drain\DrainedDeploy;
+use Intakt\Core\Budget\UseCase\Drain\DrainInput;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,11 +28,23 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployInProgress::class)]
 #[CoversClass(DeployLockUnreadable::class)]
 #[CoversClass(UndrainCommand::class)]
+#[CoversClass(DrainCommand::class)]
+#[CoversClass(DrainInput::class)]
+#[CoversClass(DrainedDeploy::class)]
+#[CoversClass(DeployIdle::class)]
+#[CoversClass(DeployProcesses::class)]
+#[CoversClass(DeployRun::class)]
+#[CoversClass(DeployStop::class)]
 final class DeployDrainTest extends TestCase
 {
     private const int SECONDS_TO_WAIT = 60;
 
     private const int SIGKILL = 9;
+
+    private const int SIGTERM = 15;
+
+    // Run as the deploy command: it prints the arguments it got after the database path and the drains it sees, so the test proves both the literal pass-through and that the command runs under the drain.
+    private const string REPORT_THE_DRAIN = '$drains = new PDO("sqlite:".$argv[1])->query("SELECT COUNT(*) FROM budget_owner_hold WHERE hold = \'drain\'")->fetchColumn(); echo json_encode(array_slice($argv, 2)), " drains=", $drains, "\n";';
 
     private const string CLAIMED = '/^claimed\n/m';
 
@@ -41,6 +60,9 @@ final class DeployDrainTest extends TestCase
     private array $processes = [];
 
     private ?int $child = null;
+
+    /** @var list<int> */
+    private array $children = [];
 
     public function testUndrainLeavesTheDrainOfALiveDeployInPlace(): void
     {
@@ -237,6 +259,153 @@ final class DeployDrainTest extends TestCase
         self::assertSame(1, $this->drainsInTheDatabase());
     }
 
+    public function testAnIdleDeployRunsItsCommandWithLiteralArgumentsUnderItsDrainAndLiftsIt(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', $this->php(), '-r', self::REPORT_THE_DRAIN, $this->directory.'/intakt.db', '$HOME', 'a b', '*', '--wait']);
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString('["$HOME","a b","*","--wait"] drains=1', $deploy->getOutput());
+        self::assertStringContainsString('the drain is lifted', $this->oneLine($deploy->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployCommandThatFailsReturnsItsExitStatusAndLiftsTheDrain(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'sh', '-c', 'echo half-done >&2; exit 3']);
+
+        self::assertSame(3, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString('half-done', $deploy->getErrorOutput());
+        self::assertStringContainsString('exited with 3', $this->oneLine($deploy->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployCommandThatCannotStartLiftsTheDrain(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', $this->directory.'/no-such-command']);
+
+        self::assertSame(127, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployWithoutACommandIsRefusedBeforeItDrains(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString('Name the deploy command after --', $this->oneLine($deploy->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADrainWithACommandButWithoutWaitIsRefusedBeforeItDrains(): void
+    {
+        $this->migrateTheInstall();
+
+        $drain = $this->console(['intakt:drain', '+2 hours', 'deploy.sh']);
+
+        self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('A command needs --wait', $this->oneLine($drain->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployWaitsForAnAdmittedBuildAndRunsOnceThatBuildFinished(): void
+    {
+        $this->migrateTheInstall();
+        $this->fixture('--hold-a-build');
+        $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'echo', 'deployed'], '/Waiting for 1 build\(s\) and 0 review round\(s\)/');
+        self::assertStringNotContainsString('deployed', $deploy->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+
+        $this->fixture('--finish-the-builds');
+        $deploy->wait();
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("deployed\n", $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testABuildThatFinishedWhileItsSlotStaysHeldLeavesTheInstallIdle(): void
+    {
+        $this->migrateTheInstall();
+        $this->fixture('--hold-a-build');
+        $this->fixture('--finish-the-builds');
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'echo', 'deployed']);
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringNotContainsString('Waiting for', $deploy->getOutput());
+        self::assertStringContainsString("deployed\n", $deploy->getOutput());
+    }
+
+    public function testADeployWaitsForAReviewRoundInProgressAndRunsOnceItIsJudged(): void
+    {
+        $this->migrateTheInstall();
+        $this->fixture('--start-a-round');
+        $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'echo', 'deployed'], '/Waiting for 0 build\(s\) and 1 review round\(s\)/');
+        self::assertStringNotContainsString('deployed', $deploy->getOutput());
+
+        $this->fixture('--judge-the-round');
+        $deploy->wait();
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("deployed\n", $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testAStoppedDeployEndsItsProcessGroupAndAMarkedDetachedChildBeforeItLiftsTheDrain(): void
+    {
+        $this->migrateTheInstall();
+        $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'sh', '-c', 'setsid sleep 600 & echo "detached $!"; env -i sleep 600 & echo "cleared $!"; sleep 600'], '/^cleared \d+$/m');
+        $this->children = $this->pidsIn($deploy->getOutput());
+        self::assertCount(2, $this->children);
+
+        $deploy->signal(self::SIGTERM);
+        $deploy->wait();
+
+        self::assertSame(128 + self::SIGTERM, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString('stopped by signal 15', $this->oneLine($deploy->getOutput()));
+        foreach ($this->children as $child) {
+            self::assertFalse($this->runs($child), sprintf('Process %d of the deploy should have ended.', $child));
+        }
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testASecondDeployIsRefusedBeforeItRunsWhileTheFirstRuns(): void
+    {
+        $this->migrateTheInstall();
+        $this->startARunningDeploy();
+        $placed = $this->drainEnd();
+
+        $second = $this->console(['intakt:drain', '--wait', '--', 'echo', 'second deploy ran']);
+
+        self::assertSame(1, $second->getExitCode(), $second->getOutput());
+        self::assertStringContainsString('Another deploy is running', $this->oneLine($second->getOutput()));
+        self::assertStringNotContainsString('second deploy ran', $second->getOutput());
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testUndrainRefusesWhileTheDeployRunsAndLiftsItsDrainOnceTheDeployIsKilled(): void
+    {
+        $this->migrateTheInstall();
+        $this->startARunningDeploy();
+        $refused = $this->console(['intakt:undrain']);
+        self::assertSame(1, $refused->getExitCode(), $refused->getOutput());
+        self::assertSame(1, $this->drainsInTheDatabase());
+
+        $this->killTheOwner();
+        $undrain = $this->console(['intakt:undrain']);
+
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-deploy-drain-'.bin2hex(random_bytes(6));
@@ -248,6 +417,10 @@ final class DeployDrainTest extends TestCase
     {
         if (null !== $this->child) {
             posix_kill($this->child, self::SIGKILL);
+        }
+
+        foreach ($this->children as $child) {
+            posix_kill($child, self::SIGKILL);
         }
 
         foreach ($this->processes as $process) {
@@ -351,6 +524,52 @@ final class DeployDrainTest extends TestCase
         self::assertMatchesRegularExpression($ready, $process->getOutput(), $process->getErrorOutput());
 
         return $process;
+    }
+
+    private function fixture(string $role): void
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', $role], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process->run();
+        self::assertSame(0, $process->getExitCode(), $process->getOutput().$process->getErrorOutput());
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function startTheConsole(array $arguments, string $ready): Process
+    {
+        $process = new Process([$this->php(), 'bin/console', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $this->processes[] = $process;
+        $process->start();
+        $process->waitUntil(static fn (): bool => 1 === preg_match($ready, $process->getOutput()));
+        self::assertMatchesRegularExpression($ready, $process->getOutput(), $process->getErrorOutput());
+
+        return $process;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function pidsIn(string $output): array
+    {
+        preg_match_all('/^[a-z]+ (\d+)$/m', $output, $matches);
+
+        return array_map(intval(...), $matches[1]);
+    }
+
+    // A zombie has ended too; it waits only for whoever reaps it.
+    private function runs(int $pid): bool
+    {
+        $stat = @file_get_contents('/proc/'.$pid.'/stat');
+
+        return false !== $stat && !in_array(explode(' ', substr($stat, (int) strrpos($stat, ')') + 2))[0], ['Z', 'X'], true);
+    }
+
+    // A deploy whose command runs until it is stopped; the command reports its pid after the exec, so tearDown can end it if the test killed the deploy.
+    private function startARunningDeploy(): void
+    {
+        $this->owner = $this->startTheConsole(['intakt:drain', '--wait', '--', 'sh', '-c', 'echo "running $$"; exec sleep 600'], '/^running \d+$/m');
+        $this->children = $this->pidsIn($this->owner->getOutput());
     }
 
     private function php(): string
