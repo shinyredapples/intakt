@@ -42,7 +42,7 @@ final readonly class ReviewLaneHeads
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS ='id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
