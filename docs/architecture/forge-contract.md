@@ -192,7 +192,7 @@ Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one 
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
-Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read) and `RoundStartsTest` (a head that already has its round settles without reading the title again).
+Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again).
 
 Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, and the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
 

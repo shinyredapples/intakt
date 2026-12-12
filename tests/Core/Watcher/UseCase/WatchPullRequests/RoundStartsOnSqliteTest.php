@@ -31,7 +31,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 
-// A second connection on the same database file, as another worker of an install, because only a real SQLite writer lock shows whether the title read waits inside the start transaction.
+// A second connection on the same database file, as another worker of an install, because only a real SQLite writer lock shows whether the title read waits inside the start transaction. On another database the test skips: only a file-backed SQLite has that lock.
 #[Group('persistence')]
 #[CoversClass(RoundStarts::class)]
 #[UsesClass(StartedRounds::class)]
