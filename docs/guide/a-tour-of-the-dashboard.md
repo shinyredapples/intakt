@@ -207,7 +207,7 @@ Each round of a demo project, a recording played back rather than a real review 
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
 
-**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds no card yet. What waits for you today is listed on the Waiting on you page, described below.
+**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. Today its only cards are pull requests whose protected head Intakt approved and that wait for your approval. Everything else that waits for you is listed on the Waiting on you page, described below.
 
 The board always shows **Waiting on you**, **In review** and **Done**. The other six (**Backlog**, **Ready**, **Planned**, **Building**, **Checking** and **Merging**) belong to parts of Intakt that do not run yet, so while one of them is empty it is left out, and a single line above the columns, with a small **Coming next** label in front, lists them instead: "Backlog, Ready, Planned, Building, Checking and Merging show here once a task is in one of them".
 
@@ -325,7 +325,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. Its cards and the notifications on your phone are planned: today no card waits in it, and what waits for you is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
+This is the only column that needs you. Today a card waits in it only when Intakt approved a pull request's protected head and asks for your approval; the other cards and the notifications on your phone are planned, and what else waits for you is listed on the Waiting on you page (below). Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;
 - a plan to approve;
 - a change to the project's rules that only you may approve;
