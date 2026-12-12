@@ -11,6 +11,7 @@ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
+use Throwable;
 
 // What messenger:consume async reads from: each delivery is held by a file lock for as long as its consumer works on it, so startup recovery tells a live delivery from one whose consumer died.
 final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageCountAwareInterface, KeepaliveReceiverInterface, SetupableTransportInterface
@@ -32,9 +33,19 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
     {
         $fetchSize = func_num_args() > 0 ? func_get_arg(0) : 1;
         $claim = $this->locks->claim();
+        $held = [];
 
+        // A delivery whose lock cannot be taken never reaches the worker, and the ones held so far are let go with it, because none of them is worked on; their rows stay marked delivered for recovery to give back.
         try {
-            return array_map($this->held(...), iterator_to_array($this->transport->get($fetchSize), false));
+            foreach ($this->transport->get($fetchSize) as $envelope) {
+                $held[] = $this->held($envelope);
+            }
+
+            return $held;
+        } catch (Throwable $failure) {
+            array_map($this->release(...), $held);
+
+            throw $failure;
         } finally {
             $claim->release();
         }
@@ -76,9 +87,7 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
     private function held(Envelope $envelope): Envelope
     {
         $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
-        $delivery = $this->locks->hold(is_int($id) || is_string($id) ? (string) $id : '');
-
-        return $delivery instanceof HeldDelivery ? $envelope->with($delivery) : $envelope;
+        return $envelope->with($this->locks->hold(is_int($id) || is_string($id) ? (string) $id : ''));
     }
 
     private function release(Envelope $envelope): void

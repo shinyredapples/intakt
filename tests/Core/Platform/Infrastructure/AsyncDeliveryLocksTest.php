@@ -15,6 +15,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
+use UnexpectedValueException;
 
 // A file lock is held per open file, so a second hold in this process stands in for another consumer's.
 #[CoversClass(AsyncDeliveryLocks::class)]
@@ -29,8 +30,6 @@ final class AsyncDeliveryLocksTest extends TestCase
         $first = $locks->hold('7');
         $second = $locks->hold('7');
 
-        self::assertInstanceOf(HeldDelivery::class, $first);
-        self::assertInstanceOf(HeldDelivery::class, $second);
         self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
         $first->release();
         self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'the second consumer still works on it');
@@ -41,7 +40,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testADeliveryWhoseConsumersAreAllGoneIsHeldByRecoveryAlone(): void
     {
         $locks = $this->locks();
-        $locks->hold('7')?->release();
+        $locks->hold('7')->release();
         $held = $locks->holdWhenNoConsumerIsAlive('7');
 
         self::assertSame([], $held);
@@ -51,7 +50,6 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testReleasingADeliveryTwiceIsHarmless(): void
     {
         $held = $this->locks()->hold('7');
-        self::assertInstanceOf(HeldDelivery::class, $held);
 
         $held->release();
         $held->release();
@@ -60,10 +58,32 @@ final class AsyncDeliveryLocksTest extends TestCase
     }
 
     #[DataProvider('idsThatAreNoRowIds')]
-    public function testAnIdThatIsNoRowIdIsNeverHeld(string $id): void
+    public function testAnIdThatIsNoRowIdIsRefusedInsteadOfLeftWithoutALock(string $id): void
     {
-        self::assertNull($this->locks()->hold($id));
-        self::assertSame([], glob($this->directory.'/deliveries/*'));
+        try {
+            $this->locks()->hold($id);
+            self::fail('A delivery that cannot be locked was handed on.');
+        } catch (UnexpectedValueException) {
+            self::assertSame([], glob($this->directory.'/deliveries/*'));
+        }
+    }
+
+    public function testADeliveryLockThatCannotBeMadeIsRefusedInsteadOfLeftWithoutALock(): void
+    {
+        $directory = $this->directory.'/deliveries';
+        new Filesystem()->mkdir($directory);
+        chmod($directory, 0500);
+
+        try {
+            if (is_writable($directory)) {
+                self::markTestSkipped('The directory stays writable for this user.');
+            }
+
+            $this->expectException(IOException::class);
+            $this->locks()->hold('7');
+        } finally {
+            chmod($directory, 0700);
+        }
     }
 
     /**
@@ -85,9 +105,9 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         $locks->removeIdle();
 
-        self::assertInstanceOf(HeldDelivery::class, $held);
         self::assertCount(1, (array) glob($this->directory.'/deliveries/8-*.lock'));
         self::assertFileDoesNotExist($this->directory.'/deliveries/9-a.lock');
+        $held->release();
     }
 
     public function testABracketedInstallDirectoryStillShowsALiveConsumer(): void
@@ -96,7 +116,6 @@ final class AsyncDeliveryLocksTest extends TestCase
         $held = $locks->hold('7');
         new Filesystem()->dumpFile($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock', '');
 
-        self::assertInstanceOf(HeldDelivery::class, $held);
         self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
         $locks->removeIdle();
         self::assertFileDoesNotExist($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock');
@@ -121,7 +140,7 @@ final class AsyncDeliveryLocksTest extends TestCase
             $locks->holdWhenNoConsumerIsAlive('7');
         } finally {
             chmod($directory, 0700);
-            $held?->release();
+            $held->release();
         }
     }
 
@@ -143,7 +162,7 @@ final class AsyncDeliveryLocksTest extends TestCase
             $locks->holdWhenNoConsumerIsAlive('7');
         } finally {
             chmod($parent, 0700);
-            $held?->release();
+            $held->release();
         }
     }
 

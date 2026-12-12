@@ -13,6 +13,7 @@ use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\FlockStore;
+use UnexpectedValueException;
 
 // A file lock dies with its process, so a delivery whose lock is free has no living consumer. The delivery files are made and removed here, because Symfony's FlockStore keeps every file it ever made, and one per queued message would pile up.
 final readonly class AsyncDeliveryLocks
@@ -52,16 +53,17 @@ final readonly class AsyncDeliveryLocks
         return $claim;
     }
 
-    // Null only when the id is no row id of the queue table, so a path is only ever built from digits. Each hold has a file of its own, because Doctrine hands a delivery out again after redeliver_timeout while its first consumer may still work on it, and either consumer's lock must keep recovery away.
-    public function hold(string $delivery): ?HeldDelivery
+    // Refused instead of returning nothing, because a consumer that works on a delivery without its lock is one recovery would give back. Only for a row id of the queue table, so a path is only ever built from digits. Each hold has a file of its own, because Doctrine hands a delivery out again after redeliver_timeout while its first consumer may still work on it, and either consumer's lock must keep recovery away.
+    public function hold(string $delivery): HeldDelivery
     {
         if (!ctype_digit($delivery)) {
-            return null;
+            throw new UnexpectedValueException(sprintf('The async delivery "%s" is no row id of the queue table, so it cannot be held.', $delivery));
         }
 
         $this->makeDirectory();
+        $path = $this->directory.'/'.$delivery.'-'.bin2hex(random_bytes(8)).self::SUFFIX;
 
-        return $this->lockedAt($this->directory.'/'.$delivery.'-'.bin2hex(random_bytes(8)).self::SUFFIX);
+        return $this->lockedAt($path) ?? throw new IOException(sprintf('The delivery lock "%s" is held by another process.', $path), path: $path);
     }
 
     // The locks of every consumer of the delivery, or null as soon as one is alive, so a delivery is given back only when none of its consumers is left.
@@ -128,19 +130,21 @@ final readonly class AsyncDeliveryLocks
         new Filesystem()->mkdir($this->directory);
     }
 
-    // Null when another process holds the file, because a file lock is exclusive per open file; one removed meanwhile is made again so the lock is never taken on a deleted path.
+    // Null only when another process holds the file, because a file lock is exclusive per open file; any other failure throws, because it says nothing about a consumer. One removed meanwhile is made again so the lock is never taken on a deleted path.
     private function lockedAt(string $path): ?HeldDelivery
     {
-        $handle = fopen($path, 'c');
+        $handle = @fopen($path, 'c');
 
         if (false === $handle) {
             throw new IOException(sprintf('The delivery lock "%s" could not be opened.', $path), path: $path);
         }
 
-        if (!flock($handle, LOCK_EX | LOCK_NB)) {
+        $taken = false;
+
+        if (!flock($handle, LOCK_EX | LOCK_NB, $taken)) {
             fclose($handle);
 
-            return null;
+            return 1 === $taken ? null : throw new IOException(sprintf('The delivery lock "%s" could not be locked.', $path), path: $path);
         }
 
         return new HeldDelivery($path, $handle);

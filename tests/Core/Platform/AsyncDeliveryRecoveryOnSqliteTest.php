@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
@@ -23,16 +25,19 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransportFactory;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 // On the application's Doctrine transport and its queue table, with each consumer in a process of its own, because only a process that ends releases its file locks the way a killed consumer does.
 #[Group('persistence')]
@@ -52,6 +57,10 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
     private const string FINISH = 'finish';
 
     private const string NEVER = 'never';
+
+    private const string DECODE = 'decode';
+
+    private const string WAITING_FOR_THE_CLAIM = 'waiting for the claim';
 
     private string $configuredDsn;
 
@@ -205,44 +214,38 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame('2000-01-01 00:00:00', $this->database->fetchOne('SELECT delivered_at FROM messenger_messages'));
     }
 
-    // The consumer stops between Doctrine's receipt and its delivery lock, because in that order recovery without the claim saw a live delivery as abandoned; recovery gets a second to run past it, so a recovery that does not wait shows.
+    // The consumer stops inside TrackedAsyncReceiver::get(), in its serializer's decode, which Doctrine calls after it marked the row delivered and before the receiver takes the delivery lock; in that order recovery without the claim saw a live delivery as abandoned. Recovery's clock marks each wait for the claim, so the test goes on only once recovery found the claim taken.
     public function testRecoveryWaitsForAConsumerBetweenItsReceiptAndItsDeliveryLock(): void
     {
         $sent = $this->sent(new Envelope(new PublishWaitingPage()));
-        $consumer = SecondProcess::forked(function (SecondProcess $self) use ($sent): string {
+        $consumer = SecondProcess::forked(function (SecondProcess $self): string {
             $this->database->close();
-            $locks = $this->locks();
-            $claim = $locks->claim();
-            [...$this->queue->get()];
-            $self->mark(self::RECEIVED);
-            $self->waitFor('go');
-            $held = $locks->hold($sent);
-            $claim->release();
+            $receiver = TrackedAsyncReceiver::around($this->queueDecodingWith($this->pausingSerializer($self)), $this->locks());
+            $received = [...$receiver->get()];
             $self->waitFor(self::FINISH);
-            $held?->release();
+            array_map($receiver->ack(...), $received);
 
-            return 'held';
+            return 1 === count($received) ? 'acknowledged' : 'received '.count($received);
         });
         $this->consumers[] = $consumer;
         $consumer->waitFor(self::RECEIVED);
         $delivered = $this->deliveredAt($sent);
         $recovery = SecondProcess::forked(function (SecondProcess $self): string {
             $this->database->close();
-            $given = self::getContainer()->get(AbandonedAsyncDeliveries::class)->giveBack();
-            $self->mark('recovered');
+            $locks = new AsyncDeliveryLocks($this->lockDirectory(), $this->clockMarkingEachWait($self));
 
-            return (string) $given;
+            return (string) new AbandonedAsyncDeliveries(self::getContainer()->get('doctrine'), $locks, new PhpSerializer(), 'doctrine://default', ['auto_setup' => false], [])->giveBack();
         });
         $this->consumers[] = $recovery;
-        $recovery->waitForItsEndAtMost(1.0);
+        $recovery->waitFor(self::WAITING_FOR_THE_CLAIM);
 
-        $consumer->mark('go');
+        $consumer->mark(self::DECODE);
         $given = $recovery->outcome();
 
         self::assertSame('0', $given);
         self::assertSame($delivered, $this->deliveredAt($sent));
         $consumer->mark(self::FINISH);
-        self::assertSame('held', $consumer->outcome());
+        self::assertSame('acknowledged', $consumer->outcome());
     }
 
     protected function setUp(): void
@@ -377,6 +380,62 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         assert($failed instanceof DoctrineTransport);
 
         return $failed;
+    }
+
+    private function queueDecodingWith(SerializerInterface $serializer): DoctrineTransport
+    {
+        $queue = new DoctrineTransportFactory(self::getContainer()->get('doctrine'))->createTransport('doctrine://default', ['auto_setup' => false], $serializer);
+        assert($queue instanceof DoctrineTransport);
+
+        return $queue;
+    }
+
+    private function pausingSerializer(SecondProcess $self): SerializerInterface
+    {
+        return new class($self, new PhpSerializer(), self::RECEIVED, self::DECODE) implements SerializerInterface {
+            public function __construct(private readonly SecondProcess $self, private readonly SerializerInterface $serializer, private readonly string $received, private readonly string $decode)
+            {
+            }
+
+            public function decode(array $encodedEnvelope): Envelope
+            {
+                $this->self->mark($this->received);
+                $this->self->waitFor($this->decode);
+
+                return $this->serializer->decode($encodedEnvelope);
+            }
+
+            public function encode(Envelope $envelope): array
+            {
+                return $this->serializer->encode($envelope);
+            }
+        };
+    }
+
+    // Sleeps only when the claim was taken, so its mark proves recovery tried to take it.
+    private function clockMarkingEachWait(SecondProcess $self): ClockInterface
+    {
+        return new class($self, new NativeClock(), self::WAITING_FOR_THE_CLAIM) implements ClockInterface {
+            public function __construct(private readonly SecondProcess $self, private readonly NativeClock $clock, private readonly string $waiting)
+            {
+            }
+
+            public function now(): DateTimeImmutable
+            {
+                return $this->clock->now();
+            }
+
+            public function sleep(float|int $seconds): void
+            {
+                $this->self->mark($this->waiting);
+                $this->clock->sleep($seconds);
+            }
+
+            public function withTimeZone(DateTimeZone|string $timezone): static
+            {
+                return $this;
+            }
+        };
     }
 
     private function locks(): AsyncDeliveryLocks
