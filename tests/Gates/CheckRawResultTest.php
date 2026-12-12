@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\TestWorkerCount;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 #[CoversClass(CheckCommand::class)]
@@ -36,7 +37,7 @@ final class CheckRawResultTest extends SandboxTestCase
         $cache = $this->emptySandbox();
         $raw = $cache->root.'/raw.json';
 
-        $run = $this->failingSandbox()->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw], '--only=tests');
+        $run = $this->failingSandbox()->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw, TestWorkerCount::VARIABLE => '1'], '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
         self::assertSame('{"failed":["tests"],"tests":["SampleTest::testReportsAnAssertionFailure"]}', file_get_contents($raw));
@@ -48,7 +49,7 @@ final class CheckRawResultTest extends SandboxTestCase
         $cache = $this->emptySandbox();
         $sandbox = $this->failingSandbox();
 
-        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => ''], '--only=tests');
+        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => '', TestWorkerCount::VARIABLE => '1'], '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
         self::assertStringContainsString(self::MESSAGE, $run->findingsOf('tests'));
@@ -57,6 +58,7 @@ final class CheckRawResultTest extends SandboxTestCase
         self::assertIsArray($reports);
         self::assertCount(1, $reports);
         self::assertStringContainsString(self::MESSAGE, (string) file_get_contents($reports[0]));
+        self::assertStringNotContainsString('"tests":', (string) file_get_contents($reports[0]));
     }
 
     public function testAPassingRunWritesEmptyLists(): void
@@ -64,7 +66,7 @@ final class CheckRawResultTest extends SandboxTestCase
         $cache = $this->emptySandbox();
         $raw = $cache->root.'/raw.json';
 
-        $run = $this->sandboxWith('tests-clean')->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw], '--only=tests');
+        $run = $this->sandboxWith('tests-clean')->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw, TestWorkerCount::VARIABLE => '1'], '--only=tests');
 
         self::assertSame(0, $run->exitCode(), $run->output());
         self::assertSame('{"failed":[],"tests":[]}', file_get_contents($raw));

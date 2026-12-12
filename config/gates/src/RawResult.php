@@ -37,12 +37,20 @@ final readonly class RawResult
         $this->publish($raw);
     }
 
-    // Because a reader must never see half a report, the bytes go to a file beside the target first and replace it only once all of them are written.
+    // Because a reader must never see half a report, the bytes go to a file beside the target first and replace it only once all of them are written; that file has a short name of its own, since a suffix on a long target name would pass the filename limit.
     private function publish(string $raw): void
     {
-        $partial = $this->file.'.'.bin2hex(random_bytes(6)).'.partial';
+        $partial = dirname($this->file).'/.raw-'.bin2hex(random_bytes(6)).'.partial';
+        $handle = @fopen($partial, 'x');
 
-        if (strlen($raw) !== @file_put_contents($partial, $raw) || !@rename($partial, $this->file)) {
+        if (false === $handle) {
+            return;
+        }
+
+        $written = @fwrite($handle, $raw);
+        $closed = fclose($handle);
+
+        if (strlen($raw) !== $written || !$closed || !@rename($partial, $this->file)) {
             @unlink($partial);
         }
     }

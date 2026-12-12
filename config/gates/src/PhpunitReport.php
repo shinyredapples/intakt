@@ -26,32 +26,15 @@ final class PhpunitReport
         return array_map(static fn (array $entry): string => self::finding($run, $entry[1], trim($entry[2])), $entries);
     }
 
-    // Because the raw report names tests and never what they said, the ids come from the header capture alone: for each JUnit `class::name` of a failed testcase in $failed, the first header that names it, so a numbered line inside a message adds no test.
+    // Because the raw report names tests and never what they said, each id is built from a failed JUnit testcase name alone and never copied from console text, where a numbered line in an earlier message can look like a later test's header.
     /**
      * @param list<string> $failed
      *
      * @return list<string>
      */
-    public static function testIds(ProcessResult $result, array $failed): array
+    public static function testIds(array $failed): array
     {
-        if ($result->succeeded()) {
-            return [];
-        }
-
-        preg_match_all(self::ENTRY, $result->output, $entries, PREG_SET_ORDER);
-        $headers = array_map(static fn (array $entry): string => $entry[1], $entries);
-        $ids = [];
-
-        foreach ($failed as $case) {
-            $prefix = self::headerPrefix($case);
-            $header = array_find($headers, static fn (string $header): bool => $header === $prefix || str_starts_with($header, $prefix.' '));
-
-            if (null !== $header) {
-                $ids[] = $header;
-            }
-        }
-
-        return array_values(array_unique($ids));
+        return array_values(array_unique(array_map(self::headerPrefix(...), $failed)));
     }
 
     /**
@@ -82,7 +65,7 @@ final class PhpunitReport
         return false === $lines ? '' : (string) end($lines);
     }
 
-    // Because the JUnit log names a data set `m with data set #0` or `m with data set "name"` where the header prints `m#0 with data (...)` or `m@name with data (...)`.
+    // Because the JUnit log names a data set `m with data set #0` or `m with data set "name"` where the header names the test `m#0` or `m@name`, and the provider values after it are data, not the name.
     private static function headerPrefix(string $case): string
     {
         if (1 === preg_match('/^(\S+::\S+) with data set #(\d+)/', $case, $parts)) {

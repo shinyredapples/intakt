@@ -9,6 +9,7 @@ use Intakt\Gates\JunitTestIds;
 use Intakt\Gates\PhpunitReport;
 use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\RawResult;
+use Intakt\Gates\TestWorkerCount;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Clock\NativeClock;
 
@@ -20,38 +21,72 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
 {
     private const string RAW = '{"failed":["tests"],"tests":["SampleTest::testReportsAnAssertionFailure"]}';
 
-    public function testANumberedLineInAnAssertionMessageNeverBecomesATestId(): void
+    public function testALaterFailedTestNamedInAnEarlierMessageKeepsItsPlainId(): void
     {
         $cache = $this->emptySandbox();
         $raw = $cache->root.'/raw.json';
+        $sandbox = $this->sandboxWithTest(<<<'PHP'
+                public function testFirstFailure(): void
+                {
+                    self::fail("first diagnostic\n\n1) SampleTest::testSecondFailure extra text");
+                }
 
-        $run = $this->failingSandbox('"validation failed\n\n1) ordinary diagnostic detail"')->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw], '--only=tests');
+                public function testSecondFailure(): void
+                {
+                    self::fail('second diagnostic');
+                }
+            PHP);
+
+        $run = $sandbox->checkWith($this->environment($cache, $raw), '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
-        self::assertSame(self::RAW, file_get_contents($raw));
+        self::assertSame('{"failed":["tests"],"tests":["SampleTest::testFirstFailure","SampleTest::testSecondFailure"]}', file_get_contents($raw));
     }
 
-    public function testWithoutTheVariableTheFullReportHoldsNoTestIds(): void
+    public function testFailedDataProviderCasesAreNamedWithoutTheirDataAndAPassingTestNamedInTheirMessageIsNot(): void
     {
         $cache = $this->emptySandbox();
-        $sandbox = $this->failingSandbox("'ordinary assertion failure'");
+        $raw = $cache->root.'/raw.json';
+        $sandbox = $this->sandboxWithTest(<<<'PHP'
+                public static function rows(): iterable
+                {
+                    yield 'named row' => ['a'];
+                    yield ['b'];
+                }
 
-        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => ''], '--only=tests');
+                #[DataProvider('rows')]
+                public function testFailsWithData(string $value): void
+                {
+                    self::fail("message {$value}\n\n1) SampleTest::testPasses");
+                }
+
+                public function testPasses(): void
+                {
+                    self::assertTrue(true);
+                }
+            PHP);
+
+        $run = $sandbox->checkWith($this->environment($cache, $raw), '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
-        $reports = glob($sandbox->root.'/var/check/report-*.json');
-        self::assertIsArray($reports);
-        self::assertCount(1, $reports);
-        self::assertStringNotContainsString('"tests":', (string) file_get_contents($reports[0]));
+        self::assertSame(
+            ['failed' => ['tests'], 'tests' => ['SampleTest::testFailsWithData@named row', 'SampleTest::testFailsWithData#0']],
+            json_decode((string) file_get_contents($raw), true),
+        );
     }
 
     public function testTheTestIdsReachTheRawReportWhenTheTemporaryFolderIsInsideTheTree(): void
     {
         $cache = $this->emptySandbox();
         $raw = $cache->root.'/raw.json';
-        $sandbox = $this->failingSandbox("getenv('INTAKT_CHECK_RESULT') === false ? 'ordinary assertion failure' : 'the child saw the variable'");
+        $sandbox = $this->sandboxWithTest(<<<'PHP'
+                public function testReportsAnAssertionFailure(): void
+                {
+                    self::fail(getenv('INTAKT_CHECK_RESULT') === false ? 'ordinary assertion failure' : 'the child saw the variable');
+                }
+            PHP);
 
-        $run = $sandbox->checkWith(['TMPDIR' => $sandbox->root, 'INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw], '--only=tests');
+        $run = $sandbox->checkWith(['TMPDIR' => $sandbox->root, ...$this->environment($cache, $raw)], '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
         self::assertStringContainsString('ordinary assertion failure', $run->output());
@@ -75,7 +110,7 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         file_put_contents($raw, self::RAW);
         self::assertSame(0, $sandbox->check('--only=dashes')->exitCode());
 
-        $reused = $sandbox->checkWith(['INTAKT_CHECK_RESULT' => $raw], '--only=dashes', '--reuse');
+        $reused = $sandbox->checkWith([RawResult::VARIABLE => $raw], '--only=dashes', '--reuse');
 
         self::assertSame(0, $reused->exitCode(), $reused->output());
         self::assertStringContainsString('"reused":true', $reused->output());
@@ -88,56 +123,10 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         $raw = $outside->root.'/raw.json';
         file_put_contents($raw, self::RAW);
 
-        $run = $this->emptySandbox()->checkWith(['INTAKT_CHECK_RESULT' => $raw], '--only=no-such-gate');
+        $run = $this->emptySandbox()->checkWith([RawResult::VARIABLE => $raw], '--only=no-such-gate');
 
         self::assertSame(2, $run->exitCode(), $run->output());
         self::assertFileDoesNotExist($raw);
-    }
-
-    public function testFailedDataProviderCasesAreTestIdsAndAPassingTestNamedInTheirMessageIsNot(): void
-    {
-        $cache = $this->emptySandbox();
-        $raw = $cache->root.'/raw.json';
-        $sandbox = $this->sandboxWith('tests-clean');
-        $sandbox->write('tests/SampleTest.php', <<<'PHP_WRAP'
-        <?php
-        
-        declare(strict_types=1);
-        
-        use PHPUnit\Framework\Attributes\CoversNothing;
-        use PHPUnit\Framework\Attributes\DataProvider;
-        use PHPUnit\Framework\TestCase;
-        
-        #[CoversNothing]
-        final class SampleTest extends TestCase
-        {
-            public static function rows(): iterable
-            {
-                yield 'named row' => ['a'];
-                yield ['b'];
-            }
-        
-            #[DataProvider('rows')]
-            public function testFailsWithData(string $value): void
-            {
-                self::fail("message {$value}\n\n1) SampleTest::testPasses");
-            }
-        
-            public function testPasses(): void
-            {
-                self::assertTrue(true);
-            }
-        }
-        
-        PHP_WRAP);
-
-        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw], '--only=tests');
-
-        self::assertSame(1, $run->exitCode(), $run->output());
-        self::assertSame(
-            ['failed' => ['tests'], 'tests' => ["SampleTest::testFailsWithData@named row with data ('a')", "SampleTest::testFailsWithData#0 with data ('b')"]],
-            json_decode((string) file_get_contents($raw), true),
-        );
     }
 
     public function testARunWithoutItsPackagesLeavesNoEarlierRawReport(): void
@@ -176,7 +165,33 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         self::assertSame(['short-write.php'], array_values(array_diff((array) scandir($folder->root), ['.', '..'])));
     }
 
-    private function failingSandbox(string $message): Sandbox
+    public function testATargetNameNearTheFilenameLimitStillReceivesTheWholeReport(): void
+    {
+        $folder = $this->emptySandbox();
+        $raw = $folder->root.'/'.str_repeat('r', 245).'.json';
+        $before = getenv(RawResult::VARIABLE);
+        putenv(RawResult::VARIABLE.'='.$raw);
+
+        try {
+            RawResult::asked()?->write(['tests'], []);
+        } finally {
+            putenv(false === $before ? RawResult::VARIABLE : RawResult::VARIABLE.'='.$before);
+        }
+
+        self::assertFileExists($raw);
+        self::assertSame('{"failed":["tests"],"tests":[]}', file_get_contents($raw));
+        self::assertSame([basename($raw)], array_values(array_diff((array) scandir($folder->root), ['.', '..'])));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function environment(Sandbox $cache, string $raw): array
+    {
+        return ['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw, TestWorkerCount::VARIABLE => '1'];
+    }
+
+    private function sandboxWithTest(string $methods): Sandbox
     {
         $sandbox = $this->sandboxWith('tests-clean');
         $sandbox->write('tests/SampleTest.php', <<<PHP
@@ -185,15 +200,13 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
             declare(strict_types=1);
 
             use PHPUnit\\Framework\\Attributes\\CoversNothing;
+            use PHPUnit\\Framework\\Attributes\\DataProvider;
             use PHPUnit\\Framework\\TestCase;
 
             #[CoversNothing]
             final class SampleTest extends TestCase
             {
-                public function testReportsAnAssertionFailure(): void
-                {
-                    self::fail({$message});
-                }
+            {$methods}
             }
 
             PHP);

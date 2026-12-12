@@ -168,16 +168,13 @@ final readonly class TestsGate implements RunsTheChangesCode
             $runs[] = $this->concurrently($workspace, [$worker], $this->testRun(...));
         }
 
-        $failed = JunitTestIds::failedIn($workers->junitReports());
         $findings = [];
-        $tests = [];
 
         foreach ($runs as $results) {
             $findings = [...$findings, ...$this->findingsOf($results)];
-            $tests = [...$tests, ...$this->testIdsOf($results, $failed)];
         }
 
-        return [$findings, array_values(array_unique($tests))];
+        return [$findings, PhpunitReport::testIds(JunitTestIds::failedIn($workers->junitReports()))];
     }
 
     /**
@@ -292,23 +289,6 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         return $findings;
-    }
-
-    /**
-     * @param array<string, ProcessResult> $results
-     * @param list<string>                 $failed
-     *
-     * @return list<string>
-     */
-    private function testIdsOf(array $results, array $failed): array
-    {
-        $ids = [];
-
-        foreach ($results as $result) {
-            $ids = [...$ids, ...PhpunitReport::testIds($result, $failed)];
-        }
-
-        return $ids;
     }
 
     /**
