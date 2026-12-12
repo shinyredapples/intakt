@@ -103,7 +103,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $this->publishedRound(HeadStatus::Success);
 
-        // The release before writes only published_at, at its current second, here the second the approval was kept.
+        // Set to the status time, because the release before writes only published_at, at its current second, here the second the approval was kept.
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_at = published_status_at');
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));

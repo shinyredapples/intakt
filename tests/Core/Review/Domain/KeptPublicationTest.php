@@ -28,7 +28,7 @@ final class KeptPublicationTest extends TestCase
         self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable('2026-12-12 09:59:59.900'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00.100'))->status());
     }
 
-    // The columns as the release before leaves them when it publishes the kept round again in the second this release took the status.
+    // Equal seconds, because the release before writes only published_at, at its current second, when it publishes the kept round again in the second this release took the status.
     public function testAStatusAnOlderReleasePublishedOverInTheSameSecondDoesNotCount(): void
     {
         $at = new DateTimeImmutable('2026-12-12 10:00:00');
