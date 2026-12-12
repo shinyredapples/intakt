@@ -88,7 +88,8 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         $lane->method('takeAdmitted')->willReturn(true);
 
         new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class))
-            ->startFor($project, new HeadDecision($open, HeadAdmission::Green), self::createStub(AdmittedReviewHead::class), $project->taskAt($open));
+            ->admittedAs(self::createStub(AdmittedReviewHead::class))
+            ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 
         self::assertTrue($peerWroteWhileReading);
     }

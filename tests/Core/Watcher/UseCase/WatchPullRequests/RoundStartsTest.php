@@ -49,9 +49,9 @@ final class RoundStartsTest extends KernelTestCase
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
         $decision = new HeadDecision($open, HeadAdmission::Green);
 
-        $admitted = self::createStub(AdmittedReviewHead::class);
-        $starts->startFor($project, $decision, $admitted, $project->taskAt($open));
-        $starts->startFor($project, $decision, $admitted, $project->taskAt($open));
+        $admitted = $starts->admittedAs(self::createStub(AdmittedReviewHead::class));
+        $admitted->startFor($project, $decision, $project->taskAt($open));
+        $admitted->startFor($project, $decision, $project->taskAt($open));
 
         self::assertSame(1, $reads);
         self::assertCount(1, $bus->started);
@@ -70,7 +70,7 @@ final class RoundStartsTest extends KernelTestCase
         $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
 
-        $this->roundStarts($bus)->startFor($project, new HeadDecision($open, HeadAdmission::Green), null, $project->taskAt($open));
+        $this->roundStarts($bus)->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 
         self::assertSame(0, $reads);
         self::assertSame([], $bus->started);

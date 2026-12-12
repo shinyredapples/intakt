@@ -27,7 +27,7 @@ final readonly class SettleHead
 
         if ($decision->startsRound()) {
             $this->stale->noteMovedHead($project, $decision->change, $task);
-            $this->starts->startFor($project, $decision, $admitted, $task);
+            $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
 
             return;
         }

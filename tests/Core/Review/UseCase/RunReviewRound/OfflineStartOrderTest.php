@@ -144,6 +144,6 @@ final class OfflineStartOrderTest extends KernelTestCase
     {
         $green = new HeadDecision(RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'), HeadAdmission::Green);
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
-        $this->starts->startFor($project, $green, self::createStub(AdmittedReviewHead::class), $project->taskAt($green->change));
+        $this->starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, $green, $project->taskAt($green->change));
     }
 }
