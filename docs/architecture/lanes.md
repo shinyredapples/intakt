@@ -454,7 +454,9 @@ A red head calls `clearFinishedMarkOfRedHead()` instead, which leaves the entry 
 
 **Closed pull requests.** In the listing's transaction, right after `PendingHeads::forgetClosed()`, `ChangedHeads` hands the changes of every open pull request the last complete listing names (`FindChangedPullRequests::openOf()`, also after an unchanged listing) to `Contract\ClosedChangeCleanup::forgetClosed(project, open changes, known closed changes)`, the known closed ones being the changes of the pending heads it just forgot.
 
-`UseCase\ForgetClosedHeads\ForgetClosedHeads` implements it with `Infrastructure\ClosedChangeHeads::forget()`: it reads the project's queued change IDs without a lock, adds the known closed changes (so an entry the watcher's offer committed while the listing waited for its pending row goes too, though MySQL's repeatable read hides it from the read) and deletes the closed ones by key in batches of 500, so the listing never locks an open change's entry, which a round start deletes before its pending row (`ClosedChangeHeadsLockTest`), handed over or not, so a long listing never reaches a driver's parameter limit. An entry marked finished stops holding the review cap once its pull request closes or merges.
+`UseCase\ForgetClosedHeads\ForgetClosedHeads` implements it with `Infrastructure\ClosedChangeHeads::forget()`: it reads the project's queued change IDs without a lock, adds the known closed changes (so an entry the watcher's offer committed while the listing waited for its pending row goes too, though MySQL's repeatable read hides it from the read) and deletes the closed ones, handed over or not, by key in batches of 500, so a long listing never reaches a driver's parameter limit.
+
+So the listing never locks an open change's entry, which a round start deletes before its pending row (`ClosedChangeHeadsLockTest`). An entry marked finished stops holding the review cap once its pull request closes or merges.
 
 A failed delete is logged as an error and rethrown, so the listing's record rolls back and the next tick removes the entries again.
 
@@ -510,7 +512,9 @@ Every head the look found `Pending` that the lane did not choose gets `look_agai
 
 A busy lock leaves a chosen head's due time unchanged; a free one moves it one second back, and no other outcome moves the time. The free slots come from the caller (#4475); the step keeps no slot count of its own.
 
-**Admitting a project's heads through the contract.** Built in issue #4855 (part 2 of #4752). Other modules reach the step only through `Contract\ReviewLaneAdmission`, which `AdmitToReviewLane` implements. `admit(project, changes)` reads only the due heads of the given changes of that project (`ReviewLaneHeads::dueIn(project, changes, now)`, narrowed in the query before any look, in batches of 500 changes merged back into the due order), so no other project's CI is read, and runs the turn above with one slot for each due head, because no review slot count exists yet.
+**Admitting a project's heads through the contract.** Built in issue #4855 (part 2 of #4752). Other modules reach the step only through `Contract\ReviewLaneAdmission`, which `AdmitToReviewLane` implements.
+
+`admit(project, changes)` reads only the due heads of the given changes of that project (`ReviewLaneHeads::dueIn(project, changes, now)`, narrowed in the query before any look, in batches of 500 changes merged back into the due order), so no other project's CI is read, and runs the turn above with one slot for each due head, because no review slot count exists yet.
 
 It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and whether the head was admitted on finished CI (`admittedOnFinishedCi()`, false for one admitted by age), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
 
@@ -538,7 +542,9 @@ Without a matching admission the start throws `StaleReviewAdmission` before it q
 
 A take that returns false (a push replaced the entry, a hand-over holds it, a newer look changed its CI, or a later admission chose it again) throws `StaleReviewAdmission` inside the transaction: the round rolls back, its kept snapshot is discarded and no `round_queued` line is written. Nothing queues the head again after it, so a newer head a push queued stays, and a pull request a listing closed meanwhile keeps no entry.
 
-A head whose entry of exactly that commit the lane handed over (review cycles used up, or a missed CI start) gets no admission, so `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again. Each tick still sends the withdrawal such a head owes and runs the stale check of its change's earlier rounds (`SettleHead::retryOwed()`), each head on its own through `HeadBackOff`.
+A head whose entry of exactly that commit the lane handed over (review cycles used up, or a missed CI start) gets no admission.
+
+So `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again. Each tick still sends the withdrawal such a head owes and runs the stale check of its change's earlier rounds (`SettleHead::retryOwed()`), each head on its own through `HeadBackOff`.
 
 A lookup that fails is logged as a warning and leaves that head alone pending and unread; the tick goes on with the other heads.
 

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
@@ -22,7 +23,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 
-// Two connections, because one connection never waits for its own lock; the second gives up after a short lock wait, so a lock the listing should not hold fails the test instead of hanging it. SQLite locks the whole file for a writer, so it has no row lock to show and no snapshot older than a write.
+// Two connections, because one connection never waits for its own lock; the second gives up after a short lock wait, so a lock the listing should not hold fails the test instead of hanging it. SQLite has one write lock for the whole file, so there a round start waits for the listing's commit, and one lock cannot deadlock.
 #[Group('persistence')]
 #[CoversClass(ClosedChangeHeads::class)]
 #[UsesClass(ReviewLaneHeads::class)]
@@ -40,18 +41,30 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         $this->first()->beginTransaction();
         new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('7')], []);
 
-        $taken = $this->second()->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id = ?', ['alpha', '7']);
+        try {
+            $taken = $this->roundStartTakes('7');
+            $waited = false;
+        } catch (LockWaitTimeoutException) {
+            $waited = true;
+        }
         $this->first()->commit();
+        $taken = $waited ? $this->roundStartTakes('7') : $taken;
 
-        self::assertSame([1, []], [$taken, $this->entries()]);
+        self::assertSame([$this->onSqlite(), 1, []], [$waited, $taken, $this->entries()]);
     }
 
     public function testAnEntryCommittedAfterTheListingsSnapshotIsForgottenWhenItsChangeIsKnownClosed(): void
     {
         $this->queue($this->first(), '7');
+        // SQLite's reader holds back every commit until its transaction ends, so there the entry can only commit before the snapshot.
+        if ($this->onSqlite()) {
+            $this->queue($this->second(), '8');
+        }
         $this->first()->beginTransaction();
         $this->first()->fetchOne('SELECT COUNT(*) FROM review_lane_head');
-        $this->queue($this->second(), '8');
+        if (!$this->onSqlite()) {
+            $this->queue($this->second(), '8');
+        }
 
         new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('7')], [new ChangeId('8')]);
         $this->first()->commit();
@@ -61,10 +74,6 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        if ($this->first()->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('SQLite locks the whole file for a writer, so it shows no row lock.');
-        }
-
         EmptyDatabase::rowsIn(self::getContainer());
     }
 
@@ -78,6 +87,16 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
     private function first(): Connection
     {
         return $this->manager()->getConnection();
+    }
+
+    private function onSqlite(): bool
+    {
+        return $this->first()->getDatabasePlatform() instanceof SQLitePlatform;
+    }
+
+    private function roundStartTakes(string $change): int|string
+    {
+        return $this->second()->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id = ?', ['alpha', $change]);
     }
 
     private function queue(Connection $connection, string $change): void
@@ -97,7 +116,12 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
     {
         if (!$this->second instanceof Connection) {
             $this->second = DriverManager::getConnection($this->first()->getParams());
-            $this->second->executeStatement($this->second->getDatabasePlatform() instanceof PostgreSQLPlatform ? "SET lock_timeout = '200ms'" : 'SET SESSION innodb_lock_wait_timeout = 1');
+            $platform = $this->second->getDatabasePlatform();
+            $this->second->executeStatement(match (true) {
+                $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+                $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
+                default => 'SET SESSION innodb_lock_wait_timeout = 1',
+            });
         }
 
         return $this->second;
