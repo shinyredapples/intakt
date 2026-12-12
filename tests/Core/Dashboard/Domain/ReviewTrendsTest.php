@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Domain;
 
-use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
-use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\ChartScale;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
+use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerCatch;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;

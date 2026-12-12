@@ -25,7 +25,7 @@ final readonly class ProjectSummary
 
         foreach ($reviews as $review) {
             $rounds[$review->project] = ($rounds[$review->project] ?? 0) + 1;
-            $checked[$review->project] = ($checked[$review->project] ?? 0) + (ReviewState::Checked ===$review->state ? 1 : 0);
+            $checked[$review->project] = ($checked[$review->project] ?? 0) + (ReviewState::Checked === $review->state ? 1 : 0);
         }
 
         ksort($rounds, SORT_STRING);
