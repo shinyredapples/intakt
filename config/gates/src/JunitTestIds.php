@@ -10,18 +10,18 @@ use DOMXPath;
 
 final class JunitTestIds
 {
-    // Because PHPUnit names a test in its JUnit log as its result printer names it, `class::name` here equals the `N) ` header of the same test.
+    // Because only a testcase with a failure or an error in the JUnit log failed, a numbered line in an assertion message that names a passing test never counts.
     /**
      * @param list<string> $reports
      *
      * @return list<string>
      */
-    public static function ranIn(array $reports): array
+    public static function failedIn(array $reports): array
     {
         $ids = [];
 
         foreach ($reports as $report) {
-            $ids = [...$ids, ...self::idsIn($report)];
+            $ids = [...$ids, ...self::failedCasesIn($report)];
         }
 
         return array_values(array_unique($ids));
@@ -30,7 +30,7 @@ final class JunitTestIds
     /**
      * @return list<string>
      */
-    private static function idsIn(string $report): array
+    private static function failedCasesIn(string $report): array
     {
         $document = new DOMDocument();
 
@@ -38,7 +38,7 @@ final class JunitTestIds
             return [];
         }
 
-        $found = new DOMXPath($document)->query('//testcase[@class and @name]');
+        $found = new DOMXPath($document)->query('//testcase[@class and @name][failure or error]');
         $ids = [];
 
         foreach (false === $found ? [] : $found as $case) {

@@ -20,14 +20,6 @@ final readonly class RawResult
         return is_string($file) && '' !== $file ? new self($file) : null;
     }
 
-    // Because a run that stops before its gates (a refused option, a missing tool) writes no raw report, a file an earlier run left must not read as this run's result.
-    public function removeEarlier(): void
-    {
-        if (is_file($this->file) || is_link($this->file)) {
-            @unlink($this->file);
-        }
-    }
-
     /**
      * @param list<string>     $failed
      * @param list<GateReport> $reports
@@ -42,6 +34,18 @@ final readonly class RawResult
 
         $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        @file_put_contents($this->file, $raw);
+        if (false !== $raw) {
+            $this->publish($raw);
+        }
+    }
+
+    // Because a reader must never see half a report, the bytes go to a file beside the target first and replace it only once all of them are written.
+    private function publish(string $raw): void
+    {
+        $partial = $this->file.'.'.bin2hex(random_bytes(6)).'.partial';
+
+        if (strlen($raw) !== @file_put_contents($partial, $raw) || !@rename($partial, $this->file)) {
+            @unlink($partial);
+        }
     }
 }

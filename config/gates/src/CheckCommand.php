@@ -18,8 +18,6 @@ final readonly class CheckCommand
      */
     public function run(array $arguments): int
     {
-        RawResult::asked()?->removeEarlier();
-
         // Because CI runs these gates and the rest in two containers, each on its own copy, and takes the split and the order from here.
         if (['--static-gates'] === $arguments) {
             $this->print(['static' => $this->staticGateNames(), 'order' => $this->gateNames()]);

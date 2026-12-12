@@ -6,6 +6,8 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
 use Intakt\Gates\JunitTestIds;
+use Intakt\Gates\PhpunitReport;
+use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\RawResult;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Clock\NativeClock;
@@ -13,6 +15,7 @@ use Symfony\Component\Clock\NativeClock;
 #[CoversClass(CheckCommand::class)]
 #[CoversClass(RawResult::class)]
 #[CoversClass(JunitTestIds::class)]
+#[CoversClass(PhpunitReport::class)]
 final class CheckRawResultEdgesTest extends SandboxTestCase
 {
     private const string RAW = '{"failed":["tests"],"tests":["SampleTest::testReportsAnAssertionFailure"]}';
@@ -89,6 +92,88 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
 
         self::assertSame(2, $run->exitCode(), $run->output());
         self::assertFileDoesNotExist($raw);
+    }
+
+    public function testFailedDataProviderCasesAreTestIdsAndAPassingTestNamedInTheirMessageIsNot(): void
+    {
+        $cache = $this->emptySandbox();
+        $raw = $cache->root.'/raw.json';
+        $sandbox = $this->sandboxWith('tests-clean');
+        $sandbox->write('tests/SampleTest.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            use PHPUnit\Framework\Attributes\CoversNothing;
+            use PHPUnit\Framework\Attributes\DataProvider;
+            use PHPUnit\Framework\TestCase;
+
+            #[CoversNothing]
+            final class SampleTest extends TestCase
+            {
+                public static function rows(): iterable
+                {
+                    yield 'named row' => ['a'];
+                    yield ['b'];
+                }
+
+                #[DataProvider('rows')]
+                public function testFailsWithData(string $value): void
+                {
+                    self::fail("message {$value}\n\n1) SampleTest::testPasses");
+                }
+
+                public function testPasses(): void
+                {
+                    self::assertTrue(true);
+                }
+            }
+
+            PHP);
+
+        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw], '--only=tests');
+
+        self::assertSame(1, $run->exitCode(), $run->output());
+        self::assertSame(
+            ['failed' => ['tests'], 'tests' => ["SampleTest::testFailsWithData@named row with data ('a')", "SampleTest::testFailsWithData#0 with data ('b')"]],
+            json_decode((string) file_get_contents($raw), true),
+        );
+    }
+
+    public function testARunWithoutItsPackagesLeavesNoEarlierRawReport(): void
+    {
+        $home = $this->emptySandbox();
+        $home->write('bin/check', (string) file_get_contents(dirname(__DIR__, 2).'/bin/check'));
+        $raw = $this->emptySandbox()->root.'/raw.json';
+        file_put_contents($raw, self::RAW);
+
+        $run = new ProcessRunner()->run([PHP_BINARY, $home->root.'/bin/check'], $home->root, [RawResult::VARIABLE => $raw]);
+
+        self::assertSame(2, $run->exitCode, $run->output);
+        self::assertFileDoesNotExist($raw);
+    }
+
+    public function testAShortWriteLeavesNeitherAReportNorAPartialFile(): void
+    {
+        $folder = $this->emptySandbox();
+        $raw = $folder->root.'/raw.json';
+        $folder->write('short-write.php', sprintf(<<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            require %s;
+
+            pcntl_signal(SIGXFSZ, SIG_IGN);
+            posix_setrlimit(POSIX_RLIMIT_FSIZE, 8, 8) || exit(3);
+            Intakt\Gates\RawResult::asked()?->write(['tests'], []);
+
+            PHP, var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true)));
+
+        $run = new ProcessRunner()->run([PHP_BINARY, $folder->root.'/short-write.php'], $folder->root, [RawResult::VARIABLE => $raw]);
+
+        self::assertSame(0, $run->exitCode, $run->output.$run->errors);
+        self::assertSame(['short-write.php'], array_values(array_diff((array) scandir($folder->root), ['.', '..'])));
     }
 
     private function failingSandbox(string $message): Sandbox

@@ -5,6 +5,13 @@ declare(strict_types=1);
 
 use Intakt\Gates\CheckCommand;
 
+// Because a run that stops before its gates writes no raw report, a file an earlier run left at RawResult::VARIABLE must go before the first way out, and without the packages no class can name the variable here.
+$rawResult = getenv('INTAKT_CHECK_RESULT');
+
+if (is_string($rawResult) && '' !== $rawResult && (is_file($rawResult) || is_link($rawResult))) {
+    @unlink($rawResult);
+}
+
 $autoload = __DIR__.'/../vendor/autoload.php';
 
 if (!is_file($autoload)) {

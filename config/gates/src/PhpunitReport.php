@@ -26,23 +26,32 @@ final class PhpunitReport
         return array_map(static fn (array $entry): string => self::finding($run, $entry[1], trim($entry[2])), $entries);
     }
 
-    // Because the raw report names tests and never what they said, the ids come from the header capture alone, and a numbered line inside a message counts only when it names a test the run's JUnit log records.
+    // Because the raw report names tests and never what they said, the ids come from the header capture alone: for each testcase the JUnit log records as failed, the first header that names it, so a numbered line inside a message adds no test.
     /**
-     * @param list<string> $ran
+     * @param list<string> $failed JUnit `class::name` of each failed testcase
      *
      * @return list<string>
      */
-    public static function testIds(ProcessResult $result, array $ran): array
+    public static function testIds(ProcessResult $result, array $failed): array
     {
         if ($result->succeeded()) {
             return [];
         }
 
         preg_match_all(self::ENTRY, $result->output, $entries, PREG_SET_ORDER);
+        $headers = array_map(static fn (array $entry): string => $entry[1], $entries);
+        $ids = [];
 
-        $ids = array_map(static fn (array $entry): string => $entry[1], $entries);
+        foreach ($failed as $case) {
+            $prefix = self::headerPrefix($case);
+            $header = array_find($headers, static fn (string $header): bool => $header === $prefix || str_starts_with($header, $prefix.' '));
 
-        return array_values(array_filter($ids, static fn (string $id): bool => in_array($id, $ran, true)));
+            if (null !== $header) {
+                $ids[] = $header;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**
@@ -71,6 +80,16 @@ final class PhpunitReport
         $lines = preg_split('/\R/', trim($result->output));
 
         return false === $lines ? '' : (string) end($lines);
+    }
+
+    // Because the JUnit log names a data set `m with data set #0` or `m with data set "name"` where the header prints `m#0 with data (...)` or `m@name with data (...)`.
+    private static function headerPrefix(string $case): string
+    {
+        if (1 === preg_match('/^(\S+::\S+) with data set (?:#(\d+)|"(.*)")/s', $case, $parts)) {
+            return isset($parts[3]) ? $parts[1].'@'.$parts[3] : $parts[1].'#'.$parts[2];
+        }
+
+        return 1 === preg_match('/^\S+::\S+/', $case, $parts) ? $parts[0] : $case;
     }
 
     private static function finding(string $run, string $test, string $message): string
