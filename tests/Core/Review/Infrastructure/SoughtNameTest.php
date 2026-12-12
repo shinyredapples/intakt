@@ -24,7 +24,6 @@ final class SoughtNameTest extends TestCase
         yield 'a qualified class' => ['Shop\Cart\Cart', 'class', ['Shop\Cart\Cart', null, false]];
         yield 'a fully qualified class' => ['\Shop\Cart\Cart', 'type', ['\Shop\Cart\Cart', null, false]];
         yield 'an interface' => ['Priced', 'interface', ['Priced', null, false]];
-        yield 'a member' => ['Cart::total', '', ['Cart', 'total', false]];
         yield 'a member call' => ['Cart::total()', 'method', ['Cart', 'total', true]];
         yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', ['\Shop\Cart\Cart', 'total', true]];
         yield 'a constant' => ['Cart::CURRENCY', 'constant', ['Cart', 'CURRENCY', false]];
@@ -43,6 +42,7 @@ final class SoughtNameTest extends TestCase
         yield 'a standalone call' => ['helper()', ''];
         yield 'a member without its class' => ['::total', ''];
         yield 'a trailing separator' => ['Shop\Cart\\', ''];
+        yield 'a member with no kind word and no call marker' => ['Cart::STATUS', ''];
         yield 'a class-like kind on a member' => ['Cart::save', 'class'];
         yield 'any type on a member' => ['Cart::save', 'type'];
         yield 'a member kind on a class' => ['Cart', 'method'];

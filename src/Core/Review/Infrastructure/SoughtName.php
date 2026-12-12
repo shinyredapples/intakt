@@ -40,7 +40,7 @@ final readonly class SoughtName
         $plain = $call ? substr($plain, 0, -strlen(self::CALL_PARENTHESES)) : $plain;
         [$classLike, $member] = 1 === preg_match('/^(.+)::('.self::NAME.')$/', $plain, $parts) ? [$parts[1], $parts[2]] : [$plain, null];
 
-        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member) || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
+        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member, $call) || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
             return null;
         }
 
@@ -52,10 +52,11 @@ final readonly class SoughtName
         return 1 === preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $name) && !in_array(strtolower($name), self::RELATIVE_CLASS_LIKES, true);
     }
 
-    private static function fits(string $kind, ?string $member): bool
+    private static function fits(string $kind, ?string $member, bool $call): bool
     {
         return match (true) {
-            self::ANY_KIND === $kind => true,
+            // Because "`Cart::STATUS` is undefined" with no kind word and no call marker may mean a constant, which a method of that name does not disprove.
+            self::ANY_KIND === $kind => null === $member || $call,
             self::ANY_CLASS_LIKE === $kind, in_array($kind, self::CLASS_LIKE_KINDS, true) => null === $member,
             in_array($kind, self::MEMBER_KINDS, true) => null !== $member,
             default => false,

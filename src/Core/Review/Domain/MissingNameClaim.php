@@ -256,7 +256,7 @@ final readonly class MissingNameClaim
             return in_array($kind, ['', 'type', 'class'], true) ? new self($target, 'class') : null;
         }
 
-        return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
+        return '' === $kind && ((!str_ends_with($target, '()') && self::callsTheName($clause)) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
     }
 
     // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.

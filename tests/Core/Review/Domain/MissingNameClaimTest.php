@@ -47,6 +47,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
+        yield 'a member called with the marker the target carries' => ['The handler calls a missing `Cart::save()`.', 'Cart::save()', ''];
         yield 'a case word before the name' => ['The case `Status::Closed` is not declared.', 'Status::Closed', 'case'];
     }
 
