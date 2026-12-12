@@ -100,7 +100,7 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned. Across restarts Intakt keeps each task's state, removes leftover [job containers](../reference/user-manual.md#job-containers) and resumes interrupted work, a reviewer's after 90 minutes ([details](../reference/user-manual.md#restarts-and-the-queue)). Unless paused or drained, it fills each free slot and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
+Reviewing and posting on GitHub are planned. Across restarts Intakt keeps each task's state, removes leftover Docker [job containers](../reference/user-manual.md#job-containers) and resumes interrupted work, a reviewer's after 90 minutes ([details](../reference/user-manual.md#restarts-and-the-queue)). Unless paused or drained, it fills each free slot and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
 
 ## The end of the day
 

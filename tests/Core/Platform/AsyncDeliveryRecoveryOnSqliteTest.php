@@ -120,6 +120,24 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame([$sent], array_map($this->idOf(...), [...$this->queue->get()]));
     }
 
+    // Taken through the raw Doctrine transport, as a consumer of a release without delivery locks takes it, because an outgoing container of that release may still work on it during the first upgrade.
+    public function testRecoveryLeavesADeliveryOfAConsumerWithoutDeliveryLocksAlone(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $untracked = [...$this->queue->get()];
+        $delivered = $this->deliveredAt($sent);
+
+        $first = $this->recover();
+        $second = $this->recover();
+
+        self::assertSame([$sent], array_map($this->idOf(...), $untracked));
+        self::assertIsString($delivered);
+        self::assertStringContainsString('0 abandoned deliveries given back', $first);
+        self::assertStringContainsString('0 abandoned deliveries given back', $second);
+        self::assertSame($delivered, $this->deliveredAt($sent));
+        self::assertSame([], [...$this->queue->get()]);
+    }
+
     public function testAnAcknowledgedDeliveryLeavesNoLockFileBehind(): void
     {
         $this->sent(new Envelope(new PublishWaitingPage()));
