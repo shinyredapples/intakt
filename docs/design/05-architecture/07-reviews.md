@@ -29,6 +29,7 @@
   A `codex` reviewer in a review job has no file tool and gets the diff in its prompt, so its approval counts only when a typed `cited` place of its answer names, with its side, a line that diff adds or removes, or a finding names a line it adds; otherwise it is an unread approval that says so (#3401). The review-server rule of the next point is for a reviewer in the app's own process.
 
   A `claude_code` reviewer whose approval is refused as unread, in a review job or in the app's own process, is handled like a failed review (below): the same reviewer is asked once more at once, in a new conversation told that an approval counts only after it reads the change with the review tools, and the retry uses no review cycle and never goes to a stand-in or substitute.
+
   A `codex` reviewer in a review job whose approval is refused because it cited no changed line gets the same one retry, told to cite a line the change adds or removes (#4791).
 
   The retry's own proof decides; a second unread or uncited approval in the round is `blocked` with `unread-approval`. The review's one retry is shared with the other failed-review retries, so an unread approval on a retry is not asked again (#4790).
