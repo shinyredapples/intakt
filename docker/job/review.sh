@@ -1,10 +1,12 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
-# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name>]]
+# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]
 # Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
-# The one exception to "differs from it": with a diff file name (Claude Code only, the login slot may then be empty), the checkout's root holds that one plain,
+# The one exception to "differs from it": with a diff file name (the login slot may then be empty), the checkout's root holds that one plain,
 # regular, untracked file with the whole diff of a review whose prompt cut it; any other name, a link, a folder or a path the head holds is refused.
+# Claude Code reads that file with its Read tool; Codex, whose file tools are off, gets the diff reader (docker/job/read-review-diff.mjs, the eighth argument, codex only)
+# as its one MCP server, run with the image's node, whose one tool returns that file alone.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -60,10 +62,11 @@ refuse() {
     exit 1
 }
 
-if [ "$#" -lt 5 ] || [ "$#" -gt 7 ]; then
-    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name>]]'
+if [ "$#" -lt 5 ] || [ "$#" -gt 8 ]; then
+    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]'
 fi
 
+arguments="$#"
 checkout="$1"
 head="$2"
 prompt="$3"
@@ -71,6 +74,7 @@ provider="$4"
 model="$5"
 login="${6:-}"
 diff_file="${7:-}"
+reader="${8:-}"
 index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
@@ -231,9 +235,6 @@ require_no_change() {
 # Only the name Intakt gives (intakt-diff-, 32 lowercase hex digits, .diff), so the name holds no slash, no dot folder and no character git quotes,
 # and the file sits at the checkout's root, where nothing of the head can lead it elsewhere.
 require_a_diff_file_name() {
-    if [ "$provider" != claude_code ]; then
-        refuse 'a diff file is given to claude_code alone'
-    fi
     digits="${diff_file#intakt-diff-}"
     digits="${digits%.diff}"
     case "$diff_file" in
@@ -245,6 +246,22 @@ require_a_diff_file_name() {
     esac
     if [ "${#digits}" -ne 32 ]; then
         refuse 'the diff file name is not one Intakt gives'
+    fi
+}
+
+# Codex has no tool of its own that reads a file, so it gets the diff only through the reader, and Claude Code, which reads the file itself, never gets a reader.
+require_the_diff_reader() {
+    if [ "$provider" = claude_code ]; then
+        if [ "$arguments" -eq 8 ]; then
+            refuse 'a diff reader is given to codex alone'
+        fi
+        return
+    fi
+    if [ "$arguments" -ne 8 ]; then
+        refuse 'a diff file for codex needs the diff reader'
+    fi
+    if [ -L "$reader" ] || [ ! -f "$reader" ] || [ ! -r "$reader" ]; then
+        refuse 'the diff reader cannot be read'
     fi
 }
 
@@ -311,10 +328,44 @@ run_codex() {
 }
 
 run_codex_cli() {
-    codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules \
+    set -- exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules \
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
-        --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"' -
+        --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"'
+    # The reader is the CLI's only MCP server, because its user config, which could name others, is ignored; required, so a reader that cannot start fails the run.
+    if [ -n "$diff_file" ]; then
+        set -- "$@" --config "mcp_servers.intakt_diff.command=$reader_command" --config "mcp_servers.intakt_diff.args=[$reader_arguments]" \
+            --config 'mcp_servers.intakt_diff.enabled_tools=["read_diff"]' --config 'mcp_servers.intakt_diff.required=true'
+    fi
+    codex "$@" -
+}
+
+# A TOML basic string, which the CLI parses each setting's value as; a quote, a backslash or a control character would need an escape, so such a path is refused instead.
+toml_string() {
+    case "$1" in
+        *[\"\\]* | *[[:cntrl:]]*) return 1 ;;
+    esac
+    printf '"%s"' "$1"
+}
+
+# Absolute, because the CLI starts the reader in the checkout; node is the image's own, found before the CLI starts, so a missing one refuses the job instead of the run.
+prepare_the_diff_reader() {
+    case "$checkout" in
+        /*) diff_path="$checkout/$diff_file" ;;
+        *) diff_path="$PWD/$checkout/$diff_file" ;;
+    esac
+    case "$reader" in
+        /*) reader_path="$reader" ;;
+        *) reader_path="$PWD/$reader" ;;
+    esac
+    node="$(command -v node)"
+    case "$node" in
+        /*) ;;
+        *) refuse 'the image has no node' ;;
+    esac
+    reader_command="$(toml_string "$node")" && reader_file="$(toml_string "$reader_path")" && diff_argument="$(toml_string "$diff_path")" \
+        || refuse 'the diff reader cannot be given a path with a quote, a backslash or a control character'
+    reader_arguments="$reader_file,$diff_argument"
 }
 
 # The last step that can refuse, so what is opened here is what the CLI gets, and nothing but the start line stands between this and the CLI.
@@ -326,6 +377,9 @@ prepare_the_cli() {
     esac
     if [ -z "${HOME:-}" ]; then
         refuse 'the job has no HOME'
+    fi
+    if [ "$provider" = codex ] && [ -n "$diff_file" ]; then
+        prepare_the_diff_reader
     fi
     command exec < "$prompt" || refuse 'the prompt cannot be read'
     cd -- "$checkout" || refuse 'the checkout cannot be entered'
@@ -354,8 +408,9 @@ fi
 if { [ "$#" -eq 6 ] || [ -n "$login" ]; } && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
 fi
-if [ "$#" -eq 7 ]; then
+if [ "$#" -ge 7 ]; then
     require_a_diff_file_name
+    require_the_diff_reader
 fi
 require_a_recent_git
 prepare_empty_git_files

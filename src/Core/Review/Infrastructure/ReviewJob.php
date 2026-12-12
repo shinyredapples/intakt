@@ -50,6 +50,8 @@ final readonly class ReviewJob
 
     public const string LOGIN = '/input/login';
 
+    public const string DIFF_READER = '/input/read-review-diff.mjs';
+
     public const string ANSWER = 'answer';
 
     public const string LOG = 'review.log';
@@ -67,6 +69,11 @@ final readonly class ReviewJob
     private const string PROMPT_PREFIX = 'review-';
 
     private const string LOGIN_PREFIX = 'login-';
+
+    private const string READER_PREFIX = 'reader-';
+
+    // Beside the script, because both are the job's own files under docker/job.
+    private const string READER_FILE = 'read-review-diff.mjs';
 
     public function __construct(
         private ReviewJobImages $images,
@@ -99,15 +106,17 @@ final readonly class ReviewJob
         $this->removeInputsLeftBehind();
         $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
         $login = null;
+        $reader = null;
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
+            $reader = $this->readerFor($request);
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader)];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
         } finally {
-            $this->removeInputs(array_filter([$prompt, $login]));
+            $this->removeInputs(array_filter([$prompt, $login, $reader]));
         }
     }
 
@@ -140,7 +149,7 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove(iterator_to_array($leftBehind));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
@@ -191,6 +200,33 @@ final readonly class ReviewJob
         return new IOException($reason, path: $file);
     }
 
+    // A copy under the prompt folder, never the project's own file, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path.
+    private function readerFor(#[SensitiveParameter] ReviewJobRequest $request): ?SplFileObject
+    {
+        if (!$this->readsTheDiffWithTheReader($request)) {
+            return null;
+        }
+
+        return $this->inputFile(self::READER_PREFIX, '.mjs', $this->filesystem->readFile(dirname($this->reviewScript).'/'.self::READER_FILE));
+    }
+
+    // Codex alone, because its file tools are off; Claude Code reads the diff file with its own Read tool.
+    private function readsTheDiffWithTheReader(#[SensitiveParameter] ReviewJobRequest $request): bool
+    {
+        return Provider::Codex === $request->model->provider && null !== $request->diffFile;
+    }
+
+    /**
+     * @return list<JobInput>
+     */
+    private function optionalInputs(?SplFileObject $login, ?SplFileObject $reader): array
+    {
+        return [
+            ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : []),
+            ...($reader instanceof SplFileObject ? [new JobInput($reader->getPathname(), self::DIFF_READER)] : []),
+        ];
+    }
+
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
     private function idOf(#[SensitiveParameter] ReviewJobRequest $request): JobId
     {
@@ -205,7 +241,7 @@ final readonly class ReviewJob
         return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$this->lastArgumentsOf($request));
     }
 
-    // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position.
+    // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position; the reader follows the name.
     /**
      * @return list<string>
      */
@@ -214,6 +250,7 @@ final readonly class ReviewJob
         $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
 
         return match (true) {
+            $this->readsTheDiffWithTheReader($request) => [$login, (string) $request->diffFile, self::DIFF_READER],
             null !== $request->diffFile => [$login, $request->diffFile],
             '' !== $login => [$login],
             default => [],
