@@ -130,10 +130,10 @@ final readonly class AsyncDeliveryLocks
         new Filesystem()->mkdir($this->directory);
     }
 
-    // Null only when another process holds the file, because a file lock is exclusive per open file; any other failure throws, because it says nothing about a consumer. One removed meanwhile is made again so the lock is never taken on a deleted path.
+    // Null only when another process holds the file, because a file lock is exclusive per open file; any other failure throws, because it says nothing about a consumer. One removed meanwhile is made again so the lock is never taken on a deleted path. Closed on exec, because a job a consumer starts would otherwise inherit the lock and keep a killed consumer's delivery looking alive while the job runs.
     private function lockedAt(string $path): ?HeldDelivery
     {
-        $handle = @fopen($path, 'c');
+        $handle = @fopen($path, 'ce');
 
         if (false === $handle) {
             throw new IOException(sprintf('The delivery lock "%s" could not be opened.', $path), path: $path);

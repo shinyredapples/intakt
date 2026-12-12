@@ -15,6 +15,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
+use Symfony\Component\Process\Process;
 use UnexpectedValueException;
 
 // A file lock is held per open file, so a second hold in this process stands in for another consumer's.
@@ -45,6 +46,26 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         self::assertSame([], $held);
         self::assertSame([], glob($this->directory.'/deliveries/*'));
+    }
+
+    // The hold is dropped unreleased, because a killed consumer never unlocks; its child runs on, as a job a consumer started would.
+    public function testAChildProcessOfAKilledConsumerDoesNotKeepItsDeliveryLookingAlive(): void
+    {
+        $locks = $this->locks();
+        $held = $locks->hold('7');
+        $child = new Process([PHP_BINARY, '-r', 'echo "started", PHP_EOL; sleep(30);']);
+        $child->start();
+
+        try {
+            $child->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'started'));
+            unset($held);
+            $recovered = $locks->holdWhenNoConsumerIsAlive('7') ?? [];
+
+            self::assertCount(1, $recovered);
+            array_map(static fn (HeldDelivery $each) => $each->release(), $recovered);
+        } finally {
+            $child->stop(0);
+        }
     }
 
     public function testReleasingADeliveryTwiceIsHarmless(): void

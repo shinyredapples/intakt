@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-If a queue worker is killed, nothing is lost: on restart or after the 90-minute redelivery wait, another worker takes its job, reads the slots from the database and finishes it. A built task keeps its slot for now: freeing a slot after its build is not built yet.
+If a queue worker is killed, nothing is lost: another worker takes its job, reads the slots from the database and finishes it. When the Docker image starts again, that happens at once, except for a reviewer's job, which still waits out the 90-minute redelivery wait. Without a start of the Docker image, every job waits those 90 minutes. A built task keeps its slot for now: freeing a slot after its build is not built yet.
 
 ## Time limits: one command and the whole session
 
