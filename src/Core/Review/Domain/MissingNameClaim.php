@@ -151,7 +151,7 @@ final readonly class MissingNameClaim
     {
         $kind = self::kindWordOf($match);
 
-        if ('case' === $kind && 1 === preg_match('/\b(?:missing|absent)\b/i', $match[0][0])) {
+        if ('case' === $kind && 1 === preg_match('/\b(?:missing|absent|no)\b/i', $match[0][0])) {
             return false;
         }
 
