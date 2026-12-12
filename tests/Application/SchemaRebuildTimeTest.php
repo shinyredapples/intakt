@@ -20,8 +20,8 @@ final class SchemaRebuildTimeTest extends TestCase
     {
         $time = new SchemaRebuildTime($this->file);
 
-        $time->measure(static fn () => null, self::ticks(0, 1_500_000_000));
-        $time->measure(static fn () => null, self::ticks(5, 250_000_005));
+        $time->measure(static fn () => null, $this->ticks(0, 1_500_000_000));
+        $time->measure(static fn () => null, $this->ticks(5, 250_000_005));
 
         self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 1.750 s over 2 rebuilds.'.PHP_EOL, $this->reportOf($time));
     }
@@ -33,7 +33,7 @@ final class SchemaRebuildTimeTest extends TestCase
         try {
             $time->measure(static function (): void {
                 throw new RuntimeException('The schema could not be created.');
-            }, self::ticks(0, 2_000_000_000));
+            }, $this->ticks(0, 2_000_000_000));
         } catch (RuntimeException) {
         }
 
@@ -43,7 +43,7 @@ final class SchemaRebuildTimeTest extends TestCase
     public function testARunReportsItsTotalOnlyOnce(): void
     {
         $time = new SchemaRebuildTime($this->file);
-        $time->measure(static fn () => null, self::ticks(0, 1_000_000_000));
+        $time->measure(static fn () => null, $this->ticks(0, 1_000_000_000));
         $this->reportOf($time);
 
         self::assertSame('', $this->reportOf($time));
@@ -68,7 +68,7 @@ final class SchemaRebuildTimeTest extends TestCase
 
         new SchemaRebuildTime($file, $stream)->measure(static function () use (&$rebuilt): void {
             $rebuilt = true;
-        }, self::ticks(0, 1));
+        }, $this->ticks(0, 1));
 
         self::assertTrue($rebuilt);
         self::assertSame(sprintf('Schema rebuild time could not be recorded in %s.%s', $file, PHP_EOL), stream_get_contents($stream, offset: 0));
@@ -82,7 +82,7 @@ final class SchemaRebuildTimeTest extends TestCase
         try {
             new SchemaRebuildTime($this->file.'-missing/time', $stream)->measure(static function (): never {
                 throw new RuntimeException('The schema could not be created.');
-            }, self::ticks(0, 1));
+            }, $this->ticks(0, 1));
             self::fail('The rebuild failure was swallowed.');
         } catch (RuntimeException $failure) {
             self::assertSame('The schema could not be created.', $failure->getMessage());
@@ -144,7 +144,7 @@ final class SchemaRebuildTimeTest extends TestCase
     /**
      * @return Closure(): int
      */
-    private static function ticks(int ...$values): Closure
+    private function ticks(int ...$values): Closure
     {
         return static function () use (&$values): int {
             return array_shift($values) ?? 0;
