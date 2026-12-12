@@ -115,11 +115,14 @@ final class HeadProbesTest extends TestCase
         self::assertSame(ProbeAvailability::Available, $this->probesOn('docker', $reviewed));
     }
 
+    // The harness comes from the base the review read, not from the base branch, so the base must be a commit the repository does not hold.
     public function testABaseTheCanaryCannotReadReportsTheCanaryFailedInsteadOfThrowing(): void
     {
-        $reviewed = $this->reviewedAt($this->mainWithHarness(self::PASSING_HARNESS));
+        $head = $this->mainWithHarness(self::PASSING_HARNESS);
+        $absent = new CommitId(str_repeat('a', 40));
+        $reviewed = new Change(new ChangeId('feature'), new CommitRange($absent, $head), new Diff('', new ChangedFiles()), $absent);
 
-        $probes = new HeadProbes(new ContainerEngine('docker'), new ProbeRun(), new NullLogger())->at($this->inputFor('no-such-base'), $reviewed);
+        $probes = new HeadProbes(new ContainerEngine('docker'), new ProbeRun(), new NullLogger())->at($this->inputFor('main'), $reviewed);
 
         self::assertSame(ProbeAvailability::CanaryFailed, $probes);
     }
