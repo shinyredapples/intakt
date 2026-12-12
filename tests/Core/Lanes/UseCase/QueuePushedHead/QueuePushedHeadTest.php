@@ -96,6 +96,29 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
     }
 
+    public function testARedHeadAFailedBootParkedIsDueAtTheClocksNowForTheLanesLook(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->clock->sleep(90);
+
+        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testARedHeadThatIsDueKeepsItsDueTime(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->clock->sleep(90);
+
+        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame('10:00:00', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
     public function testAHeadRequeuedWhileItsEntryIsHandedOverStaysHandedOverAndParked(): void
     {
         $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());

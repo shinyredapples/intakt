@@ -28,7 +28,7 @@ interface ReviewLaneQueue
      */
     public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void;
 
-    // Like clearFinishedMark(), but the entry keeps its due time, because the lane's own look at red CI sends the head back with its failed-job count, and one whose count could not be read stays queued for the next look.
+    // Like clearFinishedMark(), but the entry stays due (one a failed boot parked is due now), because the lane's own look at red CI sends the head back with its failed-job count, and one whose count could not be read stays queued for the next look.
     /**
      * @throws Exception
      */

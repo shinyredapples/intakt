@@ -40,7 +40,9 @@ final readonly class ReviewLaneHeads
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
     private const string DUE_ORDER = 'look_again_at, id';
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
+    // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
+    private const int BATCH = 500;
+    private const string COLUMNS ='id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -115,14 +117,20 @@ final readonly class ReviewLaneHeads
      */
     public function dueIn(string $project, array $changes, DateTimeImmutable $now): array
     {
-        // DBAL expands an empty list to NULL, so no change given matches no row.
-        $rows = $this->connection()->fetchAllAssociative(
-            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
-            [$project, array_map(static fn (ChangeId $change): string => $change->value, $changes), $now],
-            [Types::STRING, ArrayParameterType::STRING, self::UTC_INSTANT],
-        );
+        $due = [];
+        foreach (array_chunk(array_map(static fn (ChangeId $change): string => $change->value, $changes), self::BATCH) as $batch) {
+            $rows = $this->connection()->fetchAllAssociative(
+                'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE,
+                [$project, $batch, $now],
+                [Types::STRING, ArrayParameterType::STRING, self::UTC_INSTANT],
+            );
+            $due = [...$due, ...array_map($this->headOf(...), $rows)];
+        }
 
-        return array_map($this->headOf(...), $rows);
+        // The DUE_ORDER of due(), kept across the batches; version 7 ids sort by their bytes as the column does.
+        usort($due, static fn (ReviewLaneHead $one, ReviewLaneHead $other): int => [$one->lookAgainAt, $one->id->toBinary()] <=> [$other->lookAgainAt, $other->id->toBinary()]);
+
+        return $due;
     }
 
     // pending_since is written only while empty, so a later turn, whatever its read found, never moves the first pending read; the look's number moves on every time, so a missed-start guard sees each pending look.
@@ -315,14 +323,16 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Matched by its commit, so a head pushed since keeps its own mark. Given a time, marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; without one the due time stays, so the lane's own look at a red head still sends it back. ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
-    public function clearFinishedMark(PushedHead $sentBack, ?DateTimeImmutable $lookAgainAt): void
+    // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
+    public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, look_again_at = COALESCE(?, look_again_at) WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
-            [$lookAgainAt, $sentBack->project, $sentBack->change->value, $sentBack->head->hash],
-            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
-        );
+        $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt]);
+    }
+
+    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count.
+    public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
+    {
+        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END', [$by, $by]);
     }
 
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
@@ -440,6 +450,18 @@ final readonly class ReviewLaneHeads
             [$head->id, $dueAt, ...$ciParameters],
             [UuidType::NAME, self::UTC_INSTANT, ...$ciTypes],
         ];
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $dueTimes
+     */
+    private function clearMark(PushedHead $head, string $dueTime, array $dueTimes): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$dueTime.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            [...$dueTimes, $head->project, $head->change->value, $head->head->hash],
+            [...array_fill(0, count($dueTimes), self::UTC_INSTANT), Types::STRING, Types::STRING, Types::STRING],
+        );
     }
 
     private function markUnchanged(ReviewLaneHead $read): string
