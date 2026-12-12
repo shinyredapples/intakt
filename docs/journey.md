@@ -97,7 +97,7 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 
 By account. Until 10-31 the loop ran on Claude account 1 alone; from 10-31 each job picks the account with the most
 room that would otherwise go unused, and from 11-04 an API key takes over only when the
-subscriptions are spent (120M measured tokens to 11-21: 30M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription.
+subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription.
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -455,9 +455,9 @@ team, history, settings, setup) follow after the hackathon.
   the first build and first review; 47% counted of merged issues passed the first review; 349 of 1,091 counted issues were follow-ups.
 - **Run the judged path the way a juror will.** The first clean-machine run happened on 11-13 and found four defects
   no test had ([#1801](https://github.com/shinyredapples/intakt/issues/1801) to [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
-- **More builders do not by themselves mean more merges.** 11-12: 73 counted merges for 89M measured tokens with three
+- **More builders do not by themselves mean more merges.** 11-12: 73 counted merges for 81M measured tokens with three
   builders. Builders 4 and 5 started on 11-13, the last day of the hand-written snapshot, whose merges it counts only to 07:30 (18).
-  From 11-14 to 11-21 the five builders merged 45 to 81 counted pull requests a day at 1.9M to 4.2M measured tokens each, against 1.2M on 11-12;
+  From 11-14 to 11-21 the five builders merged 45 to 81 counted pull requests a day at 1.8M to 3.8M measured tokens each, against 1.1M on 11-12;
   the tickets got harder and builders waited for the two check slots, so the limit is tokens per week, not builders.
 - **Cut the backlog on purpose.** More issues were opened than closed on almost every day; the cut of 11-13 (70
   closed as not planned, 84 parked) made the deadline's work visible again.
