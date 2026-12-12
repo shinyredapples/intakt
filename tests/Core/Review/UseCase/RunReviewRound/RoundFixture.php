@@ -108,6 +108,12 @@ use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -649,6 +655,13 @@ final readonly class RoundFixture
         $payload = $this->serializer->serialize(new RedCiSentBack('alpha', $change, $head, 1, 0), JsonEncoder::FORMAT);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'alpha'));
         assert($recorded->succeeded());
+    }
+
+    // Recorded by the watcher itself, so a test puts red CI on a head the watcher read without the lane.
+    public function recordWatcherRed(string $change, string $head): void
+    {
+        $read = new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now());
+        new WatcherLedger($this->ledger)->headDecided('alpha', new HeadDecision($read, HeadAdmission::Red, $this->clock->now()));
     }
 
     public function leases(EntityManagerInterface $entities, ?Ledger $ledger = null): ReviewerLeases

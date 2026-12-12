@@ -118,6 +118,49 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
     }
 
+    public function testRedCiTheWatcherReadOnANewerHeadAfterAPublishedApprovalSendsTheChangeBackToTheBuilder(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+        $this->fixture->clock->sleep(60);
+
+        $this->fixture->recordWatcherRed(self::PULL.'5', SampleIdentity::NEW_HEAD);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testRedCiTheWatcherReadBeforeTheRoundStartedLeavesTheApprovalApproved(): void
+    {
+        $this->fixture->recordWatcherRed(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->fixture->clock->sleep(60);
+
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testRedCiTheWatcherReadOnAnotherPullRequestLeavesTheApprovalApproved(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+        $this->fixture->clock->sleep(60);
+
+        $this->fixture->recordWatcherRed(self::PULL.'6', SampleIdentity::NEW_HEAD);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    // Forced order: judged, then the newer head sent back, then the older approval published a minute later, so a reader keyed on the publication time would miss the send-back.
+    public function testANewerHeadSentBackBeforeTheOlderApprovalIsPublishedStaysWithTheBuilder(): void
+    {
+        $roundId = $this->fixture->judgeRound(self::PULL.'5', self::approval());
+        $this->fixture->recordRedCi(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->fixture->clock->sleep(60);
+        $rounds = $this->fixture->transactions();
+
+        $rounds->recordPublication($rounds->stored($roundId));
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
     public function testRedCiOfAnotherPullRequestLeavesAnApprovalApproved(): void
     {
         $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
