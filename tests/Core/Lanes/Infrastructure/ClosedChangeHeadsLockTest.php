@@ -89,16 +89,6 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         return $this->manager()->getConnection();
     }
 
-    private function onSqlite(): bool
-    {
-        return $this->first()->getDatabasePlatform() instanceof SQLitePlatform;
-    }
-
-    private function roundStartTakes(string $change): int|string
-    {
-        return $this->second()->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id = ?', ['alpha', $change]);
-    }
-
     private function queue(Connection $connection, string $change): void
     {
         new ReviewLaneHeads(new EntityManager($connection, $this->manager()->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId($change), new CommitId(self::HEAD)), new MockClock('2026-12-06 10:00:00 UTC')->now());
@@ -110,6 +100,11 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         self::assertInstanceOf(EntityManager::class, $manager);
 
         return $manager;
+    }
+
+    private function roundStartTakes(string $change): int|string
+    {
+        return $this->second()->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id = ?', ['alpha', $change]);
     }
 
     private function second(): Connection
@@ -125,6 +120,11 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         }
 
         return $this->second;
+    }
+
+    private function onSqlite(): bool
+    {
+        return $this->first()->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     /**
