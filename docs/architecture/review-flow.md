@@ -808,7 +808,9 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-A decided round with `published_at` set but no `published_status` (published before migration `Version20261212110000`) has its status decided again as the publication decided it, once: the round the narrow read selected is loaded by its id (`ReviewRounds::refreshed()`, so a newer round opened meanwhile is never the one decided; a status kept on it meanwhile is taken as it is), `VerdictForTheLoop::of()` gives `success` or `failure`, and a `success` whose head has an `OwnerAsked` line in the ledger (`OwnerAsks::wasAskedOn()`) counts as `pending`. `ReviewRounds::keepPublishedStatus()` then writes it to that round's `published_status` in one conditional update (only while the column is still null and `published_at` is set), and the reader answers with whatever the row then holds. Every later read of that round is the narrow read again.
+A decided round with `published_at` set but no `published_status` (published before migration `Version20261212110000`) has its status decided again as the publication decided it, once. The round the narrow read selected is loaded by its id (`ReviewRounds::refreshed()`), so a newer round opened meanwhile is never the one decided, and a status kept on it meanwhile is taken as it is. `VerdictForTheLoop::of()` gives `success` or `failure`, and a `success` whose head has an `OwnerAsked` line in the ledger (`OwnerAsks::wasAskedOn()`) counts as `pending`.
+
+`ReviewRounds::keepPublishedStatus()` then writes it to that round's `published_status` in one conditional update (only while the column is still null and `published_at` is set), and the reader answers with whatever the row then holds. Every later read of that round is the narrow read again.
 
 Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`.
 
@@ -824,7 +826,9 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
-`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, the same three published before their status was kept (decided again: waiting for the builder, approved, waiting on you), such a status kept so the next read is one narrow query, kept on the selected round even when a newer round opened meanwhile (and never on an unpublished round), a status another worker kept first winning, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
+`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, the same three published before their status was kept (decided again: waiting for the builder, approved, waiting on you), a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
+
+The same test keeps such a decided status, so the next read is one narrow query; keeps it on the selected round even when a newer round opened meanwhile, never on an unpublished round; and lets a status another worker kept first win.
 
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
