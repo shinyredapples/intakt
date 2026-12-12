@@ -48,7 +48,6 @@ final class MissingNameClaimTest extends TestCase
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
         yield 'a member called with the marker the target carries' => ['The handler calls a missing `Cart::save()`.', 'Cart::save()', ''];
-        yield 'a case word before the name' => ['The case `Status::Closed` is not declared.', 'Status::Closed', 'case'];
     }
 
     /**
@@ -117,6 +116,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'the owner in plain words as the caller of the last part' => ['Cart calls a missing method `save`.', 'Cart::save()'];
         yield 'the owner in another letter case as the receiver' => ['The call to cart uses a missing method `save`.', 'Cart::save()'];
         yield 'a case word before the name, as for a missing match arm' => ['The case `Status::Closed` is missing.', 'Status::Closed'];
+        yield 'a case word before the name with a declaration wording' => ['The case `Status::Closed` is not declared.', 'Status::Closed'];
+        yield 'a case word before the name that cannot be found' => ['The case `Status::Closed` cannot be found.', 'Status::Closed'];
+        yield 'a case word after the name that does not exist' => ['The `Status::Closed` case does not exist.', 'Status::Closed'];
         yield 'no case named after the head as subject, as for a missing match arm' => ['There is no case `Status::Closed`.', 'Status::Closed'];
         yield 'a missing case before the name' => ['The handler uses a missing case `Status::Closed`.', 'Status::Closed'];
         yield 'a case word after the name, as for a missing match arm' => ['The `Status::Closed` case is missing.', 'Status::Closed'];

@@ -13,9 +13,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class MissingNameClaim
 {
-    private const string KINDS_AFTER_NAME = 'class|interface|trait|enum|method|function|constant|property|type';
-    // "case" only before the name, and never with "missing" or "absent": "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
-    private const string KINDS = self::KINDS_AFTER_NAME.'|case';
+    // No "case": any wording about an enum case ("the case `Status::Closed` cannot be found", "there is no case `Status::Closed`") may mean a missing `match` or `switch` arm, which the enum's declaration cannot disprove, so such a text gives no claim.
+    private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type';
     private const string UNDECLARED = 'does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is nowhere declared|cannot be found|is not found';
     // Only beside a kind word, because "`parent::__construct()` is missing" usually means a missing call, which a declaration cannot disprove.
     private const string MISSING = 'is missing|is absent';
@@ -129,7 +128,7 @@ final readonly class MissingNameClaim
 
     private static function kind(string $group): string
     {
-        return '(?<'.$group.'>'.(in_array($group, ['after', 'afterLast'], true) ? self::KINDS_AFTER_NAME : self::KINDS).')';
+        return '(?<'.$group.'>'.self::KINDS.')';
     }
 
     /**
@@ -149,13 +148,7 @@ final readonly class MissingNameClaim
      */
     private static function saysItIsUndeclared(array $match): bool
     {
-        $kind = self::kindWordOf($match);
-
-        if ('case' === $kind && 1 === preg_match('/\b(?:missing|absent|no)\b/i', $match[0][0])) {
-            return false;
-        }
-
-        return '' === ($match['missing'][0] ?? '') || '' !== $kind;
+        return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
     }
 
     // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word.
