@@ -1,0 +1,2 @@
+## Symfony components
+| Scheduler | the watcher's existing tick now gives a round it starts the pull request's title (only from an author with write access), a blank line, then the project's `watch.task` as its task, fenced as untrusted text; no new Symfony feature | in progress | #4762 (part 1 of #4750), `src/Core/Watcher/UseCase/WatchPullRequests/WatchedProject.php`, `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` |

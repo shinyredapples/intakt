@@ -27,9 +27,9 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        $selection = $this->selectionFor($steps, $step);
+        $lines = $this->linesOfStep($log, $step, $this->selectionFor($steps, $step));
 
-        return new FailedStepExcerpt($step['name'], $this->linesOfStep($log, $step, $selection));
+        return null === $lines ? null : new FailedStepExcerpt($step['name'], $lines);
     }
 
     /**
@@ -173,14 +173,20 @@ final readonly class CiLogExcerpt
      * @param iterable<string>                                           $log
      * @param array{name: string, start: LogMoment, end: LogMoment, ...} $step
      *
-     * @return list<string>
+     * @return list<string>|null
      *
      * @throws ForgeReadFailed
      */
-    private function linesOfStep(iterable $log, array $step, StepLineSelection $selection): array
+    private function linesOfStep(iterable $log, array $step, StepLineSelection $selection): ?array
     {
         // Stops right after the line that completes the excerpt, because reading one line more can fail or wait on the forge.
-        foreach ($this->window($log, $step['start'], $step['end']) as [$moment, $text]) {
+        foreach ($this->linesUpTo($log, $step['end']) as [$moment, $text]) {
+            if (null === $moment || $moment->isBefore($step['start'])) {
+                $selection->readBeforeTheStep($text);
+
+                continue;
+            }
+
             $selection->take($moment, $text);
             if ($selection->isComplete()) {
                 break;
@@ -193,11 +199,11 @@ final readonly class CiLogExcerpt
     /**
      * @param iterable<string> $log
      *
-     * @return iterable<array{LogMoment, string}>
+     * @return iterable<array{?LogMoment, string}>
      *
      * @throws ForgeReadFailed
      */
-    private function window(iterable $log, LogMoment $start, LogMoment $end): iterable
+    private function linesUpTo(iterable $log, LogMoment $end): iterable
     {
         $moment = null;
         foreach ($log as $raw) {
@@ -208,9 +214,7 @@ final readonly class CiLogExcerpt
                 return;
             }
 
-            if (null !== $moment && !$moment->isBefore($start)) {
-                yield [$moment, $text];
-            }
+            yield [$moment, $text];
         }
     }
 }
