@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
-enum JudgeCall: string
+enum FindingDisposition: string
 {
     case Act = 'act';
     case FollowUp = 'follow-up';

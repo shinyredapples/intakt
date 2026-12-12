@@ -48,7 +48,7 @@ final class CharacterTemplateTest extends KernelTestCase
 
     public function testA24PxCharacterOffersIts48And96PxFilesAs1xAnd2x(): void
     {
-        $images = $this->rendered(Character::Judge, 24)->filter('img');
+        $images = $this->rendered(Character::VerdictStep, 24)->filter('img');
 
         self::assertMatchesRegularExpression('#^/assets/images/roles/judge-light-48-[\w-]+\.webp$#', (string) $images->first()->attr('src'));
         self::assertMatchesRegularExpression('#^/assets/images/roles/judge-light-48-[\w-]+\.webp 1x, /assets/images/roles/judge-light-96-[\w-]+\.webp 2x$#', (string) $images->first()->attr('srcset'));
@@ -67,7 +67,7 @@ final class CharacterTemplateTest extends KernelTestCase
     {
         $this->expectException(RuntimeError::class);
 
-        $this->rendered(Character::Judge, 32);
+        $this->rendered(Character::VerdictStep, 32);
     }
 
     public function testTheOctopusShowsItsPoseInEachTheme(): void
