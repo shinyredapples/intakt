@@ -145,7 +145,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status and for none, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
 
-  `BoardCardsOnSqliteTest` covers three published pull requests on SQLite: a request for changes with a P1 in In review, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. All three keep `status:in-review` and none is in Waiting on you. A request for changes published before its status was kept stays in In review, and the card read selects no diff.
+  `BoardCardsOnSqliteTest` covers three published pull requests on SQLite: a request for changes with a P1 in In review, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. All three keep `status:in-review` and none is in Waiting on you. A request for changes published before its status was kept stays in In review, and the board read after the first makes only the replay mark and status reads again. The card read selects no diff.
 
   `Board::pageOf(column, project, page)` selects a bounded page of a column from the same cards (#4874, part 1 of #4861): the first `Board::PAGE_LIMIT` (12) across every project, plus each project's own first 12, so a quieter project keeps its cards while a busy one fills the first 12. Each card appears once, in `cardsIn()` order.
 
