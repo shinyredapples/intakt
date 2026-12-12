@@ -75,7 +75,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      For `codex` it is such an event stream, whose answer is the text of the last completed `agent_message` item, and only when the turn holding that item ended with `turn.completed` (a `turn.failed`, a new `turn.started` or the end of the stream before it refuses the answer, and a later turn's `turn.completed` does not count). Anything else is `The reviewer's CLI <provider> gave no answer the review job can read.`
 
-     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read.
+     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read, only the digests of its whole diff reads through the diff reader ([The cut diff as a file](#the-cut-diff-as-a-file)).
 
      `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
 
@@ -223,7 +223,7 @@ The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
-A diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
+A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's last argument, and a prompt that names `read_diff`.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
