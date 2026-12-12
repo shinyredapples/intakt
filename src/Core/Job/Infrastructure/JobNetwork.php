@@ -9,6 +9,7 @@ use Intakt\Core\Job\Contract\JobId;
 final readonly class JobNetwork
 {
     public function __construct(
+        public string $id,
         public string $name,
         public JobId $job,
     ) {
