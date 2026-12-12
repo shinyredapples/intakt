@@ -27,7 +27,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     private string $directory;
 
-    // Set back to 2000, while the row was taken again in 2001, as a consumer without delivery locks takes it after redeliver_timeout.
+    // Set back to 2000 while the row was taken again in 2001, because a consumer without delivery locks takes a row again only after redeliver_timeout.
     public function testAFreeFileWrittenBeforeTheCurrentDeliveryIsNoProofThatItWasAbandoned(): void
     {
         $locks = $this->locks();
@@ -75,7 +75,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testADeliveryTimeThatDoesNotReadLeavesTheRowAlone(string $deliveredAt): void
     {
         $locks = $this->locks();
-        $this->leftByAKilledConsumer('7', time());
+        $this->leftByAKilledConsumer('7', 978_307_200);
 
         self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', $deliveredAt));
     }
@@ -331,7 +331,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         return new AsyncDeliveryLocks($this->directory.'/deliveries', new MockClock());
     }
 
-    // A free file at the given time, as a consumer that was killed while it held the delivery leaves it.
+    // Made free and unreleased, because a consumer killed while it held the delivery never removes its file.
     private function leftByAKilledConsumer(string $delivery, int $writtenAt): void
     {
         $file = $this->directory.'/deliveries/'.$delivery.'-'.bin2hex(random_bytes(8)).'.lock';
