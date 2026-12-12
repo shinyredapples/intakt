@@ -6,7 +6,6 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Survivors are the deploy's processes still running after the cleanup; any of them keeps the drain.
 #[Exclude]
 final readonly class DeployRun
 {
@@ -18,6 +17,12 @@ final readonly class DeployRun
         public ?int $exitCode = null,
         public string $failure = '',
         public array $survivors = [],
+        public bool $unconfirmed = false,
     ) {
+    }
+
+    public function processesMayRemain(): bool
+    {
+        return [] !== $this->survivors || $this->unconfirmed;
     }
 }

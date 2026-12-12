@@ -20,7 +20,9 @@ use Intakt\Core\Budget\UseCase\Drain\MarkedProcesses;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\PhpExecutableFinder;
@@ -43,6 +45,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(RoundOpening::class)]
 final class DeployDrainTest extends TestCase
 {
+    use AssertsLoggedErrors;
+
     private const int SECONDS_TO_WAIT = 60;
 
     private const int SIGKILL = 9;
@@ -365,6 +369,68 @@ final class DeployDrainTest extends TestCase
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
+    // A word shaped like an assignment is the program's name, because env would read it as NAME=value, print the whole environment and run nothing.
+    public function testADeployRunsAProgramWhoseNameLooksLikeAnAssignmentInsteadOfPrintingTheEnvironment(): void
+    {
+        $this->migrateTheInstall();
+        $bin = $this->directory.'/bin';
+        new Filesystem()->dumpFile($bin.'/RELEASE=production', "#!/bin/sh\necho \"assignment-named program ran\"\n");
+        new Filesystem()->chmod($bin.'/RELEASE=production', 0o755);
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'RELEASE=production'], ['PATH' => $bin.':'.getenv('PATH')]);
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString("assignment-named program ran\n", $deploy->getOutput());
+        self::assertStringNotContainsString(MarkedProcesses::MARK, $deploy->getOutput());
+        self::assertStringNotContainsString('DATABASE_URL', $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADatabaseFailureWhileTheDeployWaitsForAnIdleInstallLiftsItsDrain(): void
+    {
+        $this->migrateTheInstall();
+        new PDO('sqlite:'.$this->directory.'/intakt.db')->exec('DROP TABLE build_slot');
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'echo', 'deployed']);
+
+        self::assertNotSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertLoggedError(LogLevel::CRITICAL, 'Error thrown while running command "intakt:drain --wait -- echo deployed". Message: "An exception occurred while executing a query: SQLSTATE[HY000]: General error: 1 no such table: build_slot"');
+        self::assertStringContainsString('Draining until', $this->oneLine($deploy->getOutput()));
+        self::assertStringNotContainsString('deployed', $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    // The command and its child ignore SIGTERM, and the deadline passes only once the command has made its file, so only SIGKILL at the deadline can end them.
+    public function testADeployCommandPastItsDeadlineIsEndedWithEveryProcessItStartedAndLiftsTheDrain(): void
+    {
+        $this->migrateTheInstall();
+        $started = $this->directory.'/started';
+
+        $deploy = $this->supervisedDeploy(['--jump-when='.$started, '--', 'sh', '-c', 'trap "" TERM; sleep 600 & echo "child $!"; echo "leader $$"; touch "$0"; wait', $started]);
+        $this->children = $this->pidsIn($deploy->getOutput());
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString('The deploy ran out of time', $this->oneLine($deploy->getOutput()));
+        self::assertCount(2, $this->children);
+        foreach ($this->children as $child) {
+            self::assertFalse($this->runs($child), sprintf('Process %d of the deploy should have ended.', $child));
+        }
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployProcessThatOutlivesSigkillKeepsTheDrainAndIsNamed(): void
+    {
+        $this->migrateTheInstall();
+        $table = $this->directory.'/proc';
+        new Filesystem()->mkdir($table);
+
+        $deploy = $this->supervisedDeploy(['--table='.$table, '--', 'sh', '-c', 'mkdir "$0/2147483646" && printf "2147483646 (ghost) S 1 1 1\n" > "$0/2147483646/stat" && printf "%s=%s" '.MarkedProcesses::MARK.' "$'.MarkedProcesses::MARK.'" > "$0/2147483646/environ"', $table]);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString('Processes of the deploy still run after SIGKILL (2147483646), so the drain stays.', $this->oneLine($deploy->getOutput()));
+        self::assertSame(1, $this->drainsInTheDatabase());
+    }
+
     // The leader exits at once and its child clears its environment, so only the group id recorded before the command ran can find that child.
     public function testADeployWhoseCommandExitsAtOnceEndsTheChildItLeftInItsGroup(): void
     {
@@ -649,6 +715,17 @@ final class DeployDrainTest extends TestCase
     {
         $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
         self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function supervisedDeploy(array $arguments): Process
+    {
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--drain-and-deploy', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process->run();
+
+        return $process;
     }
 
     private function startADeploy(string $end): Process

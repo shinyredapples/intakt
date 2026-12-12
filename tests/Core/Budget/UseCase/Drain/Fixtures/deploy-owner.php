@@ -7,8 +7,16 @@ use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployRoundGate;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
+use Intakt\Core\Budget\UseCase\Drain\DeployStop;
+use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
+use Intakt\Core\Budget\UseCase\Drain\DrainedDeploy;
+use Intakt\Core\Budget\UseCase\Drain\MarkedProcesses;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
@@ -24,12 +32,16 @@ use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\SteppingClock;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
-// A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does. Four more roles write or run the work a drained deploy waits for (or must not wait for).
+// A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does. Four more roles write or run the work a drained deploy waits for (or must not wait for), and one runs a drained deploy whose command is supervised on a stepping clock.
 require dirname(__DIR__, 6).'/vendor/autoload.php';
 
 new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
@@ -37,8 +49,28 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'hold-a-build', 'run-the-builds', 'start-a-round', 'judge-the-round']);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'hold-a-build', 'run-the-builds', 'start-a-round', 'judge-the-round', 'drain-and-deploy', 'jump-when:', 'table:'], $rest);
 assert(false !== $options);
+
+// intakt:drain --wait -- <the words after this script's own --> with the command supervised on a SteppingClock: --jump-when=<file> moves its time three hours on once the command has made that file, past the deploy's deadline; --table=<folder> reads the deploy's processes from a stand-in process table.
+if (array_key_exists('drain-and-deploy', $options)) {
+    $jumped = false;
+    $jumpWhen = $options['jump-when'] ?? null;
+    $table = $options['table'] ?? MarkedProcesses::TABLE;
+    assert((null === $jumpWhen || is_string($jumpWhen)) && is_string($table));
+    $clock = new SteppingClock(static function (MockClock $time) use (&$jumped, $jumpWhen): void {
+        if (!$jumped && null !== $jumpWhen && is_file($jumpWhen)) {
+            $jumped = true;
+            $time->modify('+3 hours');
+        }
+    });
+    $deploy = new DrainedDeploy($services->get(DeployOwnership::class), $services->get(OwnerHolds::class), $services->get(OwnerHoldEnd::class), $services->get(DeployIdle::class), new DeployProcesses($clock, $services->get(DeployStop::class), table: $table), $services->get(DeployRoundGate::class), new NativeClock('UTC'));
+    $application = new Application();
+    $application->setAutoExit(false);
+    $application->addCommand(new DrainCommand($services->get(OwnerHolds::class), $services->get(OwnerHoldEnd::class), $deploy, $services->get(DeployStop::class), $services->get(DeployOwnership::class)));
+
+    exit($application->run(new ArgvInput(['deploy-owner.php', 'intakt:drain', '--wait', '--', ...array_slice($argv, $rest)])));
+}
 
 // Work a drained deploy waits for (or must not wait for), written by the install's own services, so the deploy reads it as a running install would: a build claim held in slot 1 with no build running (as a parked rework or a queued build leaves it), a started review round and its judgment.
 if (array_key_exists('hold-a-build', $options)) {

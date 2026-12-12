@@ -122,6 +122,12 @@ final readonly class DrainCommand implements SignalableCommandInterface
             return Command::FAILURE;
         }
 
+        if ($run->unconfirmed) {
+            $io->error('The running processes could not be read during the deploy\'s cleanup, so nobody can tell whether its processes ended and the drain stays. Run intakt:undrain once they have ended.');
+
+            return Command::FAILURE;
+        }
+
         return match ($run->end) {
             DeployEnd::Ran => $this->ran($io, $run->exitCode ?? Command::FAILURE),
             DeployEnd::NotStarted => $this->failed($io, sprintf('The deploy command could not start: %s', OutputFormatter::escape($run->failure))),

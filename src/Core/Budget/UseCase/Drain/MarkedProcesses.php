@@ -12,16 +12,22 @@ final readonly class MarkedProcesses
 {
     public const string MARK = 'INTAKT_DEPLOY_MARK';
 
-    // A null group stands for a command that ended before its pid was read, so it is found by the mark alone; 0 must never reach posix_kill(), which would signal this process's own group.
+    public const string TABLE = '/proc';
+
+    // A null group stands for a command that ended before its pid was read, so it is found by the mark alone; 0 and 1 must never reach posix_kill(), which would signal this process's own group or every process it may signal.
     public function __construct(
         private ?int $group,
         private string $mark,
+        private string $table = self::TABLE,
     ) {
     }
 
+    /**
+     * @throws ProcessesUnreadable
+     */
     public function signal(int $signal): void
     {
-        if (null !== $this->group && 0 < $this->group) {
+        if (null !== $this->group && 1 < $this->group) {
             posix_kill(-$this->group, $signal);
         }
 
@@ -32,17 +38,20 @@ final readonly class MarkedProcesses
 
     /**
      * @return list<int>
+     *
+     * @throws ProcessesUnreadable
      */
     public function remaining(): array
     {
-        $folders = glob('/proc/[0-9]*', GLOB_ONLYDIR);
+        $entries = @scandir($this->table);
+        if (false === $entries) {
+            throw ProcessesUnreadable::in($this->table);
+        }
+
         $remaining = [];
-
-        foreach (false === $folders ? [] : $folders as $folder) {
-            $pid = (int) basename($folder);
-
-            if (getmypid() !== $pid && $this->tracks($folder)) {
-                $remaining[] = $pid;
+        foreach ($entries as $entry) {
+            if (1 === preg_match('/^[1-9][0-9]*$/', $entry) && getmypid() !== (int) $entry && $this->tracks($this->table.'/'.$entry)) {
+                $remaining[] = (int) $entry;
             }
         }
 

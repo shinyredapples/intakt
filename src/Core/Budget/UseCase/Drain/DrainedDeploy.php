@@ -40,7 +40,7 @@ final readonly class DrainedDeploy
     }
 
     /**
-     * @param list<string> $command
+     * @param non-empty-list<string> $command
      *
      * @throws DeployInProgress
      * @throws DeployLockUnreadable
@@ -51,7 +51,7 @@ final readonly class DrainedDeploy
     }
 
     /**
-     * @param list<string> $command
+     * @param non-empty-list<string> $command
      */
     private function underItsDrain(array $command, SymfonyStyle $io): DeployRun
     {
@@ -62,20 +62,25 @@ final readonly class DrainedDeploy
         $this->holds->place(SharedHold::Drain, $placed);
         $io->writeln(sprintf('Draining until %s UTC for the deploy: free build slots take no task while running builds and review rounds end.', $placed->format('Y-m-d H:i:s')));
 
-        $run = $this->idleThenRun($command, $end->modify(self::CLEANUP_ROOM), $io);
+        $run = null;
+        $launched = false;
 
-        // A process of the deploy that still runs keeps the drain, because the update it is part of may not be over.
-        if ([] === $run->survivors) {
-            $this->liftItsDrain($owners, $io);
+        try {
+            $run = $this->idleThenRun($command, $end->modify(self::CLEANUP_ROOM), $io, $launched);
+        } finally {
+            // Also lifted when a failure ends the deploy before its command was launched, because then none of its processes can run. A process of the deploy that may still run keeps the drain, because the update it is part of may not be over.
+            if ($run instanceof DeployRun ? !$run->processesMayRemain() : !$launched) {
+                $this->liftItsDrain($owners, $io);
+            }
         }
 
         return $run;
     }
 
     /**
-     * @param list<string> $command
+     * @param non-empty-list<string> $command
      */
-    private function idleThenRun(array $command, DateTimeImmutable $deadline, SymfonyStyle $io): DeployRun
+    private function idleThenRun(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): DeployRun
     {
         do {
             $waited = $this->idle->waitUntil($deadline, $io);
@@ -83,10 +88,20 @@ final readonly class DrainedDeploy
                 return new DeployRun($waited);
             }
 
-            $run = $this->runWithRoundsClosed($command, $deadline, $io);
+            $run = $this->runWithRoundsClosed($command, $deadline, $io, $launched);
         } while (!$run instanceof DeployRun);
 
         return $run;
+    }
+
+    /**
+     * @param non-empty-list<string> $command
+     */
+    private function launch(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): DeployRun
+    {
+        $launched = true;
+
+        return $this->processes->run($command, $deadline, $io);
     }
 
     // Lifted only when the deploy placed it, because an owner drain in effect before the deploy is the owner's own and goes back to its own end.
@@ -104,12 +119,12 @@ final readonly class DrainedDeploy
 
     // Counted again with round and build starts closed, because a round admitted before they closed may have been recorded, or a queued build started, after the count that found the install idle; null sends the deploy back to its wait.
     /**
-     * @param list<string> $command
+     * @param non-empty-list<string> $command
      */
-    private function runWithRoundsClosed(array $command, DateTimeImmutable $deadline, SymfonyStyle $io): ?DeployRun
+    private function runWithRoundsClosed(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): ?DeployRun
     {
         try {
-            return $this->rounds->whileClosed(function () use ($command, $deadline, $io): ?DeployRun {
+            return $this->rounds->whileClosed(function () use ($command, $deadline, $io, &$launched): ?DeployRun {
                 $builds = $this->idle->closeBuildStarts();
 
                 try {
@@ -117,7 +132,7 @@ final readonly class DrainedDeploy
 
                     return match (true) {
                         $last instanceof DeployEnd => new DeployRun($last),
-                        $last => $this->processes->run($command, $deadline, $io),
+                        $last => $this->launch($command, $deadline, $io, $launched),
                         default => null,
                     };
                 } finally {
