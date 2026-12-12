@@ -135,8 +135,46 @@ final class AsyncDeliveryLocksTest extends TestCase
         $this->locks()->hold('7');
     }
 
+    public function testAMarkerReplacedOnEveryOpenFailsAfterABoundedNumberOfTries(): void
+    {
+        ShiftingLockFiles::$replacements = 1000;
+
+        $this->expectException(DeliveryLockFailed::class);
+
+        $this->shiftingLocks()->hold('7');
+    }
+
+    public function testAMarkerReplacedOnceIsHeldOnTheNextOpen(): void
+    {
+        ShiftingLockFiles::$replacements = 1;
+
+        $held = $this->shiftingLocks()->hold('7');
+        $held->release();
+
+        self::assertSame(0, ShiftingLockFiles::$replacements);
+    }
+
+    public function testAnOpenMarkerWhoseMetadataCannotBeReadFails(): void
+    {
+        ShiftingLockFiles::$failingFstat = true;
+
+        $this->expectException(DeliveryLockFailed::class);
+
+        $this->shiftingLocks()->hold('7');
+    }
+
+    public function testAMarkerNameWhoseMetadataCannotBeReadFails(): void
+    {
+        ShiftingLockFiles::$failingStat = true;
+
+        $this->expectException(DeliveryLockFailed::class);
+
+        $this->shiftingLocks()->hold('7');
+    }
+
     protected function setUp(): void
     {
+        ShiftingLockFiles::register();
         $this->folder = sys_get_temp_dir().'/intakt-delivery-locks-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
         $this->clock = new MockClock('2026-12-12 10:00:00');
@@ -144,6 +182,8 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     protected function tearDown(): void
     {
+        ShiftingLockFiles::unregister();
+
         if (is_dir($this->folder.'/closed')) {
             chmod($this->folder.'/closed', 0o700);
         }
@@ -166,6 +206,11 @@ final class AsyncDeliveryLocksTest extends TestCase
     private function locksIn(string $directory): AsyncDeliveryLocks
     {
         return new AsyncDeliveryLocks($directory, $this->clock);
+    }
+
+    private function shiftingLocks(): AsyncDeliveryLocks
+    {
+        return $this->locksIn(ShiftingLockFiles::SCHEME.'://locks');
     }
 
     private function locks(): AsyncDeliveryLocks
