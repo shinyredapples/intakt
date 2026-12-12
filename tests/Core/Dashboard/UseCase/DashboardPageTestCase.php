@@ -13,6 +13,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
+use Intakt\Core\Watcher\Contract\ListedOpenPullRequests;
+use Intakt\Core\Watcher\Contract\PullRequestListings;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\ReplayMarkBus;
@@ -132,5 +134,9 @@ abstract class DashboardPageTestCase extends WebTestCase
         $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
         $container->set(BuildSlots::class, new BuildSlots($slots));
+        // No pull request listed open, because the board and the review pages read the watcher's stored listing for a judged card and a page test creates no schema.
+        $listings = self::createStub(PullRequestListings::class);
+        $listings->method('of')->willReturn(new ListedOpenPullRequests());
+        $container->set(PullRequestListings::class, $listings);
     }
 }
