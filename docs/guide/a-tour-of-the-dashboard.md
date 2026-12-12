@@ -199,6 +199,8 @@ Every task in flight is a card, and its column says where it is now. **Waiting o
 
 Today the cards are the changes under review: one card per change, in **In review** while its latest round runs and in **Done** once that round is checked. A review that starts while the board is open shows up in **In review** without a reload, and moves to **Done** when it is checked.
 
+A pull request's card follows the same status as its `status:` label once Intakt has published the verdict on it ([Steering Intakt](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)), so the label and the column never disagree. When the reviewers asked for changes, the card stays in **In review**, because it waits for its builder. When they approved it, the card goes to **Done**, because it waits only for CI or the merge. Only when Intakt asks for your approval of a protected head does the card go to **Waiting on you**: a card there always means you have to decide something now. The board does not yet update itself when a verdict is published: a request for changes that moved to **Done** when it was checked shows in **In review** at the next reload.
+
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 
 Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
