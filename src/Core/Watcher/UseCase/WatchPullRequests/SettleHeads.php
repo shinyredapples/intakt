@@ -31,6 +31,18 @@ final readonly class SettleHeads
         $this->starts->recordQueued($project->name);
     }
 
+    /**
+     * @param list<HeadDecision> $decisions
+     */
+    public function offerEach(WatchedProject $project, array $decisions): void
+    {
+        foreach ($decisions as $decision) {
+            if ($decision->startsRound()) {
+                $this->starts->offer($project, $decision);
+            }
+        }
+    }
+
     // Matched by project, change and commit, so an admission of an older or newer head of the same change never starts the decided one; and only one given on finished CI, because a head the lane admits by age on its own pending read is not the head this tick read green.
     /**
      * @param list<AdmittedReviewHead> $admitted

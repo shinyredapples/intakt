@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
@@ -42,15 +43,26 @@ final readonly class RoundStarts
             $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change, $admitted))
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $admitted));
-        } catch (StartRefused) {
-            return;
-        } catch (StaleReviewAdmission) {
-            $this->waitForTheLane($project, $decision->change);
-
+        } catch (StartRefused|StaleReviewAdmission) {
             return;
         }
 
         $this->recordQueued($project->name);
+    }
+
+    // Before the admission, so a head the lane parked or no longer holds (a CI rerun on a red head, a stale round's head) can be admitted in this same tick. One conditional write, so a newer head queued meanwhile is never replaced, and none for a head whose round already started, because that round took its entry.
+    public function offer(WatchedProject $project, HeadDecision $decision): void
+    {
+        if (!$this->rounds->awaitsRound($project->name, $decision->change)) {
+            return;
+        }
+
+        try {
+            $this->reviewLane->requeueUnlessSuperseded($project->name, $decision->change->id, $decision->change->head);
+        } catch (Exception) {
+            // The lane logged the failure; the head stays due, so the next tick offers it again.
+            return;
+        }
     }
 
     // Every round of the project still owing its line, so a line whose append failed is written by a later tick even when no head is due.
@@ -77,14 +89,6 @@ final readonly class RoundStarts
         }
 
         return $this->queue($project, $change);
-    }
-
-    // The head stays due, and a head whose entry a round already took (a stale round's head) is queued again; one conditional write, so a newer head queued meanwhile is never replaced. Not for a pull request a listing closed meanwhile; one that closes between this check and the write leaves an entry the next listing removes.
-    private function waitForTheLane(WatchedProject $project, OpenChange $change): void
-    {
-        if ($this->rounds->stillWaits($project->name, $change)) {
-            $this->reviewLane->requeueUnlessSuperseded($project->name, $change->id, $change->head);
-        }
     }
 
     private function queue(WatchedProject $project, OpenChange $green): QueuedRound

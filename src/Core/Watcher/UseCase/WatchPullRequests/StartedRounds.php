@@ -64,10 +64,10 @@ final readonly class StartedRounds
         }
     }
 
-    // A listing that found the pull request closed has forgotten its pending head, so a caller can leave a closed change out of the review lane.
-    public function stillWaits(string $project, OpenChange $change): bool
+    // The same rule as the start's own read, so a head is offered to the review lane exactly when a start would queue its round.
+    public function awaitsRound(string $project, OpenChange $change): bool
     {
-        return $this->pending->stillDue($project, $change) instanceof OpenChange;
+        return !$this->isStarted($this->roundAt($project, $change));
     }
 
     /**

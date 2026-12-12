@@ -127,7 +127,6 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
-use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadMove;
@@ -276,9 +275,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Only the round start's re-queue, so a test can force a listing's write right before it.
     private ?ReviewLaneQueue $requeue = null;
     private ?ReviewLaneAdmission $admission = null;
-    // Both set only where the lane must send a red head back, because the other tests keep red heads queued.
-    private ?FailedJobs $failedJobs = null;
-    private ?Ledger $laneLedger = null;
     private ?HeadChecks $laneChecks = null;
     private ?ClosedChangeCleanup $closedHeads = null;
 
@@ -1449,7 +1445,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale, LedgerEventKind::HeadPending], $this->ledger->kinds());
     }
 
-    // The push lands between the admission and the round's transactional take, through the production listing path. The test shares one connection, so the push's own writes roll back with the round; testAnAdmissionAPushReplacedBeforeTheTakeCommitsNoRoundAndKeepsTheNewerHead checks that the newer head survives.
+    // One shared connection, so the push's own writes roll back with the round; the newer head's survival is checked apart.
     public function testAHeadPushedWhileItsRoundIsStartingKeepsTheStaleAdmissionFromCommittingThatRound(): void
     {
         $this->queries->move = new HeadMove(HeadMoveKind::Commits, new Paths('src/Feature.php'));
@@ -1567,14 +1563,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testARedHeadWhoseCiIsRerunGreenOnTheSameCommitStartsARoundAtItsNextReadAgainTime(): void
     {
-        $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturn(1);
-        $this->failedJobs = $jobs;
-        $this->laneLedger = new InMemoryLedger();
-        $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
         $this->tick();
-        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')), 'The lane sent the red head back.');
         $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-green');
 
         $this->clock->modify('+59 seconds');
@@ -1582,14 +1572,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $startedBeforeItsTime = count($this->commands->started);
         $this->clock->modify('+1 second');
         $this->tick();
-        $startedBeforeTheLaneAdmitsIt = count($this->commands->started);
-        // The lane sent the red head back, so the green read queues it again and the next tick's admission lets it in.
-        $this->tick();
 
-        self::assertSame([0, 0], [$startedBeforeItsTime, $startedBeforeTheLaneAdmitsIt]);
+        self::assertSame(0, $startedBeforeItsTime);
         self::assertCount(1, $this->commands->started);
         self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued], $this->ledger->kinds());
-        self::assertSame(array_fill(0, 3, str_repeat(self::RED, 40)), $this->checks->asked);
+        self::assertSame([str_repeat(self::RED, 40), str_repeat(self::RED, 40)], $this->checks->asked);
     }
 
     public function testAHeadThatStaysRedIsReadEveryIntervalAndWritesOneRedLine(): void
@@ -2057,7 +2044,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->clock->modify('+61 seconds');
         $this->tick();
-        $this->tick();
 
         self::assertSame(['round-1', 'round-1'], $this->commands->markedStale);
         self::assertCount(2, $this->commands->started);
@@ -2138,11 +2124,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:10:00Z'));
 
         $this->tick();
-        $startedBeforeTheLaneAdmitsIt = count($this->commands->started);
-        // The first round took the head out of the lane, so the boot queues it again and the next tick's admission lets it in.
-        $this->tick();
 
-        self::assertSame(1, $startedBeforeTheLaneAdmitsIt);
         self::assertCount(2, $this->commands->started);
         self::assertFalse($this->storedStale(self::GREEN));
     }
@@ -2161,21 +2143,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame(str_repeat(self::NEXT_GREEN, 40), $this->queuedInTheReviewLane('7')->head);
         self::assertCount(1, $this->commands->started);
-    }
-
-    public function testAStaleRoundsHeadIsQueuedAgainWhenTheLaneHoldsNoEntryForItsChange(): void
-    {
-        $this->startRoundOnGreenHead();
-        $this->queries->headBoot = BootOutcome::failed('The server did not start.');
-        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:05:00Z'));
-        $this->tick();
-        $this->queries->headBoot = BootOutcome::booted();
-        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:10:00Z'));
-
-        $this->tick();
-
-        self::assertSame(str_repeat(self::GREEN, 40), $this->queuedInTheReviewLane('7')->head);
-        self::assertCount(1, $this->commands->started, 'No round starts before the lane admits the head.');
     }
 
     public function testAFinishedHeadWaitsWhileTheLaneLockIsHeldAndStartsOnceALaterTickAdmitsIt(): void
@@ -2295,20 +2262,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([0, 1], [$startedWhileHandedOver, count($this->commands->started)]);
-    }
-
-    public function testARedHeadTheLaneCouldNotSendBackStartsARoundOnceItsRerunIsGreen(): void
-    {
-        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
-        $this->tick();
-        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-green');
-        $this->clock->modify('+61 seconds');
-        $this->tick();
-        $startedBeforeTheLaneLooksAgain = count($this->commands->started);
-
-        $this->tick();
-
-        self::assertSame([0, 1], [$startedBeforeTheLaneLooksAgain, count($this->commands->started)]);
     }
 
     public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void
@@ -2552,7 +2505,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads,$this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi($this->failedJobs ?? new UncountedFailedJobs(), $this->reviewLaneHeads(), $this->laneLedger ?? self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads,$this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class),StoredSerializerFactory::create(), $this->logger));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 
