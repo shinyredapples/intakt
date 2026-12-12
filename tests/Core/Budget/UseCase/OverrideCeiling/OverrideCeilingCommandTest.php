@@ -5,23 +5,31 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\OverrideCeiling;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
+use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
+use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingCommand;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideCeilingInput;
 use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideNotUnderstood;
@@ -36,6 +44,8 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
 #[CoversClass(OverrideCeilingCommand::class)]
@@ -43,6 +53,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(OverrideNotUnderstood::class)]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(DoctrineCeilingOverrides::class)]
+#[UsesClass(AccountReadingLock::class)]
+#[UsesClass(BudgetGuard::class)]
+#[UsesClass(DoctrineHolds::class)]
+#[UsesClass(SharedHold::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
@@ -109,6 +123,82 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
         self::assertEquals([[$this->main()], []], [$before->inOrder, $before->leftOut]);
         self::assertEquals([[], [new LeftOutAccount($this->main(), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable('2026-12-08T12:00:00Z'))]], [$after->inOrder, $after->leftOut]);
+    }
+
+    public function testARelievingOverrideEndsTheBudgetBackOffSoAFirstStartIsAdmittedUntilItsExpiry(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+        $backedOff = $this->startGuard()->decide($this->main(), 0);
+
+        $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T10:20:00Z');
+        $admitted = $this->startGuard()->decide($this->main(), 0);
+        $this->clock->pinAt('2026-12-08T10:20:00Z');
+
+        $override->assertCommandIsSuccessful();
+        self::assertStringContainsString('The budget back-off in effect has ended, because the account can start again under this ceiling.', $this->flat($override));
+        self::assertSame([['budget-back-off', '2026-12-08 10:00:00']], $this->storedHolds());
+        self::assertSame([StartDecision::BudgetBackedOff, StartDecision::Start, StartDecision::AtCeiling], [$backedOff, $admitted, $this->startGuard()->decide($this->main(), 0)]);
+    }
+
+    public function testARelievingOverrideKeepsTheCrashBackOffInEffectUntilItsEndAndEndsTheBudgetBackOff(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::FailureBackOff, new DateTimeImmutable('2026-12-08T10:15:00Z'));
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T11:00:00Z')->assertCommandIsSuccessful();
+        $crashed = $this->startGuard()->decide($this->main(), 0);
+        $this->clock->pinAt('2026-12-08T10:15:00Z');
+
+        self::assertSame([['failure-back-off', '2026-12-08 10:15:00'], ['budget-back-off', '2026-12-08 10:00:00']], $this->storedHolds());
+        self::assertSame([StartDecision::FailureBackedOff, StartDecision::Start], [$crashed, $this->startGuard()->decide($this->main(), 0)]);
+    }
+
+    public function testAnOverrideOfAnAccountThatCouldAlreadyStartIsStoredAndLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(80.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+
+        $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T11:00:00Z');
+
+        $override->assertCommandIsSuccessful();
+        self::assertStringNotContainsString('back-off', $this->flat($override));
+        self::assertSame([95.0], array_column($this->storedRows(), 'ceiling'));
+        self::assertSame([['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
+    }
+
+    public function testARaiseThatLeavesTheAccountHeldByItsOtherWindowLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(92.0, 91.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+
+        $this->override('claude_code.main', 'five-hour', '95', '2026-12-08T11:00:00Z')->assertCommandIsSuccessful();
+
+        self::assertSame([95.0], array_column($this->storedRows(), 'ceiling'));
+        self::assertSame([['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+    }
+
+    // The other worker commits on its own connection once the command has read the positions, because its back-off rests on a reading the owner's decision never saw.
+    public function testABudgetBackOffCommittedDuringTheReliefDecisionStaysInEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $connection = DriverManager::getConnection($this->entities->getConnection()->getParams());
+        $otherWorker = new DoctrineHolds(new EntityManager($connection, $this->entities->getConfiguration()), $this->clock);
+        $measured = new AnotherWorkerBacksOffDuringTheDecision($this->measured(), static function () use ($otherWorker): void {
+            $otherWorker->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T12:00:00Z'));
+        });
+        $overrides = new DoctrineCeilingOverrides($this->entities);
+        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($measured, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
+        $tester = new CommandTester(new Command(null, $command));
+
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T11:30:00Z']);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertSame([['budget-back-off', '2026-12-08 10:00:00'], ['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+        self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
     }
 
     #[TestWith(['main'], 'no provider')]
@@ -229,12 +319,43 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     }
 
     // Between the configured five-hour ceiling of 90 and the override of 95, so only the override decides, and the week stays far below its pace.
-    private function readMainAt(float $fiveHour): void
+    private function readMainAt(float $fiveHour, float $weekly = 10.0): void
+    {
+        $measured = $this->measured();
+        $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
+        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage($weekly, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+    }
+
+    private function measured(): MeasuredUse
     {
         $measured = self::getContainer()->get(MeasuredUse::class);
         self::assertInstanceOf(MeasuredUse::class, $measured);
-        $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
-        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+
+        return $measured;
+    }
+
+    private function holds(): Holds
+    {
+        $holds = self::getContainer()->get(Holds::class);
+        self::assertInstanceOf(Holds::class, $holds);
+
+        return $holds;
+    }
+
+    private function startGuard(): StartGuard
+    {
+        $guard = self::getContainer()->get(StartGuard::class);
+        self::assertInstanceOf(StartGuard::class, $guard);
+
+        return $guard;
+    }
+
+    /**
+     * @return list<list<mixed>>
+     */
+    private function storedHolds(): array
+    {
+        return $this->entities->getConnection()->fetchAllNumeric('SELECT hold, until FROM budget_shared_hold ORDER BY position');
     }
 
     private function main(): Account

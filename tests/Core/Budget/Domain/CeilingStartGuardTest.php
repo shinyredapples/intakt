@@ -455,6 +455,60 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::AtCeiling, 1, StartDecision::AtCeiling], [$decision, $moving->reads, $this->decide(0)]);
     }
 
+    public function testRaisingTheFiveHourCeilingAboveTheReadingRelievesTheHeldAccount(): void
+    {
+        $this->read(92.0, 10.0);
+
+        self::assertTrue($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
+    }
+
+    public function testARaiseThatLeavesTheReadingAtTheNewCeilingDoesNotRelieveTheAccount(): void
+    {
+        $this->read(92.0, 10.0);
+
+        self::assertFalse($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 92.0)));
+    }
+
+    public function testARaiseOfOneWindowLeavesTheAccountHeldWhileTheOtherWindowStillHoldsIt(): void
+    {
+        $this->read(92.0, 91.0);
+
+        self::assertFalse($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
+    }
+
+    public function testAnOverrideOfAnAccountThatCouldAlreadyStartRelievesNothing(): void
+    {
+        $this->read(80.0, 10.0);
+
+        self::assertFalse($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
+    }
+
+    // One day into the week the pace of 90 holds the short window at about 45.1, and a weekly ceiling of 100 lifts it to about 50.1.
+    public function testAWeeklyOverrideRelievesAFiveHourHoldThatOnlyTheWeeklyPaceCauses(): void
+    {
+        $this->read(46.0, 31.0);
+
+        self::assertTrue($this->guard()->relievedBy($this->placement(UsageWindow::Weekly, 100.0)));
+    }
+
+    public function testANewerOverrideRelievesAnAccountThatAnOlderLoweredOverrideHolds(): void
+    {
+        $this->read(70.0, 10.0);
+        $this->override(UsageWindow::FiveHour, 60.0, $this->clock->now()->modify('+1 day'));
+        $this->clock->sleep(60);
+
+        self::assertTrue($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 80.0)));
+    }
+
+    public function testTheReliefIsJudgedAtThePlacementSoAnOlderOverrideThatExpiredBeforeItCountsNoMore(): void
+    {
+        $this->read(92.0, 10.0);
+        $this->override(UsageWindow::FiveHour, 95.0, $this->clock->now()->modify('+1 hour'));
+        $this->clock->sleep(3600);
+
+        self::assertTrue($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
+    }
+
     public function testOnlyAStartDecisionAdmits(): void
     {
         $admitting = array_filter(StartDecision::cases(), static fn (StartDecision $decision): bool => $decision->admits());
@@ -506,7 +560,13 @@ final class CeilingStartGuardTest extends TestCase
 
     private function override(UsageWindow $window, float $ceiling, DateTimeImmutable $until): void
     {
-        $this->overrides->place(new CeilingOverrideRecord($this->account(), $window, $ceiling, $until, $this->clock->now()));
+        $this->overrides->place($this->placement($window, $ceiling, $until));
+    }
+
+    // Placed now and not stored, as the owner's command asks before it records the override.
+    private function placement(UsageWindow $window, float $ceiling, ?DateTimeImmutable $until = null): CeilingOverrideRecord
+    {
+        return new CeilingOverrideRecord($this->account(), $window, $ceiling, $until ?? $this->clock->now()->modify('+1 day'), $this->clock->now());
     }
 
     // Each call gets its own clock that moves a second on every read, so a decision that read the clock twice would mix the instants on both sides of the boundary.

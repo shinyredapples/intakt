@@ -36,6 +36,12 @@ final readonly class ActiveCeilingOverrides
         return $ceilings;
     }
 
+    // First, because a placement not stored yet is the newest one, and of two placed in the same second the one stored last counts.
+    public function withNewest(CeilingOverrideRecord $placement): self
+    {
+        return new self([['window' => $placement->usageWindow, 'ceiling' => $placement->ceiling, 'until' => $placement->until], ...$this->placements]);
+    }
+
     /**
      * @return list<DateTimeImmutable>
      */

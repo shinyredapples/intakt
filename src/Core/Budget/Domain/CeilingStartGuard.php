@@ -67,6 +67,18 @@ final readonly class CeilingStartGuard
         return new AccountRoom(null, array_first($known), $trusted);
     }
 
+    // A first start only, because the budget back-off a relieving override ends refuses first starts too; judged at the placement instant under the overrides already in force there, so a hold that only an older override or the weekly pace causes counts as well.
+    public function relievedBy(CeilingOverrideRecord $override): bool
+    {
+        $at = $override->placedAt;
+        $account = new Account($override->provider, $override->account);
+        $uses = $this->currentUsesOf($account, $at);
+        $inForce = $this->overrides->activeFor($account, $at);
+
+        return $this->windowAtCeiling($uses, $this->limitsAt($uses, $inForce, $at), 0.0) instanceof UsageWindow
+            && !$this->windowAtCeiling($uses, $this->limitsAt($uses, $inForce->withNewest($override), $at), 0.0) instanceof UsageWindow;
+    }
+
     /**
      * @return array<string, WindowUse>
      */
