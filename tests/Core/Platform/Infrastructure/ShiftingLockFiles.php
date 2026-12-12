@@ -48,7 +48,7 @@ final class ShiftingLockFiles
         return match (self::modeOf($path)) {
             self::FAILING_STAT => false,
             self::ALWAYS_REPLACED => $this->metadata(0o100600, 3),
-            self::REPLACED_ONCE => $this->replacedOnce(dirname(self::folderOf($path))),
+            self::REPLACED_ONCE => $this->replacedOnce($path),
             default => $this->metadata(0o100600, 2),
         };
     }
@@ -88,35 +88,32 @@ final class ShiftingLockFiles
         return true;
     }
 
-    private static function modeOf(string $path): string
-    {
-        return (string) parse_url($path, PHP_URL_HOST);
-    }
-
-    private static function folderOf(string $path): string
-    {
-        return (string) parse_url($path, PHP_URL_PATH);
-    }
-
-    /**
-     * @return array<string, int>
-     */
-    private function replacedOnce(string $folder): array
-    {
-        if (is_file($folder.'/'.self::REPLACED_MARK)) {
-            return $this->metadata(0o100600, 2);
-        }
-
-        touch($folder.'/'.self::REPLACED_MARK);
-
-        return $this->metadata(0o100600, 3);
-    }
-
     /**
      * @return array<string, int>
      */
     private function metadata(int $mode, int $inode): array
     {
         return ['dev' => 1, 'ino' => $inode, 'mode' => $mode, 'nlink' => 1, 'uid' => posix_getuid(), 'gid' => posix_getgid(), 'rdev' => 0, 'size' => 0, 'atime' => 0, 'mtime' => 0, 'ctime' => 0, 'blksize' => -1, 'blocks' => -1];
+    }
+
+    private static function modeOf(string $path): string
+    {
+        return (string) parse_url($path, PHP_URL_HOST);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function replacedOnce(string $path): array
+    {
+        $mark = dirname((string) parse_url($path, PHP_URL_PATH)).'/'.self::REPLACED_MARK;
+
+        if (is_file($mark)) {
+            return $this->metadata(0o100600, 2);
+        }
+
+        touch($mark);
+
+        return $this->metadata(0o100600, 3);
     }
 }
