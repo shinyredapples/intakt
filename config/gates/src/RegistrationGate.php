@@ -11,7 +11,7 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one unless the kernel's own boot loads them first; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
@@ -32,8 +32,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $kernel->boot();
             $router = $kernel->getContainer()->get('router');
             $loads = null;
-            // Because a config route under an attribute route's name replaces it whatever it repeats or changes, the attribute loaders are wrapped after the kernel's own untouched boot, while no route is loaded yet, and record each load.
-            if ($router instanceof BaseRouter && !new ReflectionProperty(BaseRouter::class, 'collection')->isInitialized($router)) {
+            $booted = null;
+            // Because a config route under an attribute route's name replaces it whatever it repeats or changes, the attribute loaders are wrapped after the kernel's own untouched boot and record each load.
+            if ($router instanceof BaseRouter) {
+                $held = new ReflectionProperty(BaseRouter::class, 'collection');
+                $booted = $held->isInitialized($router) ? $held->getValue($router) : null;
                 $loads = new ArrayObject();
                 $wrappers = new SplObjectStorage();
                 // Because a subclass may merge any route into what it returns, and an application may declare a class under any namespace or an anonymous one under its parent's name, only a named attribute loader whose class a file of Symfony's installed routing package declares is wrapped; another one records nothing, so its routes count as configured.
@@ -103,11 +106,18 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     }, $resolver->getLoaders());
                     new ReflectionProperty(LoaderResolver::class, 'loaders')->setValue($resolver, $wrapped);
                 }
+                // Because a collection the kernel's boot loaded went past no wrapped loader, it is dropped so the router loads the routes once more through the wrapped ones, and kept to be compared.
+                if (null !== $booted) {
+                    (function (): void {
+                        unset($this->collection);
+                    })->call($router);
+                }
             }
             $routes = $router->getRouteCollection();
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
-            $final = $classOf($routes->getResources());
-            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that boot already loaded keeps the collection's own resources and answers no replacement.
+            // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
+            $final = $classOf(($booted ?? $routes)->getResources());
+            // Because an import that reaches no wrapped loader leaves its routes and its class unrecorded, they count as configured, and because a loader may drop a class resource main needs, only a class both a wrapped load and the final collection hold verifies routes; a router that is no routing component's keeps the collection's own resources and answers no replacement.
             $classes = null === $loads ? $final : array_values(array_intersect($final, $classOf(array_merge([], ...array_column($loads->getArrayCopy(), 'resources')))));
             // Because a config route may replace a route an attribute load past the wrapped loaders produced, under a name no wrapped load recorded, such a load is answered so the gate fails closed.
             $unobserved = null === $loads ? [] : array_values(array_diff($final, $classes));
@@ -121,7 +131,22 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $replaced = array_filter($routes->all(), static fn (Route $route, int|string $name): bool => isset($recordedNames[(string) $name]) && !$recorded->offsetExists($route) && $route->hasDefault('_controller'), ARRAY_FILTER_USE_BOTH);
-            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
+            // Because the boot's first load went past every wrapped loader, a route it held under a recorded name is a replacement unless it equals in every value, its priority among them, the attribute route the reload kept; an exact repeat only that load registered serves what the attribute route serves, and objects compare by identity.
+            $valuesOf = static function (Route $route, ?int $priority): array {
+                [$defaults, $requirements, $options] = [$route->getDefaults(), $route->getRequirements(), $route->getOptions()];
+                ksort($defaults);
+                ksort($requirements);
+                ksort($options);
+
+                return [$route->getPath(), $route->getHost(), $defaults, $requirements, $options, $route->getSchemes(), $route->getMethods(), $route->getCondition(), $priority ?? 0];
+            };
+            foreach (null === $booted ? [] : $booted->all() as $name => $route) {
+                $attribute = $routes->get((string) $name);
+                if (isset($recordedNames[(string) $name]) && $route->hasDefault('_controller') && (null === $attribute || !$recorded->offsetExists($attribute) || $valuesOf($route, $booted->getPriority((string) $name)) !== $valuesOf($attribute, $routes->getPriority((string) $name)))) {
+                    $replaced[$name] = $route;
+                }
+            }
+            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), ($booted ?? $routes)->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));

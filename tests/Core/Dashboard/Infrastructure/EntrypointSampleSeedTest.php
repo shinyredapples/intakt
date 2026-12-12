@@ -410,8 +410,45 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertStringNotContainsString('cache:warmup', $this->calls());
     }
 
-    #[DataProvider('readsThatAreNotTheThreeValues')]
-    public function testAReadThatDoesNotPrintExactlyTheThreeValuesStopsTheStartBeforeAnythingIsRemoved(string $printed): void
+    public function testAContainerEngineWithALineBreakStopsTheStartBeforeAnythingIsRemoved(): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/var/cache/test/old', 'kept');
+        $this->startEntrypoint(['INTAKT_CONTAINER_ENGINE' => "docker\nshifted"]);
+
+        $this->entrypoint->wait();
+
+        self::assertNotSame(0, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('INTAKT_CONTAINER_ENGINE holds a control character', $this->entrypoint->getErrorOutput());
+        self::assertFileExists($this->directory.'/var/cache/test/old');
+        self::assertStringNotContainsString('intakt:job:sweep', $this->calls());
+    }
+
+    public function testADockerEngineADotenvFileNamesSweepsAfterTheWarmupAndBeforeTheConsumers(): void
+    {
+        $this->givenTheDotenvFileOfTheEnvironment('INTAKT_CONTAINER_ENGINE=docker');
+        $this->startEntrypoint(['INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
+
+        $this->waitForTheServer();
+
+        self::assertSame([
+            'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
+            'bin/console cache:warmup --no-interaction',
+            'bin/console intakt:job:sweep --no-interaction',
+        ], $this->consoleCallsBeforeTheConsumers());
+    }
+
+    public function testAnEmptyEngineInTheEnvironmentWinsOverTheDockerEngineADotenvFileNames(): void
+    {
+        $this->givenTheDotenvFileOfTheEnvironment('INTAKT_CONTAINER_ENGINE=docker');
+        $this->startEntrypoint(['INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'INTAKT_CONTAINER_ENGINE' => '']);
+
+        $this->waitForTheServer();
+
+        self::assertNotContains('bin/console intakt:job:sweep --no-interaction', $this->consoleCallsBeforeTheConsumers());
+    }
+
+    #[DataProvider('readsThatAreNotTheFourValues')]
+    public function testAReadThatDoesNotPrintExactlyTheFourValuesStopsTheStartBeforeAnythingIsRemoved(string $printed): void
     {
         $markers = [$this->directory.'/var/cache/test/old', $this->directory.'/shifted/test/keep'];
         array_map(static fn (string $marker) => new Filesystem()->dumpFile($marker, 'kept'), $markers);
@@ -431,12 +468,14 @@ final class EntrypointSampleSeedTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function readsThatAreNotTheThreeValues(): iterable
+    public static function readsThatAreNotTheFourValues(): iterable
     {
-        yield 'a fourth line' => ["APP_ENV=test\nAPP_CACHE_DIR=cache\nshifted\nAPP_BUILD_DIR=\n"];
+        yield 'a fifth line' => ["APP_ENV=test\nAPP_CACHE_DIR=cache\nshifted\nAPP_BUILD_DIR=\nINTAKT_CONTAINER_ENGINE=\n"];
         yield 'two lines' => ["APP_ENV=test\nAPP_CACHE_DIR=shifted\n"];
-        yield 'three lines without their names' => ["test\n\nshifted\n"];
-        yield 'the values in another order' => ["APP_ENV=test\nAPP_BUILD_DIR=shifted\nAPP_CACHE_DIR=\n"];
+        yield 'the folders without the engine' => ["APP_ENV=test\nAPP_CACHE_DIR=shifted\nAPP_BUILD_DIR=\n"];
+        yield 'four lines without their names' => ["test\n\nshifted\ndocker\n"];
+        yield 'the values in another order' => ["APP_ENV=test\nAPP_BUILD_DIR=shifted\nAPP_CACHE_DIR=\nINTAKT_CONTAINER_ENGINE=\n"];
+        yield 'the engine before the folders' => ["INTAKT_CONTAINER_ENGINE=docker\nAPP_ENV=test\nAPP_CACHE_DIR=shifted\nAPP_BUILD_DIR=\n"];
     }
 
     public function testADotenvFileThatCannotBeReadStopsTheStartBeforeTheServer(): void
@@ -919,6 +958,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'INTAKT_SAMPLE_REPOSITORY' => false,
             'INTAKT_CONFIG' => false,
             'INTAKT_COMPOSE_SERVICE' => false,
+            'INTAKT_CONTAINER_ENGINE' => false,
             'HF_TOKEN' => false,
             'OPENAI_COMPATIBLE_BASE_URL' => false,
             'OPENAI_COMPATIBLE_API_KEY' => false,

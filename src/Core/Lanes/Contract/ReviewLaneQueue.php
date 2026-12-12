@@ -16,6 +16,12 @@ interface ReviewLaneQueue
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
 
+    // A stale round must preserve an entry that is already queued, so a newer head queued meanwhile is never replaced.
+    /**
+     * @throws Exception
+     */
+    public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void;
+
     // For a head the watcher sent back (red CI or a failed boot): the lane never offers it again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
     /**
      * @throws Exception

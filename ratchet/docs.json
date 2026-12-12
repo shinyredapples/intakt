@@ -163,7 +163,6 @@
       "05cce17ec8177dda": 560,
       "0906de84d9ada164": 258,
       "5197a04a9d7b3ee6": 162,
-      "583905fd7bdad50d": 589,
       "710eee2e5ac5f4ef": 181,
       "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
@@ -398,9 +397,7 @@
       "87af362195936942": 123,
       "9822e053c020d672": 93,
       "9c813a4cc3bdc37b": 221,
-      "a9f65d125b5e59d3": 168,
       "ab1ac75b2b7cbde0": 112,
-      "d51e8dfa0e90f69e": 106,
       "e2fb8efbdc80f3d4": 168,
       "fb8c09f56112a466": 146
     },
@@ -1315,8 +1312,7 @@
     },
     "docs/guide/containers-and-services.md": {
       "3205ec80580f3a4d": 107,
-      "382879aa8e70feca": 113,
-      "4f99ed009080f06e": 98
+      "382879aa8e70feca": 113
     },
     "docs/guide/demo-walkthrough.md": {
       "0b2e38a15d59f619": 205,

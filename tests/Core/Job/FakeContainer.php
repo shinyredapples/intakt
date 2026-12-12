@@ -14,6 +14,9 @@ final class FakeContainer
     /** @var list<string> */
     public array $networks = [];
 
+    /** @var array<string, string> */
+    public array $labels = [];
+
     public function __construct(
         public readonly string $name,
         public readonly string $job,

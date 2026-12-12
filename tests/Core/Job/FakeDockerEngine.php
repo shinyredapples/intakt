@@ -14,6 +14,10 @@ final class FakeDockerEngine
 {
     // An empty file, because the engine client only checks that its socket exists before the mock answers.
     public const string SOCKET = __DIR__.'/Fixtures/docker.sock';
+    // A stored id, so an engine built over it never writes into the fixtures.
+    public const string INSTALL = __DIR__.'/Fixtures/install-id';
+    public const string INSTALL_ID = '0123456789abcdef0123456789abcdef';
+    public const string OTHER_INSTALL_ID = 'fedcba9876543210fedcba9876543210';
 
     /** @var array<string, FakeContainer> */
     private array $containers = [];
@@ -56,6 +60,9 @@ final class FakeDockerEngine
 
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
+
+    /** @var array<string, true> */
+    private array $unremovable = [];
 
     private int $next = 0;
     private bool $down = false;
@@ -163,6 +170,12 @@ final class FakeDockerEngine
         return isset($this->definitions['intakt-egress-'.$job]);
     }
 
+    // The engine answers the removal of this job's proxy with an error and keeps it attached to the job's network.
+    public function refuseProxyRemoval(string $job): void
+    {
+        $this->unremovable['intakt-egress-'.$job] = true;
+    }
+
     // What the job's proxy wrote to its standard output, so a test plays the requests the proxy refused.
     public function proxyLogs(string $job, string $log): void
     {
@@ -187,18 +200,20 @@ final class FakeDockerEngine
         $this->logs->breakFrames($job);
     }
 
-    public function leaveRunning(string $job, string $prefix = 'intakt-job-'): string
+    // An empty install leaves the install label out, so a test plays a container made before the label existed.
+    public function leaveRunning(string $job, string $prefix = 'intakt-job-', string $install = self::INSTALL_ID): string
     {
         $id = $this->nextId();
         $this->containers[$id] = new FakeContainer($prefix.$job, $job, '');
         $this->containers[$id]->running = true;
+        $this->containers[$id]->labels = ['intakt.job' => $job, ...('' === $install ? [] : ['intakt.install' => $install])];
 
         return $id;
     }
 
-    public function leaveNetwork(string $job): void
+    public function leaveNetwork(string $job, string $install = self::INSTALL_ID): void
     {
-        $this->networks->leave($job);
+        $this->networks->leave($job, $install);
     }
 
     /**
@@ -215,6 +230,11 @@ final class FakeDockerEngine
     public function networkOf(string $name): array
     {
         return $this->networks->of($name);
+    }
+
+    public function networkIdOf(string $name): string
+    {
+        return $this->networks->idOf($name);
     }
 
     /**
@@ -310,7 +330,7 @@ final class FakeDockerEngine
             return $this->json(['message' => sprintf('Conflict. The container name "/%s" is already in use.', $name)], 409);
         }
 
-        $networks = array_values(array_unique([$definition['HostConfig']['NetworkMode'], ...array_keys($definition['NetworkingConfig']['EndpointsConfig'] ?? [])]));
+        $networks = array_values(array_unique(array_map($this->networks->nameOf(...), [$definition['HostConfig']['NetworkMode'], ...array_map(strval(...), array_keys($definition['NetworkingConfig']['EndpointsConfig'] ?? []))])));
         $missing = $this->networks->missing($networks);
 
         if ([] !== $missing) {
@@ -321,6 +341,7 @@ final class FakeDockerEngine
         $id = $this->nextId();
         $this->containers[$id] = new FakeContainer($name, $job, $output);
         $this->containers[$id]->networks = $networks;
+        $this->containers[$id]->labels = $definition['Labels'];
         $this->containers[$id]->startCheckMark = $definition['Entrypoint'][4] ?? '';
         $this->definitions[$name] = $definition;
 
@@ -335,7 +356,7 @@ final class FakeDockerEngine
         $listing = [];
 
         foreach ($this->containers as $id => $container) {
-            $listing[] = ['Id' => $id, 'Names' => ['/'.$container->name], 'Labels' => ['intakt.job' => $container->job]];
+            $listing[] = ['Id' => $id, 'Names' => ['/'.$container->name], 'Labels' => $container->labels];
         }
 
         return $listing;
@@ -514,6 +535,10 @@ final class FakeDockerEngine
 
         if (!isset($this->containers[$id])) {
             return $this->json(['message' => 'No such container: '.$idOrName], 404);
+        }
+
+        if (isset($this->unremovable[$this->containers[$id]->name])) {
+            return $this->json(['message' => 'could not remove container: device or resource busy'], 500);
         }
 
         unset($this->containers[$id]);
