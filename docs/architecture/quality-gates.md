@@ -382,7 +382,7 @@ Tests in `tests/Gates/RegistrationGateTest.php`:
 
 `bin/check-result` turns a check run's raw report into a result a CI job can publish. The raw report is a JSON object with two lists, `{"failed":[<gate names>],"tests":[<test ids>]}`. A run of untrusted code writes it, so the script keeps only values it can check. It is POSIX `sh` and calls `jq` (1.7 or later), `wc`, `tr`, `mkdir` and `rm`, and no PHP. Downloaded values only pass through `jq` as data: no `eval`, no `source`.
 
-It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary). Nothing is wired into the workflows yet.
+It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary). Nothing calls it yet: no workflow is wired to it, and `bin/check` does not write the raw report yet (the line it prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`).
 
 The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate order that `bin/check --static-gates` prints under `order`. The result holds only these fields:
 
@@ -395,7 +395,7 @@ The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate
 
 A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists. Invalid values are dropped before the limits apply, so they take no valid value's place. No log line, message, file content, URL or other free text reaches either file.
 
-Metadata without a positive integer `id` and `run_attempt` and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
+Metadata without a positive integer `id` and `run_attempt` and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result. It removes the `check-result.json` and `summary.md` of an earlier run in the same folder before any of these checks, so a stopped run never leaves one behind.
 
 Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the gate order. `tests/Gates/CheckResultScriptTest.php` runs the script on the fixtures in `tests/Gates/Fixtures/check-result/` and on reports built from them:
 
@@ -403,7 +403,7 @@ Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the 
 - dropped with `unparsed`: a log line, a credential-shaped string, an unknown gate, a number, a 161-character id, an id without a method, with a space or a second line, and an extra key; invalid values take no valid value's slot;
 - cut with `truncated`: 6 gates and 21 ids, to 5 and 20;
 - `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
-- exit code 2: metadata that names no run, a missing gate list, a wrong argument count.
+- exit code 2: metadata that names no run, a missing gate list, a wrong argument count; a missing gate list or metadata after a successful run in the same folder leaves neither earlier file.
 
 ## The test time budget (planned)
 

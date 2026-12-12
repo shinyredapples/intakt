@@ -247,6 +247,32 @@ final class CheckResultScriptTest extends SandboxTestCase
         self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function inputsThatStopARun(): iterable
+    {
+        yield 'a missing gate list' => ['gate-names.txt', 'the gate list cannot be read'];
+        yield 'missing run metadata' => ['run.json', 'the run metadata names no run'];
+    }
+
+    #[DataProvider('inputsThatStopARun')]
+    public function testARunThatStopsRemovesTheResultOfAnEarlierRunInTheSameFolder(string $missing, string $error): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        $sandbox->write('gate-names.txt', (string) file_get_contents(self::GATE_NAMES));
+        $arguments = [$sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out'];
+        self::assertSame(0, $sandbox->run(self::SCRIPT, ...$arguments)->exitCode);
+        unlink($sandbox->root.'/'.$missing);
+
+        $run = $sandbox->run(self::SCRIPT, ...$arguments);
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString($error, $run->errors);
+        self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
+        self::assertFileDoesNotExist($sandbox->root.'/out/summary.md');
+    }
+
     public function testTheScriptTakesExactlyFourArguments(): void
     {
         $sandbox = $this->sandboxWith('check-result');

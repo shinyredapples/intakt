@@ -1,5 +1,4 @@
 #!/bin/sh
-# Turns the raw report of `bin/check` into check-result.json and summary.md.
 # The report comes from a run of untrusted code, so only allowlisted values survive, and jq reads every downloaded value as data: nothing here evaluates it.
 set -eu
 
@@ -18,6 +17,11 @@ report=$1
 run=$2
 gates=$3
 out=$4
+result=$out/check-result.json
+summary=$out/summary.md
+
+# Because a stopped run must not leave an earlier result behind that reads as this one's, the old files go before any check can stop it.
+rm -f -- "$result" "$summary"
 
 if ! [ -f "$gates" ] || ! [ -r "$gates" ]; then
     fail 'the gate list cannot be read'
@@ -30,11 +34,6 @@ fi
 if ! mkdir -p -- "$out"; then
     fail 'the output folder cannot be made'
 fi
-
-result=$out/check-result.json
-summary=$out/summary.md
-# Because a stopped run must not leave an earlier result behind that reads as this one's.
-rm -f -- "$result" "$summary"
 
 readable=false
 if [ -f "$report" ] && [ -r "$report" ] && size=$(wc -c < "$report" | tr -d ' ') && [ "$size" -le "$limit" ]; then
@@ -77,7 +76,7 @@ if ! jq -n -c --argjson limit "$limit" --argjson readable "$readable" --rawfile 
     | {schema: 1} + $identity + (raw_report | failures($allowed))
 ' > "$result" 2>/dev/null; then
     rm -f -- "$result"
-    fail 'the run metadata names no run: it needs a numeric id and run_attempt, a head_sha and a head_commit.tree_id'
+    fail 'the run metadata names no run, or jq is missing or cannot read the gate list: the metadata needs a numeric id and run_attempt, a head_sha and a head_commit.tree_id'
 fi
 
 jq -r '
