@@ -131,7 +131,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $fetched = $this->receiver()->get(2);
 
         self::assertCount(1, $fetched);
-        self::assertSame($fresh, (string) $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
+        self::assertEquals($fresh, $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
         self::assertNull($this->locks()->lockedAt($live));
         self::assertInstanceOf(HeldDelivery::class, $liveEnvelope->last(HeldDelivery::class));
     }
