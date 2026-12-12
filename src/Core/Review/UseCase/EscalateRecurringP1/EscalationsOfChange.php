@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
+use Closure;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -53,65 +54,39 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     #[Override]
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome
     {
-        $ofChange = $this->rounds->ofEverySpelling($project, $change);
-        $refusal = null;
+        $settled = $this->settledAtLatestHead(
+            $project,
+            $change,
+            fn (ReviewRound $latest, array $ofChange, RecordedEvents $mentions): array => [
+                $this->handOvers->refusalStandingIn($ofChange, $change) ?? $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change),
+                $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange), $mentions),
+            ],
+            // A change that keeps moving releases no hand-over.
+            static fn (array $last): never => throw $last[0] ?? EscalationStillPending::of($change),
+        );
 
-        // The rounds are read again after the ledger, because a head opened meanwhile is in no read and a moving change has no settled outcome.
-        for ($read = 1; $read <= self::READS; ++$read) {
-            $latest = array_first($ofChange);
-
-            if (!$latest instanceof ReviewRound) {
-                return null;
-            }
-
-            $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
-            $atLatestHead = $this->roundsAtTheHeadOf($latest, $ofChange);
-            $events = $this->eventsOf($atLatestHead, $mentions);
-            $refusal = $this->handOvers->refusalStandingIn($ofChange, $change) ?? $this->budgetHandOvers->refusalIn($atLatestHead, $mentions, $change);
-            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
-            $reread = $this->rounds->ofEverySpelling($project, $change);
-
-            // Only when nothing naming the change's rounds was appended, because the refusal and the outcome must come from one state.
-            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
-                return null === $refusal ? $this->outcomeIn($events, $change) : throw $refusal;
-            }
-
-            $ofChange = $reread;
+        if (null === $settled) {
+            return null;
         }
 
-        // A change that keeps moving releases no hand-over.
-        throw $refusal ?? EscalationStillPending::of($change);
+        [$refusal, $events] = $settled;
+
+        return null === $refusal ? $this->outcomeIn($events, $change) : throw $refusal;
     }
 
-    // Only while the latest round is on the head the caller names, because a newer head releases the hand-over.
+    // Only while the latest round is on the head the caller names, because a newer head releases the hand-over; settled as the outcome is, because a round opened on the checked head after the rounds were read records its hand-over under an id the ledger read would not name.
     #[Override]
     public function handedOverAtReviewBudget(string $project, string $change, string $head): bool
     {
-        $ofChange = $this->rounds->ofEverySpelling($project, $change);
-
-        // Settled as the outcome is, because a round opened on the checked head after the rounds were read records its hand-over under an id the ledger read would not name.
-        for ($read = 1; $read <= self::READS; ++$read) {
-            $latest = array_first($ofChange);
-
+        return $this->settledAtLatestHead(
+            $project,
+            $change,
             // Pending, as the recurring-P1 check is, because a latest round whose head cannot be read may be on the head the budget handed over.
-            if (!$latest instanceof ReviewRound || $head !== ($this->headOf($latest) ?? throw EscalationStillPending::of($change))) {
-                return false;
-            }
-
-            $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
-            $handedOver = $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change) instanceof TaskHandedOverAtReviewBudget;
-            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
-            $reread = $this->rounds->ofEverySpelling($project, $change);
-
-            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
-                return $handedOver;
-            }
-
-            $ofChange = $reread;
-        }
-
-        // A change that keeps moving on the checked head is refused, never accepted, because its hand-over may be the one still being recorded.
-        throw EscalationStillPending::of($change);
+            fn (ReviewRound $latest, array $ofChange, RecordedEvents $mentions): bool => $head === ($this->headOf($latest) ?? throw EscalationStillPending::of($change))
+                && $this->budgetHandOvers->refusalIn($this->roundsAtTheHeadOf($latest, $ofChange), $mentions, $change) instanceof TaskHandedOverAtReviewBudget,
+            // Refused, never accepted, because the hand-over of a change that keeps moving may be the one still being recorded.
+            static fn (): never => throw EscalationStillPending::of($change),
+        ) ?? false;
     }
 
     // What the ledger holds for the key in that round, so a redelivered or busy message neither asks a model again nor records its outcome twice.
@@ -167,6 +142,43 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     private function idsOf(array $rounds): array
     {
         return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), $rounds);
+    }
+
+    // The rounds are read again after the ledger, and the answer counts only when nothing naming the change's rounds was appended and no round opened, because a head opened meanwhile is in no read and every answer must come from one state. Null for a change without rounds.
+    /**
+     * @template T
+     *
+     * @param Closure(ReviewRound, list<ReviewRound>, RecordedEvents): T $answer
+     * @param Closure(T): never                                          $unsettled
+     *
+     * @return T|null
+     */
+    private function settledAtLatestHead(string $project, string $change, Closure $answer, Closure $unsettled): mixed
+    {
+        $ofChange = $this->rounds->ofEverySpelling($project, $change);
+
+        for ($read = 1;; ++$read) {
+            $latest = array_first($ofChange);
+
+            if (!$latest instanceof ReviewRound) {
+                return null;
+            }
+
+            $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
+            $answered = $answer($latest, $ofChange, $mentions);
+            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
+            $reread = $this->rounds->ofEverySpelling($project, $change);
+
+            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
+                return $answered;
+            }
+
+            if (self::READS === $read) {
+                $unsettled($answered);
+            }
+
+            $ofChange = $reread;
+        }
     }
 
     // Every round of the change on the latest round's head, in every spelling, because a rejection's re-review is a newer round on the same head and must not hide a confirmation of the round before it.
