@@ -6,8 +6,8 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\Contract\BuildStarts;
 use Intakt\Core\Build\Contract\ClosedBuildStarts;
+use Intakt\Core\Build\Contract\RunningBuilds;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Review\Contract\RoundsInProgress;
@@ -21,7 +21,7 @@ final readonly class DeployIdle
 
     public function __construct(
         private CurrentBuildClaims $claims,
-        private BuildStarts $builds,
+        private RunningBuilds $builds,
         private RoundsInProgress $rounds,
         private ClockInterface $clock,
         private DeployStop $stop,

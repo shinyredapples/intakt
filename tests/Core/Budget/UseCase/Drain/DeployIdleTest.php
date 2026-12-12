@@ -11,8 +11,8 @@ use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DeployStop;
 use Intakt\Core\Budget\UseCase\Drain\Outstanding;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\Contract\BuildStarts;
 use Intakt\Core\Build\Contract\ClosedBuildStarts;
+use Intakt\Core\Build\Contract\RunningBuilds;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Review\Contract\RoundsInProgress;
@@ -62,7 +62,7 @@ final class DeployIdleTest extends TestCase
     public function testTheBuildStartsOfTheHeldClaimsAreClosed(): void
     {
         $asked = [];
-        $starts = self::createStub(BuildStarts::class);
+        $starts = self::createStub(RunningBuilds::class);
         $starts->method('closeIdle')->willReturnCallback(static function (array $claims) use (&$asked): ClosedBuildStarts {
             $asked = $claims;
 
@@ -184,7 +184,7 @@ final class DeployIdleTest extends TestCase
     {
         $current = self::createStub(CurrentBuildClaims::class);
         $current->method('held')->willReturn($claims);
-        $starts = self::createStub(BuildStarts::class);
+        $starts = self::createStub(RunningBuilds::class);
         $starts->method('closeIdle')->willReturnOnConsecutiveCalls(...array_map(static fn (bool $runs): ClosedBuildStarts => new ClosedBuildStarts($runs ? 1 : 0, []), $running));
         $inProgress = self::createStub(RoundsInProgress::class);
         $inProgress->method('count')->willReturn($rounds);
@@ -200,7 +200,7 @@ final class DeployIdleTest extends TestCase
     {
         $current = self::createStub(CurrentBuildClaims::class);
         $current->method('held')->willReturn([]);
-        $starts = self::createStub(BuildStarts::class);
+        $starts = self::createStub(RunningBuilds::class);
         $starts->method('closeIdle')->willReturn(new ClosedBuildStarts(0, []));
         $inProgress = self::createStub(RoundsInProgress::class);
         $inProgress->method('count')->willReturnCallback($read);

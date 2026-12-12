@@ -129,7 +129,9 @@ The claim reads the holds again inside its transaction, right after the claim an
 
 On SQLite the claim holds the write lock by then, so a hold committed after the walk's check is seen, and one placed later waits for the commit. A hold that lands after a claim committed counts as placed after that start: the slot keeps its task until its build ends.
 
-On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts. The review lane reads no hold, so it goes on during a drain; only a drained deploy's command holds new rounds back ([A drained deploy](#a-drained-deploy)).
+On a row-locking database the hold writer does not wait for the admission lock. A claim that read the holds before a hold committed counts as a start made before it and keeps its slot; a claim whose read comes after the commit sees the hold and refuses, because each statement sees the rows committed before it starts.
+
+The review lane reads no hold, so it goes on during a drain; only a drained deploy's command holds new rounds back ([A drained deploy](#a-drained-deploy)).
 
 ### A deploy owns its drain
 
@@ -156,9 +158,13 @@ Built in issue #4717 (part 2 of #4630, plan T69). `intakt:drain --wait -- <comma
 3. With round starts and build starts closed (below), it counts once more; idle runs the command through `DeployProcesses::run()`, which ends its processes, and anything else goes back to step 2.
 4. Unless a process survived, it lifts the drain with `OwnerHolds::lift()`, or puts back an owner drain that was in effect before it with its own end.
 
-**What idle means.** `DeployIdle` counts two things through module contracts. For each claim of Lanes' `CurrentBuildClaims::held()`, Build's `BuildStarts::closeIdle()` (`RunLockedBuildStarts`) tries the run lock `BuildClaimedTaskHandler` holds for a whole build, without waiting: a lock it cannot take is a build that runs. A held slot alone counts for nothing, because a slot stays held after its build (#4689) and for a rework, which queues no build. Review's `RoundsInProgress::count()` counts each `review_started` in the ledger with no `judge_done` while `RoundEndingLookup::ofUnjudged()` answers null, the rule the review page ends a round by.
+**What idle means.** `DeployIdle` counts two things through module contracts. For each claim of Lanes' `CurrentBuildClaims::held()`, Build's `RunningBuilds::closeIdle()` (`RunLockedBuildStarts`) tries the run lock `BuildClaimedTaskHandler` holds for a whole build, without waiting: a lock it cannot take is a build that runs. A held slot alone counts for nothing, because a slot stays held after its build (#4689) and for a rework, which queues no build.
 
-**Starts closed while the command runs.** The run locks `closeIdle()` took stay held (`ClosedBuildStarts`) until the command and its cleanup end, so a queued build of a held claim that is handed out then finds its lock held and comes back later (`ClaimedBuildStillRunning`). Review rounds pass Budget's `RoundAdmission` (`DeployRoundGate`): a shared, non-blocking `flock()` on `intakt-deploy-rounds.lock` beside the deploy lock (mode `ce`). `RunReviewRoundHandler` opens a round inside it, and the watcher's `RoundStarts` holds it around `StartedRounds::startOnce()`, so its round is committed before the admission ends.
+Review's `RoundsInProgress::count()` counts each `review_started` in the ledger with no `judge_done` while `RoundEndingLookup::ofUnjudged()` answers null, the rule the review page ends a round by.
+
+**Starts closed while the command runs.** The run locks `closeIdle()` took stay held (`ClosedBuildStarts`) until the command and its cleanup end, so a queued build of a held claim that is handed out then finds its lock held and comes back later (`ClaimedBuildStillRunning`).
+
+Review rounds pass Budget's `RoundAdmission` (`DeployRoundGate`): a shared, non-blocking `flock()` on `intakt-deploy-rounds.lock` beside the deploy lock (mode `ce`). `RunReviewRoundHandler` opens a round inside it, and the watcher's `RoundStarts` holds it around `StartedRounds::startOnce()`, so its round is committed before the admission ends.
 
 The deploy's last count runs under the exclusive lock (`DeployRoundGate::whileClosed()`, also non-blocking). While a round is being admitted, the deploy prints that it waits and tries again after half a second (`RoundOpening`). While the command runs, a round start is refused with `StartRefused` (`draining`): the watcher leaves the head due for a later tick. An owner's own drain does not close the gate, so the review lane goes on during it. A killed deploy opens the gate with its process.
 
@@ -172,7 +178,9 @@ It polls the process every 100 ms against the deadline and `DeployStop`. Afterwa
 
 **Exit codes.** The command's own code after a run, 1 for a refusal or `OutOfTime` or a process left after SIGKILL (the drain then stays), and 128 plus the signal after a stop.
 
-`DeployDrainTest` runs each case as real console processes on one SQLite file and one share directory. Fixture roles of `deploy-owner.php` hold a build claim with no build, run its build by taking the run lock, start a round through `RoundAdmission` (optionally holding the admission until the test's word) and judge it. The test waits for the deploy's `Waiting for` or `A review round is opening` line before it ends the work, and a start asked for by the deploy command itself falls inside the command for certain, so the order is forced. `DeployIdleTest` steps a `MockClock` through the wait and its deadline.
+`DeployDrainTest` runs each case as real console processes on one SQLite file and one share directory. Fixture roles of `deploy-owner.php` hold a build claim with no build, run its build by taking the run lock, start a round through `RoundAdmission` (optionally holding the admission until the test's word) and judge it.
+
+The test waits for the deploy's `Waiting for` or `A review round is opening` line before it ends the work, and a start asked for by the deploy command itself falls inside the command for certain, so the order is forced. `DeployIdleTest` steps a `MockClock` through the wait and its deadline.
 
 ### A long drain is an owner notice
 

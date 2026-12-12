@@ -2099,7 +2099,7 @@ Every word after `--` is the command, passed as it is, with no shell. Without a 
 
 1. Takes the deploy lock (above) and keeps it to the end.
 2. Places a drain until two hours from now, the age at which a drain becomes a notice. A drain you placed yourself that ends later keeps its end.
-3. Waits, checking every two seconds, until no build and no review round runs, and prints what it waits for (`Waiting for 1 build(s) and 0 review round(s) to end.`). A build counts only while it runs: a slot kept for a parked rework, or for a build still in the queue, does not. A review round counts until it is judged, its judging failed, or its longest wait passed. A pull request waiting for CI, or a reviewer waiting in the queue, does not count.
+3. Waits, checking every two seconds, until no build and no review round runs, and prints what it waits for (`Waiting for 1 build(s) and 0 review round(s) to end.`). A build counts only while it runs: a slot kept for a parked rework, or for a build still in the queue, does not. A review round counts until it is judged, its judging failed, or its longest wait passed. A pull request waiting for CI does not count.
 4. Runs the command in a session of its own, with its output passed through. From the last check until the drain is lifted, no review round and no queued build starts: a round the watcher would start waits for a later tick, and a queued build comes back later.
 5. Ends the command's processes: SIGTERM, then SIGKILL to what is left after 10 seconds.
 6. Lifts its drain (a drain you placed before the deploy goes back to its own end) and exits with the command's exit code, so a failed deploy fails the call too.

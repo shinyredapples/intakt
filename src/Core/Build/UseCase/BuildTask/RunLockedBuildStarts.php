@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
-use Intakt\Core\Build\Contract\BuildStarts;
 use Intakt\Core\Build\Contract\ClosedBuildStarts;
+use Intakt\Core\Build\Contract\RunningBuilds;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
 // The lock BuildClaimedTaskHandler holds for a whole run, so a held lock is a build that runs, and a claim whose message waits in the queue, or that queued none (a rework), is not.
-#[AsAlias(BuildStarts::class)]
-final readonly class RunLockedBuildStarts implements BuildStarts
+#[AsAlias(RunningBuilds::class)]
+final readonly class RunLockedBuildStarts implements RunningBuilds
 {
     public function __construct(
         private LockFactory $locks,

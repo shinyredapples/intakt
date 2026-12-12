@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\Contract;
 
 use Symfony\Component\Lock\LockInterface;
 
-// Holds the run locks BuildStarts took, because a build start stays closed only while its lock is held; releasing twice is harmless, as a lock no longer held releases nothing.
+// Holds the run locks RunningBuilds took, because a build start stays closed only while its lock is held; releasing twice is harmless, as a lock no longer held releases nothing.
 final readonly class ClosedBuildStarts
 {
     /**
