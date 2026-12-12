@@ -427,7 +427,7 @@ After that transaction commits, still under the listing's lock, `ChangedHeads` h
 
 Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head a stale round decided about. `QueuePushedHead` passes it to `ReviewLaneHeads::queueUnlessQueued()`, one `INSERT ... SELECT ... WHERE NOT EXISTS` for the project and change, due at the clock's now: an empty queue gets the head, and any existing entry, the same commit or a newer one, stays untouched.
 
-A re-queue that loses the race to a concurrent insert between the check and the write fails with the unique violation or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since. Failures are logged and rethrown like `queue()`. Nothing calls it yet: the watcher's use is a later part of #4752.
+A re-queue that loses the race to a concurrent insert between the check and the write fails with the unique violation or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since. Failures are logged and rethrown like `queue()`. The watcher calls it for a head it may not start ([Admission in the watcher's tick](#admission-in-the-watchers-tick)).
 
 After each successful queue `SeenListings::markQueued()` writes the head to `queued_head` with one plain statement, only while the row still holds that head. Because a listing empties `queued_head` on a different head, a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
 
@@ -553,7 +553,7 @@ A later look that started during the count read (a rerun found green or running)
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
 
-The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. As for admission, nothing calls the step outside its tests yet (#4475).
+The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
 ### A missed CI start
 
