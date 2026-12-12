@@ -145,6 +145,41 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame($afterTheFailedOne, $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id'));
     }
 
+    // The first consumer's envelope is dropped, which frees its lock the way its death does, while the second consumer that Doctrine handed the same row to after redeliver_timeout still works on it.
+    public function testRecoveryLeavesADeliveryHandedOutAgainAloneWhenItsFirstConsumerIsGone(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $receiver = $this->receiver();
+        $first = [...$receiver->get()];
+        $this->database->executeStatement("UPDATE messenger_messages SET delivered_at = '2000-01-01 00:00:00' WHERE id = ?", [$sent]);
+        $second = [...$receiver->get()];
+        unset($first);
+        $delivered = $this->deliveredAt($sent);
+
+        $given = $this->recover();
+
+        self::assertCount(1, $second);
+        self::assertStringContainsString('0 abandoned deliveries given back', $given);
+        self::assertSame($delivered, $this->deliveredAt($sent));
+    }
+
+    public function testRecoveryLeavesAnUndecodableDeliveryAlone(): void
+    {
+        $this->database->insert('messenger_messages', [
+            'body' => 'broken',
+            'headers' => '{}',
+            'queue_name' => 'default',
+            'created_at' => '2000-01-01 00:00:00',
+            'available_at' => '2000-01-01 00:00:00',
+            'delivered_at' => '2000-01-01 00:00:00',
+        ]);
+
+        $given = $this->recover();
+
+        self::assertStringContainsString('0 abandoned deliveries given back', $given);
+        self::assertSame('2000-01-01 00:00:00', $this->database->fetchOne('SELECT delivered_at FROM messenger_messages'));
+    }
+
     // The consumer stops between Doctrine's receipt and its delivery lock, because in that order recovery without the claim saw a live delivery as abandoned; recovery gets a second to run past it, so a recovery that does not wait shows.
     public function testRecoveryWaitsForAConsumerBetweenItsReceiptAndItsDeliveryLock(): void
     {

@@ -73,7 +73,6 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
         $this->transport->setup();
     }
 
-    // Left untracked when another consumer holds the same row, because Doctrine handed it out again after redeliver_timeout and that consumer's lock already marks the row live.
     private function held(Envelope $envelope): Envelope
     {
         $id = $envelope->last(TransportMessageIdStamp::class)?->getId();

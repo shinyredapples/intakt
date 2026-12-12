@@ -20,22 +20,29 @@ final class AsyncDeliveryLocksTest extends TestCase
 {
     private string $directory;
 
-    public function testADeliveryHeldByOneConsumerCannotBeHeldByAnother(): void
+    public function testADeliveryHandedOutAgainIsHeldByBothConsumersAtOnce(): void
     {
         $locks = $this->locks();
-        $held = $locks->hold('7');
+        $first = $locks->hold('7');
+        $second = $locks->hold('7');
 
-        self::assertInstanceOf(HeldDelivery::class, $held);
-        self::assertNull($locks->hold('7'));
+        self::assertInstanceOf(HeldDelivery::class, $first);
+        self::assertInstanceOf(HeldDelivery::class, $second);
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
+        $first->release();
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'the second consumer still works on it');
+        $second->release();
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
     }
 
-    public function testAReleasedDeliveryLeavesNoFileAndCanBeHeldAgain(): void
+    public function testADeliveryWhoseConsumersAreAllGoneIsHeldByRecoveryAlone(): void
     {
         $locks = $this->locks();
         $locks->hold('7')?->release();
+        $held = $locks->holdWhenNoConsumerIsAlive('7');
 
-        self::assertFileDoesNotExist($this->directory.'/deliveries/7.lock');
-        self::assertInstanceOf(HeldDelivery::class, $locks->hold('7'));
+        self::assertSame([], $held);
+        self::assertSame([], glob($this->directory.'/deliveries/*'));
     }
 
     public function testReleasingADeliveryTwiceIsHarmless(): void
@@ -46,7 +53,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         $held->release();
         $held->release();
 
-        self::assertFileDoesNotExist($this->directory.'/deliveries/7.lock');
+        self::assertSame([], glob($this->directory.'/deliveries/*'));
     }
 
     #[DataProvider('idsThatAreNoRowIds')]
@@ -71,13 +78,13 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $locks = $this->locks();
         $held = $locks->hold('8');
-        new Filesystem()->dumpFile($this->directory.'/deliveries/9.lock', '');
+        new Filesystem()->dumpFile($this->directory.'/deliveries/9-a.lock', '');
 
         $locks->removeIdle();
 
         self::assertInstanceOf(HeldDelivery::class, $held);
-        self::assertFileExists($this->directory.'/deliveries/8.lock');
-        self::assertFileDoesNotExist($this->directory.'/deliveries/9.lock');
+        self::assertCount(1, glob($this->directory.'/deliveries/8-*.lock') ?: []);
+        self::assertFileDoesNotExist($this->directory.'/deliveries/9-a.lock');
     }
 
     public function testTheClaimIsHeldUntilItIsReleased(): void

@@ -101,16 +101,16 @@ final readonly class AbandonedAsyncDeliveries
             return 0;
         }
 
-        $delivery = $this->locks->hold($row->id);
+        $consumers = $this->locks->holdWhenNoConsumerIsAlive($row->id);
 
-        if (!$delivery instanceof HeldDelivery) {
+        if (null === $consumers) {
             return 0;
         }
 
         try {
             return $this->undeliver($queue, $row);
         } finally {
-            $delivery->release();
+            array_map(static fn (HeldDelivery $consumer) => $consumer->release(), $consumers);
         }
     }
 
@@ -124,8 +124,15 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         try {
-            $message = $this->serializer->decode(['body' => $row->body, 'headers' => $headers])->getMessage();
+            $envelope = $this->serializer->decode(['body' => $row->body, 'headers' => $headers]);
         } catch (MessageDecodingFailedException) {
+            return false;
+        }
+
+        $message = $envelope->getMessage();
+
+        // Symfony's serializers return an undecodable row as an envelope whose message is the failure, instead of throwing.
+        if ($message instanceof MessageDecodingFailedException) {
             return false;
         }
 

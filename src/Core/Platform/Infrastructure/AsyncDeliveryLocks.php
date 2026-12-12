@@ -34,15 +34,60 @@ final readonly class AsyncDeliveryLocks
         return $claim;
     }
 
-    // Null when another process holds the delivery, or when the id is no row id of the queue table, so a path is only ever built from digits.
+    // Null only when the id is no row id of the queue table, so a path is only ever built from digits. Each hold has a file of its own, because Doctrine hands a delivery out again after redeliver_timeout while its first consumer may still work on it, and either consumer's lock must keep recovery away.
     public function hold(string $delivery): ?HeldDelivery
     {
         if (!ctype_digit($delivery)) {
             return null;
         }
 
+        $this->makeDirectory();
+
+        return $this->lockedAt($this->directory.'/'.$delivery.'-'.bin2hex(random_bytes(8)).self::SUFFIX);
+    }
+
+    // The locks of every consumer of the delivery, or null as soon as one is alive, so a delivery is given back only when none of its consumers is left.
+    /**
+     * @return ?list<HeldDelivery>
+     */
+    public function holdWhenNoConsumerIsAlive(string $delivery): ?array
+    {
+        $files = ctype_digit($delivery) ? glob($this->directory.'/'.$delivery.'-*'.self::SUFFIX) : [];
+        $held = [];
+
+        foreach (false === $files ? [] : $files as $file) {
+            $lock = $this->lockedAt($file);
+
+            if (!$lock instanceof HeldDelivery) {
+                array_map(static fn (HeldDelivery $each) => $each->release(), $held);
+
+                return null;
+            }
+
+            $held[] = $lock;
+        }
+
+        return $held;
+    }
+
+    // Under the claim only, because a consumer makes a delivery's file only while it holds the claim, so a file whose lock is free here is left by a consumer that ended.
+    public function removeIdle(): void
+    {
+        $files = glob($this->directory.'/*'.self::SUFFIX);
+
+        foreach (false === $files ? [] : $files as $file) {
+            $this->lockedAt($file)?->release();
+        }
+    }
+
+    private function makeDirectory(): void
+    {
         new Filesystem()->mkdir($this->directory);
-        $path = $this->directory.'/'.$delivery.self::SUFFIX;
+    }
+
+    // Null when another process holds the file; a file that is gone by now is made again, and released by whoever holds it.
+    private function lockedAt(string $path): ?HeldDelivery
+    {
         $handle = fopen($path, 'c');
 
         if (false === $handle) {
@@ -56,15 +101,5 @@ final readonly class AsyncDeliveryLocks
         }
 
         return new HeldDelivery($path, $handle);
-    }
-
-    // Under the claim only, because a consumer makes a delivery's file only while it holds the claim, so a file whose lock is free here is left by a consumer that ended.
-    public function removeIdle(): void
-    {
-        $files = glob($this->directory.'/*'.self::SUFFIX);
-
-        foreach (false === $files ? [] : $files as $file) {
-            $this->hold(basename($file, self::SUFFIX))?->release();
-        }
     }
 }
