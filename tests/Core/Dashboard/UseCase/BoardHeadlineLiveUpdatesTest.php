@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\Headline;
 use Intakt\Core\Dashboard\Domain\WhoIsWorking;
 use Intakt\Core\Dashboard\Infrastructure\BoardHeadlineRoundUpdates;
+use Intakt\Core\Dashboard\Infrastructure\BoardOnRoundPublished;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LiveBoardHeadline;
@@ -19,6 +20,7 @@ use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Review\Contract\RoundProgress;
+use Intakt\Core\Review\Contract\RoundPublished;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -29,8 +31,11 @@ use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Mercure\MockHub;
 use Symfony\Component\Mercure\Update;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 #[CoversClass(ShowBoardController::class)]
+#[CoversClass(BoardOnRoundPublished::class)]
+#[UsesClass(RoundPublished::class)]
 #[UsesClass(LivePageRendering::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
@@ -205,6 +210,27 @@ final class BoardHeadlineLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->updated($page, $started.$this->lastShellUpdate());
         self::assertSame('In review 0 tasks', $updated->filter('#switch-in-review')->text());
         self::assertSame('Done 1 task', $updated->filter('#switch-done')->text());
+    }
+
+    public function testThePushedBoardCarriesTheWaitingOnYouColumnAndItsPhoneSwitcherButton(): void
+    {
+        $streams = new Crawler($this->pushedHeadlineAfterAReviewerStarted());
+
+        self::assertCount(1, $streams->filter('turbo-stream[action="replace"][target="col-waiting-on-you"]'));
+        self::assertCount(1, $streams->filter('turbo-stream[action="update"][target="switch-waiting-on-you"]'));
+    }
+
+    // Judged without a round update, as a verdict is published after the round's last one, so only the publication can move the card.
+    public function testAPublishedVerdictPushesTheBoardAgain(): void
+    {
+        $this->pushedHeadlineAfterAReviewerStarted();
+        $this->ledger->judgeRound(self::ROUND);
+        $this->published = [];
+
+        $this->events()->dispatch(new RoundPublished(self::ROUND));
+
+        $done = new Crawler($this->lastShellUpdate())->filter('turbo-stream[target="col-done"] template');
+        self::assertCount(1, $done->filter('.col-cards > [data-project]'));
     }
 
     public function testThePushedSwitcherButtonWordsAreTheSameMarkupAsTheButtonOfAPageLoadedAfterIt(): void
@@ -502,6 +528,14 @@ final class BoardHeadlineLiveUpdatesTest extends DashboardPageTestCase
         self::assertInstanceOf(RoundUpdates::class, $updates);
 
         return $updates;
+    }
+
+    private function events(): EventDispatcherInterface
+    {
+        $events = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+
+        return $events;
     }
 
     private function lastShellUpdate(): string

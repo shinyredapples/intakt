@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\RoundPublished;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
@@ -18,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // The mode and the hand-over are read here and not when the round is queued, so a project switched to or from reviewer-for-loop after its judge publishes by its mode at publication; a failed write is left to Messenger's retries.
 #[AsCommandHandler]
@@ -33,6 +35,7 @@ final readonly class PublishVerdictHandler
         private ChangePublications $publications,
         private RoundStatusMirror $mirror,
         private LoggerInterface $logger,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -92,6 +95,12 @@ final readonly class PublishVerdictHandler
         if ($published && $ask instanceof OwnerAsk) {
             $this->ownerAsks->record($round, $ask);
         }
+
+        // After the publication and the ask are recorded, because the label and the board read the status from both; the label step never throws, so a label costs the publication nothing.
+        if ($published) {
+            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
+            $this->events->dispatch(new RoundPublished($round->id()->toRfc4122()));
+        }
     }
 
     // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued stays in review; never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
@@ -101,11 +110,6 @@ final readonly class PublishVerdictHandler
 
         if ($published && HeadStatus::Error !== $verdict->status) {
             $this->rounds->recordPublication($round);
-        }
-
-        // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
-        if ($published) {
-            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
         }
 
         return $published;
