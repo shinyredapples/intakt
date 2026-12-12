@@ -79,7 +79,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
-  On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. The check asks about the author, not about whoever last set the title, so a title a collaborator set before losing write access still counts; that is an accepted risk, because the title stays fenced task text and can only steer a reviewer as any task text can.
+  On GitHub only the author and accounts with write access can edit a title, so a title that counts was written by one of them. The check asks about the author, not about whoever last set the title, so a title a collaborator set before losing write access still counts.
+
+  The Maintainer accepted that risk for the owner on 2026-12-12 (#4762, decision 35): the collaborator had write access when they set the title, and the title stays fenced task text that can only steer a reviewer as any task text can.
 
   A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
 
