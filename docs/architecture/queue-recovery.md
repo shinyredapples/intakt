@@ -32,7 +32,9 @@ Recovery makes the directory before it lists the files (with the same `Filesyste
 4. For each other row it tries every lock file of the row (`AsyncDeliveryLocks::holdWhenNoConsumerIsAlive()`). One held lock is a live delivery and the row stays, and so does a row with no lock file at all ([below](#what-still-waits)). When the row has lock files and all are free, it is abandoned: `delivered_at` is set to `NULL` only where it still holds the value read, so the row is handed out at once. `available_at`, the body and its retry stamps stay.
 5. Last, it removes the files of locks no process holds.
 
-A lock file carries only the row id, so a free file counts as proof that the row's current delivery was abandoned only when at least one free file of the row was written at or after its `delivered_at`, compared at whole seconds in UTC as Doctrine stores it. Otherwise, and when either time cannot be read, the row is left as a row without a lock file. This keeps a stale file of a killed consumer from giving back the row a consumer without delivery locks took again after `redeliver_timeout`.
+A lock file carries only the row id, so free files prove the current delivery abandoned only when one of them was written at or after the row's `delivered_at` (whole seconds, UTC, as Doctrine stores it). Otherwise, or when a time cannot be read, the row counts as one without a lock file.
+
+That keeps a stale file of a killed consumer from giving back a row that a consumer without delivery locks took again after `redeliver_timeout`.
 
 A run changes no live delivery, so running it again, also beside working consumers, gives back only rows abandoned since.
 
