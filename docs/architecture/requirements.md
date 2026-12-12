@@ -131,7 +131,7 @@ The owner's `intakt:drain --wait -- <command>` needs Linux: it reads `/proc` to 
 
 | Command | Called by | What for | Version | In the image |
 |---|---|---|---|---|
-| `setsid` (util-linux), then the owner's own command | `src/Core/Budget/UseCase/Drain/DeployProcesses.php`, through Symfony Process with an argument list and no time limit of its own: the deploy stops it a minute before its drain's end | starting the deploy command in a session of its own, so its process group can be ended as a whole; the processes that left the group are found by the deploy's mark in `/proc/<pid>/environ` | any | yes (Debian's `util-linux`) |
+| `setsid` (util-linux), then the owner's own command | `src/Core/Budget/UseCase/Drain/DeployProcesses.php`, through Symfony Process with an argument list and no time limit of its own: the deploy stops it a minute before its drain's end | starting the deploy command in a session of its own, so its process group can be ended as a whole; the processes that left the group are found by the deploy's mark in `/proc/<pid>/environ`; a `/proc` that cannot be read keeps the command from starting | any | yes (Debian's `util-linux`) |
 
 ## Called in a review job, on an install with a container engine
 
