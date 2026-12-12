@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Platform\Contract\Figures;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\Finding;
@@ -24,15 +23,15 @@ final readonly class ReviewReport
     public function __construct(
         #[Target('stored')]
         private SerializerInterface $serializer,
-        private ContainerEngine $engine,
         private VisiblePath $text = new VisiblePath(),
         private Figures $figures = new Figures(),
     ) {
     }
 
-    public function asJson(ChangeReview $review): string
+    // Unavailable unless a caller ran the canary, so a report never claims a probe path nobody checked.
+    public function asJson(ChangeReview $review, ProbeAvailability $probes = ProbeAvailability::Unavailable): string
     {
-        return $this->serializer->serialize(ReviewOutput::of($review, ProbeAvailability::on($this->engine)), JsonEncoder::FORMAT, [
+        return $this->serializer->serialize(ReviewOutput::of($review, $probes), JsonEncoder::FORMAT, [
             AbstractNormalizer::ATTRIBUTES => ReviewOutput::FIELDS,
             JsonEncode::OPTIONS => JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
         ]);
@@ -41,7 +40,7 @@ final readonly class ReviewReport
     /**
      * @return list<string>
      */
-    public function asLines(ChangeReview $review): array
+    public function asLines(ChangeReview $review, ProbeAvailability $probes = ProbeAvailability::Unavailable): array
     {
         $lines = [sprintf('%s (%s)', $review->decision->value, $this->figures->marked('round '.$review->round, ReviewOutput::KINDS['round']))];
 
@@ -53,7 +52,7 @@ final readonly class ReviewReport
             $lines[] = 'reason: '.$this->text->of($reason);
         }
 
-        $lines[] = 'probes: '.ProbeAvailability::on($this->engine)->reading();
+        $lines[] = 'probes: '.$probes->reading();
         $lines[] = 'act list: '.$this->findings(count($review->actList));
 
         foreach ($review->actList as $finding) {

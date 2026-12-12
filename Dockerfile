@@ -49,9 +49,9 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-scripts \
 
 FROM base
 
-# The base image has no git, which the local git forge reads a change with and the demo builds its sample repository with; Debian's is 2.45 or later (--no-lazy-fetch); ssh-keygen signs and checks the commits of a pushed branch; mount (package mount) and setpriv (package util-linux-extra) build the review's probe sandbox, unshare comes with the base image.
+# The base image has no git, which the local git forge reads a change with and the demo builds its sample repository with; Debian's is 2.45 or later (--no-lazy-fetch); ssh-keygen signs and checks the commits of a pushed branch; mount (package mount) and setpriv (package util-linux-extra) build the review's probe sandbox, unshare comes with the base image; the probe canary's install runs composer and bin/probe brings loopback up with ip (package iproute2).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client mount util-linux-extra \
+    && apt-get install -y --no-install-recommends git openssh-client mount util-linux-extra iproute2 \
     && rm -rf /var/lib/apt/lists/*
 
 ENV APP_ENV=prod \
@@ -73,6 +73,7 @@ COPY --from=vendor /app /app
 COPY docker/entrypoint.sh /usr/local/bin/intakt-entrypoint
 COPY docker/healthcheck.sh /usr/local/bin/intakt-healthcheck
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude
 
 # One fixed user id, so a volume can be chowned to it from the host.

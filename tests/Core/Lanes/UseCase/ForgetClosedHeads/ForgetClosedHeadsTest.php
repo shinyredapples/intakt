@@ -39,7 +39,7 @@ final class ForgetClosedHeadsTest extends KernelTestCase
         $heads->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $now);
         $heads->queue(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::HEAD)), $now);
 
-        new ForgetClosedHeads(new ClosedChangeHeads($manager), new NullLogger())->forgetClosed('alpha', [new ChangeId('8')]);
+        new ForgetClosedHeads(new ClosedChangeHeads($manager), new NullLogger())->forgetClosed('alpha', [new ChangeId('8')], []);
 
         self::assertSame([null, self::HEAD], [$heads->queued('alpha', new ChangeId('7')), $heads->queued('alpha', new ChangeId('8'))?->head]);
     }
@@ -56,7 +56,7 @@ final class ForgetClosedHeadsTest extends KernelTestCase
 
         $this->expectException(TableNotFoundException::class);
 
-        new ForgetClosedHeads(new ClosedChangeHeads($unwritable), $logger)->forgetClosed('alpha', [new ChangeId('7')]);
+        new ForgetClosedHeads(new ClosedChangeHeads($unwritable), $logger)->forgetClosed('alpha', [new ChangeId('7')], []);
     }
 
     protected function setUp(): void
