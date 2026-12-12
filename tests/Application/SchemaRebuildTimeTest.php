@@ -85,11 +85,14 @@ final class SchemaRebuildTimeTest extends TestCase
         $stream = fopen('php://memory', 'w+');
         self::assertIsResource($stream);
 
-        $this->expectExceptionMessage('The schema could not be created.');
-
-        new SchemaRebuildTime($this->file.'-missing/time', $stream)->measure(static function (): never {
-            throw new RuntimeException('The schema could not be created.');
-        }, new MockClock());
+        try {
+            new SchemaRebuildTime($this->file.'-missing/time', $stream)->measure(static function (): never {
+                throw new RuntimeException('The schema could not be created.');
+            }, new MockClock());
+            self::fail('The rebuild failure was swallowed.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('The schema could not be created.', $failure->getMessage());
+        }
     }
 
     public function testARunStartedBeforeAnIsolatedFirstRebuildStillReportsOnceAfterItsSummary(): void

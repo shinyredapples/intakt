@@ -6,7 +6,7 @@ use Intakt\Tests\Application\SchemaRebuildTime;
 
 require __DIR__.'/../../../vendor/autoload.php';
 
-// Stands in for a run whose first rebuild happens in an isolated test: the bootstrap has started the run, then a child process rebuilds and the run's own process reports.
+// Because a child cannot pass its environment back, the run must be started here, as the bootstrap does, before a child rebuilds first.
 SchemaRebuildTime::ofThisRun();
 shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__DIR__.'/server-engine-run.php'));
 
