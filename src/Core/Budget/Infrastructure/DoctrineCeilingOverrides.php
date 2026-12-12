@@ -7,12 +7,15 @@ namespace Intakt\Core\Budget\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Throwable;
 
 #[AsAlias(CeilingOverrides::class)]
 final readonly class DoctrineCeilingOverrides implements CeilingOverrides
@@ -27,6 +30,45 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->persist($override);
         $this->entities->flush();
         // The owner's command stores one override per run, so the row is not kept in the identity map.
+        $this->entities->detach($override);
+    }
+
+    // The exact positions of the budget back-offs in effect at $at that the owner's decision sees, read before it; a later recordEndingBudgetBackOff() ends only these. Not a maximum, because a database can hand out a lower position to a back-off that commits after a higher one.
+    /**
+     * @return list<int>
+     */
+    public function budgetBackOffPositions(DateTimeImmutable $at): array
+    {
+        /** @var list<array{position: int|string}> $rows */
+        $rows = $this->entities->createQuery(
+            'SELECT h.position FROM '.SharedHoldRecord::class.' h WHERE h.hold = :hold AND h.until > :at',
+        )
+            ->setParameter('hold', SharedHold::BudgetBackOff)
+            ->setParameter('at', $at, 'utc_datetime_immutable')
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): int => (int) $row['position'], $rows);
+    }
+
+    /**
+     * @param list<int> $positions
+     */
+    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is.
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): void
+    {
+        try {
+            $this->entities->getConnection()->transactional(function () use ($override, $positions): void {
+                $this->entities->persist($override);
+                $this->entities->flush();
+                $this->endBudgetBackOffs($positions, $override->placedAt);
+            });
+            // Boundary: detaches the rolled-back override on any failure and rethrows it, because the database may give its position to the next override, which the entity manager then refuses as a second object of one identity.
+        } catch (Throwable $failure) {
+            $this->entities->detach($override);
+
+            throw $failure;
+        }
+
         $this->entities->detach($override);
     }
 
@@ -47,5 +89,25 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->getArrayResult();
 
         return new ActiveCeilingOverrides(array_map(static fn (array $row): array => ['window' => $row['usageWindow'], 'ceiling' => (float) $row['ceiling'], 'until' => $row['until']], $rows));
+    }
+
+    // Only a back-off still running at the placement, so one that already ended keeps its own end.
+    /**
+     * @param list<int> $positions
+     */
+    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): void
+    {
+        if ([] === $positions) {
+            return;
+        }
+
+        $this->entities->createQuery(
+            'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
+            .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
+        )
+            ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
+            ->setParameter('hold', SharedHold::BudgetBackOff)
+            ->setParameter('positions', $positions)
+            ->execute();
     }
 }

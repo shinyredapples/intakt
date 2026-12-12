@@ -134,6 +134,12 @@ final readonly class StartedRounds
         return $loaded instanceof StartedRound ? $this->readAgain($loaded) : null;
     }
 
+    // Read outside the start transaction, so it only spares work: the start decides again from its own read under the write lock.
+    public function hasStartedAt(string $project, OpenChange $change): bool
+    {
+        return $this->isStarted($this->roundAt($project, $change));
+    }
+
     // Marked and recorded in one transaction with the ledger's own write, so a failed append leaves the round unmarked for a later tick and a second worker that marks the same round finds it taken.
     /**
      * @param Closure(StartedRound): void $record

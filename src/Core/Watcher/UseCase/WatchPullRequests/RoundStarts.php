@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
@@ -32,17 +33,19 @@ final readonly class RoundStarts
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
-    public function startFor(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): void
+    public function startFor(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted, WatchedTask $task): void
     {
         if (!$this->guard->decideRound()->admits()) {
             return;
         }
 
+        $this->readTaskBeforeTheStartTransaction($project, $decision, $admitted, $task);
+
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
         try {
             $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change, $admitted))
-                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $admitted));
+                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $admitted, $task));
         } catch (StartRefused|StaleReviewAdmission) {
             return;
         }
@@ -82,19 +85,27 @@ final readonly class RoundStarts
     }
 
     // Refused before any round is queued, so a head with a round already started is still suppressed by the start's own read, while a head the lane has not admitted queues nothing.
-    private function queueAdmitted(WatchedProject $project, OpenChange $change, ?AdmittedReviewHead $admitted): QueuedRound
+    private function queueAdmitted(WatchedProject $project, OpenChange $change, ?AdmittedReviewHead $admitted, WatchedTask $task): QueuedRound
     {
         if (!$admitted instanceof AdmittedReviewHead) {
             throw StaleReviewAdmission::for($project->name, $change);
         }
 
-        return $this->queue($project, $change);
+        return $this->queue($project, $change, $task);
     }
 
-    private function queue(WatchedProject $project, OpenChange $green): QueuedRound
+    // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round or that the lane has not admitted, because that start queues nothing and a failed read would back off a head that only has to settle.
+    private function readTaskBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted, WatchedTask $task): void
+    {
+        if ($admitted instanceof AdmittedReviewHead && !$this->rounds->hasStartedAt($project->name, $decision->change)) {
+            new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
+        }
+    }
+
+    private function queue(WatchedProject $project, OpenChange $green, WatchedTask $task): QueuedRound
     {
         $labels = $this->labels->steeringOf($project->name, $green);
-        $queued = $this->commands->dispatch($project->startAt($green, $labels))->last(HandledStamp::class)?->getResult();
+        $queued = $this->commands->dispatch($project->startAt($green, $task, $labels))->last(HandledStamp::class)?->getResult();
 
         return $queued instanceof QueuedRound ? $queued : throw new RuntimeException('The review start did not answer the queued round.');
     }

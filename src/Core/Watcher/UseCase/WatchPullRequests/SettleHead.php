@@ -22,10 +22,12 @@ final readonly class SettleHead
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
         $decision = $this->bootedIfGreen($project, $decision);
+        // One task for the whole settling, so the stale check and the round start see the same title read.
+        $task = $project->taskAt($decision->change);
 
         if ($decision->startsRound()) {
-            $this->stale->noteMovedHead($project, $decision->change);
-            $this->starts->startFor($project, $decision, $admitted);
+            $this->stale->noteMovedHead($project, $decision->change, $task);
+            $this->starts->startFor($project, $decision, $admitted, $task);
 
             return;
         }
@@ -34,7 +36,7 @@ final readonly class SettleHead
         $this->withoutRound->record($project->name, $decision);
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
         $this->stale->noteRefusedHead($project, $decision);
-        $this->stale->noteMovedHead($project, $decision->change);
+        $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);
     }
