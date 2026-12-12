@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 
 final readonly class SettleHead
@@ -16,7 +17,7 @@ final readonly class SettleHead
     ) {
     }
 
-    public function settle(WatchedProject $project, HeadDecision $decision): void
+    public function settle(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): void
     {
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
@@ -24,7 +25,7 @@ final readonly class SettleHead
 
         if ($decision->startsRound()) {
             $this->stale->noteMovedHead($project, $decision->change);
-            $this->starts->startFor($project, $decision);
+            $this->starts->startFor($project, $decision, $admitted);
 
             return;
         }
