@@ -347,6 +347,27 @@ test('back to a later board page of a project the picker does not list chooses i
     assert.deepEqual([page.projectFilter.value, page.shownRows(), page.pagedMarks(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], ['quiet/2', 'quiet'], 'alpha']);
 });
 
+// A pushed picker list carries no server mark, so Turbo's cache of a listed project's later page has none either, and Back to it must still choose that project rather than every project.
+test('back to a later board page of a listed project after a pushed picker list chooses it again without storing it', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha', 'quiet'], linked: [], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.pagedMarks(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], ['quiet/2', 'quiet'], 'alpha']);
+});
+
+// The board keeps the linked project's cards when the picker no longer lists it, so a pushed list that drops it keeps it as the page's option and the picker names what the board shows.
+test('a pushed picker list without the linked project keeps it chosen as the page option', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=1#col-done', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+
+    page.pushStream('projfilter', ['alpha']);
+
+    assert.deepEqual([page.projectFilter.value, page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]), page.shownRows(), browser.storage.get('intakt-project')], ['quiet', [['', false], ['alpha', false], ['quiet', true]], ['quiet'], 'quiet']);
+});
+
 test('a board link to a listed project still chooses its project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
     browser.storage.set('intakt-project', 'alpha');

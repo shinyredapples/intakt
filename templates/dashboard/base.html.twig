@@ -250,8 +250,8 @@
     // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
     const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
     const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
-    // Turbo's cache keeps the option added below without the server's mark, so Back to the page finds it as the page's own.
-    const cachedScope = boardScope !== '' && [...projectFilter.options].some((option) => option.value === boardScope && 'pageOption' in option.dataset);
+    // Turbo's cache keeps the picker as the page left it: the option added below, or a pushed list, carries no server mark, so Back to the page finds the board's project among the options.
+    const cachedScope = boardScope !== '' && !unlistedScope;
     if (linkedProject) {
         // Set as well as stored, so the shown and the stored choice are one even if a page marked more than one option.
         projectFilter.value = linkedProject.value;
@@ -365,8 +365,16 @@
                 const chosen = shownFilter.value;
                 // The shared list lacks the projects a page offers for its own rows (History), so those are kept, or the push would take them and their choice away.
                 const pageOptions = [...shownFilter.options].filter((option) => 'pageOption' in option.dataset);
+                // The linked board's project is the page's own as well, so a pushed list that drops it keeps it and the picker still names the cards the board shows.
+                const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
                 render(stream);
-                const lost = pageOptions.filter((kept) => ![...shownFilter.options].some((option) => option.value === kept.value));
+                const missing = (value) => ![...shownFilter.options].some((option) => option.value === value);
+                const lost = pageOptions.filter((kept) => missing(kept.value));
+                if (boardScope !== '' && missing(boardScope) && !lost.some((kept) => kept.value === boardScope)) {
+                    const linkedOption = new Option(boardScope, boardScope);
+                    linkedOption.dataset.pageOption = '';
+                    lost.push(linkedOption);
+                }
                 if (lost.length > 0) {
                     // The pushed list is already in the server's order, so each kept option goes before the first name that order puts after it, where the server had it.
                     const [all, ...named] = [...shownFilter.options];

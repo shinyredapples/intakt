@@ -20,6 +20,10 @@ use Twig\Environment;
 
 #[CoversClass(Board::class)]
 #[UsesClass(BoardColumnPage::class)]
+#[UsesClass(Review::class)]
+#[UsesClass(ReviewedRound::class)]
+#[UsesClass(RoundPlace::class)]
+#[UsesClass(RoundStart::class)]
 final class BoardColumnTemplateTest extends KernelTestCase
 {
     // The layout puts this tab's own fold back on a pushed column, so a Done column rendered open still needs the strip that opens it again.
