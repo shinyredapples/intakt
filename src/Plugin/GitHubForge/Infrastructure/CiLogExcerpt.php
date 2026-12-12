@@ -9,14 +9,13 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/';
-    // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
-    private const string WHOLE_SECOND_FRACTION = '000';
     private const string BOM = "\u{FEFF}";
-    private const string ZERO_OFFSET = '/^[+-]00:00\z/';
 
-    public function __construct(private GitHubMoments $moments)
+    private LogStamps $stamps;
+
+    public function __construct(GitHubMoments $moments)
     {
+        $this->stamps = new LogStamps($moments);
     }
 
     /**
@@ -115,19 +114,7 @@ final readonly class CiLogExcerpt
      */
     private function moment(string $text): LogMoment
     {
-        if (1 !== preg_match(self::MOMENT, $text, $parts)) {
-            throw new ForgeReadFailed('GitHub answered a moment this forge cannot read.');
-        }
-
-        $fraction = $parts[2];
-        // Written as `Z` before parsing, because the parser reads only a moment that formats back to its text and formats a zero offset as `Z`.
-        $offset = (string) preg_replace(self::ZERO_OFFSET, 'Z', $parts[3]);
-
-        return new LogMoment(
-            $this->moments->parse($parts[1].$offset)->getTimestamp(),
-            (int) str_pad($fraction, 9, '0'),
-            '' === $fraction || self::WHOLE_SECOND_FRACTION === $fraction,
-        );
+        return $this->stamps->momentOf($text);
     }
 
     /**
@@ -256,6 +243,6 @@ final readonly class CiLogExcerpt
         [$stamp, $text] = explode(' ', $line, 2) + [1 => ''];
 
         // GitHub stamps every line it writes, so a line without a stamp continues the output of the line before.
-        return 1 === preg_match(self::MOMENT, $stamp) ? [$this->moment($stamp), $text] : [$previous, $line];
+        return $this->stamps->isMoment($stamp) ? [$this->moment($stamp), $text] : [$previous, $line];
     }
 }

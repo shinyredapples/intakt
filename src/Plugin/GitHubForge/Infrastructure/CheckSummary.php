@@ -11,7 +11,7 @@ use stdClass;
 // Only a summary the runner's own lines vouch for counts, because the change under test writes to the same log (config/gates/src/CheckCommand.php prints it).
 final readonly class CheckSummary
 {
-    private const string STAMP = '/^\x{FEFF}?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2}) /u';
+    private const string BOM = "\u{FEFF}";
     private const string STEP_START = '##[group]Run ';
     private const string HEADER_END = '##[endgroup]';
     private const string GATE_COMMAND = 'bin/check';
@@ -25,6 +25,10 @@ final readonly class CheckSummary
     private const string FAIL = 'fail';
     private const int DEPTH = 3;
 
+    public function __construct(private LogStamps $stamps)
+    {
+    }
+
     /**
      * @param iterable<string> $log
      *
@@ -32,20 +36,34 @@ final readonly class CheckSummary
      *
      * @throws ForgeReadFailed
      */
-    public function failedGatesIn(#[SensitiveParameter] iterable $log): array
+    public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepEnd): array
     {
         // In the step header, in the gate step, the pending summary, the vouched one: a tuple, because the step's lines are read once as they stream in.
         $state = [false, false, null, null];
         foreach ($log as $line) {
-            $state = $this->after($state, $this->unstamped($line));
+            [$moment, $text] = $this->stamped($line);
+            // Stops at the first line GitHub stamped after the gate step completed, because a later step's error or output is not the check's; the code under test cannot set a line's stamp.
+            if (true === $moment?->isPast($gateStepEnd)) {
+                break;
+            }
+            $state = $this->after($state, $text);
         }
 
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
     }
 
-    private function unstamped(#[SensitiveParameter] string $line): string
+    /**
+     * @return array{?LogMoment, string}
+     *
+     * @throws ForgeReadFailed
+     */
+    private function stamped(#[SensitiveParameter] string $line): array
     {
-        return (string) preg_replace(self::STAMP, '', rtrim($line, "\r\n"));
+        $line = rtrim($line, "\r\n");
+        $line = str_starts_with($line, self::BOM) ? substr($line, strlen(self::BOM)) : $line;
+        [$stamp, $text] = explode(' ', $line, 2) + [1 => ''];
+
+        return $this->stamps->isMoment($stamp) ? [$this->stamps->momentOf($stamp), $text] : [null, $line];
     }
 
     /**
@@ -57,7 +75,7 @@ final readonly class CheckSummary
     {
         [$inHeader, $inGateStep, $pending, $vouched] = $state;
 
-        // The gate step is never left, because the code under test can print a step header of its own; no later step of the job runs `bin/check`, so the last vouched summary is still the check's.
+        // A step header never ends the gate step, because the code under test can print one of its own; only the step's completion moment does.
         return match (true) {
             $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched],
             $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched)],

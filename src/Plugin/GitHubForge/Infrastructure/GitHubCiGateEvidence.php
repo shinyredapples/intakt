@@ -24,6 +24,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         private GitHubCiJobs $ci,
         private GitHubJobLogs $logs,
         private CheckSummary $summary,
+        private LogStamps $stamps,
         private WatchedRepositories $repositories,
     ) {
     }
@@ -83,10 +84,11 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
-            if (!$this->failedTheGateStep($job)) {
+            $gateStepEnd = $this->failedGateStepEndOf($job);
+            if (!$gateStepEnd instanceof LogMoment) {
                 continue;
             }
-            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)))];
+            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStepEnd)];
         }
 
         return array_values(array_unique($gates));
@@ -97,13 +99,20 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      *
      * @throws ForgeReadFailed
      */
-    private function failedTheGateStep(array $job): bool
+    private function failedGateStepEndOf(array $job): ?LogMoment
     {
         $steps = $job['steps'] ?? null;
         if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
             throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->ci->idOf($job)));
         }
 
-        return array_any($steps, static fn (mixed $step): bool => is_array($step) && self::GATE_STEP === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
+        $gateStep = array_find($steps, static fn (mixed $step): bool => is_array($step) && self::GATE_STEP === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
+        if (!is_array($gateStep)) {
+            return null;
+        }
+
+        $completed = $gateStep['completed_at'] ?? null;
+
+        return is_string($completed) ? $this->stamps->momentOf($completed) : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its completion.', $this->ci->idOf($job)));
     }
 }

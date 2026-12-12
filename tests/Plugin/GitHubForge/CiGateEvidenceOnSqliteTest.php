@@ -19,6 +19,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
@@ -42,6 +44,8 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(GitHubMoments::class)]
+#[UsesClass(LogMoment::class)]
+#[UsesClass(LogStamps::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]
@@ -63,7 +67,8 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
     private const string WORKFLOW = '10';
     private const string LOGS = 'https://logs.example.test/job/';
-    private const string MAIN_RUNS = 'runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
+    private const string GATE_STEP_END = '2026-12-11T09:09:00Z';
+    private const string MAIN_RUNS ='runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
 
     /** @var array<string, string> */
     private array $answers = [];
@@ -214,6 +219,30 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
     }
 
+    public function testACleanupStepFailingAfterTheGateStepLeavesTheFailedGateNamed(): void
+    {
+        $this->answers = $this->failedMainRunLogging($this->summaryLog('{"result":"fail","failed":["audit"]}')
+            ."2026-12-11T09:09:02.0000000Z ##[group]Run cid=\"\$(cat \"\$RUNNER_TEMP/gates.cid\" 2> /dev/null)\" || exit 0\n"
+            ."2026-12-11T09:09:02.0010000Z ##[endgroup]\n"
+            ."2026-12-11T09:09:03.0000000Z ##[error]Process completed with exit code 1.\n");
+
+        self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null))], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
+    }
+
+    public function testAFailedGateStepListedWithoutItsCompletionFailsTheRead(): void
+    {
+        $job = $this->job(9891, 891, 'failure');
+        $job['steps'] = [['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure']];
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(891, self::MAIN_HEAD, 'failure')]),
+            'jobs/891' => $this->listing('jobs', [$job]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the failed gate step of job 9891 without its completion.'));
+
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+    }
+
     public function testASummaryThatIsNotJsonFailsTheRead(): void
     {
         $this->answers = $this->failedMainRunLogging($this->summaryLog('{"result":"fail","failed":["audit"'));
@@ -311,7 +340,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
      */
     private function job(int $id, int $run, string $conclusion): array
     {
-        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion];
+        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => self::GATE_STEP_END];
 
         return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
     }

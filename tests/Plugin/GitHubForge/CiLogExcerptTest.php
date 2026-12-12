@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
@@ -20,6 +21,7 @@ use PHPUnit\Framework\TestCase;
 // The fixtures are written in the format of GitHub's job API answer and job log (seven fractional digits, `##[group]Run ` echoes, the byte order mark) because no real CI log can be fetched here, so names, numbers and moments are made up.
 #[CoversClass(CiLogExcerpt::class)]
 #[CoversClass(LogMoment::class)]
+#[CoversClass(LogStamps::class)]
 #[CoversClass(StepLineSelection::class)]
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(GitHubMoments::class)]
