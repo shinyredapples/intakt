@@ -8,6 +8,7 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
@@ -166,7 +167,7 @@ final readonly class ReviewerInJob implements JobReviewer
     // A finding's evidence names a probe Intakt ran for this review and is replaced by that probe and the output Intakt recorded, because the model's text could claim any output; evidence naming no such run is dropped, so only a demonstrated finding carries it (docs/design/05-architecture/07-reviews.md, reviewers can run code).
     private function withRecordedEvidence(Verdict $verdict, JobProbes $probes): Verdict
     {
-        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => null === $finding->evidence ? $finding : $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence()), $verdict->findings));
+        return $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $finding->evidence instanceof Evidence ? $finding->withEvidence($probes->shownBy($finding->evidence->probe)?->asEvidence()) : $finding, $verdict->findings));
     }
 
     // Checked against the diff the job's prompt carried, because the model could echo another, and only from the answer's typed places, because its prose decides nothing; a removed line counts at its old place, because a change that only deletes has no added line to cite. The two sides stay apart, because one number names different lines in the old and the changed file.

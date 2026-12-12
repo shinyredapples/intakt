@@ -79,8 +79,8 @@ final class ProbeRequestsTest extends TestCase
         $watcher = $this->watcher($this->review());
         $output = OutputFiles::of(['probe-1.json' => $this->request('First.php')]);
 
-        (void) $watcher->shouldWindDown($output);
-        (void) $watcher->shouldWindDown($output);
+        $watcher->shouldWindDown($output);
+        $watcher->shouldWindDown($output);
 
         self::assertSame([ProbeCanary::NAME, 'First.php'], $this->ran);
     }
@@ -93,7 +93,7 @@ final class ProbeRequestsTest extends TestCase
             $review->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::ran(0, '', 0.1)));
         }
 
-        (void) $this->watcher($review)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Last.php'), 'probe-2.json' => $this->request('OneTooMany.php')]));
+        $this->watcher($review)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Last.php'), 'probe-2.json' => $this->request('OneTooMany.php')]));
 
         self::assertSame([ProbeCanary::NAME, 'Last.php'], $this->ran);
         self::assertStringStartsWith('The review\'s probe budget is spent (0 runs', $this->answer(2));
@@ -115,7 +115,7 @@ final class ProbeRequestsTest extends TestCase
     #[DataProvider('refusedRequests')]
     public function testARequestThatIsNotOneProbeWithinTheLimitIsRefusedWithoutRunningAnything(string $request, string $reason): void
     {
-        (void) $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => $request]));
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => $request]));
 
         self::assertSame([], $this->ran);
         self::assertSame('The probe request was refused: '.$reason.' No probe ran, and there is no output.', $this->answer(1));
@@ -123,14 +123,14 @@ final class ProbeRequestsTest extends TestCase
 
     public function testAContentOfExactlyTheLimitRuns(): void
     {
-        (void) $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => json_encode(['name' => 'Exact.php', 'content' => str_repeat('a', 65536)], JSON_THROW_ON_ERROR)]));
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.json' => json_encode(['name' => 'Exact.php', 'content' => str_repeat('a', 65536)], JSON_THROW_ON_ERROR)]));
 
         self::assertSame([ProbeCanary::NAME, 'Exact.php'], $this->ran);
     }
 
     public function testAFileOfAnotherNameIsNoRequest(): void
     {
-        (void) $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.part' => $this->request('Half.php'), 'probe-0.json' => $this->request('Zero.php'), 'answer' => $this->request('Answer.php')]));
+        $this->watcher($this->review())->shouldWindDown(OutputFiles::of(['probe-1.part' => $this->request('Half.php'), 'probe-0.json' => $this->request('Zero.php'), 'answer' => $this->request('Answer.php')]));
 
         self::assertSame([], $this->ran);
         self::assertSame([], array_values(array_diff((array) scandir($this->answers), ['.', '..'])));
@@ -138,7 +138,7 @@ final class ProbeRequestsTest extends TestCase
 
     public function testARequestAfterTheJobsDeadlineIsRefusedForWantOfTime(): void
     {
-        (void) $this->watcher($this->review(), new DateTimeImmutable(self::NOW))->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
+        $this->watcher($this->review(), new DateTimeImmutable(self::NOW))->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
 
         self::assertSame([], $this->ran);
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));

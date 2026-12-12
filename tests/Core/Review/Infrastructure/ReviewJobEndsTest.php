@@ -24,11 +24,10 @@ use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
-use Intakt\Core\Review\Infrastructure\ReviewProbes;
-use Symfony\Component\Messenger\MessageBus;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -39,6 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 
 // The ways a job of either provider ends without an answer, because each tells the caller whether the call may have been paid.
 #[CoversClass(ReviewJob::class)]

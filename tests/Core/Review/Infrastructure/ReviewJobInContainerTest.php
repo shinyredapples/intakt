@@ -194,7 +194,12 @@ final class ReviewJobInContainerTest extends TestCase
         $target = new ProbeTarget(new BootAt('demo', new ChangeSource($this->folder.'/repository', 'main'), new CommitId(self::HEAD), ''), new CommitId(str_repeat('b', 40)));
 
         try {
-            $this->reviewInContainer(probes: new JobProbes($target), bus: $bus, hangWriting: ['probe-1.json' => json_encode(['name' => 'CartProbe.php', 'content' => "<?php\necho 3;\n"], JSON_THROW_ON_ERROR)], answered: $answered);
+            $this->reviewInContainer(
+                probes: new JobProbes($target),
+                bus: $bus,
+                hangWriting: ['probe-1.json' => json_encode(['name' => 'CartProbe.php', 'content' => "<?php\necho 3;\n"], JSON_THROW_ON_ERROR)],
+                answered: $answered,
+            );
         } catch (ReviewJobFailure) {
             // Ended by its time limit, because the scripted job never exits by itself.
         }

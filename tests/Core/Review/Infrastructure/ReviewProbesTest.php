@@ -76,8 +76,8 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
         $probes = $this->review();
 
-        (void) $this->probes()->answer($probes, $this->probe(), 900);
-        (void) $this->probes()->answer($probes, $this->probe(), 900);
+        $this->probes()->answer($probes, $this->probe(), 900);
+        $this->probes()->answer($probes, $this->probe(), 900);
 
         self::assertCount(3, $this->dispatched);
         self::assertEquals(new ProbeBudget(8, 296), $probes->budget());
@@ -132,7 +132,7 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
 
-        (void) $this->probes()->answer($this->review(), $this->probe(), 42);
+        $this->probes()->answer($this->review(), $this->probe(), 42);
 
         self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
     }
