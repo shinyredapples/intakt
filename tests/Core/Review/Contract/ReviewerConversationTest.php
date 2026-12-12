@@ -39,6 +39,20 @@ final class ReviewerConversationTest extends TestCase
         self::assertSame([true, false], [$retry->askedToReadFirst, $retry->askedToNameFindings]);
     }
 
+    public function testARetryIsNotToldToCiteBecauseTheFirstTryWas(): void
+    {
+        $retry = new ReviewerConversation('You review for correctness.', new UuidV7())->toldToCite()->askedAgainAs(new UuidV7());
+
+        self::assertFalse($retry->askedToCite);
+    }
+
+    public function testARetryToldToCiteIsToldNothingElse(): void
+    {
+        $retry = new ReviewerConversation('You review for correctness.', new UuidV7())->askedAgainAs(new UuidV7())->toldToCite();
+
+        self::assertSame([true, false, false], [$retry->askedToCite, $retry->askedToReadFirst, $retry->askedToNameFindings]);
+    }
+
     public function testARetryToldToNameFindingsIsToldNothingElse(): void
     {
         $retry = new ReviewerConversation('You review for correctness.', new UuidV7())->askedAgainAs(new UuidV7())->toldToNameFindings();

@@ -39,10 +39,12 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewChangeCommand;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -138,7 +140,7 @@ final class BlockedWithFindingsPageTest extends WebTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
         $application = new Application();
-        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null))));
+        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($panels, $this->reviewChange()), new ReviewReport(StoredSerializerFactory::create()), new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger())));
         $tester = new CommandTester($application->find('intakt:review'));
 
         try {

@@ -33,4 +33,9 @@ final readonly class AdmittedHead implements AdmittedReviewHead
     {
         return $this->head->commitId();
     }
+
+    public function admittedOnFinishedCi(): bool
+    {
+        return HeadLook::Finished === $this->look;
+    }
 }

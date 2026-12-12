@@ -138,6 +138,22 @@ final class ReplayDayCommandTest extends KernelTestCase
         ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' rank '))));
     }
 
+    public function testASingleAccountIsHeldUntilTheReleaseItsRankStepReportsAndStartsThen(): void
+    {
+        $this->command->execute(['script' => __DIR__.'/single-account-pace.txt']);
+
+        $this->command->assertCommandIsSuccessful();
+        self::assertSame([
+            '2026-11-02T08:00 rank claude_code.main: ranked none; left out claude_code.main short-window-ceiling until 2026-11-02T08:10',
+            '2026-11-02T08:09 start claude_code.main 0: at-ceiling',
+            '2026-11-02T08:10 start claude_code.main 0: start',
+            '2026-11-02T09:40 rank claude_code.main: ranked none; left out claude_code.main weekly-ceiling until 2026-11-04T07:10',
+            '2026-11-02T10:40 start claude_code.main 0: at-ceiling',
+            '2026-11-04T07:09 start claude_code.main 0: at-ceiling',
+            '2026-11-04T07:10 start claude_code.main 0: start',
+        ], array_values(array_filter($this->linesOf($this->command->getDisplay()), static fn (string $line): bool => str_contains($line, ' rank ') || str_contains($line, ' start '))));
+    }
+
     public function testAReplayAppliesTheOwnersStoredCeilingUntilItsExpiryAndTheConfiguredOneFromThen(): void
     {
         $overrides = self::getContainer()->get(DoctrineCeilingOverrides::class);

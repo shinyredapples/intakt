@@ -19,7 +19,7 @@ use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
-// Holds are appended, never shortened, and one is in effect while any row of it still lies ahead, so two workers placing one at once need no lock; the owner's holds have their own table (`OwnerHolds`), because resume must end them early.
+// Holds are appended, and one is in effect while any row of it still lies ahead, so two workers placing one at once need no lock; only an owner's ceiling override shortens rows, those of the budget back-off it lifts (`DoctrineCeilingOverrides`), and the owner's holds have their own table (`OwnerHolds`), because resume must end them early.
 #[AsAlias(Holds::class)]
 final readonly class DoctrineHolds implements Holds
 {

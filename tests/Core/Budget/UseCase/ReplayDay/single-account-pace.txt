@@ -1,0 +1,13 @@
+# One account ahead of its weekly pace: the short window is held until the rising pace lifts its ceiling to 75%, ten minutes on.
+2026-11-02T08:00 read claude_code.main five-hour 74.9999 2026-11-02T08:20
+2026-11-02T08:00 read claude_code.main weekly 81 2026-11-04T07:10
+2026-11-02T08:00 rank claude_code.main
+2026-11-02T08:09 start claude_code.main 0
+2026-11-02T08:10 start claude_code.main 0
+# A weekly reading at its ceiling, older than its trust, still holds the account the fresh short reading holds, until the weekly reset.
+2026-11-02T09:00 read claude_code.main weekly 95 2026-11-04T07:10
+2026-11-02T09:40 read claude_code.main five-hour 95 2026-11-02T10:40
+2026-11-02T09:40 rank claude_code.main
+2026-11-02T10:40 start claude_code.main 0
+2026-11-04T07:09 start claude_code.main 0
+2026-11-04T07:10 start claude_code.main 0

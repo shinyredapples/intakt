@@ -10,6 +10,7 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
 use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Psr\Log\LoggerInterface;
@@ -47,7 +48,8 @@ final readonly class LookAtQueuedHead
     {
         try {
             $ci = $this->forge->ciStateOf($queued->project, $queued->commitId());
-        } catch (ForgeReadFailed $failure) {
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            // A forge pause counts as no read like a failed one, so one head the pause refuses keeps no other head of the turn from being admitted.
             $this->logger->warning('Could not read the CI of a queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
 
             return null;

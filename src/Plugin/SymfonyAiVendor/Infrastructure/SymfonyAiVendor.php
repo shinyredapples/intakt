@@ -10,7 +10,6 @@ use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
@@ -60,9 +59,6 @@ final readonly class SymfonyAiVendor implements Vendor
     // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
-    // The one switch for where a subscription CLI reviews, when the install has a container engine; Codex is here only together with the citation rule of jobReadOrRefused(), because its job reads no file its events show. An API-key provider has no CLI in the review image.
-    private const array ROUTED_TO_JOBS = [Provider::ClaudeCode, Provider::Codex];
-
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -100,7 +96,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return match (true) {
                 $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $timed($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
                 $failure instanceof ChangesWithoutFindings => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToNameFindings())),
-                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inConversation($request, $this->askedAgain($request)->toldToReadFirst())),
+                $failure instanceof ApprovalWithoutRead => $timed($answering, $this->inConversation($request, $failure->toldWhy($this->askedAgain($request)))),
                 $failure instanceof ProviderUnreachable => $timed($answering, $this->inNewConversation($request)),
                 $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
                 default => throw $failure,
@@ -147,13 +143,13 @@ final readonly class SymfonyAiVendor implements Vendor
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
-        return ApprovalWithoutRead::askedAgainIfFirst($answering->provider, $request->conversation, $this->answerOn($answering, $reservation, $request));
+        return ApprovalWithoutRead::askedAgainIfFirst($this->answerOn($answering, $reservation, $request), $answering, $request);
     }
 
     private function answerOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
-        if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
+        if ($job instanceof JobReview && JobRoute::takes($answering, $request)) {
             return $this->jobVerdictOn($answering, $reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
@@ -185,16 +181,11 @@ final readonly class SymfonyAiVendor implements Vendor
     private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
     {
         $job = $request->job;
-        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
+        if (!$job instanceof JobReview || !JobRoute::takes($answering, $request)) {
             return $request;
         }
 
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
-    }
-
-    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
-    {
-        return $request->job instanceof JobReview && in_array($answering->provider, self::ROUTED_TO_JOBS, true);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -202,7 +193,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $left = $this->jobSecondsLeft($started);
 
-        return $this->runsInAJob($answering, $request) && $left <= 0 ? null : $left;
+        return JobRoute::takes($answering, $request) && $left <= 0 ? null : $left;
     }
 
     // Settled with no usage, because no job started for the reservation; the failure before it stands.
@@ -248,7 +239,7 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Retried once, because a call stopped by the output limit or an answer that is no verdict leaves nothing to judge and the same room could stop it again, a changes verdict without findings is no verdict either, a Claude Code approval refused as unread may only have skipped a read its CLI can make, an endpoint that could not be reached is often reached on the next call, and a stream cut before its answer completed may be a streaming fault the provider does not have unstreamed; a second failure fails the reviewer. A stream that a subscription CLI cut is not retried, because its call never streamed, and neither is a cut caused by a provider outage, because the outage has already cooled the account down and retrying would turn a blocked reviewer into a waiting one.
+    // Retried once, because a call stopped by the output limit or an answer that is no verdict leaves nothing to judge and the same room could stop it again, a changes verdict without findings is no verdict either, a Claude Code approval refused as unread may only have skipped a read its CLI can make and a Codex job's refused as uncited only a citation its answer form asks for, an endpoint that could not be reached is often reached on the next call, and a stream cut before its answer completed may be a streaming fault the provider does not have unstreamed; a second failure fails the reviewer. A stream that a subscription CLI cut is not retried, because its call never streamed, and neither is a cut caused by a provider outage, because the outage has already cooled the account down and retrying would turn a blocked reviewer into a waiting one.
     /**
      * @param Closure(): Verdict                                                                                                                                    $first
      * @param Closure(MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException): Verdict $retry
