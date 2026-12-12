@@ -1257,7 +1257,6 @@
       "0b34956fe3c88923": 207,
       "0ef563ccf31a9da5": 444,
       "1596914c9bc18029": 104,
-      "19fd49b5b25a8d4a": 93,
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
       "3ec424d005f938b9": 232,
@@ -1761,7 +1760,6 @@
       "9388cad401dd6513": 241,
       "9746cd85bf06931c": 336,
       "978b1db5016a48e6": 123,
-      "9913ebd5dc0a0f8c": 230,
       "9947b1b5cb4b0743": 121,
       "9b08ca14b31210f9": 446,
       "9b19ff3f0fdd416d": 122,
@@ -1864,9 +1862,6 @@
       "183fd2b1bf3269e2": 160,
       "507c3766b22f3e93": 178
     },
-    "docs/user/01-meet-intakt.md": {
-      "29f8584ed657bd48": 111
-    },
     "docs/user/02-the-first-five-minutes.md": {
       "5ee86e6880b808c2": 89
     },
@@ -1899,12 +1894,12 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14710,
+    "docs/guide/a-tour-of-the-dashboard.md": 14707,
     "docs/guide/accounts-and-costs.md": 2995,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2239,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2369,
+    "docs/guide/steering-intakt.md": 2363,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6125,
     "docs/guide/the-journey-of-a-task.md": 5346,
@@ -1912,7 +1907,7 @@
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1655,
+    "docs/user/06-trends-and-status.md": 1649,
     "docs/user/08-when-something-goes-wrong.md": 2654,
     "docs/user/README.md": 2454
   }
