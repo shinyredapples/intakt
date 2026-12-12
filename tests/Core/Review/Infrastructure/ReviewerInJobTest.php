@@ -288,6 +288,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->codexJobVerdictOf($this->answeringAsCodexThroughTheReader($this->codexApproveCiting('src/Cart.php', 2), [self::READ_DIFF], PromptCut::CEILING_BYTES), $this->oversizedRequest());
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
+        self::assertSame($this->seen['diffFile'], $this->mcpCalls()[0]['result']['content'][0]['text']);
         self::assertEquals(Verdict::cutApproval(), $answer->counted($answer->verdict(), Provider::Codex));
     }
 

@@ -20,15 +20,31 @@ final readonly class JobPrompt
 
     private const string ANSWER_FORM = 'Answer with one fenced block that opens with a line ```json and closes with a line ```, holding the verdict as one JSON object that matches this JSON schema; prose before it is allowed, and no other block may be marked json. The schema: %s';
 
-    private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you. Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
+    private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you.';
+
+    // %s is the diff file's name, which Intakt gives (intakt-diff-, hex digits, .diff), so it holds nothing a replacement pattern would read.
+    private const string DIFF_READER = 'Your one tool is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file %s that a note below names. You have no other tool that reads a file: judge the change by that diff and the other texts given to you.';
+
+    private const string CITED_LINES = 'Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
 
     private const string CUT_AS_GIVEN = 'you cannot read the part left out, so report your findings from the text you were given';
 
+    private const string CUT_READ_WITH_THE_READER = 'read the part of the diff left out with read_diff, and report your findings on any other cut text from the text you were given';
+
     private const string CUT_APPROVAL_UNLESS_READ = 'Intakt refuses an approval of a review in which a text was cut, unless a note names a file that holds the whole text and you read that whole file in one read that returns the whole file, uncut; it always refuses when another text was cut, so report every finding you have.';
+
+    private const string CUT_APPROVAL_UNLESS_READ_WITH_THE_READER = 'Intakt refuses an approval of a review in which a text was cut, unless a note names a file that holds the whole diff and one read_diff call returned that whole file, uncut; it always refuses when another text was cut, so report every finding you have.';
 
     public function __construct(
         private ResponseFormatFactoryInterface $formats,
+        private ?string $diffFile = null,
     ) {
+    }
+
+    // For a job whose checkout holds the whole diff in this file, which a Codex job reads through the diff reader.
+    public function withTheDiffIn(string $file): self
+    {
+        return clone ($this, ['diffFile' => $file]);
     }
 
     // In the messages' own order, so every fence the reviewer prompt put around untrusted text stays as it was; it ends with the schema of the form its answer is read by.
@@ -46,7 +62,7 @@ final readonly class JobPrompt
         return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, $this->answerForm($form)]);
     }
 
-    // The citing form is the answer of a job whose CLI has no tool that reads a file, so its instructions must not promise one, also not for a text that was cut: it is told to judge and cite the diff it was given.
+    // The citing form is the answer of a job whose CLI has no tool that reads a file of the checkout, so its instructions must not promise one: it is told to judge and cite the diff it was given, and, with a diff file, that its one tool reads that file whole.
     /**
      * @param class-string<Verdict|CitingVerdict> $form
      */
@@ -55,10 +71,16 @@ final readonly class JobPrompt
         if (CitingVerdict::class !== $form) {
             return str_replace(ReviewerPrompt::CUT_APPROVAL_REFUSED, self::CUT_APPROVAL_UNLESS_READ, $instructions);
         }
+        if (null !== $this->diffFile) {
+            return str_replace([ReviewerPrompt::READ_WHAT_WAS_CUT, ReviewerPrompt::CUT_APPROVAL_REFUSED], [self::CUT_READ_WITH_THE_READER, self::CUT_APPROVAL_UNLESS_READ_WITH_THE_READER], $this->withoutReadTools($instructions, sprintf(self::DIFF_READER, $this->diffFile)));
+        }
 
-        $withoutReadTools = (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', self::DIFF_ONLY, $instructions);
+        return str_replace(ReviewerPrompt::READ_WHAT_WAS_CUT, self::CUT_AS_GIVEN, $this->withoutReadTools($instructions, self::DIFF_ONLY));
+    }
 
-        return str_replace(ReviewerPrompt::READ_WHAT_WAS_CUT, self::CUT_AS_GIVEN, $withoutReadTools);
+    private function withoutReadTools(string $instructions, string $tools): string
+    {
+        return (string) preg_replace('~'.preg_quote(ReviewerPrompt::READ_TOOLS, '~').'[^\n]*~', $tools.' '.self::CITED_LINES, $instructions);
     }
 
     /**

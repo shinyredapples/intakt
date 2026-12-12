@@ -20,10 +20,18 @@ final readonly class ReviewJobAnswer
     // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
     private const string BLANK = " \t\r";
 
+    // The server and tool names docker/job/review.sh gives the diff reader of a Codex job.
+    private const string DIFF_SERVER = 'intakt_diff';
+
+    private const string DIFF_TOOL = 'read_diff';
+
+    private const string DIGEST = 'sha256';
+
     /**
      * @param list<string>              $readFiles
      * @param list<string>              $completelyReadFiles
      * @param list<TokenUsageInterface> $usage
+     * @param list<string>              $diffReads
      */
     private function __construct(
         public string $text,
@@ -33,6 +41,8 @@ final readonly class ReviewJobAnswer
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
+        // Digests of the texts the diff reader returned, one per successful call, so the raw text, which may hold a login, is not kept.
+        private array $diffReads = [],
     ) {
     }
 
@@ -43,7 +53,8 @@ final readonly class ReviewJobAnswer
      */
     public static function read(Provider $provider, #[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): self
     {
-        $events = self::redacted(self::events($output) ?? [], $redacted);
+        $raw = self::events($output) ?? [];
+        $events = self::redacted($raw, $redacted);
         $claudeCode = new ClaudeCodeJobEvents($events);
         $text = match ($provider) {
             Provider::ClaudeCode => $claudeCode->answer(),
@@ -58,12 +69,18 @@ final readonly class ReviewJobAnswer
             throw new UnreadableJobAnswer($provider, $usage);
         }
 
-        // No read counts for Codex, because the job's Codex has its shell and every other tool off, so its events can show no file it read.
+        // No read of the checkout counts for Codex, because the job's Codex has its shell and every file tool off; its one read is the diff reader's, taken before redaction, because a redacted copy is no longer the file Intakt placed.
         if (Provider::ClaudeCode !== $provider) {
-            return new self($text, [], [], $usage);
+            return new self($text, [], [], $usage, self::diffReadsIn($raw));
         }
 
         return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage);
+    }
+
+    // Byte for byte, because a read the log shows cut short, split or changed is no proof that the reviewer saw the whole diff.
+    public function showsAWholeDiffRead(#[SensitiveParameter] string $wholeDiff): bool
+    {
+        return in_array(hash(self::DIGEST, $wholeDiff), $this->diffReads, true);
     }
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.
@@ -215,13 +232,48 @@ final readonly class ReviewJobAnswer
      */
     private static function agentMessageOf(array $event): ?string
     {
-        $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event['item'] ?? null : null;
-
-        if (!is_array($item) || 'agent_message' !== ($item[self::TYPE] ?? null)) {
-            return null;
-        }
+        $item = self::completedItemOf($event, 'agent_message');
 
         return is_string($item['text'] ?? null) ? $item['text'] : null;
+    }
+
+    /**
+     * @param array<mixed> $event
+     *
+     * @return array<mixed>|null
+     */
+    private static function completedItemOf(array $event, string $type): ?array
+    {
+        $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event['item'] ?? null : null;
+
+        return is_array($item) && $type === ($item[self::TYPE] ?? null) ? $item : null;
+    }
+
+    /**
+     * @param list<array<mixed>> $events
+     *
+     * @return list<string>
+     */
+    private static function diffReadsIn(#[SensitiveParameter] array $events): array
+    {
+        return array_values(array_filter(array_map(self::diffReadOf(...), $events), is_string(...)));
+    }
+
+    // Only a completed call of the reader's one tool, without an error and with one text block, because a started, failed or split call shows no whole read in one call.
+    /**
+     * @param array<mixed> $event
+     */
+    private static function diffReadOf(#[SensitiveParameter] array $event): ?string
+    {
+        $call = self::completedItemOf($event, 'mcp_tool_call');
+        $isTheReader = null !== $call && self::DIFF_SERVER === ($call['server'] ?? null) && self::DIFF_TOOL === ($call['tool'] ?? null);
+        if (!$isTheReader || 'completed' !== ($call['status'] ?? null) || null !== ($call['error'] ?? null)) {
+            return null;
+        }
+        $content = is_array($call['result'] ?? null) ? $call['result']['content'] ?? null : null;
+        $block = is_array($content) && array_is_list($content) && 1 === count($content) ? $content[0] : null;
+
+        return is_array($block) && 'text' === ($block[self::TYPE] ?? null) && is_string($block['text'] ?? null) ? hash(self::DIGEST, $block['text']) : null;
     }
 
     /**
