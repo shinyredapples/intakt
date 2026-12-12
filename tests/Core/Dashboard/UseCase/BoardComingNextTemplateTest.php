@@ -90,6 +90,7 @@ final class BoardComingNextTemplateTest extends DashboardPageTestCase
             'board' => $board,
             'pages' => array_combine(array_column(BoardColumn::cases(), 'value'), array_map($board->pageOf(...), BoardColumn::cases())),
             'scope' => '',
+            'paged_column' => '',
             'failing' => [],
             'failing_mains' => [],
             'not_fetched' => [],

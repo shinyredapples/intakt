@@ -763,7 +763,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&page=3'), 'In review');
 
         self::assertSame(
-            [['Show the newest 12', '/?board=1#col-in-review'], ['Show 4 more', '/?board=1&column=in-review&page=4#col-in-review']],
+            [['Show the newest 12', '/?board=1&column=in-review&page=1#col-in-review'], ['Show 4 more', '/?board=1&column=in-review&page=4#col-in-review']],
             $this->shownLinksIn($column),
         );
     }
@@ -784,6 +784,26 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
         self::assertCount(2, $done->filter('.col-cards > article:not([data-off-page])'));
         self::assertCount(1, $this->column($page, 'In review')->filter('.col-cards > article'));
+    }
+
+    // Show the newest 12 names Done and its first page, so Done stays open beside a column with cards when the reader goes back to it.
+    public function testTheLinkBackToDonesFirstPageKeepsDoneOpenBesideAColumnWithCards(): void
+    {
+        foreach (range(1, 14) as $change) {
+            $this->ledger->startRoundOf((string) $change, 'round-'.$change, 1);
+            $this->ledger->judgeRound('round-'.$change);
+        }
+        $this->ledger->startRoundOf('99', 'round-99', 1);
+
+        $links = $this->shownLinksIn($this->column($this->browser->request('GET', '/?board=1&column=done&page=2'), 'Done'));
+        self::assertSame([['Show the newest 12', '/?board=1&column=done&page=1#col-done']], $links);
+
+        $page = $this->browser->request('GET', (string) $links[0][1]);
+        $done = $this->column($page, 'Done');
+
+        self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
+        self::assertCount(12, $done->filter('.col-cards > article:not([data-off-page])'));
+        self::assertCount(0, $this->column($this->browser->request('GET', '/?board=1'), 'Done')->filter('.col-fold[aria-expanded="true"]'));
     }
 
     public function testAColumnOfTwelveCardsShowsThemAllWithoutALinkToMore(): void
@@ -816,7 +836,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $column = $this->column($this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2'), 'In review');
 
         self::assertSame(['q2', 'q1'], $this->shownChangesIn($column));
-        self::assertSame([['Show the newest 12', '/?board=1&project=quiet#col-in-review']], $this->shownLinksIn($column));
+        self::assertSame([['Show the newest 12', '/?board=1&project=quiet&column=in-review&page=1#col-in-review']], $this->shownLinksIn($column));
         self::assertSame(['b30', 'b29'], array_slice($this->changesOfScopeIn($column, ''), 0, 2));
         self::assertSame('44', $column->filter('.col-head .count')->text());
     }

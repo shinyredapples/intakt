@@ -77,6 +77,7 @@ final readonly class ShowBoardController
             'board' => $board,
             'pages' => $this->columnPagesOf($board, $project, $request),
             'scope' => $project ?? '',
+            'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),

@@ -18,8 +18,8 @@
 {% set needs = column == constant('Intakt\\Core\\Dashboard\\Domain\\BoardColumn::WaitingOnYou') %}
 {# A column that can fold always carries its strip and Hide, even when it starts open, because the layout puts this tab's own fold back on a pushed column and a folded column needs its strip to open again. #}
 {% set folds = column.startsCollapsed %}
-{# A column whose later page a Show more link opened starts open, or the reader would have to open it again to see the page they asked for. #}
-{% set folded = board.startsCollapsed(column) and (pushed or page.pageIn(scope) < 2) %}
+{# A column a Show more or Show the newest link named starts open, or the reader would have to open it again to see the page they asked for. #}
+{% set folded = board.startsCollapsed(column) and (pushed or not paged|default(false)) %}
 {% set count = board.countOf(column) %}
 {# Backlog and Done stay open on phones because DESIGN.md asks for it. A jump from the column map or the phone switcher focuses the column (assets/board-map.js), so it takes the focus without being a Tab stop. #}
 <section class="col{{ needs ? ' col-needs' }}{{ folded ? ' collapsed' }}" id="col-{{ slug }}" aria-label="{{ column.value }}" tabindex="-1">
@@ -35,13 +35,13 @@
     {% endfor %}
     {# The project filter or a phone's linked scope can leave none of the cards shown, so the column keeps its empty line to show then (assets/column-more.js) rather than a bare column under a non-zero count. #}
     {% if cards is not empty %}<p class="col-empty" data-page-empty hidden>{{ column.emptyLine }}</p>{% endif %}
-    {# One pair of links per scope, marked like a card, so the filter shows the links of its own scope's page. The link back names the page it opens. #}
+    {# One pair of links per scope, marked like a card, so the filter shows the links of its own scope's page. The link back names the page it opens, and its column and page, so the layout keeps the link's scope over a stored project and the column stays open. #}
     {%- for link_scope in link_scopes -%}
         {%- set shown = page.pageIn(link_scope) -%}
         {%- set next = page.nextCountIn(link_scope) -%}
         {%- set project = link_scope is same as('') ? null : link_scope -%}
         {%- set off_page = link_scope is not same as(scope) -%}
-        {%- if shown > 1 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif -%}
+        {%- if shown > 1 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, column: slug, page: 1, _fragment: 'col-' ~ slug}) }}">Show the newest {{ limit }}</a>{% endif -%}
         {%- if next > 0 %}<a class="btn secondary sm more-link" data-scopes="{{ [link_scope]|json_encode }}"{% if off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: project, column: slug, page: shown + 1, _fragment: 'col-' ~ slug}) }}">Show {{ next }} more</a>{% endif -%}
     {%- endfor %}
     {% if left_out > 0 %}<a class="btn secondary sm more-link" href="{{ path(board_route, {board: 1, column: slug, page: 2, _fragment: 'col-' ~ slug}) }}">Show {{ min(left_out, limit) }} more</a>{% endif %}

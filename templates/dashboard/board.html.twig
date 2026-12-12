@@ -65,7 +65,7 @@
     {# The board, not a column, names the scope the request linked to, because a live update replaces only columns and a phone reads the scope from here (assets/column-more.js). #}
     <div class="board" tabindex="0" data-scope="{{ scope }}">
     {% for column in columns %}
-        {{ include('dashboard/_board_column.html.twig', {board: board, page: pages[column.value], scope: scope, column: column, limit: limit}, with_context = false) }}
+        {{ include('dashboard/_board_column.html.twig', {board: board, page: pages[column.value], scope: scope, paged: column.slug == paged_column, column: column, limit: limit}, with_context = false) }}
     {% endfor %}
     </div>
     </div>

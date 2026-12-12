@@ -233,6 +233,14 @@ test('a board page link without a project shows every project over the stored on
     assert.equal(browser.storage.get('intakt-project'), 'alpha');
 });
 
+// Show the newest 12 names its column and the first page, so going back over every project does not bring the stored project back.
+test('the link back to the first board page without a project shows every project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=1#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, '');
+});
+
 test('a board page link of a project still chooses its project', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta&column=done&page=2#col-done' });
     browser.storage.set('intakt-project', 'alpha');

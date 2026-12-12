@@ -45,11 +45,23 @@ final class BoardColumnTemplateTest extends KernelTestCase
     {
         $board = $this->boardWithThirteenDoneCardsAndOneInReview();
 
-        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done, null, 2));
+        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done, null, 2), true);
 
         self::assertCount(1, $html->filter('#col-done:not(.collapsed)'));
         self::assertCount(1, $html->filter('#col-done .col-fold[aria-expanded="true"]'));
         self::assertCount(1, $html->filter('#col-done article:not([data-off-page])'));
+    }
+
+    // Show the newest 12 names the column and its first page, so Done stays open on the page the reader went back to.
+    public function testTheFirstDonePageALinkNamedStartsOpenBesideOtherCards(): void
+    {
+        $board = $this->boardWithThirteenDoneCardsAndOneInReview();
+
+        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done), true);
+
+        self::assertCount(1, $html->filter('#col-done:not(.collapsed)'));
+        self::assertCount(1, $html->filter('#col-done .col-fold[aria-expanded="true"]'));
+        self::assertCount(12, $html->filter('#col-done article:not([data-off-page])'));
     }
 
     // Because the page number comes from the address, the largest integer must not overflow the cut (a review probe found it).
@@ -82,7 +94,7 @@ final class BoardColumnTemplateTest extends KernelTestCase
         return new Board($now, $reviews);
     }
 
-    private function rendered(Board $board, BoardColumnPage $page): Crawler
+    private function rendered(Board $board, BoardColumnPage $page, bool $paged = false): Crawler
     {
         $twig = self::getContainer()->get('twig');
         self::assertInstanceOf(Environment::class, $twig);
@@ -91,6 +103,7 @@ final class BoardColumnTemplateTest extends KernelTestCase
             'board' => $board,
             'page' => $page,
             'scope' => '',
+            'paged' => $paged,
             'column' => BoardColumn::Done,
             'limit' => Board::PAGE_LIMIT,
         ]));
