@@ -47,7 +47,7 @@ final readonly class Review
     public function column(): BoardColumn
     {
         // A judged review of a closed or merged pull request waits on nobody, whatever its status says, because no builder, CI run or owner acts on it any more.
-        if (ChangeState::Closed === $this->pullRequest && $this->latest()->isJudged()) {
+        if (ChangeState::Closed === $this->pullRequest && $this->latest()->isChecked()) {
             return BoardColumn::Done;
         }
 
@@ -55,7 +55,7 @@ final readonly class Review
             ReviewStatus::WithBuilder => BoardColumn::InReview,
             ReviewStatus::Approved => BoardColumn::Done,
             ReviewStatus::WaitingOnYou => BoardColumn::WaitingOnYou,
-            ReviewStatus::InReview, null => $this->latest()->isJudged() ? BoardColumn::Done : BoardColumn::InReview,
+            ReviewStatus::InReview, null => $this->latest()->isChecked() ? BoardColumn::Done : BoardColumn::InReview,
         };
     }
 
@@ -82,21 +82,21 @@ final readonly class Review
     {
         $latest = $this->latest();
 
-        return $latest->isJudged() || $latest->hasEnded() ? null : $latest;
+        return $latest->isChecked() || $latest->hasEnded() ? null : $latest;
     }
 
     // Null when the round belongs to another review or is not judged yet, so a finding's page never shows a stranger's finding or one without the judge's call.
-    public function judgedRound(string $round): ?ReviewedRound
+    public function checkedRound(string $round): ?ReviewedRound
     {
-        return array_find($this->rounds, static fn (ReviewedRound $candidate): bool => $candidate->round === $round && $candidate->isJudged());
+        return array_find($this->rounds, static fn (ReviewedRound $candidate): bool => $candidate->round === $round && $candidate->isChecked());
     }
 
     // Null before the first judge's call, because only a judged round has findings to carry forward.
-    public function lastJudgedRound(): ?ReviewedRound
+    public function lastCheckedRound(): ?ReviewedRound
     {
-        $judged = array_filter($this->rounds, static fn (ReviewedRound $round): bool => $round->isJudged());
+        $checked = array_filter($this->rounds, static fn (ReviewedRound $round): bool => $round->isChecked());
 
-        return [] === $judged ? null : array_last($judged);
+        return [] === $checked ? null : array_last($checked);
     }
 
     /**
@@ -105,9 +105,9 @@ final readonly class Review
     // A follow-up waits for a later task, so only a "fix now" finding stays open into the next round.
     public function openFindings(): array
     {
-        $judged = $this->lastJudgedRound();
+        $checked = $this->lastCheckedRound();
 
-        return $judged instanceof ReviewedRound ? $judged->actFindings() : [];
+        return $checked instanceof ReviewedRound ? $checked->actFindings() : [];
     }
 
     public function tokens(): TokenFigures

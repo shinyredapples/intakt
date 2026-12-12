@@ -11,7 +11,7 @@ use Intakt\Core\Review\Contract\QuotesCounted;
 
 final readonly class RoundFinding
 {
-    public JudgeCall $call;
+    public FindingDisposition $call;
 
     /**
      * @param list<string>         $merged
@@ -30,7 +30,7 @@ final readonly class RoundFinding
         private ?string $title = null,
         private ?FindingKind $kind = null,
     ) {
-        $this->call = JudgeCall::NotActedOn;
+        $this->call = FindingDisposition::NotActedOn;
     }
 
     /**
@@ -130,7 +130,7 @@ final readonly class RoundFinding
         return $this->call->inWords();
     }
 
-    public function calledBy(JudgeCall $call): self
+    public function calledBy(FindingDisposition $call): self
     {
         return clone ($this, ['call' => $call]);
     }

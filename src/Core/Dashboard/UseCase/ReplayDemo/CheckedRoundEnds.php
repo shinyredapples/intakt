@@ -10,7 +10,7 @@ use Intakt\Core\Dashboard\UseCase\RecordDemo\RecordedLedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 
 // The last step of each judged round in a replay's timeline, its row or its last recorded update, because the judged state rendered with today's templates must stay the last update of the round's topic (#3470).
-final readonly class JudgedRoundEnds
+final readonly class CheckedRoundEnds
 {
     // Keyed by the index of the last step, because the replay publishes a judged state right after the step at that index.
     /**
@@ -20,11 +20,11 @@ final readonly class JudgedRoundEnds
      */
     public function of(array $steps): array
     {
-        $judged = $this->judgedTopicsOf($steps);
+        $checked = $this->checkedTopicsOf($steps);
         $last = [];
 
         foreach ($steps as $index => $step) {
-            $round = $judged[$this->topicOf($step)] ?? null;
+            $round = $checked[$this->topicOf($step)] ?? null;
 
             if (null !== $round) {
                 $last[$round] = $index;
@@ -46,19 +46,19 @@ final readonly class JudgedRoundEnds
      *
      * @return array<string, string>
      */
-    private function judgedTopicsOf(array $steps): array
+    private function checkedTopicsOf(array $steps): array
     {
-        $judged = [];
+        $checked = [];
 
         foreach ($steps as $step) {
             $round = $step instanceof RecordedLedgerEvent && LedgerEventKind::JudgeDone === $step->kind ? $this->roundOf($step->payload) : null;
 
             if (null !== $round) {
-                $judged[MercureRoundUpdates::topicOf($round)] = $round;
+                $checked[MercureRoundUpdates::topicOf($round)] = $round;
             }
         }
 
-        return $judged;
+        return $checked;
     }
 
     // A row's topic is its round's, so a row and an update of one round compare alike; an empty topic for a row that names no round.

@@ -50,16 +50,16 @@ final class ReviewSummaryTest extends TestCase
 
     public function testAJudgedRoundCarriesTheOutcomeAndTheNumberOfItsFindings(): void
     {
-        $judged = $this->round()->judgedWith([new RoundFinding('F1', 'P1', 'Broken.'), new RoundFinding('F2', 'P3', 'Odd.')], new DateTimeImmutable('2026-01-01T00:10:00+00:00'))->decidedAs(Decision::Changes);
+        $judged = $this->round()->checkedWith([new RoundFinding('F1', 'P1', 'Broken.'), new RoundFinding('F2', 'P3', 'Odd.')], new DateTimeImmutable('2026-01-01T00:10:00+00:00'))->decidedAs(Decision::Changes);
 
         $summary = new ReviewSummary($judged);
 
-        self::assertSame([ReviewState::Judged, ReviewOutcome::ChangesRequested, 2], [$summary->state, $summary->outcome, $summary->findingCount]);
+        self::assertSame([ReviewState::Checked, ReviewOutcome::ChangesRequested, 2], [$summary->state, $summary->outcome, $summary->findingCount]);
     }
 
     public function testAJudgedRoundWithoutFindingsCountsZero(): void
     {
-        $summary = new ReviewSummary($this->round()->judgedWith([], new DateTimeImmutable('2026-01-01T00:10:00+00:00')));
+        $summary = new ReviewSummary($this->round()->checkedWith([], new DateTimeImmutable('2026-01-01T00:10:00+00:00')));
 
         self::assertSame(0, $summary->findingCount);
     }

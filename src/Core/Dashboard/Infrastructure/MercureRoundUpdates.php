@@ -70,7 +70,7 @@ final readonly class MercureRoundUpdates implements RoundUpdates
     public function roundChanged(Uuid $round, RoundProgress $progress): void
     {
         if ($progress->judged) {
-            $this->publishJudged($round, $progress);
+            $this->publishChecked($round, $progress);
 
             return;
         }
@@ -107,19 +107,19 @@ final readonly class MercureRoundUpdates implements RoundUpdates
     }
 
     // Waited for, because a judged round's state must stay the last update of its topic: a worker publishing a tool call's summary finishes first, and the final summary goes out under the same lock, right before the state.
-    private function publishJudged(Uuid $round, RoundProgress $progress): void
+    private function publishChecked(Uuid $round, RoundProgress $progress): void
     {
         $lock = $this->summaryLockOf($round);
 
         if (!$this->doneOrLogged($round, static fn () => $lock->acquire(true))) {
-            $this->publishJudgedState($round, $progress);
+            $this->publishCheckedState($round, $progress);
 
             return;
         }
 
         try {
             $this->doneOrLogged($round, fn () => $this->publishFinalSummary($round));
-            $this->publishJudgedState($round, $progress);
+            $this->publishCheckedState($round, $progress);
         } finally {
             // Through doneOrLogged, because this runs inside the judge's event dispatch, outside the guard summaryChanged() puts around its own release.
             $this->doneOrLogged($round, static fn () => $lock->release(), 'The live session summary lock was not released.');
@@ -198,12 +198,12 @@ final readonly class MercureRoundUpdates implements RoundUpdates
         $this->publish($round, RoundStream::RoundChanged, ['round' => $round->toRfc4122(), 'progress' => $progress, 'outcomes' => $reviewed->outcomes ?? [], 'review' => $review]);
     }
 
-    private function publishJudgedState(Uuid $round, RoundProgress $progress): void
+    private function publishCheckedState(Uuid $round, RoundProgress $progress): void
     {
-        $review = $this->reviewOfJudged($round);
+        $review = $this->reviewOfChecked($round);
         $reviewed = $this->roundIn($review, $round->toRfc4122());
 
-        $this->publish($round, RoundStream::RoundJudged, ['round' => $round->toRfc4122(), 'progress' => $progress, 'reviewed' => $reviewed, 'review' => $review, 'outcomes' => $reviewed->outcomes ?? []]);
+        $this->publish($round, RoundStream::RoundChecked, ['round' => $round->toRfc4122(), 'progress' => $progress, 'reviewed' => $reviewed, 'review' => $review, 'outcomes' => $reviewed->outcomes ?? []]);
     }
 
     private function publishFinalSummary(Uuid $round): void
@@ -222,7 +222,7 @@ final readonly class MercureRoundUpdates implements RoundUpdates
     }
 
     // Read as the page reads it, because the live findings, tokens and totals must be exactly what a reload shows; null leaves them to that reload.
-    private function reviewOfJudged(Uuid $round): ?Review
+    private function reviewOfChecked(Uuid $round): ?Review
     {
         try {
             $review = $this->pages->reviewOf($round->toRfc4122());
@@ -233,7 +233,7 @@ final readonly class MercureRoundUpdates implements RoundUpdates
             return null;
         }
 
-        return true === $this->roundIn($review, $round->toRfc4122())?->isJudged() ? $review : null;
+        return true === $this->roundIn($review, $round->toRfc4122())?->isChecked() ? $review : null;
     }
 
     // Read as the page reads it, because a reviewer placed by a finish must show the role, model, outcome and findings a reload shows, and a failed judging must hide the path.
