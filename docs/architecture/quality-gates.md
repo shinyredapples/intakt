@@ -390,24 +390,26 @@ The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate
 
 - `schema`: 1;
 - `run_id`, `run_attempt`, `head_sha` and `head_tree`: from the metadata (`id`, `run_attempt`, `head_sha`, `head_commit.tree_id`), never from the report;
-- `failed_gates`: the report's gate names that are in the gate list, the first 5 at most;
-- `failed_tests`: the report's test ids of the form `Class::method`, each part made of letters, digits, `_`, `\`, `.`, `/` and `-`, at most 160 characters, the first 20 at most;
+- `failed_gates`: the report's gate names that are in the gate list, each once, the first 5 at most;
+- `failed_tests`: the report's test ids of the form `Class::method`, each part made of letters, digits, `_`, `\`, `.`, `/` and `-`, at most 160 characters, each once, the first 20 at most;
 - `truncated`: true when valid gates or test ids past those limits were left out;
 - `unparsed`: true when the report dropped anything else: a value that fails its check, a key beside the two lists, or the whole report.
 
-A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists. Invalid values are dropped before the limits apply, so they take no valid value's place. No log line, message, file content, URL or other free text reaches either file.
+A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists. So does a report with invalid UTF-8, with the character U+FFFD, or with any number: `jq` replaces invalid bytes with U+FFFD and reads `NaN`, `Infinity`, `01`, `.5` and `+1` as numbers, and the raw report holds no number.
 
-Metadata without a positive integer `id` and `run_attempt` and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
+Invalid values are dropped before the limits apply, so they take no valid value's place. A repeated gate name or test id is kept once, in the report's order, also before the limits apply; a repeat alone sets neither flag. No log line, message, file content, URL or other free text reaches either file.
 
-Called with four arguments, it removes the `check-result.json` and `summary.md` of an earlier run in the output folder before the metadata and gate list checks, so a run stopped by one of them never leaves one behind. Called with another number of arguments, it stops before it knows the output folder and touches no file.
+Metadata without a positive integer `id` and `run_attempt` (written as at most 16 digits, so `2.000000000000000000001` is refused) and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, an empty output folder argument, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
+
+Called with four arguments and a non-empty output folder, it removes the `check-result.json` and `summary.md` of an earlier run in the output folder before the metadata and gate list checks, so a run stopped by one of them never leaves one behind. Called with another number of arguments or an empty output folder, it stops before it removes anything. A relative path that starts with `-` gets a leading `./`, so no tool reads it as an option.
 
 Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the gate order. `tests/Gates/CheckResultScriptTest.php` runs the script on the fixtures in `tests/Gates/Fixtures/check-result/` and on reports built from them:
 
-- kept: a well-formed report, whole, and its summary; a 160-character id; 5 gates and 20 ids;
-- dropped with `unparsed`: a log line, a credential-shaped string, an unknown gate, a number, a 161-character id, an id without a method, with a space or a second line, and an extra key; invalid values take no valid value's slot;
+- kept: a well-formed report, whole, and its summary; a 160-character id; 5 gates and 20 ids; a repeated gate and id, once each; both files in a relative output folder named `-out`;
+- dropped with `unparsed`: a log line, a credential-shaped string, an unknown gate, a 161-character id, an id without a method, with a space or a second line, and an extra key; invalid values take no valid value's slot;
 - cut with `truncated`: 6 gates and 21 ids, to 5 and 20;
-- `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
-- exit code 2: metadata that names no run, a missing gate list, a wrong argument count; a missing gate list or metadata after a successful run in the same folder leaves neither earlier file.
+- `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, `NaN`, `Infinity`, `01`, a plain number, an invalid UTF-8 byte, a cut UTF-8 sequence, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
+- exit code 2: metadata that names no run (also a fractional `id` or `run_attempt`), a missing gate list, a wrong argument count, an empty output folder (no file is removed); a missing gate list or metadata after a successful run in the same folder leaves neither earlier file.
 
 ## The test time budget (planned)
 

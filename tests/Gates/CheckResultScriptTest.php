@@ -74,7 +74,6 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'a test id without a method' => [self::report(['tests'], [self::KEPT_TEST, 'Intakt\Tests\Gates\OtherTest']), 'OtherTest'];
         yield 'a test id with a space' => [self::report(['tests'], [self::KEPT_TEST, 'Intakt\Tests\OtherTest::testOne with data set #0']), 'data set'];
         yield 'a test id followed by a second line' => [self::report(['tests'], [self::KEPT_TEST, "A::b\nC::d"]), 'C::d'];
-        yield 'a number among the gates' => [self::report(['tests', 99999], [self::KEPT_TEST]), '99999'];
         yield 'a key beside the two lists' => [[...self::report(['tests'], [self::KEPT_TEST]), 'head_tree' => 'fedcba9876543210fedcba9876543210fedcba98'], 'fedcba98'];
     }
 
@@ -148,6 +147,46 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'a list instead of an object' => ['["tests"]'];
         yield 'gates that are not a list' => ['{"failed":"tests","tests":[]}'];
         yield 'no test ids' => ['{"failed":["tests"]}'];
+        yield 'NaN among the test ids' => ['{"failed":["tests"],"tests":[NaN]}'];
+        yield 'Infinity among the gates' => ['{"failed":["tests",Infinity],"tests":[]}'];
+        yield 'a number with a leading zero' => ['{"failed":["tests"],"tests":[01]}'];
+        yield 'a number among the gates' => ['{"failed":["tests",99999],"tests":[]}'];
+        yield 'an invalid UTF-8 byte' => ["{\"failed\":[\"tests\"],\"tests\":[\"\xff\"]}"];
+        yield 'a cut four-byte UTF-8 sequence' => ["{\"failed\":[\"tests\"],\"tests\":[\"\xf0\x9f\x98\"]}"];
+    }
+
+    public function testARepeatedGateOrTestIdIsKeptOnceBeforeTheLimitsApply(): void
+    {
+        $sandbox = $this->sandboxWithReport($this->json(self::report(array_fill(0, 6, 'tests'), array_fill(0, 21, self::KEPT_TEST))));
+
+        $this->parse($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [self::KEPT_TEST], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testAnEmptyOutputFolderStopsBeforeAnyFileIsRemoved(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        $sandbox->write('fake/rm', "#!/bin/sh\nprintf '%s\\n' \"\$@\" >> \"\${0%/rm}/removed\"\n");
+        chmod($sandbox->root.'/fake/rm', 0o755);
+        $command = implode(' ', array_map(escapeshellarg(...), [self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '']));
+
+        $run = $sandbox->runScript($command, ['PATH' => $sandbox->root.'/fake:'.getenv('PATH')]);
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString('the output folder is empty', $run->errors);
+        self::assertFileDoesNotExist($sandbox->root.'/fake/removed');
+    }
+
+    public function testARelativeOutputFolderThatStartsWithADashGetsBothFiles(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '-out');
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+        self::assertStringStartsWith("| Field | Value |\n| --- | --- |\n| schema | 1 |\n", (string) file_get_contents($sandbox->root.'/-out/summary.md'));
+        self::assertFileExists($sandbox->root.'/-out/check-result.json');
     }
 
     #[DataProvider('reportsThatAreNoReport')]
@@ -218,6 +257,8 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'a head that is no commit id' => ['{"id":4242,"run_attempt":2,"head_sha":"main; rm -rf /","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', 'rm -rf'];
         yield 'a run id that is text' => ['{"id":"4242 attempt","run_attempt":2,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '4242 attempt'];
         yield 'a run attempt of zero' => ['{"id":4242,"run_attempt":0,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '89abcdef'];
+        yield 'a run attempt just above a whole number' => ['{"id":4242,"run_attempt":2.000000000000000000001,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '2.0000'];
+        yield 'a run id with a fraction' => ['{"id":4242.5,"run_attempt":2,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '4242.5'];
         yield 'an error page instead of JSON' => ['<html>Bad gateway from the proxy</html>', 'Bad gateway'];
     }
 
