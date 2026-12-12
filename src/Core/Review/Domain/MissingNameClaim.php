@@ -75,7 +75,7 @@ final readonly class MissingNameClaim
 
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
-            if (self::saysItIsUndeclared($match) && self::namesCode($match, $target) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
+            if (self::saysItIsUndeclared($match) && self::namesCode($match, $target) && self::marksTheCall($match, $target) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
                 return self::claim($target, self::kindWordOf($match), self::clauseEnding($before));
             }
         }
@@ -147,6 +147,15 @@ final readonly class MissingNameClaim
     private static function namesCode(array $match, string $target): bool
     {
         return '' !== self::kindWordOf($match) || str_contains($match[0][0], '`') || 1 === preg_match('/\\\\|::/', $target);
+    }
+
+    // A target's call marker counts only when the text writes it or says method or function, because "`Cart::STATUS` is undefined" with the target `Cart::STATUS()` may mean a constant, which a method declaration cannot disprove.
+    /**
+     * @param array<int|string, array{string, int}> $match
+     */
+    private static function marksTheCall(array $match, string $target): bool
+    {
+        return !str_ends_with($target, '()') || str_contains($match[0][0], '()') || in_array(self::kindWordOf($match), ['method', 'function'], true);
     }
 
     private static function isTheReviewersClaim(?string $lead, string $before, string $after): bool
@@ -228,11 +237,11 @@ final readonly class MissingNameClaim
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
-    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+    // Only a class can be instantiated, so an instantiated name is a class claim, and one the text calls an interface, trait, enum or member is no claim, because no declaration of that kind could disprove it. Otherwise a bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
     private static function claim(string $target, string $kind, string $clause): ?self
     {
-        if (in_array($kind, ['', 'type'], true) && 1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?(?:type\s+)?$/i', $clause)) {
-            return new self($target, 'class');
+        if (1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?(?:type\s+)?$/i', $clause)) {
+            return in_array($kind, ['', 'type', 'class'], true) ? new self($target, 'class') : null;
         }
 
         return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);

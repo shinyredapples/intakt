@@ -36,6 +36,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
         yield 'instantiating a missing type means a class' => ['The handler instantiates a missing type `Thing`.', 'Thing', 'class'];
         yield 'instantiating a missing name means a class' => ['The handler instantiates a missing `Thing`.', 'Thing', 'class'];
+        yield 'instantiating a missing class' => ['The handler instantiates a missing class `Thing`.', 'Thing', 'class'];
+        yield 'a call marker the text drops beside a method word' => ['The method `Cart::save` does not exist.', 'Cart::save()', 'method'];
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
@@ -122,11 +124,16 @@ final class MissingNameClaimTest extends TestCase
         yield 'a missing method call' => ['`Cart::authorize()` is missing.', 'Cart::authorize()'];
         yield 'an absent name without a kind' => ['`Thing` is absent.', 'Thing'];
         yield 'a fully qualified target the text names without its leading separator' => ['`Cart::save()` does not exist.', '\Cart::save()'];
-        yield 'a fully qualified target as a plain word in the text' => ['`App\Thing` is undefined.', '\App\Thing'];
+        yield 'a fully qualified target in the text without its leading separator' => ['`App\Thing` is undefined.', '\App\Thing'];
         yield 'a short owner the target qualifies' => ['The call to `Cart` uses a missing method `save`.', 'Shop\Cart::save()'];
         yield 'a short owner in plain words the target qualifies' => ['The call to Cart uses a missing method `save`.', 'Shop\Cart::save()'];
         yield 'a bare capitalized word without a kind' => ['Order does not exist.', 'Order'];
         yield 'a bare capitalized word with a call marker' => ['Helper() does not exist.', 'Helper()'];
+        yield 'an instantiated interface' => ['The handler instantiates a missing interface `Thing`.', 'Thing'];
+        yield 'an instantiated trait' => ['The handler instantiates a missing trait `Thing`.', 'Thing'];
+        yield 'an instantiated enum' => ['The handler instantiates a missing enum `Thing`.', 'Thing'];
+        yield 'a call marker only the target carries' => ['`Cart::STATUS` is undefined.', 'Cart::STATUS()'];
+        yield 'a call marker only the target carries, beside a constant word' => ['The constant `Cart::STATUS` is undefined.', 'Cart::STATUS()'];
     }
 
     /**
