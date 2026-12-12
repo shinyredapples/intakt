@@ -406,11 +406,39 @@ final class JobReviewVendorTest extends TestCase
         self::assertEquals(Verdict::unreadApproval(), $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class)));
     }
 
-    // Not retried here, because a Codex job's missing citation is another rule.
-    public function testACodexJobWithoutACitedChangedLineIsNotAskedAgain(): void
+    // Asked of the same reviewer in the same round and told to cite, because a Codex job's proof is a cited changed line, never a read (#4791).
+    public function testACodexJobThatApprovesUncitedIsAskedOnceMoreAndItsCitedApprovalCounts(): void
+    {
+        $asked = $this->conversationsAsked([new JobVerdict($this->approve(), false, [$this->spent()], null), new JobVerdict($this->approve(), false, [$this->spent()], null, citedAChangedLine: true)]);
+
+        $verdict = $this->reviewedInRound(Provider::Codex, $asked['jobs']);
+
+        self::assertSame([Decision::Approve, ApprovalProof::ChangeCited], [$verdict->verdict, $verdict->proof()]);
+        self::assertSame([[false, false, false], [true, true, false]], array_map(static fn (ReviewerConversation $conversation): array => [$conversation->askedAgain, $conversation->askedToCite, $conversation->askedToReadFirst], $asked['conversations']()));
+        self::assertSame(['started', 'settled', 'started', 'settled'], array_column($this->ledger->payloads(), 'phase'));
+        self::assertSame([[self::ROUND, self::REVIEWER], [self::ROUND, self::REVIEWER]], array_map(static fn (array $started): array => [$started['round'], $started['reviewer']], array_values(array_filter($this->ledger->payloads(), static fn (array $payload): bool => 'started' === $payload['phase']))));
+    }
+
+    public function testACodexJobThatApprovesUncitedTwiceIsBlockedAsAnUnreadApprovalAfterTheRetry(): void
+    {
+        $asked = $this->conversationsAsked([new JobVerdict($this->approve(), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)]);
+
+        $verdict = $this->reviewedInRound(Provider::Codex, $asked['jobs']);
+
+        self::assertSame([Decision::Blocked, Verdict::UNREAD_APPROVAL], [$verdict->verdict, $verdict->findings[0]->id]);
+        self::assertEquals(Verdict::uncitedApproval(), $verdict);
+        self::assertSame([false, true], array_map(static fn (ReviewerConversation $conversation): bool => $conversation->askedToCite, $asked['conversations']()));
+    }
+
+    // Kept, because a job with no time of its own would only be discarded as late.
+    public function testACodexJobThatApprovesUncitedWithOnlyTheSetupMarginLeftIsBlockedWithoutARetry(): void
     {
         $jobs = $this->createMock(JobReviewer::class);
-        $jobs->expects(self::once())->method('review')->willReturn(new JobVerdict($this->approve(), false, [$this->spent()], null));
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS);
+
+            return new JobVerdict($this->approve(), false, [$this->spent()], null);
+        });
 
         self::assertEquals(Verdict::uncitedApproval(), $this->reviewedOn(Provider::Codex, $jobs, self::createStub(Reviewer::class)));
     }
