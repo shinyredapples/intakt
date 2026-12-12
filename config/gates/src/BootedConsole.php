@@ -50,14 +50,16 @@ final readonly class BootedConsole
             return $result;
         }
 
-        $listed = $this->decoded($result->output);
+        return is_array($this->decoded($result->output)) ? $this->routesListedIn($result->output) : $this->unreadable(self::NO_ROUTE_LIST, $result);
+    }
 
-        if (!is_array($listed)) {
-            return $this->unreadable(self::NO_ROUTE_LIST, $result);
-        }
+    // Because a hook that holds the router's collection lists it the way debug:router does, its listing is read like that command's output.
+    public function routesListedIn(string $json): RouteCollection|string
+    {
+        $listed = $this->decoded($json);
 
         // Because Symfony prints a router whose names are 0, 1, ... as a JSON list, a list is read like an object keyed 0, 1, ..., and the rule refuses those numeric names.
-        return $this->routesFrom($listed) ?? self::NO_ROUTE_LIST;
+        return (is_array($listed) ? $this->routesFrom($listed) : null) ?? self::NO_ROUTE_LIST;
     }
 
     /**
