@@ -46,8 +46,8 @@ final class Kernel extends BaseKernel
         // At 10, because autoconfiguration (100) must have tagged the collectors and FrameworkBundle's ProfilerPass (0) reads the tags afterwards.
         $container->addCompilerPass(new ProfileOnlyRequestMeasuresPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         $container->addCompilerPass(new CheckBuildLimitsPass());
-        // Below 0, because MessengerPass (0) fills the receiver lookup this pass changes.
-        $container->addCompilerPass(new TrackAsyncReceiverPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
+        // Below 0, because MessengerPass (0) fills the receiver lookup this pass changes; at -20, so AuthorizeToolCallsPass keeps -10 to itself.
+        $container->addCompilerPass(new TrackAsyncReceiverPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -20);
     }
 
     protected function build(ContainerBuilder $container): void

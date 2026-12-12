@@ -28,7 +28,9 @@ Then, when the last read gave `INTAKT_CONTAINER_ENGINE=docker`, it runs `intakt:
 
 `EntrypointProcessesTest` shows the sweep ending before any consumer starts, no sweep without `docker`, and a failed sweep starting nothing. `EntrypointSampleSeedTest` shows a `docker` value from `.env.test.local` sweeping after the warmup, and an empty value in the environment winning over it.
 
-Then, on every start, it runs `intakt:messenger:recover --no-interaction` in the foreground, so a message a consumer of the last start was handling when it was stopped, killed or rebooted away runs again at once instead of after the `async` transport's `redeliver_timeout` of 90 minutes; a reviewer's message still waits ([Queue recovery at start](queue-recovery.md)). A failed recovery prints its reason and ends the start. `EntrypointProcessesTest` shows it running after the sweep (or without one) and ending before any consumer starts, and a failed recovery starting nothing.
+Then, on every start, it runs `intakt:messenger:recover --no-interaction` in the foreground, so a message a consumer of the last start was handling when it was stopped, killed or rebooted away runs again at once instead of after the `async` transport's `redeliver_timeout` of 90 minutes; a reviewer's message still waits ([Queue recovery at start](queue-recovery.md)).
+
+A failed recovery prints its reason and ends the start. `EntrypointProcessesTest` shows it running after the sweep (or without one) and ending before any consumer starts, and a failed recovery starting nothing.
 
 Last, it runs `frankenphp validate --config Caddyfile --adapter caddyfile` (so a rejected Caddyfile prints its reason), then starts the processes below.
 

@@ -2857,7 +2857,7 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again. When the Docker image starts again (a restart, an update or a host reboot), it hands such messages back before its workers start ([Restarts](#restarts-and-the-queue)). A worker killed while Intakt keeps running is noticed only then, or 90 minutes after it took the message (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again. When the Docker image starts again, it hands such messages back before its workers start ([Restarts](#restarts-and-the-queue)). A worker killed while Intakt keeps running is noticed only then, or 90 minutes after it took the message (the queue's redelivery wait, `redeliver_timeout`).
 
 A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

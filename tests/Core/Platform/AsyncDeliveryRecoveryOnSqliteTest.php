@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Platform;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Intakt\Core\Platform\Infrastructure\AbandonedAsyncDeliveries;
@@ -231,6 +232,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         assert($queue instanceof DoctrineTransport);
         $this->queue = $queue;
         $this->database = $container->get('doctrine.dbal.default_connection');
+
+        if (!$this->database->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only on SQLite, because a forked consumer shares the parent\'s socket to a database server and closing it ends the parent\'s session too.');
+        }
+
         $this->emptyQueue();
         new Filesystem()->remove($this->lockDirectory());
     }
