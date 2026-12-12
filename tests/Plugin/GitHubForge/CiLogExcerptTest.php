@@ -694,7 +694,7 @@ final class CiLogExcerptTest extends TestCase
     public function testAKeyBlockOpenedBeforeTheFailedStepWithholdsAnExcerptThatStartsInsideIt(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
-            '10:00:03.5000000Z '.self::keyEdge('BEGIN'),
+            '10:00:03.5000000Z '.$this->keyEdge('BEGIN'),
             '10:00:03.6000000Z '.self::keyBody(),
             '10:00:05.0000000Z Error: '.self::keyBody(),
             '10:00:05.1000000Z '.self::keyBody(),
@@ -706,10 +706,10 @@ final class CiLogExcerptTest extends TestCase
     public function testAKeyBlockOpenedBeforeTheFirstFailureWithholdsTheExcerptThoughItEndsInsideIt(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
-            '10:00:05.0000000Z '.self::keyEdge('BEGIN'),
+            '10:00:05.0000000Z '.$this->keyEdge('BEGIN'),
             '10:00:05.1000000Z '.self::keyBody(),
             '10:00:05.2000000Z Fatal error: '.self::keyBody(),
-            '10:00:05.3000000Z '.self::keyEdge('END'),
+            '10:00:05.3000000Z '.$this->keyEdge('END'),
             '10:00:05.4000000Z ##[error]Process completed with exit code 1.',
         ]);
 
@@ -720,7 +720,7 @@ final class CiLogExcerptTest extends TestCase
     {
         $body = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ %s', $n, self::keyBody()), range(1, 25));
 
-        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:05.0000000Z '.self::keyEdge('BEGIN'), ...$body]);
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:05.0000000Z '.$this->keyEdge('BEGIN'), ...$body]);
 
         self::assertNull($excerpt);
     }
@@ -728,7 +728,7 @@ final class CiLogExcerptTest extends TestCase
     public function testAKeyBlockOpenedBeforeTheEchoOfASharedStartSecondWithholdsTheExcerptAfterIt(): void
     {
         $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
-            '10:00:04.1000000Z '.self::keyEdge('BEGIN'),
+            '10:00:04.1000000Z '.$this->keyEdge('BEGIN'),
             '10:00:04.2000000Z ##[group]Run tests',
             '10:00:04.2100000Z ##[endgroup]',
             '10:00:05.0000000Z Error: '.self::keyBody(),
@@ -740,7 +740,7 @@ final class CiLogExcerptTest extends TestCase
     public function testAColouredBeginLineOpensAKeyBlockToo(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
-            "10:00:03.5000000Z \e[31m".self::keyEdge('BEGIN')."\e[0m",
+            "10:00:03.5000000Z \e[31m".$this->keyEdge('BEGIN')."\e[0m",
             '10:00:05.0000000Z Error: '.self::keyBody(),
         ]);
 
@@ -750,9 +750,9 @@ final class CiLogExcerptTest extends TestCase
     public function testAKeyBlockThatEndedBeforeTheFirstSelectedLineLeavesTheExcerpt(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
-            '10:00:03.5000000Z '.self::keyEdge('BEGIN'),
+            '10:00:03.5000000Z '.$this->keyEdge('BEGIN'),
             '10:00:03.6000000Z '.self::keyBody(),
-            '10:00:04.5000000Z '.self::keyEdge('END'),
+            '10:00:04.5000000Z '.$this->keyEdge('END'),
             '10:00:05.0000000Z Error: boom',
         ]);
 
@@ -763,9 +763,9 @@ final class CiLogExcerptTest extends TestCase
     {
         $body = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ %s', $n, self::keyBody()), range(1, 19));
 
-        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:04.5000000Z Running', '10:00:05.0000000Z '.self::keyEdge('BEGIN'), ...$body]);
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:04.5000000Z Running', '10:00:05.0000000Z '.$this->keyEdge('BEGIN'), ...$body]);
 
-        self::assertSame(self::keyEdge('BEGIN'), $excerpt?->lines[0] ?? null);
+        self::assertSame($this->keyEdge('BEGIN'), $excerpt?->lines[0] ?? null);
     }
 
     public function testAJobWithoutAFailedStepGivesNoExcerpt(): void
@@ -805,7 +805,7 @@ final class CiLogExcerptTest extends TestCase
     }
 
     // Put together at run time, because the secret gate refuses a key's begin or end line in a committed file.
-    private static function keyEdge(string $edge): string
+    private function keyEdge(string $edge): string
     {
         return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
     }
