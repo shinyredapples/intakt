@@ -1990,12 +1990,14 @@ From these readings Intakt can decide whether one more call may start on an acco
 - No call starts while a window is at or above its ceiling. An old reading still counts until its window resets, since use only grows until then; once the reset time has passed, the reading no longer counts. A reading without a reset time is treated as resetting one window length (five hours or a week) after it was taken: it stops counting then.
 - The ceiling of a window is your override in force for that account ([Overriding a ceiling](#overriding-a-ceiling)), else the configured one.
 - The start decision itself is only a status; the release moment is reported by the account ranking (the wait when every account is left out, and the recorded pick).
-- The release is the first moment no window holds the account under the ceilings in force then: a window's reset (that same inferred reset for a reading without one), the expiry of an override that lowered a ceiling, or the moment the rising pace lifts the short ceiling.
+- The release is the first whole second the start decision admits a call with none running: a window's reset (that same inferred reset for a reading without one), the expiry of an override that lowered a ceiling, or the moment the rising pace lifts the short ceiling. One second before it the account is still held, and a reset or expiry within a second counts from the next whole second.
+- An account is left out only on a reading of the last 30 minutes, but once one holds it, every reading still short of its reset counts for the release, older ones included, because the start decision refuses on them too.
 - A reset in the same second as a raised override's expiry is no release while the configured ceiling of the other window still holds the account.
 - A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
 - The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
 - A second call at the same time needs a reading of both windows taken within the last 5 minutes, and both windows more than 10 points below their ceilings (at a ceiling of 90%, a use of 80% is not enough). Without a reading of both windows from the last 30 minutes, only one call runs at a time.
+- A reading's 30 and 5 minutes count in whole seconds from when it was taken, so one exactly 30 minutes old still counts.
 - Only the account's own readings count. Intakt's estimate of what a call will cost plays no part.
 
 Set the ceilings, in percent from 1 to 100, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names) and run `php bin/console cache:clear`:
