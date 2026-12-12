@@ -7,7 +7,7 @@ Intakt and its checks call programs outside PHP, such as `git`, `composer`, `git
 Worth knowing:
 
 - The full `bin/check` needs Linux tools such as `unshare` and `setsid`; on another system, run it on a Linux machine or virtual machine (the [development setup](development-setup.md)'s container has no Composer, so it is not one).
-- Calls through Symfony Process use an argument list, never a shell string, and always have a time limit.
+- Calls through Symfony Process use an argument list, never a shell string, and always have a time limit (a deploy's command has its drain's end, which the deploy enforces itself).
 - Every `git` call is hardened, so the repository's own config and attributes cannot run code, with one exception: for a GitHub watch's pull request, Intakt fetches from the watched clone's `origin` (see the `git` rows below), and such a fetch uses that remote's own settings, so a credential helper (for `https`) or `remote.origin.uploadpack` (for a local path) set in the clone's config runs. The watched clone is yours, so only you set them.
 - A change that adds a new external command adds it to this page in the same change.
 
@@ -124,6 +124,14 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 | Command | Called by | What for | Needed | Version | In the image |
 |---|---|---|---|---|---|
 | `codex` (Codex CLI) | `symfony/ai-codex-platform` through `IsolatedCodexCli` (a reviewer through `ConfinedCodexClient` too) | a reviewer, or the probe's one call, on an account's subscription login, called as `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --disable <feature>... --model <name> --config web_search="disabled" --config model_reasoning_effort="<effort>" <prompt>` (a reviewer's call in a round also gets `--config mcp_servers.intakt-review.url=...`, `.bearer_token_env_var="INTAKT_REVIEW_SERVER_BEARER"`, `.enabled_tools=[...]` and `.required=true`; it runs without `--ephemeral`, and its resume as `codex exec --json <the same options> resume <id> <continue prompt>`, see [Network outages](network-outages.md#session-ids-and-resume)), the features `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks` | only for that provider or command | a release that knows those flags, feature names and MCP server settings (0.160.0 accepts them; it refuses an unknown feature; 0.171.0 was tried with `exec resume`; on a ChatGPT login 0.172.0 refuses `gpt-6.3-astra` and 0.177.1 runs it) | no |
+
+## Called by a drained deploy
+
+The owner's `intakt:drain --wait -- <command>` needs Linux: it reads `/proc` to find the deploy's processes ([Lanes](lanes.md#a-drained-deploy)).
+
+| Command | Called by | What for | Version | In the image |
+|---|---|---|---|---|
+| `setsid` (util-linux), then the owner's own command | `src/Core/Budget/UseCase/Drain/DeployProcesses.php`, through Symfony Process with an argument list and no time limit of its own: the deploy stops it a minute before its drain's end | starting the deploy command in a session of its own, so its process group can be ended as a whole; the processes that left the group are found by the deploy's mark in `/proc/<pid>/environ` | any | yes (Debian's `util-linux`) |
 
 ## Called in a review job, on an install with a container engine
 

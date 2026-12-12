@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -21,6 +23,7 @@ use SQLite3Exception;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
+use UnexpectedValueException;
 
 // Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
 final readonly class BuildSlots
@@ -146,6 +149,17 @@ final readonly class BuildSlots
         );
     }
 
+    // A slot taken before claims kept their moment has no claim a build was queued for, so it is left out.
+    /**
+     * @return list<SlotClaim>
+     */
+    public function claims(): array
+    {
+        $rows = $this->connection->fetchAllAssociative('SELECT b.number, l.project, l.task, b.claimed_at FROM build_slot b JOIN lane_task l ON l.id = b.task WHERE b.claimed_at IS NOT NULL ORDER BY b.number');
+
+        return array_map($this->claimOf(...), $rows);
+    }
+
     public function holding(string $project, int $task): ?int
     {
         $number = $this->connection->fetchOne(
@@ -208,6 +222,29 @@ final readonly class BuildSlots
             $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$other.' USING utf8mb4) AS BINARY)',
             default => throw NotSupported::new('holdsABuildPastTheReviewCap'),
         };
+    }
+
+    // In UTC with its microseconds, the inverse of microsecondsOf(), so the claim read back is the one its build was queued with.
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function claimOf(array $row): SlotClaim
+    {
+        ['project' => $project, 'task' => $task, 'number' => $number, 'claimed_at' => $claimedAt] = $row;
+
+        if (!is_string($project) || !is_numeric($task) || !is_numeric($number) || !is_numeric($claimedAt)) {
+            throw new UnexpectedValueException(sprintf('Build slot %s holds a claim that cannot be read.', is_scalar($number) ? (string) $number : '?'));
+        }
+
+        return new SlotClaim($project, (int) $task, (int) $number, $this->momentOf((int) $claimedAt));
+    }
+
+    private function momentOf(int $microseconds): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat('U.u', sprintf('%d.%06d', intdiv($microseconds, 1_000_000), $microseconds % 1_000_000), new DateTimeZone('UTC'));
+        assert(false !== $moment);
+
+        return $moment;
     }
 
     private function rollBackKeepingTheFailure(): void
