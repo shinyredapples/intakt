@@ -130,7 +130,7 @@ final readonly class DrainCommand implements SignalableCommandInterface
 
         return match ($run->end) {
             DeployEnd::Ran => $this->ran($io, $run->exitCode ?? Command::FAILURE),
-            DeployEnd::NotStarted => $this->failed($io, sprintf('The deploy command could not start: %s', OutputFormatter::escape($run->failure))),
+            DeployEnd::NotStarted => $this->failed($io, sprintf('The deploy command could not start: %s.', OutputFormatter::escape(rtrim($run->failure, '.')))),
             DeployEnd::OutOfTime => $this->failed($io, 'The deploy ran out of time before its drain would end: it waited for an idle install, or its command ran, until a minute before that end, and was stopped with every process it started.'),
             DeployEnd::Stopped => $this->stopped($io),
         };
