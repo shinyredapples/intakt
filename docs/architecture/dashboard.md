@@ -368,7 +368,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A column with cards also renders its `BoardColumn::emptyLine()` as a hidden `data-page-empty` line, which the module shows while none of the column's cards is shown (each hidden by the filter or off the page), so a phone's linked scope or a project without cards there leaves no bare column under a non-zero count.
 
-  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`.
+  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`. A project choice sets `data-scope` to `''` before the filter runs, so a window narrowed later shows every project's page, not the later page the reader left.
 
   The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
 

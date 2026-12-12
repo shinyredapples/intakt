@@ -132,6 +132,10 @@ final readonly class ShowBoardController
     // A link to a project with no card on the board shows every project, because a scope no card carries would show no card at all.
     private function knownProject(Board $board, string $project): ?string
     {
+        // No project is named '', and an ordinary board request names none, so it skips the scan of every column.
+        if ('' === $project) {
+            return null;
+        }
         $known = array_any(BoardColumn::cases(), static fn (BoardColumn $column): bool => array_any($board->cardsIn($column), static fn (Review $card): bool => $card->project === $project));
 
         return $known ? $project : null;

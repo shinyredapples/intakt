@@ -264,6 +264,25 @@ test('choosing a project on the board page over every project drops its page fro
     assert.equal(browser.address, 'http://localhost/?board=1#col-done');
 });
 
+// A phone shows the board's linked scope, so a choice that drops the link from the address drops it from the board too, or narrowing the window would bring the other project's later page back.
+test('choosing a project on a project board page leaves every project for a window that narrows to a phone', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+    const scopes = [];
+    page.document.addEventListener('intakt:project-shown', () => scopes.push(page.boardScope()));
+
+    page.chooseProject('beta');
+    page.resize(true);
+
+    assert.deepEqual(scopes, ['', '']);
+});
+
+test('a project board page keeps its linked scope while no project is chosen', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done', phone: true });
+
+    assert.equal(browser.open().boardScope(), 'alpha');
+});
+
 test('choosing a project leaves an address without a project link alone', () => {
     const browser = new Browser('light');
     const page = browser.open();

@@ -264,9 +264,12 @@ export class Browser {
         const linkedProject = new URL(this.address).searchParams.get('project');
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
+        // The board names the scope a board page link requested, its project or '' for every project.
+        const address = new URL(this.address);
+        const board = Object.assign(new FakeElement(page), { dataset: { scope: address.searchParams.has('column') && address.searchParams.has('page') ? (linkedProject ?? '') : '' } });
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
         const upNext = new FakeWorkingNow(page, [], 'up-next');
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []) };
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []), '.board[data-scope]': board };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -332,6 +335,8 @@ export class Browser {
             history,
             shownRows: () => rows.filter((row) => !row.hidden).map((row) => row.dataset.project),
             emptyLineShown: () => !emptyLine.hidden,
+            // The scope assets/column-more.js falls back to on a phone, which has no project filter.
+            boardScope: () => board.dataset.scope,
             // What a script listening on the document, such as assets/column-more.js, sees of each filter run: the rows it left shown.
             listenForShownProjects: () => {
                 const seen = [];

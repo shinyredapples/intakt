@@ -376,9 +376,14 @@
     }
     projectFilter.addEventListener('change', () => {
         store('intakt-project', projectFilter.value);
+        const address = new URL(location.href);
+        // assets/column-more.js shows the board's linked scope on a phone, so a choice leaves it every project's, or narrowing the window would bring back a later page the reader left.
+        const board = document.querySelector('.board[data-scope]');
+        if (board) {
+            board.dataset.scope = '';
+        }
         showProject();
         // Otherwise a reload would choose the linked project again, or open a later board page of a scope the filter no longer shows; the state is kept because Turbo keeps its own there.
-        const address = new URL(location.href);
         const dropped = boardPage(address) ? ['project', 'column', 'page'] : ['project'];
         if (dropped.some((name) => address.searchParams.has(name))) {
             dropped.forEach((name) => address.searchParams.delete(name));
