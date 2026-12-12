@@ -35,26 +35,41 @@ final readonly class CheckSummary
      *
      * @throws ForgeReadFailed
      */
-    public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepStart, LogMoment $gateStepEnd): array
+    public function failedGatesIn(#[SensitiveParameter] iterable $log, GateStepWindow $gateStep): array
     {
         // In the step header, in the gate step, the pending summary, the vouched one, past the next step's header: a tuple, because the step's lines are read once as they stream in.
         $state = [false, false, null, null, false];
         foreach ($log as $line) {
-            [$moment, $text] = $this->stamps->lineOf($line);
+            $stamped = $this->stamps->lineOf($line);
             // Stops at the first line GitHub stamped after the gate step completed, because a later step's error or output is not the check's; the code under test cannot set a line's stamp.
-            if (true === $moment?->isPast($gateStepEnd)) {
+            if ($gateStep->hasEndedBefore($stamped[0])) {
                 break;
             }
-            $inTheEndSecond = false === $moment?->isBeforeTheSecondOf($gateStepEnd);
-            $state = match (true) {
-                $state[4] => $this->pastTheNextStepsHeader($state, $text),
-                $this->opensAStepByTheStart($moment, $gateStepStart, $text) && (!$inTheEndSecond || null === $state[3]) => [true, false, null, null, false],
-                $inTheEndSecond && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
-                default => $this->after($state, $text),
-            };
+            $state = $this->withLine($state, $stamped, $gateStep);
         }
 
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
+    }
+
+    // Up to the start's second every step header opens a step, because the gate step's own header may follow an earlier step that mentions `bin/check`; only a header after a vouched summary in the completion's second ends the gate step instead.
+    /**
+     * @param array{bool, bool, ?string, ?string, bool} $state
+     * @param array{?LogMoment, string}                 $stamped
+     *
+     * @return array{bool, bool, ?string, ?string, bool}
+     */
+    private function withLine(#[SensitiveParameter] array $state, #[SensitiveParameter] array $stamped, GateStepWindow $gateStep): array
+    {
+        [$moment, $text] = $stamped;
+        $inTheEndSecond = $gateStep->isInTheEndSecond($moment);
+        $opensAStep = str_starts_with($text, self::STEP_START);
+
+        return match (true) {
+            $state[4] => $this->pastTheNextStepsHeader($state, $text),
+            $opensAStep && $gateStep->isNotPastTheStartSecond($moment) && (!$inTheEndSecond || null === $state[3]) => [true, false, null, null, false],
+            $inTheEndSecond && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
+            default => $this->after($state, $text),
+        };
     }
 
     // A runner error after the next step's header is that step's own failure when the header is real, and the gate step's real end after a forged one, so it names no gate.
@@ -66,12 +81,6 @@ final readonly class CheckSummary
     private function pastTheNextStepsHeader(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
     {
         return str_starts_with($text, self::RUNNER_ERROR) ? [false, false, null, null, true] : $state;
-    }
-
-    // Up to the start's second every step header opens a step, because the gate step's own header may follow an earlier step that mentions `bin/check`; only a header after a vouched summary in the completion's second ends the gate step instead.
-    private function opensAStepByTheStart(?LogMoment $moment, LogMoment $gateStepStart, #[SensitiveParameter] string $text): bool
-    {
-        return $moment instanceof LogMoment && !$gateStepStart->isBeforeTheSecondOf($moment) && str_starts_with($text, self::STEP_START);
     }
 
     // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run `.

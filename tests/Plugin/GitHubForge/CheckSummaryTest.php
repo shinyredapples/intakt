@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckSummary;
+use Intakt\Plugin\GitHubForge\Infrastructure\GateStepWindow;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
@@ -17,6 +18,7 @@ use SensitiveParameter;
 // The log is text the change under test writes to, so each case is a log it could print or a runner end it could not.
 #[CoversClass(CheckSummary::class)]
 #[CoversClass(LogStamps::class)]
+#[CoversClass(GateStepWindow::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(LogMoment::class)]
 final class CheckSummaryTest extends TestCase
@@ -310,6 +312,6 @@ final class CheckSummaryTest extends TestCase
     {
         $stamps = new LogStamps(new GitHubMoments());
 
-        return new CheckSummary($stamps)->failedGatesIn($log, $stamps->momentOf($gateStepStart), $stamps->momentOf($gateStepEnd));
+        return new CheckSummary($stamps)->failedGatesIn($log, new GateStepWindow($stamps->momentOf($gateStepStart), $stamps->momentOf($gateStepEnd)));
     }
 }

@@ -85,10 +85,10 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
             $gateStep = $this->failedGateStepOf($job);
-            if (null === $gateStep) {
+            if (!$gateStep instanceof GateStepWindow) {
                 continue;
             }
-            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), ...$gateStep)];
+            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep)];
         }
 
         return array_values(array_unique($gates));
@@ -97,11 +97,9 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     /**
      * @param array<mixed> $job
      *
-     * @return array{LogMoment, LogMoment}|null
-     *
      * @throws ForgeReadFailed
      */
-    private function failedGateStepOf(array $job): ?array
+    private function failedGateStepOf(array $job): ?GateStepWindow
     {
         $steps = $job['steps'] ?? null;
         if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
@@ -117,7 +115,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $completed = $gateStep['completed_at'] ?? null;
 
         return is_string($started) && is_string($completed)
-            ? [$this->stamps->momentOf($started), $this->stamps->momentOf($completed)]
+            ? new GateStepWindow($this->stamps->momentOf($started), $this->stamps->momentOf($completed))
             : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its start or completion.', $this->ci->idOf($job)));
     }
 }
