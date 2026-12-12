@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 
 final readonly class SettleHeads
 {
@@ -41,6 +42,17 @@ final readonly class SettleHeads
         }
 
         $this->starts->recordQueued($project->name);
+    }
+
+    // The work a head owes that no CI read decides, each head on its own like settleEach(), because a handed-over head gets no CI read, yet an approval already on the forge must still be withdrawn.
+    /**
+     * @param list<OpenChange> $heads
+     */
+    public function retryOwedOf(WatchedProject $project, array $heads): void
+    {
+        foreach ($heads as $head) {
+            $this->backOff->tryAlone($project->name, $head, fn () => $this->settle->retryOwed($project, $head));
+        }
     }
 
     // Matched by project, change and commit, so an admission of another head of the change never starts this one; and only on finished CI, because the lane may admit by age on its own pending read.

@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 
 final readonly class SettleHead
 {
@@ -39,6 +40,12 @@ final readonly class SettleHead
         $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);
+    }
+
+    public function retryOwed(WatchedProject $project, OpenChange $head): void
+    {
+        $this->stale->withdrawOwed($project, $head);
+        $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
     }
 
     // Booted also when the head already has a round, because a head that stopped booting must lose the approvals that round gave it.

@@ -2373,6 +2373,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([0, 1], [$readsWhileHandedOver, count($this->commands->started)]);
     }
 
+    public function testAHandedOverHeadGetsNoCiReadButItsOwedWithdrawalIsStillSent(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $this->queries->headBoot = BootOutcome::booted();
+        $this->commands->markFailure = new RuntimeException('the review database is still down');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:10:00Z'));
+        $this->clock->modify('+61 seconds');
+        $this->tickWhileTheLaneLockIsHeld();
+        $queued = $this->queuedInTheReviewLane('7');
+        self::assertTrue($this->reviewLaneHeads()->handOver($queued, $queued->looks, $this->clock->now()));
+        $this->commands->markFailure = null;
+        $readsBefore = count($this->checks->asked);
+
+        $this->clock->modify('+10 minutes');
+        $this->tick();
+
+        self::assertSame([['round-1', 'round-1', 'round-1'], 0], [$this->commands->markedStale, count($this->checks->asked) - $readsBefore]);
+    }
+
     public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void
     {
         $this->admission = $this->admittingThen(function (): void {

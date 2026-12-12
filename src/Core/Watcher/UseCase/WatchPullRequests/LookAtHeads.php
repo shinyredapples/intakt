@@ -26,23 +26,16 @@ final readonly class LookAtHeads
     public function lookAtDue(WatchedProject $project): void
     {
         $this->locks->whileHoldingDue($project->name, function (array $heads) use ($project): void {
-            $heads = $this->notHandedOver($project, $heads);
+            $handedOver = array_values(array_filter($heads, fn (OpenChange $head): bool => $this->handedOver($project, $head)));
+            $this->settle->retryOwedOf($project, $handedOver);
+            $heads = array_values(array_filter($heads, static fn (OpenChange $head): bool => !in_array($head, $handedOver, true)));
             $decisions = $this->decisions->of($project->name, $heads);
             $this->settle->offerEach($project, $decisions);
             $this->settle->settleEach($project, $decisions, $this->admitted($project, $heads));
         });
     }
 
-    // Left pending without a CI read, because the lane admits no handed-over head; a push replaces the entry, a close forgets the head and the Maintainer's return makes the next tick read it again.
-    /**
-     * @param list<OpenChange> $heads
-     *
-     * @return list<OpenChange>
-     */
-    private function notHandedOver(WatchedProject $project, array $heads): array
-    {
-        return array_values(array_filter($heads, fn (OpenChange $head): bool => !$this->handedOver($project, $head)));
-    }
+    // A handed-over head is left pending without a CI read, because the lane admits no handed-over head; a push replaces the entry, a close forgets the head and the Maintainer's return makes the next tick read it again.
 
     private function handedOver(WatchedProject $project, OpenChange $head): bool
     {
