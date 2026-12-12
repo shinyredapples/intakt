@@ -11,7 +11,7 @@ final readonly class GateResult
     public const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
     /**
-     * @param list<string>                                         $findings
+     * @param list<string>                                                               $findings
      * @param array{note?: string, slowest?: array<string, float>, tests?: list<string>} $extras
      */
     private function __construct(

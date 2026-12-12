@@ -130,10 +130,11 @@ final readonly class TestsGate implements RunsTheChangesCode
         return isset($passes['gates']) ? $result : $result->noted(self::SKIPPED_GATES_PASS);
     }
 
+    // Because the raw report names the failed tests, the second list holds their ids beside the findings.
     /**
      * @param array<string, string> $passes
      *
-     * @return array{list<string>, list<string>} the findings, then the ids of the failed tests
+     * @return array{list<string>, list<string>}
      */
     private function findings(Workspace $workspace, TestWorkers $workers, array $passes): array
     {
@@ -258,6 +259,17 @@ final readonly class TestsGate implements RunsTheChangesCode
     }
 
     /**
+     * @return list<string>
+     */
+    private function testRun(TestWorker $worker): array
+    {
+        return [
+            ...self::FAIL_CLOSED,
+            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
+        ];
+    }
+
+    /**
      * @param array<string, ProcessResult> $results
      *
      * @return list<string>
@@ -314,16 +326,5 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         rmdir($directory);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function testRun(TestWorker $worker): array
-    {
-        return [
-            ...self::FAIL_CLOSED,
-            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
-        ];
     }
 }

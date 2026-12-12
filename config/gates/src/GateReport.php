@@ -60,19 +60,7 @@ final readonly class GateReport
         $recut = $this->shownOf(GateResult::withFindings($this->gate, $strings)->toJson());
         $shown = $this->shownOf($this->line);
 
-        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, self::testsOf($whole)) : $this;
-    }
-
-    /**
-     * @param array<array-key, mixed> $whole
-     *
-     * @return list<string>
-     */
-    private static function testsOf(array $whole): array
-    {
-        $tests = $whole['tests'] ?? [];
-
-        return is_array($tests) && array_is_list($tests) && array_all($tests, static fn (mixed $test): bool => is_string($test)) ? $tests : [];
+        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, $this->testsOf($whole)) : $this;
     }
 
     public function lineIsCut(): bool
@@ -103,6 +91,20 @@ final readonly class GateReport
         $findings = is_array($shown) ? ($shown['findings'] ?? null) : null;
 
         return ['findings' => is_array($findings) ? $findings : [], 'omitted' => is_array($shown) ? ($shown['omitted'] ?? null) : null];
+    }
+
+    /**
+     * @param array<array-key, mixed> $whole
+     *
+     * @return list<string>
+     */
+    private function testsOf(array $whole): array
+    {
+        $tests = $whole['tests'] ?? [];
+
+        $strings = is_array($tests) && array_is_list($tests) ? array_values(array_filter($tests, is_string(...))) : [];
+
+        return count($strings) === (is_array($tests) ? count($tests) : 0) ? $strings : [];
     }
 
     // Because only the exact bytes a gate's own GateResult writes may pass: no stray byte, repeated key or object where a list belongs.

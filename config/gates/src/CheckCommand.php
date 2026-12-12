@@ -300,30 +300,6 @@ final readonly class CheckCommand
         return null === $file ? $summary : [...$summary, 'report' => $file];
     }
 
-    // Because a consumer reads this file for which gates and tests failed and for nothing else, no finding text goes into it, and the full report is never its source.
-    /**
-     * @param list<string>     $failed
-     * @param list<GateReport> $reports
-     */
-    private function writeRawResult(array $failed, array $reports): void
-    {
-        $file = $this->variable(self::RESULT_VARIABLE);
-
-        if (null === $file) {
-            return;
-        }
-
-        $tests = [];
-
-        foreach ($reports as $report) {
-            $tests = [...$tests, ...$report->tests];
-        }
-
-        $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
-
-        @file_put_contents($file, $raw);
-    }
-
     /**
      * @param array{result: string, failed: list<string>, report?: string, reused?: true} $summary
      */
@@ -353,5 +329,29 @@ final readonly class CheckCommand
         }
 
         return $failed;
+    }
+
+    // Because a consumer reads this file for which gates and tests failed and for nothing else, no finding text goes into it, and the full report is never its source.
+    /**
+     * @param list<string>     $failed
+     * @param list<GateReport> $reports
+     */
+    private function writeRawResult(array $failed, array $reports): void
+    {
+        $file = $this->variable(self::RESULT_VARIABLE);
+
+        if (null === $file) {
+            return;
+        }
+
+        $tests = [];
+
+        foreach ($reports as $report) {
+            $tests = [...$tests, ...$report->tests];
+        }
+
+        $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        @file_put_contents($file, $raw);
     }
 }
