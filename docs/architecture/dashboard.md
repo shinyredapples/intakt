@@ -372,7 +372,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`. A desktop uses it too when the filter has no option for it: the board accepts a project any card carries, while the filter lists only the install's projects, so a link to an unlisted project still shows its page.
 
-  For such a link the layout's shell adds an option for that project (in the server's name order, marked `data-page-option` so a pushed list keeps it) and chooses it over a stored choice without storing it. The stored project then hides none of the linked cards, and All projects is a change that leaves the linked scope even when no other project is listed (tests in `shell.test.mjs`).
+  For such a link the layout's shell adds an option for that project (in the server's name order, marked `data-page-option` so a pushed list keeps it, and `data-board-option`) and chooses it over a stored choice without storing it. The stored project then hides none of the linked cards, and All projects is a change that leaves the linked scope even when no other project is listed (tests in `shell.test.mjs`). Choosing a `data-board-option` option sets `project` in the address (dropping `column` and `page`), because only that address brings the option back on a reload.
+
+  Any project choice also clears the options' server `selected` mark, which Turbo's cache keeps, so Back to the page does not take the linked project for a choice again and store it over the reader's.
 
   A pushed list that drops the linked project keeps it the same way, as a page option. Back to the page from Turbo's cache chooses the board's project again from the cached options, which carry no server mark after a push, still without storing it.
 

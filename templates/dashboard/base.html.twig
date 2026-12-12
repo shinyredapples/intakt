@@ -250,6 +250,14 @@
     // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
     const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
     const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
+    // The option for a linked board project the picker does not list is the page's own, so a pushed list keeps it, and the board's, so choosing it keeps the project in the address a reload sends.
+    const boardOption = (scope) => {
+        const option = new Option(scope, scope);
+        option.dataset.pageOption = '';
+        option.dataset.boardOption = '';
+
+        return option;
+    };
     // Turbo's cache keeps the picker as the page left it: the option added below, or a pushed list, carries no server mark, so Back to the page finds the board's project among the options.
     const cachedScope = boardScope !== '' && !unlistedScope;
     if (linkedProject) {
@@ -258,8 +266,7 @@
         store('intakt-project', linkedProject.value);
     } else if (unlistedScope) {
         // The picker names the cards the board shows, so All projects is a change that leaves them even when no other project is listed. The option is the page's own, kept over a pushed list, and not stored, so the stored choice stays for the next page.
-        const linkedOption = new Option(boardScope, boardScope);
-        linkedOption.dataset.pageOption = '';
+        const linkedOption = boardOption(boardScope);
         const [all, ...named] = [...projectFilter.options];
         const after = named.findIndex((option) => nameOrder(option.value, boardScope) > 0);
         named.splice(after < 0 ? named.length : after, 0, linkedOption);
@@ -371,9 +378,7 @@
                 const missing = (value) => ![...shownFilter.options].some((option) => option.value === value);
                 const lost = pageOptions.filter((kept) => missing(kept.value));
                 if (boardScope !== '' && missing(boardScope) && !lost.some((kept) => kept.value === boardScope)) {
-                    const linkedOption = new Option(boardScope, boardScope);
-                    linkedOption.dataset.pageOption = '';
-                    lost.push(linkedOption);
+                    lost.push(boardOption(boardScope));
                 }
                 if (lost.length > 0) {
                     // The pushed list is already in the server's order, so each kept option goes before the first name that order puts after it, where the server had it.
@@ -400,6 +405,10 @@
     }
     projectFilter.addEventListener('change', () => {
         store('intakt-project', projectFilter.value);
+        // Turbo's cache keeps the server's selected mark, so Back to this page would take the linked project for a choice again and store it over this one.
+        [...projectFilter.options].forEach((option) => {
+            option.defaultSelected = false;
+        });
         const address = new URL(location.href);
         // assets/column-more.js shows the board's linked scope on a phone, so a choice leaves it every project's, or narrowing the window would bring back a later page the reader left.
         const board = document.querySelector('.board[data-scope]');
@@ -414,8 +423,13 @@
         showProject();
         // Otherwise a reload would choose the linked project again, or open a later board page of a scope the filter no longer shows; the state is kept because Turbo keeps its own there.
         const dropped = boardPage(address) ? ['project', 'column', 'page'] : ['project'];
-        if (dropped.some((name) => address.searchParams.has(name))) {
+        // Only the address brings back the option of a project the picker does not list, so choosing it keeps the project there for a reload, on its first pages.
+        const kept = 'boardOption' in (projectFilter.selectedOptions[0]?.dataset ?? {}) ? projectFilter.value : null;
+        if (dropped.some((name) => address.searchParams.has(name)) || (kept !== null && address.searchParams.get('project') !== kept)) {
             dropped.forEach((name) => address.searchParams.delete(name));
+            if (kept !== null) {
+                address.searchParams.set('project', kept);
+            }
             history.replaceState(history.state, '', address);
         }
     });

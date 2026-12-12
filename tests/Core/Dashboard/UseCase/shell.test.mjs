@@ -398,6 +398,35 @@ test('a pushed picker list without the linked project keeps its cards and the pi
     assert.deepEqual([page.projectFilter.value, page.shownCards()], ['quiet', ['quiet']]);
 });
 
+// Turbo's cache keeps the picker's options as the page left them, so Back to a project link the reader left by choosing another project must not take the server's mark for a choice again.
+test('back to a project link after choosing another project keeps the new choice shown and stored', () => {
+    const input = { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'] };
+    const first = new Browser('light', input);
+    const page = first.open();
+    page.chooseProject('alpha');
+    const back = new Browser('light', { ...input, address: first.address, linked: page.projectFilter.options.filter((option) => option.defaultSelected).map((option) => option.value) });
+    back.storage = first.storage;
+
+    const restored = back.open();
+
+    assert.deepEqual([first.address, restored.projectFilter.value, restored.shownRows(), back.storage.get('intakt-project')], ['http://localhost/?board=1', 'alpha', ['alpha'], 'alpha']);
+});
+
+// The picker lists a project it does not know only for the board address that names it, so choosing it again keeps that address, without the later page, and a reload still shows its cards.
+test('choosing a project the picker does not list again after All projects keeps it in the address a reload shows', () => {
+    const first = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha'], rows: ['quiet', 'alpha'] });
+    const page = first.open();
+    page.chooseProject('');
+    const left = first.address;
+    page.chooseProject('quiet');
+    const reload = new Browser('light', { address: first.address, projects: ['alpha'], rows: ['quiet', 'alpha'] });
+    reload.storage = first.storage;
+
+    const reloaded = reload.open();
+
+    assert.deepEqual([left, first.address, reloaded.projectFilter.value, reloaded.shownRows()], ['http://localhost/?board=1#col-done', 'http://localhost/?board=1&project=quiet#col-done', 'quiet', ['quiet']]);
+});
+
 test('a board link to a listed project still chooses its project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
     browser.storage.set('intakt-project', 'alpha');
