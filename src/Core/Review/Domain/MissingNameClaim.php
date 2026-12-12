@@ -74,8 +74,8 @@ final readonly class MissingNameClaim
 
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
-            if (self::saysItIsUndeclared($match) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                return self::claim($target, self::kindWordOf($match), self::clauseEnding($before), $match[0][0]);
+            if (self::saysItIsUndeclared($match) && self::namesCode($match, $target) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
+                return self::claim($target, self::kindWordOf($match), self::clauseEnding($before));
             }
         }
 
@@ -137,6 +137,15 @@ final readonly class MissingNameClaim
     private static function saysItIsUndeclared(array $match): bool
     {
         return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
+    }
+
+    // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word.
+    /**
+     * @param array<int|string, array{string, int}> $match
+     */
+    private static function namesCode(array $match, string $target): bool
+    {
+        return '' !== self::kindWordOf($match) || str_contains($match[0][0], '`') || 1 === preg_match('/\\\\|::/', $target);
     }
 
     private static function isTheReviewersClaim(?string $lead, string $before, string $after): bool
@@ -213,16 +222,10 @@ final readonly class MissingNameClaim
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
-    // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word; a bare lowercase word with no call marker ("order", "helper") is as likely a function as a class, so a class declaration could not settle it.
-    private static function claim(string $target, string $kind, string $clause, string $matched): ?self
+    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+    private static function claim(string $target, string $kind, string $clause): ?self
     {
-        if ('' !== $kind) {
-            return new self($target, $kind);
-        }
-
-        $code = str_contains($matched, '`') || 1 === preg_match('/\\\\|::/', $target);
-
-        return !$code || self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
+        return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
     }
 
     // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
