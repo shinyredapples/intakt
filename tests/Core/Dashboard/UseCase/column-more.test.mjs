@@ -23,7 +23,8 @@ function paged(name, scopes) {
 // A page whose board names the scope its request linked to, or a page without a board (null).
 class FakePage {
     listeners = new Map();
-    filter = { value: '' };
+    // The picker's options as the layout renders them: All projects and each project the install lists.
+    filter = { value: '', options: [{ value: '' }, { value: 'busy' }, { value: 'quiet' }] };
 
     constructor(items, scope = '') {
         this.items = items;
@@ -120,6 +121,20 @@ function quietLaterPage() {
 
 test('a later page a link opened shows while its project stays chosen', () => {
     const { page } = quietLaterPage();
+
+    assert.deepEqual(page.shown(), ['quiet older', 'quiet newest 12']);
+});
+
+test('a later page of a project the picker does not list shows although the picker holds all projects', () => {
+    phone = false;
+    const column = { dataset: { pagedScope: 'quiet/2', pagedProject: 'quiet' } };
+    const items = [paged('busy newest', ['', 'busy']), paged('quiet older', ['quiet/2']), paged('quiet newest 12', ['quiet/2'])];
+    items.forEach((item) => {
+        item.parentElement = column;
+    });
+    const page = new FakePage(items, 'quiet');
+    page.filter.options = [{ value: '' }, { value: 'busy' }];
+    showMoreCards(page);
 
     assert.deepEqual(page.shown(), ['quiet older', 'quiet newest 12']);
 });

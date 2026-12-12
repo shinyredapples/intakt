@@ -32,7 +32,6 @@ final class BoardColumnTemplateTest extends KernelTestCase
         $html = $twig->render('dashboard/_board_column.html.twig', [
             'board' => $board,
             'page' => $board->pageOf(BoardColumn::Done),
-            'scope' => '',
             'column' => BoardColumn::Done,
             'limit' => Board::PAGE_LIMIT,
         ]);
@@ -102,7 +101,6 @@ final class BoardColumnTemplateTest extends KernelTestCase
         return new Crawler($twig->render('dashboard/_board_column.html.twig', [
             'board' => $board,
             'page' => $page,
-            'scope' => '',
             'paged' => $paged,
             'column' => BoardColumn::Done,
             'limit' => Board::PAGE_LIMIT,

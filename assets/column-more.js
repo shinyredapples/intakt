@@ -15,7 +15,9 @@ export function showMoreCards(page) {
 
 function showPages(page, linked) {
     const filter = page.getElementById('projfilter');
-    const chosen = filter !== null && !matchMedia(PHONE).matches ? filter.value : linked;
+    // The board accepts a project any card carries, but the picker lists only the install's projects, so a linked project it cannot hold keeps its page instead of the All projects the picker falls back to.
+    const listed = filter !== null && [...filter.options].some((option) => option.value === linked);
+    const chosen = listed && !matchMedia(PHONE).matches ? filter.value : linked;
     page.querySelectorAll(PAGED).forEach((item) => {
         // A column a later page was asked for marks that page's scope and the choice it belongs to; any other choice shows its own first page there.
         const column = item.parentElement?.dataset ?? {};

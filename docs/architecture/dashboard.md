@@ -370,7 +370,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A column with cards also renders its `BoardColumn::emptyLine()` as a hidden `data-page-empty` line, which the module shows while none of the column's cards is shown (each hidden by the filter or off the page), so a phone's linked scope or a project without cards there leaves no bare column under a non-zero count.
 
-  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`.
+  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`. A desktop uses it too when the filter has no option for it: the board accepts a project any card carries, while the filter lists only the install's projects, so a link to an unlisted project still shows its page.
 
   The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the scope it pages), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''` and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
 
