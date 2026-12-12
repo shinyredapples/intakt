@@ -53,10 +53,12 @@ Merged pull requests per day, counted from the GitHub API:
 
 Tokens per day the loop spent on Intakt across every account: 4304M measured from 10-27 to 12-11. To the deadline (10-27
 to 11-21) it was 2213M measured, 1929M measured on Claude and 285M measured on GPT; building took 73% measured, reviewing
-27% measured (Claude 14.3%, GPT 12.9%). The loop's records name the model of each call from 11-04; until 11-03 a review
-step was booked as one charge on its Claude account, so the GPT reviewer's tokens of those days are in "Claude,
-reviewing" and GPT stands apart from 11-04. Tokens are counted the same way for both vendors: input
-and output in full, cached input at a tenth. Beside them, 25.61M estimated tokens were reserved for Claude steps that were
+27% measured (Claude 14.3%, GPT 12.9%). Tokens are counted the same way for both vendors: input and output in full,
+cached input at a tenth.
+
+The loop's records name the model of each call from 11-04. Until 11-03 a review step was booked as one charge on its
+Claude account, so the GPT reviewer's tokens of those days are in "Claude, reviewing" and GPT stands apart from 11-04
+only. Beside them, 25.61M estimated tokens were reserved for Claude steps that were
 killed before they reported usage; the charts leave them out.
 
 <!-- journey:begin tokens-by-lane -->
@@ -118,8 +120,10 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 </details>
 <!-- journey:end tokens-by-lane -->
 
-By account. Until 10-31 the loop ran on Claude account 1 alone; from 10-31 each job picks the account with the most
-room that would otherwise go unused, and from 11-04 an API key takes over only when the
+By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each job picks the account with the most
+room that would otherwise go unused.
+
+From 11-04 an API key takes over only when the
 subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (34M measured to 12-11).
 
 <!-- journey:begin tokens-by-account -->
@@ -567,11 +571,15 @@ team, history, settings, setup) follow after the hackathon.
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`. The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow `docs/journey/usage.jsonl` to 2026-12-11. `docs/journey/usage.jsonl`
-holds tokens per day, vendor, account and lane, nothing about limits; Claude and GPT are counted the same way (input and
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
+
+The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
+`docs/journey/usage.jsonl` to 2026-12-11. `docs/journey/usage.jsonl` holds tokens per day, vendor, account and lane,
+nothing about limits; Claude and GPT are counted the same way (input and
 output in full, cached input at a tenth). A step that was killed (out of memory, a host restart) reports no usage and
-counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations. The file keeps them in
-a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
+counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
+
+The file keeps them in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
 glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 
