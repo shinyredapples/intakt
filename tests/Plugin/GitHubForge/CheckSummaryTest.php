@@ -150,18 +150,6 @@ final class CheckSummaryTest extends TestCase
     }
 
     /**
-     * @param list<string> $log
-     *
-     * @return list<string>
-     */
-    private function failedGatesIn(#[SensitiveParameter] array $log, string $gateStepEnd = self::LATE_END): array
-    {
-        $stamps = new LogStamps(new GitHubMoments());
-
-        return new CheckSummary($stamps)->failedGatesIn($log, $stamps->momentOf($gateStepEnd));
-    }
-
-    /**
      * @return list<string>
      */
     private function gateStep(): array
@@ -172,5 +160,17 @@ final class CheckSummaryTest extends TestCase
             '2026-12-11T09:00:41.1020000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"',
             '2026-12-11T09:00:41.1030000Z ##[endgroup]',
         ];
+    }
+
+    /**
+     * @param list<string> $log
+     *
+     * @return list<string>
+     */
+    private function failedGatesIn(#[SensitiveParameter] array $log, string $gateStepEnd = self::LATE_END): array
+    {
+        $stamps = new LogStamps(new GitHubMoments());
+
+        return new CheckSummary($stamps)->failedGatesIn($log, $stamps->momentOf($gateStepEnd));
     }
 }
