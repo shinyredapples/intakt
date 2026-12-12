@@ -327,7 +327,8 @@ final class GitHubFailedJobsTest extends TestCase
         self::assertSame(2, $this->countOfPullRequestSeven());
     }
 
-    public function testACompleteListingOfExactlyOnePageIsRead(): void
+    // The watcher cannot judge such a head either, so it never sends one back.
+    public function testAFullPageOfRunsFailsTheReadAsTheWatchersMappingDoes(): void
     {
         $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
         for ($index = 0; $index < 98; ++$index) {
@@ -335,7 +336,8 @@ final class GitHubFailedJobsTest extends TestCase
         }
         $this->answers = ['runs' => json_encode(['total_count' => 100, 'workflow_runs' => $runs], JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
 
-        self::assertSame(2, $this->countOfPullRequestSeven());
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed 100 or more "workflow_runs" for one head.'));
+        $this->countOfPullRequestSeven();
     }
 
     /**
