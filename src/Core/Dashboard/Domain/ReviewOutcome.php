@@ -78,6 +78,6 @@ enum ReviewOutcome: string
 
     private static function ofReviewers(ReviewedRound $round): ?self
     {
-        return $round->isJudged() && $round->reviewers > 0 && $round->failedReviewers() === $round->reviewers ? self::Failed : null;
+        return $round->isChecked() && $round->reviewers > 0 && $round->failedReviewers() === $round->reviewers ? self::Failed : null;
     }
 }

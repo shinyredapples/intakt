@@ -78,7 +78,7 @@ final class UpNextTest extends TestCase
 
     public function testAJudgedOrEndedRoundIsNotListed(): void
     {
-        $judged = $this->round('r1', '2026-11-01T10:00:00+00:00')->judgedWith([], new DateTimeImmutable('2026-11-01T11:00:00+00:00'));
+        $judged = $this->round('r1', '2026-11-01T10:00:00+00:00')->checkedWith([], new DateTimeImmutable('2026-11-01T11:00:00+00:00'));
         $ended = $this->round('r2', '2026-11-01T10:00:00+00:00')->endedAs(new RoundEnding(RoundEnds::JudgingFailed, 'The judge gave no call.'));
 
         $upNext = new Board($this->now(), [new Review([$judged]), new Review([$ended])])->upNext([]);
@@ -88,7 +88,7 @@ final class UpNextTest extends TestCase
 
     public function testOnlyTheLatestRoundOfAReviewIsListed(): void
     {
-        $earlier = $this->round('r1', '2026-11-01T10:00:00+00:00')->judgedWith([], new DateTimeImmutable('2026-11-01T11:00:00+00:00'));
+        $earlier = $this->round('r1', '2026-11-01T10:00:00+00:00')->checkedWith([], new DateTimeImmutable('2026-11-01T11:00:00+00:00'));
 
         $upNext = new Board($this->now(), [new Review([$earlier, $this->round('r2', '2026-11-01T12:00:00+00:00')])])->upNext([]);
 

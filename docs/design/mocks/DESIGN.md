@@ -117,7 +117,7 @@ The Code reviewers, their verdict step, the maintainer, the developer and the se
 | Role | `Character` | Drawing |
 |---|---|---|
 | Code reviewer (every reviewer setting of the Code reviewers, whatever its lens) | `CodeReviewer` (`code_reviewer`) | Meerkat with a magnifying glass |
-| The Code reviewers' verdict step (formerly the judge) | `Judge` (`judge`) | Owl with a gavel |
+| The Code reviewers' verdict step (formerly the judge) | `VerdictStep` (`judge`) | Owl with a gavel |
 | Maintainer (the role who waits on the owner on a Waiting card, UX2, #3327) | `Maintainer` (`maintainer`) | Tortoise with a toolbox |
 | Developer (the build, on a Working now card, #3326) | `Developer` (`developer`) | Beaver with a wrench |
 | Security engineer (a reviewer setting named `security`, on a Working now card, #3326) | `SecurityEngineer` (`security_engineer`) | Hedgehog with a shield |

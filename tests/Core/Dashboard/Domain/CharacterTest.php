@@ -47,9 +47,9 @@ final class CharacterTest extends TestCase
 
     public function testTheCodeReviewersVerdictStepIsAnOwlWithAGavel(): void
     {
-        self::assertSame('judge', Character::Judge->value);
-        self::assertSame("Code reviewers' verdict step", Character::Judge->label());
-        self::assertSame('Owl with a gavel', Character::Judge->description());
+        self::assertSame('judge', Character::VerdictStep->value);
+        self::assertSame("Code reviewers' verdict step", Character::VerdictStep->label());
+        self::assertSame('Owl with a gavel', Character::VerdictStep->description());
     }
 
     #[DataProvider('characters')]

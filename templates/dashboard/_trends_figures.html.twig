@@ -43,7 +43,7 @@
 {% set cost = trends.costPerRound %}
 {% set oneReviewerOnly = trends.caughtByOneReviewerOnlyPercent %}
 {% set reviewer = enum('Intakt\\Core\\Dashboard\\Domain\\Character').CodeReviewer %}
-{% set judge = enum('Intakt\\Core\\Dashboard\\Domain\\Character').Judge %}
+{% set judge = enum('Intakt\\Core\\Dashboard\\Domain\\Character').VerdictStep %}
 {% if bench is not null or trends.anyReview %}
 {#- The page's one primary message, below a hidden h1 so the heading stays the page's name; the octopus joins it only when reviews follow, because the empty state below draws its own and the page shows one. -#}
 <div class="bench-headline" data-bench-headline>
@@ -82,7 +82,7 @@
 {% else %}
 {% set catches = trends.reviewerCatches %}
 {% set drawnReviewers = catches is null ? [] : catches.reviewers|filter(reviewer => reviewer.bars|filter(bar => (bar.value ?? 0) > 0) is not empty) %}
-{% set outcomes = trends.judgeOutcomes %}
+{% set outcomes = trends.findingDispositionCounts %}
 {% set perDay = trends.reviewsPerDay %}
 {% set costDrawn = perDay is not null and perDay.costBars|filter(bar => (bar.value ?? 0) > 0) is not empty %}
 {#- A chart without data, or of zeros only, is left out, so every chart on the page shows something (juror walk-through of issue 3141); its takeaway stays for a screen reader. -#}

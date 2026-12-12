@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase\ReplayDemo;
 
+use Intakt\Core\Dashboard\Infrastructure\ReplayedCheckedState;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
@@ -13,7 +14,6 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTrends;
 use Intakt\Core\Dashboard\Infrastructure\LiveTrends;
 use Intakt\Core\Dashboard\Infrastructure\PublishedBench;
-use Intakt\Core\Dashboard\Infrastructure\ReplayedJudgedState;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\TourCaptionUpdates;
@@ -54,9 +54,9 @@ final class TourCaptionsOn
     }
 
     // Recorded by default, because most replay tests check the recorded updates alone.
-    public static function judged(Ledger $ledger, ReplayMarks $marks, RoundUpdates $rounds = new RecordedRoundUpdates()): ReplayedJudgedState
+    public static function judged(Ledger $ledger, ReplayMarks $marks, RoundUpdates $rounds = new RecordedRoundUpdates()): ReplayedCheckedState
     {
-        return new ReplayedJudgedState(self::pages($ledger, $marks), $rounds);
+        return new ReplayedCheckedState(self::pages($ledger, $marks), $rounds);
     }
 
     // Into its own sink with a stand-in template by default, because most replay tests check the recorded updates alone and the page's partials need the whole application.

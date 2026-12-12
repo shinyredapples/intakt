@@ -8,7 +8,7 @@ namespace Intakt\Core\Dashboard\Domain;
 enum Character: string
 {
     case CodeReviewer = 'code_reviewer';
-    case Judge = 'judge';
+    case VerdictStep = 'judge';
     case Maintainer = 'maintainer';
     case Developer = 'developer';
     case SecurityEngineer = 'security_engineer';
@@ -27,7 +27,7 @@ enum Character: string
     {
         return match ($this) {
             self::CodeReviewer => 'Code reviewer',
-            self::Judge => "Code reviewers' verdict step",
+            self::VerdictStep => "Code reviewers' verdict step",
             self::Maintainer => 'Maintainer',
             self::Developer => 'Developer',
             self::SecurityEngineer => 'Security engineer',
@@ -38,7 +38,7 @@ enum Character: string
     {
         return match ($this) {
             self::CodeReviewer => 'Meerkat with a magnifying glass',
-            self::Judge => 'Owl with a gavel',
+            self::VerdictStep => 'Owl with a gavel',
             self::Maintainer => 'Tortoise with a toolbox',
             self::Developer => 'Beaver with a wrench',
             self::SecurityEngineer => 'Hedgehog with a shield',

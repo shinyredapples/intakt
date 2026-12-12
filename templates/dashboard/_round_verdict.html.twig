@@ -1,5 +1,5 @@
 {#- newest comes from the caller, because only the newest round's approval earns the bowing octopus, so the page holds at most one; the words and the summary's chip still carry the outcome alone (D3.3 of #2411, #2269). -#}
-{% set judged = reviewed.state.name == 'Judged' %}
+{% set judged = reviewed.state.name == 'Checked' %}
 {% set bowing = judged and (newest ?? false) and reviewed.reviewOutcome is same as(enum('Intakt\\Core\\Dashboard\\Domain\\ReviewOutcome').Approved) %}
 <div id="round-{{ reviewed.round }}-verdict"{% if bowing %} class="character-row"{% endif %}>
 {% if judged %}

@@ -54,7 +54,7 @@ final readonly class ShowReviewController
      */
     private function unfinishedTopicsOf(Review $review): array
     {
-        $unfinished = array_filter($review->rounds, static fn (ReviewedRound $reviewed): bool => !$reviewed->isJudged() && !$reviewed->hasEnded());
+        $unfinished = array_filter($review->rounds, static fn (ReviewedRound $reviewed): bool => !$reviewed->isChecked() && !$reviewed->hasEnded());
 
         return array_values(array_map(static fn (ReviewedRound $reviewed): string => MercureRoundUpdates::topicOf($reviewed->round), $unfinished));
     }

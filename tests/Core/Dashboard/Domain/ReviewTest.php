@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Domain;
 
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
@@ -47,7 +47,7 @@ final class ReviewTest extends TestCase
 
         $review = new Review([$judged, $this->round('round-2', 2)]);
 
-        self::assertSame([$judged, null, null], [$review->judgedRound('round-1'), $review->judgedRound('round-2'), $review->judgedRound('round-9')]);
+        self::assertSame([$judged, null, null], [$review->checkedRound('round-1'), $review->checkedRound('round-2'), $review->checkedRound('round-9')]);
     }
 
     public function testAReviewWhoseRoundsAreAllReplaysIsAReplayThroughout(): void
@@ -84,19 +84,19 @@ final class ReviewTest extends TestCase
 
         $review = new Review([$this->judged('round-1', 1), $second, $this->round('round-3', 3)]);
 
-        self::assertSame($second, $review->lastJudgedRound());
+        self::assertSame($second, $review->lastCheckedRound());
     }
 
     public function testAReviewWithNoJudgedRoundHasNoLastJudgedRound(): void
     {
-        self::assertNull(new Review([$this->round('round-1', 1)])->lastJudgedRound());
+        self::assertNull(new Review([$this->round('round-1', 1)])->lastCheckedRound());
     }
 
     public function testOnlyTheFindingsTheJudgeCalledFixNowAreOpen(): void
     {
-        $round = $this->round('round-1', 1)->judgedWith([
-            new RoundFinding('F1', 'P1', 'Fix it.')->calledBy(JudgeCall::Act),
-            new RoundFinding('F2', 'P3', 'Later.')->calledBy(JudgeCall::FollowUp),
+        $round = $this->round('round-1', 1)->checkedWith([
+            new RoundFinding('F1', 'P1', 'Fix it.')->calledBy(FindingDisposition::Act),
+            new RoundFinding('F2', 'P3', 'Later.')->calledBy(FindingDisposition::FollowUp),
             new RoundFinding('F3', 'P3', 'No.'),
         ], new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
 
@@ -123,7 +123,7 @@ final class ReviewTest extends TestCase
 
         self::assertTrue($ended->hasEnded());
         self::assertSame('the judging failed', $ended->ending?->reason);
-        self::assertFalse($ended->isJudged());
+        self::assertFalse($ended->isChecked());
     }
 
     public function testARoundWithoutAnEndIsStillTheActiveRound(): void
@@ -165,6 +165,6 @@ final class ReviewTest extends TestCase
 
     private function judged(string $id, int $number): ReviewedRound
     {
-        return $this->round($id, $number)->judgedWith([], new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        return $this->round($id, $number)->checkedWith([], new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 }

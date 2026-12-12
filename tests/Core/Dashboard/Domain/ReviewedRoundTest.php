@@ -56,7 +56,7 @@ final class ReviewedRoundTest extends TestCase
 
     public function testWhetherTheJudgeFellBackIsUnknownUntilItsRowSays(): void
     {
-        self::assertSame([null, true, false], [$this->round()->judgeFellBack, $this->round()->judgedByFallback()->judgeFellBack, $this->round()->judgedOnItsOwnMarks()->judgeFellBack]);
+        self::assertSame([null, true, false], [$this->round()->verdictStepFellBack, $this->round()->checkedByFallback()->verdictStepFellBack, $this->round()->checkedOnItsOwnMarks()->verdictStepFellBack]);
     }
 
     public function testAJudgedRoundDecidedAsChangesGivesChangesRequested(): void
@@ -91,7 +91,7 @@ final class ReviewedRoundTest extends TestCase
                 new ReviewerOutcome('a', 'correctness', 'standard', $since)->failed('The provider timed out.'),
                 new ReviewerOutcome('b', 'docs', 'standard', $since)->failed('The provider timed out.'),
             ])
-            ->judgedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
+            ->checkedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
             ->decidedAs(Decision::Blocked);
 
         self::assertSame([ReviewOutcome::Failed, ReviewOutcome::Blocked], [$round->reviewOutcome(), $round->quorumOutcome()]);
@@ -221,6 +221,6 @@ final class ReviewedRoundTest extends TestCase
 
     private function judged(): ReviewedRound
     {
-        return $this->round()->judgedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        return $this->round()->checkedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
     }
 }

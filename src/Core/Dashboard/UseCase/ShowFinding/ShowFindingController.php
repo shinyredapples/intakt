@@ -31,7 +31,7 @@ final readonly class ShowFindingController
     public function __invoke(Request $request, string $round, string $finding): Response
     {
         $review = $this->reviews->reviewOf($round);
-        $reviewed = $review instanceof Review ? $review->judgedRound($round) : null;
+        $reviewed = $review instanceof Review ? $review->checkedRound($round) : null;
         $found = $reviewed instanceof ReviewedRound ? $reviewed->finding($this->paths->findingIn($finding)) : null;
 
         if (!$review instanceof Review || !$reviewed instanceof ReviewedRound || !$found instanceof RoundFinding) {

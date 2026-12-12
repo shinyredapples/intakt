@@ -106,7 +106,7 @@ final class WhoIsWorkingTest extends TestCase
 
     public function testReviewersOfAJudgedRoundAreNoLanes(): void
     {
-        $judged = $this->round('feat/a', 1, [$this->running('r1-a')])->judgedWith([], $this->since());
+        $judged = $this->round('feat/a', 1, [$this->running('r1-a')])->checkedWith([], $this->since());
 
         self::assertSame(0, new WhoIsWorking($this->now(), [new Review([$judged])])->working());
     }
@@ -130,7 +130,7 @@ final class WhoIsWorkingTest extends TestCase
 
     public function testOnlyTheLatestRoundOfAReviewCounts(): void
     {
-        $first = $this->round('feat/a', 1, [$this->running('r1-a')])->judgedWith([], $this->since());
+        $first = $this->round('feat/a', 1, [$this->running('r1-a')])->checkedWith([], $this->since());
         $second = $this->round('feat/a', 2, [$this->running('r2-a')]);
 
         self::assertSame(['r2-a'], $this->reviewers(new WhoIsWorking($this->now(), [new Review([$first, $second])])));

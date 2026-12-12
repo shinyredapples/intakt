@@ -21,7 +21,7 @@ final readonly class ProjectCard
     public function __construct(
         public string $name,
         public int $running,
-        public int $judged,
+        public int $checked,
         public int $failing,
         public int $waitingOnYou,
         public ?string $problem,

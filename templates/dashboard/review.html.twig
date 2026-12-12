@@ -19,7 +19,7 @@
 {% import 'dashboard/_review_summary.html.twig' as totals %}
 {% set latest = review.rounds|last %}
 {% set active = review.activeRound %}
-{% set judged = review.lastJudgedRound %}
+{% set judged = review.lastCheckedRound %}
 {% set open = review.openFindings %}
 {% set can_start = review.source is not null and review.nextNumber is not null %}
 {% set chip = 'dashboard/components/chip.html.twig' %}
@@ -40,7 +40,7 @@
         <p class="task-sentence muted">Task not recorded.</p>
         {% endif %}
         {# Only once the latest round is judged or ended, because a round in review has no answer yet and the state block below says where it stands; the empty holder lets the judged round's live update put the card in. #}
-        {% if latest.isJudged or latest.hasEnded %}
+        {% if latest.isChecked or latest.hasEnded %}
         {{ include('dashboard/_verdict_card.html.twig', {latest: latest, open: open}, with_context = false) }}
         {% else %}
         <div id="review-verdict" hidden></div>
@@ -114,7 +114,7 @@
         </div>
         <div>
             {# The owl sits beside the heading, outside the judge element, because the judged round's live update replaces that element. #}
-            <div class="character-row">{{ include('dashboard/components/character.html.twig', {character: constant('Intakt\\Core\\Dashboard\\Domain\\Character::Judge'), size: 48}, with_context = false) }}<h3>The Code reviewers' verdict step</h3></div>
+            <div class="character-row">{{ include('dashboard/components/character.html.twig', {character: constant('Intakt\\Core\\Dashboard\\Domain\\Character::VerdictStep'), size: 48}, with_context = false) }}<h3>The Code reviewers' verdict step</h3></div>
             <p class="muted" id="round-{{ active.round }}-now-judge">The Code reviewers' verdict step has not run for this round yet.</p>
         </div>
     </div>
@@ -145,7 +145,7 @@
 <section class="tl-pane" id="timeline-pane"{% if active is not null %} role="tabpanel" aria-labelledby="timeline-tab" tabindex="0" data-heading="timeline-title"{% else %} aria-labelledby="timeline-title"{% endif %}>
 <h2 class="timeline-title" id="timeline-title">Timeline</h2>
 {% for reviewed in review.rounds %}
-{% if reviewed.isJudged %}
+{% if reviewed.isChecked %}
 <section class="section round" id="round-{{ reviewed.round }}">
     {# The newest round opens on arrival, because its verdict is what the reader came for and older rounds would push it down; the round the address names opens too, because a finding link of the main view names the pass that holds the finding, so its anchor never lands inside a folded pass. #}
     <details class="ev"{% if loop.last or reviewed.round == round %} open{% endif %}>
@@ -160,8 +160,8 @@
             <span class="muted small state-judged" title="Verdict step done">Checked</span>
             {# A round judged before Intakt kept the findings holds only the judge's marks, so a count would pass them off as the reviewers' findings. #}
             <span class="muted small">{% if outcome is null %}outcome not recorded, {% endif %}{% if reviewed.findingTextRecorded %}{{ reviewed.findings|length }} {{ reviewed.findings|length == 1 ? 'finding' : 'findings' }}{% else %}findings not recorded{% if reviewed.findings is not empty %}, {{ reviewed.findings|length }} marked by the Code reviewers' verdict step{% endif %}{% endif %}</span>
-            {% set spanFormat = reviewed.startedAt|date('Y-m-d', 'UTC') == reviewed.judgedAt|date('Y-m-d', 'UTC') ? 'H:i' : 'Y-m-d H:i' %}
-            <time>{{ reviewed.startedAt|date(spanFormat, 'UTC') }} to {{ reviewed.judgedAt|date(spanFormat, 'UTC') }} UTC</time>
+            {% set spanFormat = reviewed.startedAt|date('Y-m-d', 'UTC') == reviewed.checkedAt|date('Y-m-d', 'UTC') ? 'H:i' : 'Y-m-d H:i' %}
+            <time>{{ reviewed.startedAt|date(spanFormat, 'UTC') }} to {{ reviewed.checkedAt|date(spanFormat, 'UTC') }} UTC</time>
             {{ include('dashboard/components/icon.html.twig', {name: 'chevron', small: true, extra: 'chev'}, with_context = false) }}
         </summary>
         {# Only the newest round's tables carry the kind labels, so the page keeps at most five however many rounds it lists (decision D5 of #2206). #}

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Domain;
 
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\ChartBar;
 use Intakt\Core\Dashboard\Domain\ChartScale;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerCatch;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
@@ -81,7 +81,7 @@ final class ReviewerCatchesTest extends TestCase
 
     public function testRoundsWithoutAReporterRecordGiveNoDataRatherThanZero(): void
     {
-        $round = $this->round()->judgedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $round = $this->round()->checkedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
 
         self::assertNull(ReviewerCatches::of([$round]));
     }
@@ -96,7 +96,7 @@ final class ReviewerCatchesTest extends TestCase
     public function testARoundWithAReportedFindingOfUnknownSeverityIsLeftOutRatherThanGuessed(): void
     {
         $known = $this->judged([$this->act('F1', 'P1')], ['security' => ['F1']]);
-        $unknown = $this->judged([new RoundFinding('F1', null, null)->calledBy(JudgeCall::Act)], ['security' => ['F1']]);
+        $unknown = $this->judged([new RoundFinding('F1', null, null)->calledBy(FindingDisposition::Act)], ['security' => ['F1']]);
 
         self::assertSame(['security' => [1, 0, 0]], $this->found(ReviewerCatches::of([$known, $unknown])));
     }
@@ -110,7 +110,7 @@ final class ReviewerCatchesTest extends TestCase
 
     public function testARoundWithAReporterWithoutARoleIsLeftOut(): void
     {
-        $round = $this->round()->judgedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))->withFindingsByReviewer(['r-9' => ['F1']]);
+        $round = $this->round()->checkedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))->withFindingsByReviewer(['r-9' => ['F1']]);
 
         self::assertNull(ReviewerCatches::of([$round]));
     }
@@ -167,7 +167,7 @@ final class ReviewerCatchesTest extends TestCase
     {
         $round = $this->round()
             ->withOutcomes([$this->reviewer('security')])
-            ->judgedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
+            ->checkedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
             ->withFindingsByReviewer(['r-1-security' => ['F1']]);
 
         self::assertNull(ReviewerCatches::of([$round]));
@@ -233,7 +233,7 @@ final class ReviewerCatchesTest extends TestCase
      */
     private function act(string $id, string $severity, array $merged = []): RoundFinding
     {
-        return new RoundFinding($id, $severity, 'Text of '.$id.'.', $merged)->calledBy(JudgeCall::Act);
+        return new RoundFinding($id, $severity, 'Text of '.$id.'.', $merged)->calledBy(FindingDisposition::Act);
     }
 
     /**
@@ -254,7 +254,7 @@ final class ReviewerCatchesTest extends TestCase
 
         return $this->round()
             ->withOutcomes(array_map($this->reviewer(...), array_keys($reportedByRole)))
-            ->judgedWith($findings, new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
+            ->checkedWith($findings, new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
             ->withSeveritiesByReviewer($severities)
             ->withFindingsByReviewer(array_combine(array_map(static fn (string $role): string => 'r-1-'.$role, array_keys($reportedByRole)), array_values($reportedByRole)));
     }
