@@ -55,12 +55,17 @@ final readonly class ReviewLaneHeads
         }
     }
 
-    // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry.
+    // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry. An entry of the same commit that is not due (a send-back parks it until a push) is made due, because the caller read that commit finished; one handed over stays handed over.
     public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
     {
         $entry = new StartingEntry($pushed, $at);
         [$expressions, $params, $types] = $entry->expressions();
 
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND look_again_at > ? AND handed_over_at IS NULL',
+            [$at, $pushed->project, $pushed->change->value, $pushed->head->hash, $at],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING, self::UTC_INSTANT],
+        );
         $this->connection()->executeStatement(
             'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
             [...$params, $pushed->project, $pushed->change->value],

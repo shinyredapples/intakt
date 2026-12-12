@@ -31,7 +31,7 @@ final readonly class SettleHeads
         $this->starts->recordQueued($project->name);
     }
 
-    // Matched by project, change and commit, so an admission of an older or newer head of the same change never starts the decided one.
+    // Matched by project, change and commit, so an admission of an older or newer head of the same change never starts the decided one; and only one given on finished CI, because a head the lane admits by age on its own pending read is not the head this tick read green.
     /**
      * @param list<AdmittedReviewHead> $admitted
      */
@@ -41,7 +41,8 @@ final readonly class SettleHeads
             $admitted,
             static fn (AdmittedReviewHead $head): bool => $head->project() === $project->name
                 && $head->change()->value === $decision->change->id->value
-                && $head->commit()->equals($decision->change->head),
+                && $head->commit()->equals($decision->change->head)
+                && $head->admittedOnFinishedCi(),
         );
     }
 }

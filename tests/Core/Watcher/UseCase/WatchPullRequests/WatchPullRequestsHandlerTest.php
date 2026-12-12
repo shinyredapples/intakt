@@ -120,11 +120,16 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
@@ -274,6 +279,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Both set only where the lane must send a red head back, because the other tests keep red heads queued.
     private ?FailedJobs $failedJobs = null;
     private ?Ledger $laneLedger = null;
+    private ?HeadChecks $laneChecks = null;
     private ?ClosedChangeCleanup $closedHeads = null;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
@@ -2207,6 +2213,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $other->method('project')->willReturn('alpha');
         $other->method('change')->willReturn(new ChangeId('7'));
         $other->method('commit')->willReturn(new CommitId(str_repeat(self::NEXT_GREEN, 40)));
+        $other->method('admittedOnFinishedCi')->willReturn(true);
         $admission->method('admit')->willReturn([$other]);
         $this->admission = $admission;
         $this->handler = $this->handler();
@@ -2240,6 +2247,90 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->entities->getRepository(StartedRound::class)->count([]));
         self::assertSame(str_repeat(self::NEXT_GREEN, 40), $this->queuedInTheReviewLane('7')->head);
         self::assertSame(1, $this->entities->getRepository(PendingHead::class)->count([]), 'The head stays due.');
+    }
+
+    public function testAGreenHeadTheLaneAdmitsByAgeOnItsOwnPendingReadStartsNoRound(): void
+    {
+        $pending = self::createStub(HeadChecks::class);
+        $pending->method('ciStateOf')->willReturnCallback(fn (string $project, CommitId $head): CiState => new CiState($head, [new CiRun(new CiRunOrigin('checks', 'push', null), CiRunState::Unfinished, $this->clock->now())]));
+        $this->laneChecks = $pending;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+31 minutes');
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame('10:00:00', $this->queuedInTheReviewLane('7')->pendingSince?->format('H:i:s'));
+    }
+
+    public function testAFailedAdmissionStartsNoRoundAndStillSettlesARedHead(): void
+    {
+        $admission = self::createStub(ReviewLaneAdmission::class);
+        $admission->method('admit')->willThrowException(new RuntimeException('The lane store is down.'));
+        $this->admission = $admission;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::RED, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertIsArray(array_find($this->logger->logged, static fn (array $line): bool => 'The review lane could not admit heads, so no green head starts this tick.' === $line[0]));
+    }
+
+    public function testAHeadTheLaneHandedOverStaysDueWithoutARoundUntilItsEntryIsReturned(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->tickWhileTheLaneLockIsHeld();
+        $queued = $this->queuedInTheReviewLane('7');
+        self::assertTrue($this->reviewLaneHeads()->handOver($queued, $queued->looks, $this->clock->now()));
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        $startedWhileHandedOver = count($this->commands->started);
+        self::assertNotNull($this->queuedInTheReviewLane('7')->handedOverAt, 'The re-queue leaves a hand-over alone.');
+
+        self::assertTrue($this->reviewLaneHeads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
+        $this->tick();
+
+        self::assertSame([0, 1], [$startedWhileHandedOver, count($this->commands->started)]);
+    }
+
+    public function testARedHeadTheLaneCouldNotSendBackStartsARoundOnceItsRerunIsGreen(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-green');
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        $startedBeforeTheLaneLooksAgain = count($this->commands->started);
+
+        $this->tick();
+
+        self::assertSame([0, 1], [$startedBeforeTheLaneLooksAgain, count($this->commands->started)]);
+    }
+
+    public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void
+    {
+        $lane = $this->reviewLaneAdmission();
+        $admission = self::createStub(ReviewLaneAdmission::class);
+        $admission->method('admit')->willReturnCallback(function (string $project) use ($lane): array {
+            $admitted = $lane->admit($project);
+            $this->listing->opens('alpha');
+            $this->tick();
+
+            return $admitted;
+        });
+        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
+        $this->admission = $admission;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame(['round-1'], array_column($this->commands->discarded, 'roundId'));
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')));
     }
 
     public function testAHeadThatReturnsAndFailsToBootWithdrawsTheApprovalsOfItsRoundAlreadyFoundStale(): void
@@ -2461,7 +2552,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi($this->failedJobs ?? new UncountedFailedJobs(), $this->reviewLaneHeads(), $this->laneLedger ?? self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads,$this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi($this->failedJobs ?? new UncountedFailedJobs(), $this->reviewLaneHeads(), $this->laneLedger ?? self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 

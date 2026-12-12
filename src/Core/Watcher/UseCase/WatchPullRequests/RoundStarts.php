@@ -79,10 +79,12 @@ final readonly class RoundStarts
         return $this->queue($project, $change);
     }
 
-    // The head stays due, and a head whose entry a round already took (a stale round's head) is queued again; one conditional write, so a newer head queued meanwhile is never replaced.
+    // The head stays due, and a head whose entry a round already took (a stale round's head) is queued again; one conditional write, so a newer head queued meanwhile is never replaced. Not for a pull request a listing closed meanwhile; one that closes between this check and the write leaves an entry the next listing removes.
     private function waitForTheLane(WatchedProject $project, OpenChange $change): void
     {
-        $this->reviewLane->requeueUnlessSuperseded($project->name, $change->id, $change->head);
+        if ($this->rounds->stillWaits($project->name, $change)) {
+            $this->reviewLane->requeueUnlessSuperseded($project->name, $change->id, $change->head);
+        }
     }
 
     private function queue(WatchedProject $project, OpenChange $green): QueuedRound

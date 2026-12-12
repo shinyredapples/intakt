@@ -693,6 +693,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
             {
                 return new CommitId(AdmitToReviewLaneTest::HEAD);
             }
+
+            public function admittedOnFinishedCi(): bool
+            {
+                return true;
+            }
         };
 
         try {
