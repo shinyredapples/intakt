@@ -20,7 +20,7 @@ final readonly class ReviewJobAnswer
     // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
     private const string BLANK = " \t\r";
 
-    // The server and tool names docker/job/review.sh gives the diff reader of a Codex job.
+    // Fixed, because docker/job/review.sh gives the diff reader these names and only a call of that server's tool proves a read.
     private const string DIFF_SERVER = 'intakt_diff';
 
     private const string DIFF_TOOL = 'read_diff';

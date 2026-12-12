@@ -41,7 +41,7 @@ final readonly class JobPrompt
     ) {
     }
 
-    // For a job whose checkout holds the whole diff in this file, which a Codex job reads through the diff reader.
+    // Named, because a Codex job reads this file only through the diff reader, so its instructions must name that tool instead of promising none.
     public function withTheDiffIn(string $file): self
     {
         return clone ($this, ['diffFile' => $file]);

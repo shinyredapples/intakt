@@ -904,33 +904,6 @@ final class ReviewerInJobTest extends TestCase
         ]);
     }
 
-    // The real diff reader under a scripted codex, which starts the reader its --config settings name, makes these calls and answers with the text; a cut shortens each result the log shows after the reader returned it whole.
-    /**
-     * @param list<string> $tools
-     */
-    private function answeringAsCodexThroughTheReader(string $verdict, array $tools, ?int $cut = null): JobRunner
-    {
-        $node = new ExecutableFinder()->find('node') ?? self::markTestSkipped('This machine has no node.');
-        file_put_contents($this->folder.'/agent-message.txt', "```json\n".$verdict."\n```");
-        if (null !== $cut) {
-            file_put_contents($this->folder.'/cut-results', (string) $cut);
-        }
-        $calls = json_encode(array_map(static fn (string $tool): array => [$tool, new stdClass()], $tools), JSON_THROW_ON_ERROR);
-
-        return $this->answeringWith([], 'exec '.escapeshellarg($node).' '.escapeshellarg(self::SCRIPTED_CODEX).' "$RECORD" '.escapeshellarg($calls).' "$@"');
-    }
-
-    /**
-     * @return list<array{result: array{content: list<array{text: string}>}}>
-     */
-    private function mcpCalls(): array
-    {
-        /** @var array{sessions: array{intakt_diff: array{calls: list<array{result: array{content: list<array{text: string}>}}>}}} $recorded */
-        $recorded = json_decode((string) file_get_contents($this->folder.'/mcp.json'), true, flags: JSON_THROW_ON_ERROR);
-
-        return $recorded['sessions']['intakt_diff']['calls'];
-    }
-
     /**
      * @param list<array<string, mixed>> $events
      */
@@ -999,6 +972,33 @@ final class ReviewerInJobTest extends TestCase
     private function codexAnswerOf(string $verdict, array $findings, array $cited): string
     {
         return json_encode(['verdict' => $verdict, 'findings' => $findings, 'resolved' => [], 'follow_ups' => [], 'cited' => $cited], JSON_THROW_ON_ERROR);
+    }
+
+    // The real diff reader under a scripted codex, because the reader's own answer is what the proof is checked against; a cut shortens each result the log shows after the reader returned it whole.
+    /**
+     * @param list<string> $tools
+     */
+    private function answeringAsCodexThroughTheReader(string $verdict, array $tools, ?int $cut = null): JobRunner
+    {
+        $node = new ExecutableFinder()->find('node') ?? self::markTestSkipped('This machine has no node.');
+        file_put_contents($this->folder.'/agent-message.txt', "```json\n".$verdict."\n```");
+        if (null !== $cut) {
+            file_put_contents($this->folder.'/cut-results', (string) $cut);
+        }
+        $calls = json_encode(array_map(static fn (string $tool): array => [$tool, new stdClass()], $tools), JSON_THROW_ON_ERROR);
+
+        return $this->answeringWith([], 'exec '.escapeshellarg($node).' '.escapeshellarg(self::SCRIPTED_CODEX).' "$RECORD" '.escapeshellarg($calls).' "$@"');
+    }
+
+    /**
+     * @return list<array{result: array{content: list<array{text: string}>}}>
+     */
+    private function mcpCalls(): array
+    {
+        /** @var array{sessions: array{intakt_diff: array{calls: list<array{result: array{content: list<array{text: string}>}}>}}} $recorded */
+        $recorded = json_decode((string) file_get_contents($this->folder.'/mcp.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return $recorded['sessions']['intakt_diff']['calls'];
     }
 
     // Old line 2 is removed, so the unchanged "return 1;" is line 3 of the old file and line 2 of the changed one: the number of the removed line names a context line on the other side.
