@@ -53,10 +53,10 @@ final readonly class MissingNameClaim
         return 1 === preg_match('/implement/i', $text);
     }
 
-    // A target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong, so only the reviewer's own statement that the name is absent counts: quoted text is someone else's.
+    // A target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong, so only the reviewer's own statement that the name is absent counts: quoted text is someone else's. The target keeps its leading separator, because in a namespaced file `Cart` and `\Cart` may name different classes.
     private static function claimedIn(string $text, string $target): ?self
     {
-        $value = preg_replace('/\(\)$/', '', ltrim($target, '\\')) ?? '';
+        $value = preg_replace('/\(\)$/', '', $target) ?? '';
         $called = str_ends_with($target, '()') ? '(?:\(\))?' : '';
         $full = self::spelledAsCode($value, $called);
         // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
@@ -75,7 +75,7 @@ final readonly class MissingNameClaim
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
             if (self::saysItIsUndeclared($match) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                return self::claim($target, self::kindWordOf($match), self::clauseEnding($before));
+                return self::claim($target, self::kindWordOf($match), self::clauseEnding($before), $match[0][0]);
             }
         }
 
@@ -161,7 +161,7 @@ final readonly class MissingNameClaim
             && 1 !== preg_match(self::CONDITIONAL, $clause);
     }
 
-    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner as the receiver of the call ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means; an owner as the subject ("`Cart` calls") is the caller, and the receiver may be any dependency.
+    // Because a match on the last part alone ("a missing method `save`") leaves the owner to the reviewer's words, it counts only when its clause names the target's owner, spelled as the target spells it, as the receiver of the call ("The call to `Cart` uses") and no other code name ("`OtherCart` or OtherCart uses") that may be the owner it means; an owner as the subject ("`Cart` calls") is the caller, and the receiver may be any dependency. A short owner ("`Cart`" for `Shop\Cart`) does not count, because an import may make it another class.
     private static function leavesTheOwnerOpen(string $before, string $value, string $matched): bool
     {
         $owner = preg_replace('/(?:::|\\\\)[^:\\\\]*$/', '', $value) ?? '';
@@ -170,21 +170,21 @@ final readonly class MissingNameClaim
             return false;
         }
 
-        preg_match_all('/`\\\\?([^`]*)`/', self::clauseEnding($before), $spans);
+        $clause = self::clauseEnding($before);
+        $receiver = '`?(?<![\w\\\\])(?-i:'.preg_quote($owner, '/').')(?![\w\\\\])`?';
 
-        $short = preg_replace('/^.*\\\\/', '', $owner) ?? '';
-        $plain = preg_replace('/`[^`]*`/', '', self::clauseEnding($before)) ?? '';
-        $receiver = '(?:`\\\\?)?(?<![\w\\\\])(?-i:'.preg_quote($owner, '/').'|'.preg_quote($short, '/').')(?![\w\\\\])`?';
-
-        if (1 !== preg_match('/\bcalls?\s+to\s+'.$receiver.'\s/i', self::clauseEnding($before))) {
+        if (1 !== preg_match('/\bcalls?\s+to\s+'.$receiver.'\s/i', $clause)) {
             return true;
         }
 
-        if (1 === preg_match('/(?<!^)(?<!\.\s)\b(?!'.preg_quote($short, '/').'\b)\w*[A-Z]\w*/', ltrim($plain))) {
+        preg_match_all('/`([^`]*)`/', $clause, $spans);
+        $plain = preg_replace(['/`[^`]*`/', '/'.$receiver.'/'], '', $clause) ?? '';
+
+        if (1 === preg_match('/(?<!^)(?<!\.\s)\b\w*[A-Z]\w*/', ltrim($plain))) {
             return true;
         }
 
-        return array_any($spans[1], static fn (string $span): bool => $span !== $owner && $span !== $short);
+        return array_any($spans[1], static fn (string $span): bool => $span !== $owner);
     }
 
     // Because finding a declaration disproves only the absence claim, a finding that says anything more must stay for the verdict step: another sentence ("The handler also skips authorization."), the rest of the claim's own sentence (", and the handler skips authorization", ", so the call fails", ", on `OtherCart`") or the source it names (", according to the analyzer").
@@ -213,10 +213,16 @@ final readonly class MissingNameClaim
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
-    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
-    private static function claim(string $target, string $kind, string $clause): ?self
+    // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word; a bare lowercase word with no call marker ("order", "helper") is as likely a function as a class, so a class declaration could not settle it.
+    private static function claim(string $target, string $kind, string $clause, string $matched): ?self
     {
-        return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
+        if ('' !== $kind) {
+            return new self($target, $kind);
+        }
+
+        $code = str_contains($matched, '`') || 1 === preg_match('/\\\\|::/', $target);
+
+        return !$code || self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
     }
 
     // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.

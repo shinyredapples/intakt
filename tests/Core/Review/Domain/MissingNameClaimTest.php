@@ -25,13 +25,15 @@ final class MissingNameClaimTest extends TestCase
      */
     public static function claimsThatTheNameIsAbsent(): iterable
     {
-        yield 'does not exist' => ['Thing does not exist.', 'Thing', ''];
+        yield 'does not exist' => ['`Thing` does not exist.', 'Thing', ''];
+        yield 'a plain qualified name without a kind' => ['App\Thing does not exist.', 'App\Thing', ''];
         yield 'not declared, with the kind after the name' => ['The `Thing` class is not declared.', 'Thing', 'class'];
         yield 'missing from the head' => ['The class `Thing` is missing from the head.', 'Thing', 'class'];
         yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'no class named' => ['There is no class named Thing.', 'Thing', 'class'];
         yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
-        yield 'qualified as the target' => ['`App\Thing` is undefined.', '\App\Thing', ''];
+        yield 'fully qualified as the target' => ['`\App\Thing` is undefined.', '\App\Thing', ''];
+        yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
@@ -116,6 +118,12 @@ final class MissingNameClaimTest extends TestCase
         yield 'a missing parent constructor call' => ['`parent::__construct()` is missing.', 'parent::__construct()'];
         yield 'a missing method call' => ['`Cart::authorize()` is missing.', 'Cart::authorize()'];
         yield 'an absent name without a kind' => ['`Thing` is absent.', 'Thing'];
+        yield 'a fully qualified target the text names without its leading separator' => ['`Cart::save()` does not exist.', '\Cart::save()'];
+        yield 'a fully qualified target as a plain word in the text' => ['`App\Thing` is undefined.', '\App\Thing'];
+        yield 'a short owner the target qualifies' => ['The call to `Cart` uses a missing method `save`.', 'Shop\Cart::save()'];
+        yield 'a short owner in plain words the target qualifies' => ['The call to Cart uses a missing method `save`.', 'Shop\Cart::save()'];
+        yield 'a bare capitalized word without a kind' => ['Order does not exist.', 'Order'];
+        yield 'a bare capitalized word with a call marker' => ['Helper() does not exist.', 'Helper()'];
     }
 
     /**
