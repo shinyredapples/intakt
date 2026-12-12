@@ -456,9 +456,9 @@ team, history, settings, setup) follow after the hackathon.
 - **Run the judged path the way a juror will.** The first clean-machine run happened on 11-13 and found four defects
   no test had ([#1801](https://github.com/shinyredapples/intakt/issues/1801) to [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
 - **More builders do not by themselves mean more merges.** 11-12: 73 counted merges for 81M measured tokens with three
-  builders. Builders 4 and 5 started on 11-13, the last day of the hand-written snapshot, whose merges it counts only to 07:30 (18).
-  From 11-14 to 11-21 the five builders merged 45 to 81 counted pull requests a day at 1.8M to 3.8M measured tokens each, against 1.1M on 11-12;
-  the tickets got harder and builders waited for the two check slots, so the limit is tokens per week, not builders.
+  builders. Builders 4 and 5 started on 11-13. From 11-14 to 11-21 five builders merged 45 to 81 counted pull requests
+  a day at 1.8M to 3.8M measured tokens each, against 1.1M on 11-12: harder tickets, and builders waited for the two
+  check slots. The limit is tokens per week, not builders.
 - **Cut the backlog on purpose.** More issues were opened than closed on almost every day; the cut of 11-13 (70
   closed as not planned, 84 parked) made the deadline's work visible again.
 
