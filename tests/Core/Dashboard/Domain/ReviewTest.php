@@ -184,6 +184,26 @@ final class ReviewTest extends TestCase
         self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview)->column());
     }
 
+    #[DataProvider('statusesAClosedPullRequestLeavesBehind')]
+    public function testAJudgedReviewOfAClosedPullRequestIsDoneWhateverItsStatus(ReviewStatus $status): void
+    {
+        self::assertSame(BoardColumn::Done, new Review([$this->judged('round-a', 1)], Timeline::Current, $status, closed: true)->column());
+    }
+
+    /**
+     * @return iterable<string, array{ReviewStatus}>
+     */
+    public static function statusesAClosedPullRequestLeavesBehind(): iterable
+    {
+        yield 'closed after a request for changes' => [ReviewStatus::WithBuilder];
+        yield 'merged after an owner ask' => [ReviewStatus::WaitingOnYou];
+    }
+
+    public function testARunningRoundOfAClosedPullRequestStaysInReview(): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, closed: true)->column());
+    }
+
     private function round(string $id, ?int $number): ReviewedRound
     {
         return new ReviewedRound(new RoundStart($id, 'alpha', 2), new RoundPlace('feat/thing', $number), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);

@@ -14,6 +14,7 @@ use Intakt\Core\Dashboard\Domain\ReviewerProgress;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\CatchUpOwed;
@@ -75,6 +76,15 @@ final class LedgerRounds
     // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
     private ?LedgerTokens $tokens = null;
 
+    // Places in the order rows were added, not times, because a pull request closed in the same second its round started must not count as closed after it; the head_forgotten lines nested by project and canonical change rather than joined into one key, because a project name or an address may hold any separator.
+    private int $added = 0;
+
+    /** @var array<string, int> */
+    private array $startedAs = [];
+
+    /** @var array<string, array<string, int>> */
+    private array $forgotten = [];
+
     public function __construct(
         private readonly RoundPayloads $payloads,
         private readonly RoundCosts $costs,
@@ -92,6 +102,7 @@ final class LedgerRounds
     public function add(RecordedEvent $recorded): void
     {
         $kind = $recorded->event->kind;
+        ++$this->added;
 
         if (LedgerEventKind::UsageRecorded === $kind) {
             $this->addUsage($recorded);
@@ -113,6 +124,12 @@ final class LedgerRounds
 
         if (LedgerEventKind::ReviewerFindingsRecorded === $kind) {
             $this->reporters->add($recorded);
+
+            return;
+        }
+
+        if (LedgerEventKind::HeadForgotten === $kind) {
+            $this->addForgotten($recorded);
 
             return;
         }
@@ -303,6 +320,7 @@ final class LedgerRounds
 
         if ($started instanceof ReviewedRound) {
             $this->started += [$started->round => $started];
+            $this->startedAs += [$started->round => $this->added];
         }
     }
 
@@ -313,6 +331,17 @@ final class LedgerRounds
 
         if ($judge instanceof VerdictStepDone) {
             $this->judged += [$judge->round => ['judge' => $judge, 'row' => $recorded]];
+        }
+    }
+
+    private function addForgotten(RecordedEvent $recorded): void
+    {
+        $fields = PayloadFields::of($recorded);
+        $project = $fields->text('project');
+        $change = $fields->text('change');
+
+        if (null !== $project && null !== $change) {
+            $this->forgotten[$project][ChangeAddress::canonical($change)] = $this->added;
         }
     }
 
@@ -360,7 +389,7 @@ final class LedgerRounds
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf($rounds[0], $timeline));
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     /**
@@ -370,7 +399,7 @@ final class LedgerRounds
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $timeline, $this->statusOf($rounds[0], $timeline));
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
@@ -390,10 +419,16 @@ final class LedgerRounds
         return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
     }
 
-    // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows.
-    private function statusOf(ReviewedRound $round, Timeline $timeline): ?ReviewStatus
+    // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows; asked for the review's latest round, so a ledger snapshot that does not hold the stored latest round yet places its card by the judge's call.
+    private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
     {
-        return Timeline::Current === $timeline ? $this->statuses?->of($round->project, $round->change) : null;
+        return Timeline::Current === $timeline ? $this->statuses?->ofRound($latest->project, $latest->change, $latest->round) : null;
+    }
+
+    // Closed when the watcher forgot a head of the pull request after its latest round started, because a reopened pull request with a new head starts a round after the line.
+    private function closedAfter(ReviewedRound $latest): bool
+    {
+        return ($this->forgotten[$latest->project][ChangeAddress::canonical($latest->change)] ?? 0) > ($this->startedAs[$latest->round] ?? PHP_INT_MAX);
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.

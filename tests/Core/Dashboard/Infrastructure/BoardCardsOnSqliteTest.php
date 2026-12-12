@@ -11,6 +11,8 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -23,6 +25,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -51,9 +54,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
-    // Exactly the replay mark's one column, or the status read's five, so a wildcard, the diff or another column fails.
+    // Exactly the replay mark's one column, or the status read's six, so a wildcard, the diff or another column fails.
     private const string REPLAY_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/';
-    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_at AS published_at_4 FROM review_round \w+ WHERE /';
+    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5 FROM review_round \w+ WHERE /';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -97,31 +100,68 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
     }
 
-    public function testARequestForChangesPublishedBeforeTheUpgradeStaysInReview(): void
+    // Placed by the judge's call, as before the upgrade, until its next publication keeps the status.
+    public function testARequestForChangesPublishedBeforeTheUpgradeIsDoneWithoutAWrite(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $p1 = new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
-        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])]);
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
-
-        $board = $this->pages()->cardBoard();
-
-        self::assertSame([1, 0], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
-    }
-
-    public function testABoardReadAfterTheFirstKeepsTheNarrowReadsForARoundPublishedBeforeTheUpgrade(): void
-    {
-        $fixture = new RoundFixture(self::getContainer());
-        $this->publishedRound($fixture, []);
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
-        $this->pages()->cardBoard();
+        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
         $queries = $this->queries();
         $queries->reset();
 
         $board = $this->pages()->cardBoard();
 
-        self::assertSame(1, $board->countOf(BoardColumn::Done));
+        self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
         self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
+    }
+
+    public function testARequestForChangesWhosePullRequestClosedIsDone(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
+
+        $this->forgetTheHead($fixture);
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
+    }
+
+    public function testAnOwnerAskWhosePullRequestMergedIsDone(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, [], HeadStatus::Pending);
+        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+
+        $this->forgetTheHead($fixture);
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([0, 1], [$board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done)]);
+    }
+
+    public function testAPullRequestReopenedWithANewRoundAfterItsHeadWasForgottenIsNotClosed(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->forgetTheHead($fixture);
+
+        $this->publishedRound($fixture, [], HeadStatus::Pending);
+
+        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // The board waiting_for_owner lists is boardOf(); both reads take the snapshot the caller read, and that snapshot does not hold the newer round yet.
+    public function testABoardFromALedgerSnapshotWithoutTheStoredLatestRoundIgnoresItsStatus(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
+        $snapshot = $fixture->ledger()->readInOrder();
+        $this->publishedRound($fixture, [], HeadStatus::Pending);
+        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+
+        $cards = $this->pages()->cardBoardOf($snapshot);
+        $full = $this->pages()->boardOf($snapshot);
+
+        self::assertSame([0, 1], [$cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame([], $full->cardsIn(BoardColumn::WaitingOnYou));
     }
 
     /**
@@ -129,9 +169,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
      */
     public static function publishedStateClasses(): iterable
     {
-        $p1 = new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
-
-        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])], ['status:in-review'], BoardColumn::InReview];
+        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], ['status:in-review'], BoardColumn::InReview];
         yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], BoardColumn::Done];
         yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
     }
@@ -145,25 +183,38 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('b', 40), $diff);
     }
 
-    // Recorded with the status the publication would send, so the stored round holds what the forge took.
+    private static function p1(): Finding
+    {
+        return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
+    }
+
+    // As ChangedHeads records a closed pull request whose head was still pending.
+    private function forgetTheHead(RoundFixture $fixture): void
+    {
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadForgotten, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'alpha'))->succeeded());
+    }
+
+    // Recorded with the status the publication would send (or the one given, as an owner ask sends pending), so the stored round holds what the forge took; only this round's messages are delivered, so a second call opens and judges a second round.
     /**
      * @param array<string, Verdict> $verdicts
      */
-    private function publishedRound(RoundFixture $fixture, array $verdicts): void
+    private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status = null): void
     {
         $vendor = new VerdictPerRole($verdicts);
+        $sent = count($fixture->bus->messages);
+        $judged = count($fixture->judgings());
         $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
-        foreach ($fixture->bus->messages as $message) {
+        foreach (array_slice($fixture->bus->messages, $sent) as $message) {
             $fixture->deliver($message, $vendor);
         }
-        foreach ($fixture->judgings() as $judging) {
+        foreach (array_slice($fixture->judgings(), $judged) as $judging) {
             $fixture->judge($vendor)($judging);
         }
 
         $rounds = $fixture->transactions();
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $verdictsForTheLoop->of($round)->status);
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
     }
 
     private function queries(): DebugDataHolder

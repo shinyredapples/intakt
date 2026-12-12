@@ -6,24 +6,11 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Intakt\Core\Git\Contract\Paths;
-use Intakt\Core\Git\Contract\ProtectedChanges;
-use Intakt\Core\Git\Contract\ProtectedHeads;
-use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReviewStatus;
-use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
-use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsk;
-use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
-use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
-use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
-use Intakt\Plugin\Forge\Contract\PublishedVerdict;
-use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -31,14 +18,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
-use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
-#[UsesClass(VerdictForTheLoop::class)]
-#[UsesClass(OwnerAsks::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -83,67 +67,58 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testARequestForChangesPublishedBeforeItsStatusWasKeptWaitsForTheBuilder(): void
+    public function testAJudgedRoundPublishedBeforeItsStatusWasKeptIsReadLikeAnUnpublishedOneWithoutAWrite(): void
     {
-        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [$this->p1()], [], [])]);
+        $this->publishedRound(HeadStatus::Failure);
         $this->forgetThePublishedStatus();
-
-        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
-    }
-
-    public function testAnApprovalPublishedBeforeItsStatusWasKeptWaitsForCiOrTheMerge(): void
-    {
-        $this->publishedRound(HeadStatus::Success);
-        $this->forgetThePublishedStatus();
-
-        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
-    }
-
-    public function testAnOwnerAskPublishedBeforeItsStatusWasKeptIsWaitingOnYou(): void
-    {
-        $roundId = $this->publishedRound(HeadStatus::Pending);
-        $round = $this->fixture->transactions()->stored($roundId);
-        $head = $round->identity()->commits->head;
-        $ask = new OwnerAsk(ProtectedChanges::touching(new Paths('bin/check')), new PublishedVerdict($head, HeadStatus::Pending, 'Intakt approves this head; it touches protected paths and waits for the owner.', 'Approved.', new ReviewToken($roundId)));
-        new OwnerAsks(new HandedOverChanges($this->fixture->ledger()), self::createStub(ProtectedHeads::class), $this->fixture->ledger())->record($round, $ask);
-        $this->forgetThePublishedStatus();
-
-        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
-    }
-
-    public function testAStatusDecidedForARoundPublishedBeforeItWasKeptIsKeptSoTheNextReadStaysNarrow(): void
-    {
-        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [$this->p1()], [], [])]);
-        $this->forgetThePublishedStatus();
-        $this->latestStatus()->of('alpha', RoundFixture::CHANGE);
         $queries = $this->resetQueries();
 
-        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
-        self::assertCount(1, $this->roundReadsIn($queries));
-        self::assertSame(HeadStatus::Failure, $this->fixture->transactions()->latestPublicationOf('alpha', RoundFixture::CHANGE)['published'] ?? null);
-    }
-
-    public function testTheStatusOfARoundPublishedBeforeItWasKeptIsKeptOnThatRoundEvenWhenANewerRoundOpenedMeanwhile(): void
-    {
-        $roundId = $this->publishedRound(HeadStatus::Failure);
-        $this->forgetThePublishedStatus();
-        $rounds = $this->fixture->transactions();
-        $selected = $rounds->latestPublicationOf('alpha', RoundFixture::CHANGE);
-        self::assertNotNull($selected);
-
-        $newer = $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
-
-        self::assertSame($roundId, $rounds->refreshed($selected['id'])?->id()->toRfc4122());
-        self::assertSame(HeadStatus::Failure, $rounds->keepPublishedStatus($selected['id'], HeadStatus::Failure));
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
-        self::assertNull($rounds->keepPublishedStatus(Uuid::fromString($newer), HeadStatus::Success));
+        self::assertCount(1, $this->roundReadsIn($queries));
+        self::assertDoesNotMatchRegularExpression('/^\s*UPDATE/i', implode("\n", $this->roundReadsIn($queries)));
     }
 
-    public function testAStatusAnotherWorkerKeptFirstIsTheOneTheRoundHolds(): void
+    public function testAnApprovalTheReleaseBeforePublishedAgainAfterARollbackIsReadLikeAnUnpublishedRound(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->publishAgainAsTheReleaseBefore();
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testThePublicationAfterTheUpgradeAgainKeepsTheStatusOfARoundTheReleaseBeforePublished(): void
     {
         $roundId = $this->publishedRound(HeadStatus::Success);
+        $this->publishAgainAsTheReleaseBefore();
+        $rounds = $this->fixture->anotherWorkersRounds();
 
-        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->keepPublishedStatus(Uuid::fromString($roundId), HeadStatus::Failure));
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testTheStatusOfTheLatestRoundIsGivenForThatRound(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Failure);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->ofRound('alpha', RoundFixture::CHANGE, $roundId));
+    }
+
+    public function testARoundANewerRoundFollowedHasNoStatus(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Failure);
+        $newer = $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
+
+        self::assertNull($this->latestStatus()->ofRound('alpha', RoundFixture::CHANGE, $roundId));
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->ofRound('alpha', RoundFixture::CHANGE, $newer));
+    }
+
+    public function testARoundThatIsNoRoundIdHasNoStatus(): void
+    {
+        $this->publishedRound(HeadStatus::Failure);
+
+        self::assertNull($this->latestStatus()->ofRound('alpha', RoundFixture::CHANGE, 'r1'));
     }
 
     public function testAPublicationAnotherWorkerRecordsAfterThisReaderReadTheRoundIsSeen(): void
@@ -264,11 +239,6 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->startFor($change, $this->fixture->bus, 2);
     }
 
-    private function p1(): Finding
-    {
-        return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
-    }
-
     private function resetQueries(): DebugDataHolder
     {
         $queries = self::getContainer()->get('doctrine.debug_data_holder');
@@ -298,7 +268,13 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     // Cleared in the database, because a round published before migration Version20261212110000 kept only the time of its publication.
     private function forgetThePublishedStatus(): void
     {
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
+    }
+
+    // Only the time, as the release before writes a publication, because a rollback keeps the database and that release knows no status column.
+    private function publishAgainAsTheReleaseBefore(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = '2099-01-01 10:00:00'");
     }
 
     /**

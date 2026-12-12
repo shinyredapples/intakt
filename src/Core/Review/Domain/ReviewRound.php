@@ -67,6 +67,10 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(name: 'published_status', length: 16, nullable: true, enumType: HeadStatus::class)]
     private ?HeadStatus $publishedStatus = null;
 
+    // The publication time the status was taken with, because the release before this column updates only published_at when it publishes the round again after a rollback, and the status then no longer says what the forge shows.
+    #[ORM\Column(name: 'published_status_at', nullable: true)]
+    private ?DateTimeImmutable $publishedStatusAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -129,11 +133,18 @@ final class ReviewRound implements HasPlace
     {
         $this->publishedAt = $at;
         $this->publishedStatus = $status;
+        $this->publishedStatusAt = $at;
     }
 
     public function publishedStatus(): ?HeadStatus
     {
-        return $this->publishedStatus;
+        return self::statusOfThePublication($this->publishedStatus, $this->publishedStatusAt, $this->publishedAt);
+    }
+
+    // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
+    public static function statusOfThePublication(?HeadStatus $status, ?DateTimeImmutable $statusAt, ?DateTimeImmutable $publishedAt): ?HeadStatus
+    {
+        return $statusAt instanceof DateTimeImmutable && $statusAt->getTimestamp() === $publishedAt?->getTimestamp() ? $status : null;
     }
 
     public function publishedAt(): ?DateTimeImmutable

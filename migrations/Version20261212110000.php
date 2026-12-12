@@ -14,16 +14,17 @@ final class Version20261212110000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Keep on review_round the status the forge took with its verdict';
+        return 'Keep on review_round the status the forge took with its verdict, and the publication time it was taken with';
     }
 
-    // Nullable for good, because a rollback keeps the database and the release before stores its publications without the column; for a round published before this migration the reader decides the status from its verdict on first read and fills the empty column then, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Nullable for good, because a rollback keeps the database and the release before stores and publishes its rounds without the columns; a round whose status is missing or was taken with an older publication time is read like an unpublished one until its next publication, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('review_round');
         $status = Column::editor()->setUnquotedName('published_status')->setTypeName(Types::STRING)->setLength(16)->setNotNull(false)->create();
+        $statusAt = Column::editor()->setUnquotedName('published_status_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create();
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$status])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$status, $statusAt])) as $sql) {
             $this->addSql($sql);
         }
     }
@@ -32,7 +33,7 @@ final class Version20261212110000 extends AbstractMigration
     {
         $table = $schema->getTable('review_round');
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_status')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_status'), $table->getColumn('published_status_at')])) as $sql) {
             $this->addSql($sql);
         }
     }

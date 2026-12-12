@@ -16,7 +16,7 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null)
+    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private bool $closed = false)
     {
         $this->project = $rounds[0]->project;
         $this->change = $rounds[0]->change;
@@ -46,6 +46,11 @@ final readonly class Review
     // From the status the forge label reads, so the two never disagree; a review without a published verdict (a local branch, a replay, history kept apart) is In review until judged and Done after.
     public function column(): BoardColumn
     {
+        // A judged review of a closed or merged pull request waits on nobody, whatever its status says, because no builder, CI run or owner acts on it any more.
+        if ($this->closed && $this->latest()->isJudged()) {
+            return BoardColumn::Done;
+        }
+
         return match ($this->status) {
             ReviewStatus::WithBuilder => BoardColumn::InReview,
             ReviewStatus::Approved => BoardColumn::Done,

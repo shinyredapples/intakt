@@ -39,6 +39,18 @@ final class ReviewRoundPublishedStatusMigrationTest extends TestCase
         self::assertSame([null], $connection->fetchFirstColumn('SELECT published_status FROM review_round'));
     }
 
+    // Its publication time moves away from the time the status was taken with, which is how the reader tells the status no longer holds.
+    public function testTheReleaseBeforePublishesAKeptRoundAgainWithoutTouchingTheStatusTime(): void
+    {
+        $connection = $this->roundsOnSqlite();
+        $this->migrate($connection, 'up');
+        $connection->executeStatement("INSERT INTO review_round (id, state, published_at, published_status, published_status_at) VALUES ('0196a0a8-0000-7000-8000-000000000004', 'judged', '2026-12-12 10:00:00', 'success', '2026-12-12 10:00:00')");
+
+        $connection->executeStatement("UPDATE review_round SET published_at = '2026-12-12 11:00:00'");
+
+        self::assertSame([['published_at' => '2026-12-12 11:00:00', 'published_status_at' => '2026-12-12 10:00:00']], $connection->fetchAllAssociative('SELECT published_at, published_status_at FROM review_round'));
+    }
+
     public function testTheWayBackDropsThePublishedStatusColumnAndKeepsTheRounds(): void
     {
         $connection = $this->roundsOnSqlite();
@@ -47,7 +59,9 @@ final class ReviewRoundPublishedStatusMigrationTest extends TestCase
 
         $this->migrate($connection, 'down');
 
-        self::assertArrayNotHasKey('published_status', $connection->createSchemaManager()->introspectTableColumnsByUnquotedName('review_round'));
+        $columns = $connection->createSchemaManager()->introspectTableColumnsByUnquotedName('review_round');
+        self::assertArrayNotHasKey('published_status', $columns);
+        self::assertArrayNotHasKey('published_status_at', $columns);
         self::assertSame(['2026-12-12 10:00:00'], $connection->fetchFirstColumn('SELECT published_at FROM review_round'));
     }
 

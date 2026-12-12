@@ -131,7 +131,7 @@ abstract class DashboardPageTestCase extends WebTestCase
         $container->set(ReplayMarks::class, new ReplayMarks($this->replayMarks));
         // The published status in memory too, for the same reason; read through a stub, because the container refuses a second replacement.
         $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('of')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatus);
+        $statuses->method('ofRound')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatus);
         $container->set(StoredLatestRoundStatus::class, $statuses);
         // Recorded answers, because the board reads the server status on every load and no test may reach a live admin API; read through a stub, because the container refuses a second replacement.
         $this->server = new RecordedAdminApi()->status();

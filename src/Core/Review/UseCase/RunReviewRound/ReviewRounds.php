@@ -162,43 +162,15 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedAt AS publishedAt', $project, $change)->getArrayResult();
+        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedStatusAt AS publishedStatusAt, r.publishedAt AS publishedAt', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $latest['published'], 'publishedAt' => $latest['publishedAt']];
-    }
-
-    // Refreshed without clearing, as ofEverySpelling() reads, because the board may ask while a reviewer's handler still holds its round.
-    public function refreshed(Uuid $roundId): ?ReviewRound
-    {
-        /** @var list<ReviewRound> $rounds */
-        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.id = :id', ReviewRound::class))
-            ->setParameter('id', $roundId, UuidType::NAME)
-            ->setHint(Query::HINT_REFRESH, true)
-            ->getResult();
-
-        return $rounds[0] ?? null;
-    }
-
-    // One conditional write, so the check that the round is published without a kept status and the write hold together against a publication another worker records meanwhile; whichever status the row then holds is the answer.
-    public function keepPublishedStatus(Uuid $roundId, HeadStatus $status): ?HeadStatus
-    {
-        $this->entities->createQuery(sprintf('UPDATE %s r SET r.publishedStatus = :status WHERE r.id = :id AND r.publishedStatus IS NULL AND r.publishedAt IS NOT NULL', ReviewRound::class))
-            ->setParameter('status', $status->value)
-            ->setParameter('id', $roundId, UuidType::NAME)
-            ->execute();
-
-        /** @var list<array{published: ?HeadStatus}> $rows */
-        $rows = $this->entities->createQuery(sprintf('SELECT r.publishedStatus AS published FROM %s r WHERE r.id = :id', ReviewRound::class))
-            ->setParameter('id', $roundId, UuidType::NAME)
-            ->getArrayResult();
-
-        return $rows[0]['published'] ?? null;
+        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => ReviewRound::statusOfThePublication($latest['published'], $latest['publishedStatusAt'], $latest['publishedAt'])];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
