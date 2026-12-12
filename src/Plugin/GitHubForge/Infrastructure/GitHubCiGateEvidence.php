@@ -33,7 +33,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $repository = $this->repositories->addressOf($project);
 
-        return $this->failedGatesOfRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS), $branch->head, null);
+        return $this->evidenceAt($branch->head, null, $this->gatesOfFailedRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS)));
     }
 
     #[Override]
@@ -41,20 +41,32 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $repository = $this->repositories->addressOf($project);
 
-        return $this->failedGatesOfRuns($repository, $this->ci->runsOfChange($repository, $change, $head), $head, $change);
+        return $this->evidenceAt($head, $change, $this->gatesOfFailedRuns($repository, $this->ci->runsOfChange($repository, $change, $head)));
     }
 
     /**
      * @param list<array<mixed>> $runs
      *
+     * @return iterable<array<mixed>, list<string>>
+     */
+    private function gatesOfFailedRuns(RepositoryAddress $repository, array $runs): iterable
+    {
+        foreach ($this->ci->newestFailed($runs) as $run) {
+            yield $run => $this->failedGatesOfRun($repository, $run);
+        }
+    }
+
+    /**
+     * @param iterable<array<mixed>, list<string>> $gatesByRun
+     *
      * @return list<FailedCiGate>
      */
-    private function failedGatesOfRuns(RepositoryAddress $repository, array $runs, CommitId $head, ?ChangeId $change): array
+    private function evidenceAt(CommitId $head, ?ChangeId $change, iterable $gatesByRun): array
     {
         $evidence = [];
-        foreach ($this->ci->newestFailed($runs) as $run) {
+        foreach ($gatesByRun as $run => $gates) {
             $origin = $this->ci->originOf($run, $change);
-            foreach ($this->failedGatesOfRun($repository, $run) as $gate) {
+            foreach ($gates as $gate) {
                 $evidence[] = new FailedCiGate($gate, $head, $origin);
             }
         }
