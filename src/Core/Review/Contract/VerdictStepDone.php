@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
+use Symfony\Component\Serializer\Attribute\Context;
+use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 
 // Excluded because the PHPStan rule intakt.flagParameter accepts the boolean `fallback` only as data a readonly value object marked #[Exclude] stores.
 #[Exclude]
@@ -34,6 +36,9 @@ final readonly class VerdictStepDone
         public VerdictPath $path = VerdictPath::Model,
         // The P2s a split approval left open, so the pull request text names them; empty by default, because a judge_done row written before split approvals were counted holds none.
         public FindingIds $openP2s = new FindingIds(),
+        // What the round budget decided for a rejection at the budget, so the build and the merge read one route; null while heads are left, for any other outcome, and on a row written before the budget was applied. Left out of the row when null, so a release that cannot read it sees every row it wrote unchanged.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?BudgetOutcome $budget = null,
     ) {
     }
 }

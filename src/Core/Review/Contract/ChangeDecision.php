@@ -22,4 +22,15 @@ final readonly class ChangeDecision
 
         return array_any($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict) ? Decision::Changes : Decision::Blocked;
     }
+
+    // The loop reads an open P1 as changes whatever the JSON says, so an approval whose act list holds one is published as changes; one rule for the published verdict and the round budget, so both see the same rejection.
+    /**
+     * @param list<Finding> $actList
+     */
+    public function published(Decision $decision, array $actList): Decision
+    {
+        $openP1 = array_any($actList, static fn (Finding $finding): bool => Severity::P1 === $finding->severity);
+
+        return Decision::Approve === $decision && $openP1 ? Decision::Changes : $decision;
+    }
 }

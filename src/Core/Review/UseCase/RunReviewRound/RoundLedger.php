@@ -176,6 +176,7 @@ final readonly class RoundLedger
             $judged->fallback,
             $judged->path,
             $votes->openP2s,
+            $votes->budget,
         ));
     }
 

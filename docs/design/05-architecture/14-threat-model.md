@@ -290,6 +290,9 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 - **A split vote** ([Reviews](07-reviews.md#review-convergence)): from the second reviewed head, one reviewer's own approval lets another reviewer's untagged P2 and P3 request count as approval. A steered rejecting reviewer gains nothing it could not by approving. One that leaves a tag out cannot lift a tag the finding had in an earlier version, including the one an earlier `security` kind gave it.
 
   Safeguards: the rule is plain code over the recorded verdicts. A P1, any tag or the `security` kind, a second dissent or a failed review stops it. The approving reviewer passed every check an approval meets, and the dissenting `changes` must meet the same guards (confirmed read, complete input, no cut input), or it never converges.
+- **The round budget** ([Reviews](07-reviews.md#review-convergence)): at the budget, a reviewer's tags and probe evidence decide whether a rejected head goes to the Maintainer. A steered reviewer that adds a tag and a probe to a P1 only buys more rounds and a hand-over, the cautious route. One that leaves a tag out cannot lift a tag a repeat inherits, and cannot end the rounds before the third reviewed head.
+
+  Safeguards: the count and the outcome are plain code over the recorded votes and judged findings, recorded once with the verdict step under the round's and the change's locks. Only a head with a counted Code vote that is not blocked spends the budget.
 
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
