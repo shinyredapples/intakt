@@ -137,39 +137,31 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     public function testAMarkerReplacedOnEveryOpenFailsAfterABoundedNumberOfTries(): void
     {
-        ShiftingLockFiles::$replacements = 1000;
-
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks()->hold('7');
+        $this->shiftingLocks(ShiftingLockFiles::ALWAYS_REPLACED)->hold('7');
     }
 
     public function testAMarkerReplacedOnceIsHeldOnTheNextOpen(): void
     {
-        ShiftingLockFiles::$replacements = 1;
-
-        $held = $this->shiftingLocks()->hold('7');
+        $held = $this->shiftingLocks(ShiftingLockFiles::REPLACED_ONCE)->hold('7');
         $held->release();
 
-        self::assertSame(0, ShiftingLockFiles::$replacements);
+        self::assertFileExists($this->folder.'/'.ShiftingLockFiles::REPLACED_MARK);
     }
 
     public function testAnOpenMarkerWhoseMetadataCannotBeReadFails(): void
     {
-        ShiftingLockFiles::$failingFstat = true;
-
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks()->hold('7');
+        $this->shiftingLocks(ShiftingLockFiles::FAILING_FSTAT)->hold('7');
     }
 
     public function testAMarkerNameWhoseMetadataCannotBeReadFails(): void
     {
-        ShiftingLockFiles::$failingStat = true;
-
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks()->hold('7');
+        $this->shiftingLocks(ShiftingLockFiles::FAILING_STAT)->hold('7');
     }
 
     protected function setUp(): void
@@ -208,9 +200,9 @@ final class AsyncDeliveryLocksTest extends TestCase
         return new AsyncDeliveryLocks($directory, $this->clock);
     }
 
-    private function shiftingLocks(): AsyncDeliveryLocks
+    private function shiftingLocks(string $mode): AsyncDeliveryLocks
     {
-        return $this->locksIn(ShiftingLockFiles::SCHEME.'://locks');
+        return $this->locksIn(ShiftingLockFiles::directory($mode, $this->folder));
     }
 
     private function locks(): AsyncDeliveryLocks

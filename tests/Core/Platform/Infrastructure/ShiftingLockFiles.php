@@ -4,29 +4,36 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform\Infrastructure;
 
-// A stream wrapper whose lock files report the metadata a test asks for, because a replacement race or a failing stat cannot be forced on a real file system.
+// A stream wrapper whose lock files report the metadata the path's host names, because a replacement race or a failing stat cannot be forced on a real file system.
 final class ShiftingLockFiles
 {
     public const string SCHEME = 'shifting';
+    public const string ALWAYS_REPLACED = 'always-replaced';
+    public const string REPLACED_ONCE = 'replaced-once';
+    public const string FAILING_FSTAT = 'failing-fstat';
+    public const string FAILING_STAT = 'failing-stat';
 
-    public static int $replacements = 0;
-    public static bool $failingFstat = false;
-    public static bool $failingStat = false;
+    // Kept in the test's folder, so the one replacement is counted without state that outlives the test.
+    public const string REPLACED_MARK = 'replaced';
 
     /** @var resource|null */
     public mixed $context = null;
 
+    private string $mode = '';
+
     public static function register(): void
     {
-        self::$replacements = 0;
-        self::$failingFstat = false;
-        self::$failingStat = false;
         stream_wrapper_register(self::SCHEME, self::class);
     }
 
     public static function unregister(): void
     {
         stream_wrapper_unregister(self::SCHEME);
+    }
+
+    public static function directory(string $mode, string $folder): string
+    {
+        return self::SCHEME.'://'.$mode.$folder;
     }
 
     /**
@@ -38,17 +45,12 @@ final class ShiftingLockFiles
             return $this->metadata(0o040700, 1);
         }
 
-        if (self::$failingStat) {
-            return false;
-        }
-
-        if (self::$replacements > 0) {
-            --self::$replacements;
-
-            return $this->metadata(0o100600, 3);
-        }
-
-        return $this->metadata(0o100600, 2);
+        return match (self::modeOf($path)) {
+            self::FAILING_STAT => false,
+            self::ALWAYS_REPLACED => $this->metadata(0o100600, 3),
+            self::REPLACED_ONCE => $this->replacedOnce(dirname(self::folderOf($path))),
+            default => $this->metadata(0o100600, 2),
+        };
     }
 
     public function mkdir(): bool
@@ -56,8 +58,10 @@ final class ShiftingLockFiles
         return true;
     }
 
-    public function stream_open(): bool
+    public function stream_open(string $path): bool
     {
+        $this->mode = self::modeOf($path);
+
         return true;
     }
 
@@ -71,7 +75,7 @@ final class ShiftingLockFiles
      */
     public function stream_stat(): array|false
     {
-        return self::$failingFstat ? false : $this->metadata(0o100600, 2);
+        return self::FAILING_FSTAT === $this->mode ? false : $this->metadata(0o100600, 2);
     }
 
     public function stream_metadata(): bool
@@ -82,6 +86,30 @@ final class ShiftingLockFiles
     public function unlink(): bool
     {
         return true;
+    }
+
+    private static function modeOf(string $path): string
+    {
+        return (string) parse_url($path, PHP_URL_HOST);
+    }
+
+    private static function folderOf(string $path): string
+    {
+        return (string) parse_url($path, PHP_URL_PATH);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function replacedOnce(string $folder): array
+    {
+        if (is_file($folder.'/'.self::REPLACED_MARK)) {
+            return $this->metadata(0o100600, 2);
+        }
+
+        touch($folder.'/'.self::REPLACED_MARK);
+
+        return $this->metadata(0o100600, 3);
     }
 
     /**
