@@ -215,7 +215,7 @@
             line.hidden = [...line.parentElement.querySelectorAll('[data-project]')].some((item) => !item.hidden);
         });
         shownFilter.title = shownFilter.selectedOptions[0].textContent;
-        // assets/column-more.js counts a crowded column's page limit over the cards left shown, so it hears of each run.
+        // assets/column-more.js shows each column's page of the project left shown, so it hears of each run.
         document.dispatchEvent(new Event('intakt:project-shown'));
     };
     const showMore = (open) => {
@@ -245,10 +245,27 @@
     // A project link (the option the server marked selected) is a choice and is kept like one. A stored project the install no longer lists falls back to All projects, so the select never hides rows under another name.
     const linkedProject = [...projectFilter.options].find((option) => option.defaultSelected && option.value !== '');
     const storedProject = read('intakt-project');
+    // A board Show more link names its column and page, and a project only when it pages that project's cards.
+    const boardPage = (address) => address.searchParams.has('column') && address.searchParams.has('page');
+    // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
+    const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
+    const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
     if (linkedProject) {
         // Set as well as stored, so the shown and the stored choice are one even if a page marked more than one option.
         projectFilter.value = linkedProject.value;
         store('intakt-project', linkedProject.value);
+    } else if (unlistedScope) {
+        // The picker names the cards the board shows, so All projects is a change that leaves them even when no other project is listed. The option is the page's own, kept over a pushed list, and not stored, so the stored choice stays for the next page.
+        const linkedOption = new Option(boardScope, boardScope);
+        linkedOption.dataset.pageOption = '';
+        const [all, ...named] = [...projectFilter.options];
+        const after = named.findIndex((option) => nameOrder(option.value, boardScope) > 0);
+        named.splice(after < 0 ? named.length : after, 0, linkedOption);
+        projectFilter.replaceChildren(all, ...named);
+        projectFilter.value = boardScope;
+    } else if (boardPage(new URL(location.href))) {
+        // The page holds every project's later cards, which the stored project would hide; the stored choice stays for the next page.
+        projectFilter.value = '';
     } else if ([...projectFilter.options].some((option) => option.value === storedProject)) {
         projectFilter.value = storedProject;
     }
@@ -284,10 +301,9 @@
             }
             if (event.target.getAttribute('action') === 'replace' && replaced?.matches('.board > .col')) {
                 const render = event.detail.render;
-                // The pushed column comes from the server with its start state and every card shown, so the person's own fold, Show more and project choice are put back on it; the Show more mark goes back before the filter runs, because assets/column-more.js reads it there.
+                // The pushed column comes from the server with its start state and every card it carries shown, so the person's own fold and project choice are put back on it.
                 event.detail.render = (stream) => {
                     const collapsed = replaced.classList.contains('collapsed');
-                    const expanded = replaced.hasAttribute('data-expanded');
                     const opened = replaced.hasAttribute('data-opened');
                     // A replaced column is new markup, so a card the person had focused is found again by its link, and a glossary term inside it by its place among the card's focusable terms (their ids are random per render); without this the keyboard falls back to the page start at every push.
                     const focused = replaced.contains(document.activeElement) ? document.activeElement : null;
@@ -302,7 +318,6 @@
                     const pushed = document.getElementById(replaced.id);
                     pushed?.classList.toggle('collapsed', collapsed);
                     pushed?.querySelector('.col-fold')?.setAttribute('aria-expanded', String(!collapsed));
-                    pushed?.toggleAttribute('data-expanded', expanded);
                     pushed?.toggleAttribute('data-opened', opened);
                     showProject();
                     if (columnFocused) {
@@ -373,11 +388,22 @@
     }
     projectFilter.addEventListener('change', () => {
         store('intakt-project', projectFilter.value);
-        showProject();
-        // Otherwise a reload would choose the linked project again; the state is kept because Turbo keeps its own there.
         const address = new URL(location.href);
-        if (address.searchParams.has('project')) {
-            address.searchParams.delete('project');
+        // assets/column-more.js shows the board's linked scope on a phone, so a choice leaves it every project's, or narrowing the window would bring back a later page the reader left.
+        const board = document.querySelector('.board[data-scope]');
+        if (board) {
+            board.dataset.scope = '';
+        }
+        // The later page a link opened belongs to the choice it named, so a new choice, even back to that one, shows first pages (assets/column-more.js).
+        document.querySelectorAll('.col-cards[data-paged-scope]').forEach((cards) => {
+            cards.removeAttribute('data-paged-scope');
+            cards.removeAttribute('data-paged-project');
+        });
+        showProject();
+        // Otherwise a reload would choose the linked project again, or open a later board page of a scope the filter no longer shows; the state is kept because Turbo keeps its own there.
+        const dropped = boardPage(address) ? ['project', 'column', 'page'] : ['project'];
+        if (dropped.some((name) => address.searchParams.has(name))) {
+            dropped.forEach((name) => address.searchParams.delete(name));
             history.replaceState(history.state, '', address);
         }
     });

@@ -175,7 +175,8 @@ class FakeKey {
 export class Browser {
     storage = new Map();
 
-    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [], history = false } = {}) {
+    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [], history = false, cardScopes = null } = {}) {
+        this.cardScopes = cardScopes;
         this.pageProjects = pageProjects;
         this.history = history;
         this.systemTheme = systemTheme;
@@ -226,6 +227,11 @@ export class Browser {
             URL,
             Event,
             TextEncoder,
+            Option: class {
+                constructor(text, value) {
+                    Object.assign(this, { textContent: text, value, defaultSelected: false, dataset: {} });
+                }
+            },
         };
         const window = {
             page,
@@ -255,7 +261,8 @@ export class Browser {
         const body = new FakeElement(page);
         // The server marks the project of the address selected when the install lists it; a test may name the marked options itself.
         const projectFilter = new FakeSelect(page, this.projects, this.linked ?? [new URL(this.address).searchParams.get('project')], this.pageProjects);
-        const rows = this.rows.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+        // Given card scopes, the rows are board cards marked as templates/dashboard/_board_card.html.twig marks them, for assets/column-more.js.
+        const rows = this.rows.map((project, index) => Object.assign(new FakeElement(page), { dataset: { project, ...(this.cardScopes ? { scopes: JSON.stringify(this.cardScopes[index]) } : {}) }, hidden: false }));
         // The layout renders the More item and its sheet only for a page that has pages under More.
         const more = this.more ? new FakeElement(page) : null;
         const sheet = this.more ? Object.assign(new FakeElement(page), { hidden: true }) : null;
@@ -264,9 +271,18 @@ export class Browser {
         const linkedProject = new URL(this.address).searchParams.get('project');
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
+        // The board names the scope its address requested, its project or '' for every project.
+        const address = new URL(this.address);
+        const board = Object.assign(new FakeElement(page), { dataset: { scope: address.pathname === '/' ? (linkedProject ?? '') : '' } });
+        // The column a later page was asked for marks that page's scope and the scope it pages, as templates/dashboard/_board_column.html.twig renders it.
+        const pagedCards = new FakeElement(page);
+        if (Number(address.searchParams.get('page')) > 1) {
+            pagedCards.setAttribute('data-paged-scope', `${linkedProject ?? ''}/${address.searchParams.get('page')}`);
+            pagedCards.setAttribute('data-paged-project', linkedProject ?? '');
+        }
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
         const upNext = new FakeWorkingNow(page, [], 'up-next');
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []) };
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []), '.board[data-scope]': board };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -276,7 +292,7 @@ export class Browser {
         }
         // The rows' empty line as the server renders them: hidden, its container holding the rows.
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
-        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine], '.col-cards[data-paged-scope]': pagedCards.hasAttribute('data-paged-scope') ? [pagedCards] : [] };
         // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
         const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
         if (this.history) {
@@ -284,6 +300,9 @@ export class Browser {
             shownElements['[data-history-filter]'] = new FakeElement(page, '', { select: picker, input: { value: '' } });
             shownElements['.history-none'] = historyStatus;
             allShown['.ledger tbody tr'] = rows;
+        }
+        if (this.cardScopes) {
+            allShown['.col-cards > [data-scopes]'] = rows;
         }
 
         show(shownElements, allShown);
@@ -322,7 +341,11 @@ export class Browser {
 
                 return event;
             },
+            // As in a browser, picking the option already chosen is no change.
             chooseProject: (value) => {
+                if (projectFilter.value === value) {
+                    return;
+                }
                 projectFilter.value = value;
                 projectFilter.dispatch('change');
             },
@@ -332,6 +355,12 @@ export class Browser {
             history,
             shownRows: () => rows.filter((row) => !row.hidden).map((row) => row.dataset.project),
             emptyLineShown: () => !emptyLine.hidden,
+            // The board cards a reader sees: neither hidden by the project filter nor off the page assets/column-more.js shows.
+            shownCards: () => rows.filter((row) => !row.hidden && !row.hasAttribute('data-off-page')).map((row) => row.dataset.project),
+            // The scope assets/column-more.js falls back to on a phone, which has no project filter.
+            boardScope: () => board.dataset.scope,
+            // The later-page marks of the paged column, null once dropped.
+            pagedMarks: () => [pagedCards.getAttribute('data-paged-scope'), pagedCards.getAttribute('data-paged-project')],
             // What a script listening on the document, such as assets/column-more.js, sees of each filter run: the rows it left shown.
             listenForShownProjects: () => {
                 const seen = [];

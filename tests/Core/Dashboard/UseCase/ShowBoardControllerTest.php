@@ -14,6 +14,7 @@ use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
@@ -67,6 +68,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(BoardColumn::class)]
+#[UsesClass(BoardColumnPage::class)]
 #[UsesClass(Character::class)]
 #[UsesClass(Review::class)]
 #[UsesClass(ReviewedRound::class)]
@@ -486,7 +488,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $empty = [BoardColumn::WaitingOnYou, BoardColumn::Done];
         self::assertSame(
             array_map(static fn (BoardColumn $column): string => $column->value.': '.$column->emptyLine(), $empty),
-            $page->filter('.board > section.col')->reduce(static fn (Crawler $column): bool => 1 === $column->filter('.col-empty')->count())->each(static fn (Crawler $column): string => $column->filter('h3')->text().': '.$column->filter('.col-empty')->text()),
+            $page->filter('.board > section.col')->reduce(static fn (Crawler $column): bool => 1 === $column->filter('.col-empty:not([hidden])')->count())->each(static fn (Crawler $column): string => $column->filter('h3')->text().': '.$column->filter('.col-empty:not([hidden])')->text()),
         );
     }
 
@@ -494,7 +496,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
 
-        self::assertCount(0, $this->column($this->browser->request('GET', '/'), 'In review')->filter('.col-empty'));
+        self::assertCount(0, $this->column($this->browser->request('GET', '/'), 'In review')->filter('.col-empty:not([hidden])'));
+    }
+
+    // The project filter or a phone's linked scope can leave none of its cards shown, and then the column says so (assets/column-more.js).
+    public function testAColumnWithACardKeepsItsEmptyLineHiddenForWhenNoCardIsShown(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+
+        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+
+        self::assertSame(BoardColumn::InReview->emptyLine(), $column->filter('.col-cards > .col-empty[data-page-empty][hidden]')->text());
     }
 
     public function testAnEmptyWaitingOnYouColumnSaysWhatOnlyYouCanDecideAppearsThere(): void
@@ -713,16 +725,15 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Round 1', $this->wordsWithoutExplanationOf($card->filter('.meta .term')));
     }
 
-    public function testACrowdedColumnShowsTwelveCardsAndOffersTheOtherTwentyEight(): void
+    public function testACrowdedColumnCarriesOnlyItsFirstTwelveCardsAndLinksToTheNextTwelve(): void
     {
         $this->startRoundsOf(40);
 
         $column = $this->column($this->browser->request('GET', '/'), 'In review');
 
-        self::assertSame('12', $column->attr('data-page-limit'));
-        self::assertCount(12, $column->filter('.col-cards > article:not([data-past-limit])'));
-        self::assertCount(28, $column->filter('.col-cards > article[data-past-limit]'));
-        self::assertSame(['Show 28 more', 'button'], [$column->filter('.col-cards > button.more-btn')->text(), $column->filter('.more-btn')->attr('type')]);
+        self::assertSame(array_map(strval(...), range(1, 12)), $this->shownChangesIn($column));
+        self::assertCount(12, $column->filter('.col-cards > article'));
+        self::assertSame([['Show 12 more', '/?board=1&column=in-review&page=2#col-in-review']], $this->shownLinksIn($column));
     }
 
     public function testACrowdedColumnCountsEveryCardNotOnlyTheShownOnes(): void
@@ -734,26 +745,191 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('40', $column->filter('.col-head .count')->text());
     }
 
-    public function testAColumnOfThirteenCardsOffersOneMoreAfterTheFirstTwelveInTheBoardsOrder(): void
+    public function testShowMoreInAllProjectsOpensTheNextTwelveCardsInTheBoardsOrder(): void
     {
-        $this->startRoundsOf(13);
+        $this->startRoundsOf(40);
 
-        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&page=2'), 'In review');
 
-        self::assertSame('Show 1 more', $column->filter('.more-btn')->text());
-        self::assertSame(['#13'], $column->filter('[data-past-limit] .top .num')->each(static fn (Crawler $number): string => $number->text()));
-        self::assertSame('#12', $column->filter('article:not([data-past-limit]) .top .num')->last()->text());
+        self::assertSame(array_map(strval(...), range(13, 24)), $this->shownChangesIn($column));
+        self::assertSame('40', $column->filter('.col-head .count')->text());
     }
 
-    public function testAColumnOfTwelveCardsShowsThemAllWithoutShowMore(): void
+    // Twelve and not the 24 cards before the third page, because the link opens the first page, which holds twelve (#4875).
+    public function testTheLinkBackFromALaterPageNamesTheNewestTwelveItOpens(): void
+    {
+        $this->startRoundsOf(40);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&page=3'), 'In review');
+
+        self::assertSame(
+            [['Show the newest 12', '/?board=1&column=in-review&page=1#col-in-review'], ['Show 4 more', '/?board=1&column=in-review&page=4#col-in-review']],
+            $this->shownLinksIn($column),
+        );
+    }
+
+    // Done starts folded beside other cards, but the reader asked for its later page, so it opens on it.
+    public function testARequestForALaterDonePageOpensDoneBesideAColumnWithCards(): void
+    {
+        foreach (range(1, 14) as $change) {
+            $this->ledger->startRoundOf((string) $change, 'round-'.$change, 1);
+            $this->ledger->judgeRound('round-'.$change);
+        }
+        $this->ledger->startRoundOf('99', 'round-99', 1);
+
+        $page = $this->browser->request('GET', '/?board=1&column=done&page=2');
+        $done = $this->column($page, 'Done');
+
+        self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
+        self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
+        self::assertCount(2, $done->filter('.col-cards > article:not([data-off-page])'));
+        self::assertCount(1, $this->column($page, 'In review')->filter('.col-cards > article'));
+        self::assertSame([['Show the newest 12', '/?board=1&column=done&page=1#col-done']], $this->shownLinksIn($done));
+    }
+
+    // Show the newest 12 names Done and its first page, so Done stays open beside a column with cards when the reader goes back to it.
+    public function testTheLinkBackToDonesFirstPageKeepsDoneOpenBesideAColumnWithCards(): void
+    {
+        foreach (range(1, 14) as $change) {
+            $this->ledger->startRoundOf((string) $change, 'round-'.$change, 1);
+            $this->ledger->judgeRound('round-'.$change);
+        }
+        $this->ledger->startRoundOf('99', 'round-99', 1);
+
+        $page = $this->browser->request('GET', '/?board=1&column=done&page=1');
+        $done = $this->column($page, 'Done');
+
+        self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
+        self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
+        self::assertCount(12, $done->filter('.col-cards > article:not([data-off-page])'));
+    }
+
+    public function testAColumnOfTwelveCardsShowsThemAllWithoutALinkToMore(): void
     {
         $this->startRoundsOf(12);
 
         $column = $this->column($this->browser->request('GET', '/'), 'In review');
 
         self::assertCount(12, $column->filter('.col-cards > article'));
-        self::assertCount(0, $column->filter('.more-btn, [data-past-limit]'));
-        self::assertNull($column->attr('data-page-limit'));
+        self::assertCount(0, $column->filter('.more-link, [data-off-page]'));
+    }
+
+    public function testAQuieterProjectShowsItsNewestCardBehindMoreThanAPageOfAnotherProjectsNewerReviews(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?project=quiet');
+        $column = $this->column($page, 'In review');
+
+        self::assertSame(['q14', 'q13', 'q12', 'q11', 'q10', 'q9', 'q8', 'q7', 'q6', 'q5', 'q4', 'q3'], $this->shownChangesIn($column));
+        self::assertSame([['Show 2 more', '/?board=1&project=quiet&column=in-review&page=2#col-in-review']], $this->shownLinksIn($column));
+        self::assertSame('44', $column->filter('.col-head .count')->text());
+        self::assertSame('quiet', $page->filter('#projfilter option[selected]')->attr('value'));
+    }
+
+    public function testTheQuieterProjectsShowMoreOpensItsNextPageAndLeavesEveryProjectsPageFirst(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2'), 'In review');
+
+        self::assertSame(['q2', 'q1'], $this->shownChangesIn($column));
+        self::assertSame([['Show the newest 12', '/?board=1&project=quiet&column=in-review&page=1#col-in-review']], $this->shownLinksIn($column));
+        self::assertSame(['b30', 'b29'], array_slice($this->changesOfScopeIn($column, ''), 0, 2));
+        self::assertSame('44', $column->filter('.col-head .count')->text());
+    }
+
+    // The later page has a scope of its own beside quiet's first page, so choosing another project and back shows that first page (assets/column-more.js).
+    public function testTheQuieterProjectsLaterPageKeepsItsFirstPageAndMarksItsColumn(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2'), 'In review');
+
+        self::assertSame(['q2', 'q1'], $this->changesOfScopeIn($column, 'quiet/2'));
+        self::assertSame(['q14', 'q13', 'q12', 'q11', 'q10', 'q9', 'q8', 'q7', 'q6', 'q5', 'q4', 'q3'], $this->changesOfScopeIn($column, 'quiet'));
+        self::assertSame(['quiet/2', 'quiet'], [$column->filter('.col-cards')->attr('data-paged-scope'), $column->filter('.col-cards')->attr('data-paged-project')]);
+        self::assertSame(['/?board=1&project=quiet&column=in-review&page=2#col-in-review'], $column->filter('a.more-link[data-off-page][data-scopes=\'["quiet"]\']')->each(static fn (Crawler $link): ?string => $link->attr('href')));
+    }
+
+    // Every scope's cards and links are on the page, so the project filter switches between them without a request (assets/column-more.js).
+    public function testAllProjectsCarriesEachProjectsFirstPageAndShowMoreForTheFilter(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+
+        self::assertSame(['b30', 'b29', 'b28', 'b27', 'b26', 'b25', 'b24', 'b23', 'b22', 'b21', 'b20', 'b19'], $this->shownChangesIn($column));
+        self::assertSame(['q14', 'q13', 'q12'], array_slice($this->changesOfScopeIn($column, 'quiet'), 0, 3));
+        self::assertSame(['/?board=1&project=quiet&column=in-review&page=2#col-in-review'], $column->filter('a.more-link[data-off-page][data-scopes=\'["quiet"]\']')->each(static fn (Crawler $link): ?string => $link->attr('href')));
+        self::assertCount(24, $column->filter('.col-cards > article'));
+    }
+
+    // A phone reads the scope again after each Turbo visit (assets/column-more.js), so the board names the one its request linked to.
+    public function testTheBoardNamesTheProjectItsRequestLinkedTo(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2');
+
+        self::assertSame('quiet', $page->filter('.board')->attr('data-scope'));
+    }
+
+    public function testTheWholeBoardNamesEveryProject(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame('', $page->filter('.board')->attr('data-scope'));
+    }
+
+    // A live update replaces columns, so a column names no scope and the pushed one is the same markup as the loaded one.
+    public function testNoColumnNamesAScopeOfItsOwn(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=quiet');
+
+        self::assertCount(0, $page->filter('.col [data-scope], .col[data-scope]'));
+    }
+
+    public function testALinkToAProjectWithoutCardsFallsBackToEveryProject(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $page = $this->browser->request('GET', '/?board=1&project=retired');
+        $column = $this->column($page, 'In review');
+
+        self::assertSame(['', 'b30'], [$page->filter('.board')->attr('data-scope'), $this->shownChangesIn($column)[0]]);
+        self::assertCount(0, $page->filter('#projfilter option[selected][value="retired"]'));
+    }
+
+    public function testAnUnknownColumnShowsEveryColumnsFirstPage(): void
+    {
+        $this->startRoundsOf(13);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=elsewhere&page=2'), 'In review');
+
+        self::assertSame(array_map(strval(...), range(1, 12)), $this->shownChangesIn($column));
+    }
+
+    public function testAPageThatIsNotANumberIsRefused(): void
+    {
+        $this->startRoundsOf(13);
+
+        $this->browser->request('GET', '/?board=1&column=in-review&page=two');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_BAD_REQUEST);
+    }
+
+    public function testAPageThatIsNotANumberIsRefusedForAColumnTheBoardDoesNotShow(): void
+    {
+        $this->startRoundsOf(13);
+
+        $this->browser->request('GET', '/?board=1&column=elsewhere&page=two');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_BAD_REQUEST);
     }
 
     // DESIGN.md: a card clamps a long title to three lines and the corner truncates a long project name, so the page carries both whole for the clamp and the tooltip.
@@ -1023,7 +1199,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         self::assertSame(
             array_map(static fn (BoardColumn $column): string => $column->emptyLine(), [BoardColumn::WaitingOnYou, BoardColumn::InReview, BoardColumn::Done]),
-            $page->filter('.board > section.col .col-empty')->each(static fn (Crawler $empty): string => $empty->text()),
+            $page->filter('.board > section.col .col-empty:not([hidden])')->each(static fn (Crawler $empty): string => $empty->text()),
         );
     }
 
@@ -1325,6 +1501,45 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         foreach (range(1, $changes) as $change) {
             $this->ledger->startRoundOf((string) $change, 'round-'.$change, 1);
         }
+    }
+
+    // Fourteen quiet reviews, then thirty busy ones, all newer, so the first page over every project holds no quiet card.
+    private function busyAndQuietReviews(): void
+    {
+        $at = new DateTimeImmutable('2026-10-28T09:00:00+00:00');
+        foreach (range(1, 14) as $number) {
+            $this->ledger->startRoundOfProjectAt('q'.$number, 'quiet', $at->modify('+'.$number.' minutes'));
+        }
+        foreach (range(1, 30) as $number) {
+            $this->ledger->startRoundOfProjectAt('b'.$number, 'busy', $at->modify('+'.(100 + $number).' minutes'));
+        }
+    }
+
+    // Without the cards and links marked off the page, because this test runs no browser and so no project filter.
+    /**
+     * @return list<string>
+     */
+    private function shownChangesIn(Crawler $column): array
+    {
+        return $column->filter('.col-cards > article:not([data-off-page]) .top .num')->each(static fn (Crawler $number): string => ltrim($number->text(), '#'));
+    }
+
+    /**
+     * @return list<array{string, string|null}>
+     */
+    private function shownLinksIn(Crawler $column): array
+    {
+        return $column->filter('.col-cards > a.more-link:not([data-off-page])')->each(static fn (Crawler $link): array => [$link->text(), $link->attr('href')]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function changesOfScopeIn(Crawler $column, string $scope): array
+    {
+        $cards = $column->filter('.col-cards > article')->reduce(static fn (Crawler $card): bool => in_array($scope, (array) json_decode((string) $card->attr('data-scopes'), true), true));
+
+        return $cards->filter('.top .num')->each(static fn (Crawler $number): string => ltrim($number->text(), '#'));
     }
 
     private function wordsWithoutExplanationOf(Crawler $term): string
