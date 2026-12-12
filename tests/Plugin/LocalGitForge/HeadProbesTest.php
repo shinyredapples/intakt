@@ -5,10 +5,17 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeCanary;
+use Intakt\Plugin\Forge\Contract\Change;
+use Intakt\Plugin\Forge\Contract\ChangedFiles;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
+use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\ProbeSandbox;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ProbeAvailability;
@@ -31,6 +38,13 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ProbeRun::class)]
 #[UsesClass(ProbeSandbox::class)]
 #[UsesClass(CommitSnapshots::class)]
+#[UsesClass(Change::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(ChangeSource::class)]
+#[UsesClass(CommitRange::class)]
+#[UsesClass(Diff::class)]
+#[UsesClass(LocalGitForge::class)]
 final class HeadProbesTest extends TestCase
 {
     use SkipsWithoutProbeSandbox;
@@ -54,7 +68,8 @@ final class HeadProbesTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->never())->method('warning');
 
-        $probes = new HeadProbes(new ContainerEngine(null), new ProbeRun(), $logger)->at($this->inputFor('main'), new CommitId(str_repeat('a', 40)));
+        $absent = new CommitId(str_repeat('a', 40));
+        $probes = new HeadProbes(new ContainerEngine(null), new ProbeRun(), $logger)->at($this->inputFor('main'), new Change(new ChangeId('feature'), new CommitRange($absent, $absent), new Diff('', new ChangedFiles()), $absent));
 
         self::assertSame(ProbeAvailability::Unavailable, $probes);
     }
@@ -89,13 +104,22 @@ final class HeadProbesTest extends TestCase
         self::assertSame(ProbeAvailability::Available, $this->probesOn('docker', $reviewed));
     }
 
-    public function testABaseTheCanaryCannotReadReportsTheCanaryFailedWithAWarningInsteadOfThrowing(): void
+    // The base is not read again after the review, so a base that moved on to a broken harness does not change the line: the canary takes the harness of the base the review read.
+    public function testTheCanaryUsesTheBaseTheReviewReadEvenWhenTheBaseMovedOn(): void
     {
         $head = $this->mainWithHarness(self::PASSING_HARNESS);
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('warning')->with('The canary probe could not run at the head, so probes are reported unavailable.');
+        $reviewed = $this->reviewedAt($head);
+        $this->repository->checkout('main');
+        $this->repository->commitFile('bin/probe', self::BROKEN_HARNESS);
 
-        $probes = new HeadProbes(new ContainerEngine('docker'), new ProbeRun(), $logger)->at($this->inputFor('no-such-base'), $head);
+        self::assertSame(ProbeAvailability::Available, $this->probesOn('docker', $reviewed));
+    }
+
+    public function testABaseTheCanaryCannotReadReportsTheCanaryFailedInsteadOfThrowing(): void
+    {
+        $reviewed = $this->reviewedAt($this->mainWithHarness(self::PASSING_HARNESS));
+
+        $probes = new HeadProbes(new ContainerEngine('docker'), new ProbeRun(), new NullLogger())->at($this->inputFor('no-such-base'), $reviewed);
 
         self::assertSame(ProbeAvailability::CanaryFailed, $probes);
     }
@@ -121,11 +145,17 @@ final class HeadProbesTest extends TestCase
         return new CommitId($this->repository->commitFile('src/Feature.php', "<?php\n"));
     }
 
-    private function probesOn(string $engine, CommitId $head): ProbeAvailability
+    private function probesOn(string $engine, CommitId|Change $reviewed): ProbeAvailability
     {
         self::skipWithoutProbeSandbox();
 
-        return new HeadProbes(new ContainerEngine($engine), new ProbeRun(), new NullLogger())->at($this->inputFor('main'), $head);
+        return new HeadProbes(new ContainerEngine($engine), new ProbeRun(), new NullLogger())->at($this->inputFor('main'), $reviewed instanceof Change ? $reviewed : $this->reviewedAt($reviewed));
+    }
+
+    // Read as the review reads it, with the base's tip resolved once.
+    private function reviewedAt(CommitId $head): Change
+    {
+        return new CommitSnapshots()->forgeFor(new ChangeSource($this->repository->path, 'main'))->changeAt(new ChangeId('feature'), $head);
     }
 
     private function inputFor(string $base): ReviewChangeInput

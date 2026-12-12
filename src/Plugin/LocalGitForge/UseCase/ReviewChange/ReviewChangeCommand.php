@@ -38,15 +38,15 @@ final readonly class ReviewChangeCommand implements SignalableCommandInterface
         }
 
         try {
-            $head = $this->review->headOf($input);
-            $review = $this->review->ofAt($input, $head);
+            $change = $this->review->changeOf($input);
+            $review = $this->review->ofChange($input, $change);
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 
             return Command::FAILURE;
         }
 
-        $probes = $this->probes->at($input, $head);
+        $probes = $this->probes->at($input, $change);
         $io->writeln(OutputFormat::Json === $input->format ? $this->report->asJson($review, $probes) : $this->report->asLines($review, $probes), OutputFormat::Json === $input->format ? SymfonyStyle::OUTPUT_RAW : SymfonyStyle::OUTPUT_NORMAL);
 
         return ReviewExit::of($review->decision)->value;

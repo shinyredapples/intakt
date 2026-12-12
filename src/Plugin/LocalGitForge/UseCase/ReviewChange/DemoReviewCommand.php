@@ -53,8 +53,8 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
         $input = $this->inputForSample($this->repository);
 
         try {
-            $head = $this->review->headOf($input);
-            $review = $this->review->ofAt($input, $head);
+            $change = $this->review->changeOf($input);
+            $review = $this->review->ofChange($input, $change);
         } catch (ReportableFailure $failure) {
             $io->error($failure->getMessage());
 
@@ -67,7 +67,7 @@ final readonly class DemoReviewCommand implements SignalableCommandInterface
             return Command::FAILURE;
         }
 
-        $this->printVerdict($io, $review, $this->probes->at($input, $head));
+        $this->printVerdict($io, $review, $this->probes->at($input, $change));
         $this->printDashboardAddress($io, $review);
         $this->printMcpLine($io);
 

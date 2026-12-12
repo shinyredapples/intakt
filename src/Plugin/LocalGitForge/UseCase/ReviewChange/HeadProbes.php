@@ -11,8 +11,7 @@ use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeCanary;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\RunProbe;
-use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\LocalGitForge\Infrastructure\CommitSnapshots;
+use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -27,19 +26,18 @@ final readonly class HeadProbes
         private ContainerEngine $engine,
         private ProbeRun $probes,
         private LoggerInterface $logger,
-        private CommitSnapshots $snapshots = new CommitSnapshots(),
     ) {
     }
 
-    // At the head the review read, so a push during the review cannot make the line describe another commit; read from isLeftEmpty(), not isConfigured(), so a refused value still prints the review.
-    public function at(ReviewChangeInput $input, CommitId $head): ProbeAvailability
+    // At the head and with the base the review read, so a push to the branch or the base during the review cannot make the line describe other commits; read from isLeftEmpty(), not isConfigured(), so a refused value still prints the review.
+    public function at(ReviewChangeInput $input, Change $reviewed): ProbeAvailability
     {
         if ($this->engine->isLeftEmpty()) {
             return ProbeAvailability::Unavailable;
         }
 
         try {
-            $canary = $this->canaryAt($input, $head);
+            $canary = $this->canaryAt($input, $reviewed);
             // Boundary: records a head or base the canary could not read as a failed canary, because the probes line must not end the command that prints the review.
         } catch (Throwable $failure) {
             $this->logger->warning('The canary probe could not run at the head, so probes are reported unavailable.', ['exception' => $failure]);
@@ -50,11 +48,12 @@ final readonly class HeadProbes
         return null === ProbeCanary::failureOf($canary) ? ProbeAvailability::Available : ProbeAvailability::CanaryFailed;
     }
 
-    private function canaryAt(ReviewChangeInput $input, CommitId $head): ProbeOutcome
+    // The base's tip the review resolved, or its merge base when the forge knew no tip, and never the base branch read again, because a moved or stale base would pick another harness than the review checked.
+    private function canaryAt(ReviewChangeInput $input, Change $reviewed): ProbeOutcome
     {
         $source = new ChangeSource($input->repository, $input->base);
-        $forge = $this->snapshots->forgeFor($source);
+        $harness = $reviewed->baseTip ?? $reviewed->commits->base;
 
-        return $this->probes->of(new RunProbe(new BootAt(basename($input->repository), $source, $head, self::NO_IMAGE), $forge->baseCommit(), ProbeCanary::file(), ProbeBudget::forOneReview()));
+        return $this->probes->of(new RunProbe(new BootAt(basename($input->repository), $source, $reviewed->commits->head, self::NO_IMAGE), $harness, ProbeCanary::file(), ProbeBudget::forOneReview()));
     }
 }
