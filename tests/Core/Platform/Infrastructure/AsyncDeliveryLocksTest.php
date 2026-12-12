@@ -10,7 +10,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 
@@ -90,7 +92,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     public function testABracketedInstallDirectoryStillShowsALiveConsumer(): void
     {
-        $locks = new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/in[stall]{a,b}/deliveries');
+        $locks = new AsyncDeliveryLocks($this->directory.'/in[stall]{a,b}/deliveries', new MockClock());
         $held = $locks->hold('7');
         new Filesystem()->dumpFile($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock', '');
 
@@ -127,7 +129,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testALockDirectoryBehindAnUnsearchableParentStopsRecoveryInsteadOfShowingNoConsumer(): void
     {
         $parent = $this->directory.'/install';
-        $locks = new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $parent.'/deliveries');
+        $locks = new AsyncDeliveryLocks($parent.'/deliveries', new MockClock());
         $held = $locks->hold('7');
         chmod($parent, 0600);
         clearstatcache();
@@ -157,12 +159,53 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $locks = $this->locks();
         $claim = $locks->claim();
-        $other = new LockFactory(new FlockStore($this->directory))->createLock('intakt-async-claim', ttl: null);
+        $other = new LockFactory(new FlockStore($this->directory.'/deliveries'))->createLock('intakt-async-claim', ttl: null);
 
         self::assertFalse($other->acquire());
         $claim->release();
         self::assertTrue($other->acquire());
         $other->release();
+    }
+
+    // Two instances on one directory stand in for two containers on one volume, because the claim must come from that directory and not from a container's own lock store.
+    public function testAClaimTakenOnTheSameDirectoryByAnotherInstanceIsWaitedForThirtySecondsAndThenRefused(): void
+    {
+        $claim = $this->locks()->claim();
+        $clock = new MockClock('2026-12-12 10:00:00');
+
+        try {
+            new AsyncDeliveryLocks($this->directory.'/deliveries', $clock)->claim();
+            self::fail('The second claim was granted while the first was held.');
+        } catch (LockConflictedException) {
+            self::assertSame('2026-12-12 10:00:30', $clock->now()->format('Y-m-d H:i:s'));
+        } finally {
+            $claim->release();
+        }
+    }
+
+    public function testAClaimReleasedWithinTheWaitIsGranted(): void
+    {
+        $first = $this->locks();
+        $claim = $first->claim();
+        $claim->release();
+
+        $second = new AsyncDeliveryLocks($this->directory.'/deliveries', new MockClock())->claim();
+
+        self::assertTrue($second->isAcquired());
+        $second->release();
+    }
+
+    public function testTheClaimsFileBesideTheDeliveriesIsNeitherAConsumerNorRemovedAsIdle(): void
+    {
+        $locks = $this->locks();
+        $locks->claim()->release();
+        $before = glob($this->directory.'/deliveries/*');
+
+        $locks->removeIdle();
+
+        self::assertCount(1, (array) $before);
+        self::assertSame($before, glob($this->directory.'/deliveries/*'));
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
     }
 
     protected function setUp(): void
@@ -178,6 +221,6 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     private function locks(): AsyncDeliveryLocks
     {
-        return new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/deliveries');
+        return new AsyncDeliveryLocks($this->directory.'/deliveries', new MockClock());
     }
 }

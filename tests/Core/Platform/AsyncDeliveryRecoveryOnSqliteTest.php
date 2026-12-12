@@ -23,6 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
@@ -31,6 +32,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 // On the application's Doctrine transport and its queue table, with each consumer in a process of its own, because only a process that ends releases its file locks the way a killed consumer does.
 #[Group('persistence')]
@@ -89,6 +91,26 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame('acknowledged', $consumer->outcome());
     }
 
+    // Built as two containers on one volume build them, each with its own receiver, locks and recovery, sharing only the database and the lock directory; dropping the outgoing envelope frees its lock the way that consumer's end does.
+    public function testASecondContainerOnTheSameLockDirectoryLeavesALiveDeliveryAloneUntilItsConsumerEnds(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $outgoing = TrackedAsyncReceiver::around($this->queue, new AsyncDeliveryLocks($this->lockDirectory(), new NativeClock()));
+        $held = [...$outgoing->get()];
+        $delivered = $this->deliveredAt($sent);
+        $incoming = new AbandonedAsyncDeliveries(self::getContainer()->get('doctrine'), new AsyncDeliveryLocks($this->lockDirectory(), new NativeClock()), new PhpSerializer(), 'doctrine://default', ['auto_setup' => false], []);
+
+        $whileItRuns = [$incoming->giveBack(), $incoming->giveBack()];
+        $unchanged = $this->deliveredAt($sent);
+        unset($held);
+        $afterItEnded = $incoming->giveBack();
+
+        self::assertSame([0, 0], $whileItRuns);
+        self::assertSame($delivered, $unchanged);
+        self::assertSame(1, $afterItEnded);
+        self::assertSame([$sent], array_map($this->idOf(...), [...$this->queue->get()]));
+    }
+
     public function testAnAcknowledgedDeliveryLeavesNoLockFileBehind(): void
     {
         $this->sent(new Envelope(new PublishWaitingPage()));
@@ -97,7 +119,9 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         $consumer->mark(self::FINISH);
         $consumer->outcome();
 
-        self::assertSame([], glob($this->lockDirectory().'/*'));
+        // Only the claim's own file is left, because Symfony's FlockStore keeps it for the next claim.
+        self::assertSame([], glob($this->lockDirectory().'/[0-9]*'));
+        self::assertCount(1, (array) glob($this->lockDirectory().'/sf.*'));
         self::assertSame(0, $this->queue->getMessageCount());
     }
 

@@ -11,9 +11,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
@@ -57,6 +56,6 @@ final class TrackedAsyncReceiverTest extends TestCase
 
     private function locks(): AsyncDeliveryLocks
     {
-        return new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/deliveries');
+        return new AsyncDeliveryLocks($this->directory.'/deliveries', new MockClock());
     }
 }
