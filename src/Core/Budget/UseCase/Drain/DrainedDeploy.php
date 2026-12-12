@@ -63,13 +63,12 @@ final readonly class DrainedDeploy
         $io->writeln(sprintf('Draining until %s UTC for the deploy: free build slots take no task while running builds and review rounds end.', $placed->format('Y-m-d H:i:s')));
 
         $run = null;
-        $launched = false;
 
         try {
-            $run = $this->idleThenRun($command, $end->modify(self::CLEANUP_ROOM), $io, $launched);
+            $run = $this->idleThenRun($command, $end->modify(self::CLEANUP_ROOM), $io);
         } finally {
-            // Also lifted when a failure ends the deploy before its command was launched, because then none of its processes can run. A process of the deploy that may still run keeps the drain, because the update it is part of may not be over.
-            if ($run instanceof DeployRun ? !$run->processesMayRemain() : !$launched) {
+            // Also lifted when a failure, such as a database error during a count, ends the deploy without a run: DeployProcesses returns instead of throwing once it launched the command, so then none of its processes runs. A process of the deploy that may still run keeps the drain, because the update it is part of may not be over.
+            if (true !== $run?->processesMayRemain()) {
                 $this->liftItsDrain($owners, $io);
             }
         }
@@ -80,7 +79,7 @@ final readonly class DrainedDeploy
     /**
      * @param non-empty-list<string> $command
      */
-    private function idleThenRun(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): DeployRun
+    private function idleThenRun(array $command, DateTimeImmutable $deadline, SymfonyStyle $io): DeployRun
     {
         do {
             $waited = $this->idle->waitUntil($deadline, $io);
@@ -88,20 +87,10 @@ final readonly class DrainedDeploy
                 return new DeployRun($waited);
             }
 
-            $run = $this->runWithRoundsClosed($command, $deadline, $io, $launched);
+            $run = $this->runWithRoundsClosed($command, $deadline, $io);
         } while (!$run instanceof DeployRun);
 
         return $run;
-    }
-
-    /**
-     * @param non-empty-list<string> $command
-     */
-    private function launch(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): DeployRun
-    {
-        $launched = true;
-
-        return $this->processes->run($command, $deadline, $io);
     }
 
     // Lifted only when the deploy placed it, because an owner drain in effect before the deploy is the owner's own and goes back to its own end.
@@ -121,10 +110,10 @@ final readonly class DrainedDeploy
     /**
      * @param non-empty-list<string> $command
      */
-    private function runWithRoundsClosed(array $command, DateTimeImmutable $deadline, SymfonyStyle $io, bool &$launched): ?DeployRun
+    private function runWithRoundsClosed(array $command, DateTimeImmutable $deadline, SymfonyStyle $io): ?DeployRun
     {
         try {
-            return $this->rounds->whileClosed(function () use ($command, $deadline, $io, &$launched): ?DeployRun {
+            return $this->rounds->whileClosed(function () use ($command, $deadline, $io): ?DeployRun {
                 $builds = $this->idle->closeBuildStarts();
 
                 try {
@@ -132,7 +121,7 @@ final readonly class DrainedDeploy
 
                     return match (true) {
                         $last instanceof DeployEnd => new DeployRun($last),
-                        $last => $this->launch($command, $deadline, $io, $launched),
+                        $last => $this->processes->run($command, $deadline, $io),
                         default => null,
                     };
                 } finally {

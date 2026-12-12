@@ -123,7 +123,7 @@ final readonly class DrainCommand implements SignalableCommandInterface
         }
 
         if ($run->unconfirmed) {
-            $io->error('The running processes could not be read during the deploy\'s cleanup, so nobody can tell whether its processes ended and the drain stays. Run intakt:undrain once they have ended.');
+            $io->error(sprintf('Intakt could not confirm that every process of the deploy ended (%s), so the drain stays. Run intakt:undrain once they have ended.', OutputFormatter::escape($run->failure)));
 
             return Command::FAILURE;
         }

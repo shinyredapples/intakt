@@ -52,7 +52,7 @@ $services = $kernel->getContainer()->get('test.service_container');
 $options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'hold-a-build', 'run-the-builds', 'start-a-round', 'judge-the-round', 'drain-and-deploy', 'jump-when:', 'table:'], $rest);
 assert(false !== $options);
 
-// intakt:drain --wait -- <the words after this script's own --> with the command supervised on a SteppingClock: --jump-when=<file> moves its time three hours on once the command has made that file, past the deploy's deadline; --table=<folder> reads the deploy's processes from a stand-in process table.
+// On a SteppingClock, because a deploy reaches its deadline only after two hours and a process SIGKILL cannot end does not exist on a real process table: runs intakt:drain --wait -- <the words after this script's own -->, where --jump-when=<file> moves its time three hours on once the command has made that file, past the deploy's deadline; --table=<folder> reads the deploy's processes from a stand-in process table.
 if (array_key_exists('drain-and-deploy', $options)) {
     $jumped = false;
     $jumpWhen = $options['jump-when'] ?? null;
@@ -69,7 +69,9 @@ if (array_key_exists('drain-and-deploy', $options)) {
     $application->setAutoExit(false);
     $application->addCommand(new DrainCommand($services->get(OwnerHolds::class), $services->get(OwnerHoldEnd::class), $deploy, $services->get(DeployStop::class), $services->get(DeployOwnership::class)));
 
-    exit($application->run(new ArgvInput(['deploy-owner.php', 'intakt:drain', '--wait', '--', ...array_slice($argv, $rest)])));
+    $words = array_values(array_filter(array_slice((array) $_SERVER['argv'], $rest), is_string(...)));
+
+    exit($application->run(new ArgvInput(['deploy-owner.php', 'intakt:drain', '--wait', '--', ...$words])));
 }
 
 // Work a drained deploy waits for (or must not wait for), written by the install's own services, so the deploy reads it as a running install would: a build claim held in slot 1 with no build running (as a parked rework or a queued build leaves it), a started review round and its judgment.

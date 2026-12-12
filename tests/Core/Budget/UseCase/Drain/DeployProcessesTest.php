@@ -164,6 +164,13 @@ final class DeployProcessesTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
+    private function pid(string $role): ?int
+    {
+        $this->seen .= $this->output->fetch();
+
+        return 1 === preg_match('/^'.$role.' (\d+)$/m', $this->seen, $match) ? (int) $match[1] : null;
+    }
+
     /**
      * @param Closure(MockClock): void $afterSleep
      */
@@ -175,13 +182,6 @@ final class DeployProcessesTest extends TestCase
     private function io(): SymfonyStyle
     {
         return new SymfonyStyle(new ArrayInput([]), $this->output);
-    }
-
-    private function pid(string $role): ?int
-    {
-        $this->seen .= $this->output->fetch();
-
-        return 1 === preg_match('/^'.$role.' (\d+)$/m', $this->seen, $match) ? (int) $match[1] : null;
     }
 
     private function runs(int $pid): bool
