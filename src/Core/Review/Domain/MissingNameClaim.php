@@ -231,7 +231,7 @@ final readonly class MissingNameClaim
     // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
     private static function claim(string $target, string $kind, string $clause): ?self
     {
-        if ('' === $kind && 1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?$/i', $clause)) {
+        if (in_array($kind, ['', 'type'], true) && 1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?(?:type\s+)?$/i', $clause)) {
             return new self($target, 'class');
         }
 

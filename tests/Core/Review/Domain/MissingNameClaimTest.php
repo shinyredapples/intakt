@@ -34,6 +34,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
         yield 'fully qualified as the target' => ['`\App\Thing` is undefined.', '\App\Thing', ''];
         yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
+        yield 'instantiating a missing type means a class' => ['The handler instantiates a missing type `Thing`.', 'Thing', 'class'];
         yield 'instantiating a missing name means a class' => ['The handler instantiates a missing `Thing`.', 'Thing', 'class'];
         yield 'a member as the target' => ['`Thing::save()` does not exist.', 'Thing::save()', ''];
         yield 'a member with its kind' => ['The method `Thing::total` is missing.', 'Thing::total', 'method'];
