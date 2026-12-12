@@ -24,6 +24,7 @@ use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 // A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does. Four more roles write the work a drained deploy waits for, then end.
 require dirname(__DIR__, 6).'/vendor/autoload.php';
@@ -57,7 +58,7 @@ if (array_key_exists('start-a-round', $options) || array_key_exists('judge-the-r
     [$kind, $payload] = array_key_exists('start-a-round', $options)
         ? [LedgerEventKind::ReviewStarted, new ReviewStarted('round-1', 'alpha', 2, 'feature', 1, 'A task.')]
         : [LedgerEventKind::JudgeDone, new VerdictStepDone('round-1', new FindingIds(), new FindingIds(), [])];
-    $appended = $services->get(Ledger::class)->append(new LedgerEvent($kind, $services->get('serializer.stored')->serialize($payload, 'json')));
+    $appended = $services->get(Ledger::class)->append(new LedgerEvent($kind, $services->get('serializer.stored')->serialize($payload, JsonEncoder::FORMAT)));
 
     exit($appended->succeeded() ? 0 : 1);
 }

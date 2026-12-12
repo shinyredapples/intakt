@@ -29,8 +29,8 @@ final class SlotCurrentBuildClaimsTest extends TestCase
 
     public function testEveryHeldClaimIsReadBackWithTheMomentItsBuildWasQueuedWith(): void
     {
-        $first = new SlotClaim('alpha', 7, 1, new DateTimeImmutable('2026-12-12 07:00:00.123456 UTC'));
-        $second = new SlotClaim('beta', 9, 2, new DateTimeImmutable('2026-12-12 07:30:00.000001 UTC'));
+        $first = new SlotClaim('alpha', 7, 1, new DateTimeImmutable('2026-12-12T07:00:00.123456Z'));
+        $second = new SlotClaim('beta', 9, 2, new DateTimeImmutable('2026-12-12T07:30:00.000001Z'));
         $this->claim($first);
         $this->claim($second);
 

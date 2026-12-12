@@ -6,6 +6,6 @@ namespace Intakt\Core\Build\Contract;
 
 interface FinishedBuildClaims
 {
-    // True once the build of exactly this claim ran to its end, passed or not; a later claim of the same task in the same slot has its own answer.
+    // Asked per claim, not per task, because a later claim of the same task in the same slot has a build of its own that may still run.
     public function finished(BuildClaimedTask $claimed): bool;
 }

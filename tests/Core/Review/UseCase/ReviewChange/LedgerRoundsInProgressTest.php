@@ -22,6 +22,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\LedgerRoundsInProgress;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Uid\Uuid;
 
@@ -58,27 +59,27 @@ final class LedgerRoundsInProgressTest extends KernelTestCase
         self::assertSame(0, $this->inProgress(['round-1'])->count());
     }
 
+    private function start(string $round): void
+    {
+        $this->append(LedgerEventKind::ReviewStarted, new ReviewStarted($round, 'alpha', 2, 'feature', 1, 'A task.'));
+    }
+
     /**
      * @param list<string> $ended
      */
     private function inProgress(array $ended): LedgerRoundsInProgress
     {
-        $lookup = $this->createStub(RoundEndingLookup::class);
+        $lookup = self::createStub(RoundEndingLookup::class);
         $lookup->method('ofUnjudged')->willReturnCallback(static fn (string $round): ?RoundEnding => in_array($round, $ended, true) ? new RoundEnding(RoundEnds::NoOutcomeInTime, 'no outcome in time') : null);
-        $endings = $this->createStub(RoundEndings::class);
+        $endings = self::createStub(RoundEndings::class);
         $endings->method('lookup')->willReturn($lookup);
         $payloads = self::getContainer()->get(LedgerPayloads::class);
         self::assertInstanceOf(LedgerPayloads::class, $payloads);
 
-        $ledger = $this->createStub(Ledger::class);
+        $ledger = self::createStub(Ledger::class);
         $ledger->method('readOfKind')->willReturnCallback(fn (LedgerEventKind $kind): RecordedEvents => new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $row): bool => $kind === $row->event->kind))));
 
         return new LedgerRoundsInProgress($ledger, $payloads, $endings);
-    }
-
-    private function start(string $round): void
-    {
-        $this->append(LedgerEventKind::ReviewStarted, new ReviewStarted($round, 'alpha', 2, 'feature', 1, 'A task.'));
     }
 
     private function judge(string $round): void
@@ -90,6 +91,6 @@ final class LedgerRoundsInProgressTest extends KernelTestCase
     {
         $serializer = self::getContainer()->get('serializer.stored');
         self::assertInstanceOf(SerializerInterface::class, $serializer);
-        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, $serializer->serialize($payload, 'json')), new DateTimeImmutable('2026-12-12T08:00:00Z'));
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, $serializer->serialize($payload, JsonEncoder::FORMAT)), new DateTimeImmutable('2026-12-12T08:00:00Z'));
     }
 }

@@ -28,7 +28,6 @@ final readonly class SlotCurrentBuildClaims implements CurrentBuildClaims
             return true;
         });
 
-        /* @var list<SlotClaim> $claims */
         return $claims;
     }
 }

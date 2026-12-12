@@ -56,7 +56,7 @@ final readonly class DrainCommand implements SignalableCommandInterface
     }
 
     // False, so the console does not exit: the deploy sees the request, ends its command's processes and lifts its drain, then exits with the signal's code.
-    public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
+    public function handleSignal(int $signal, mixed $previousExitCode = 0): int|false
     {
         $this->stop->request($signal);
 

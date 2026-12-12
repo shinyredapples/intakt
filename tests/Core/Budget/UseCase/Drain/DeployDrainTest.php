@@ -14,6 +14,7 @@ use Intakt\Core\Budget\UseCase\Drain\DeployStop;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Budget\UseCase\Drain\DrainedDeploy;
 use Intakt\Core\Budget\UseCase\Drain\DrainInput;
+use Intakt\Core\Budget\UseCase\Drain\MarkedProcesses;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -33,6 +34,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DrainedDeploy::class)]
 #[CoversClass(DeployIdle::class)]
 #[CoversClass(DeployProcesses::class)]
+#[CoversClass(MarkedProcesses::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployStop::class)]
 final class DeployDrainTest extends TestCase
@@ -557,7 +559,7 @@ final class DeployDrainTest extends TestCase
         return array_map(intval(...), $matches[1]);
     }
 
-    // A zombie has ended too; it waits only for whoever reaps it.
+    // A zombie counts as ended, because it waits only for whoever reaps it and holds nothing of the deploy.
     private function runs(int $pid): bool
     {
         $stat = @file_get_contents('/proc/'.$pid.'/stat');

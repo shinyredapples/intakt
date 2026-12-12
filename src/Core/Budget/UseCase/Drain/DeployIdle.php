@@ -42,9 +42,10 @@ final readonly class DeployIdle
                 return DeployEnd::OutOfTime;
             }
 
-            if ($outstanding != $reported) {
-                $io->writeln(sprintf('Waiting for %d build(s) and %d review round(s) to end.', $outstanding->builds, $outstanding->rounds));
-                $reported = $outstanding;
+            $waitingFor = sprintf('Waiting for %d build(s) and %d review round(s) to end.', $outstanding->builds, $outstanding->rounds);
+            if ($waitingFor !== $reported) {
+                $io->writeln($waitingFor);
+                $reported = $waitingFor;
             }
 
             // Capped at the time left, so the last poll falls on the deadline instead of a whole interval past it.

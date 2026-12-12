@@ -100,25 +100,25 @@ final class DeployIdleTest extends TestCase
         $this->output = new BufferedOutput();
     }
 
+    private function claim(): SlotClaim
+    {
+        return new SlotClaim('alpha', 7, 1, new DateTimeImmutable('2026-12-12 07:00:00.123456'));
+    }
+
     /**
      * @param list<SlotClaim> $claims
      * @param list<bool>      $finished
      */
     private function idle(array $claims, array $finished, int $rounds): DeployIdle
     {
-        $current = $this->createStub(CurrentBuildClaims::class);
+        $current = self::createStub(CurrentBuildClaims::class);
         $current->method('held')->willReturn($claims);
-        $marks = $this->createStub(FinishedBuildClaims::class);
+        $marks = self::createStub(FinishedBuildClaims::class);
         $marks->method('finished')->willReturnOnConsecutiveCalls(...$finished);
-        $inProgress = $this->createStub(RoundsInProgress::class);
+        $inProgress = self::createStub(RoundsInProgress::class);
         $inProgress->method('count')->willReturn($rounds);
 
         return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
-    }
-
-    private function claim(): SlotClaim
-    {
-        return new SlotClaim('alpha', 7, 1, new DateTimeImmutable('2026-12-12 07:00:00.123456'));
     }
 
     private function io(): SymfonyStyle
