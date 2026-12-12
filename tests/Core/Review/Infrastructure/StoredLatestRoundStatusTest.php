@@ -6,13 +6,23 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
@@ -21,8 +31,12 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
+#[UsesClass(VerdictForTheLoop::class)]
+#[UsesClass(RedCiSentBack::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
+    private const string PULL = 'https://github.com/acme/widgets/pull/10';
+
     private RoundFixture $fixture;
 
     public function testAChangeNoRoundReviewedHasNoStatus(): void
@@ -44,11 +58,92 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testAJudgedRoundWhoseVerdictWasPublishedIsWaitingOnYou(): void
+    // Stands in for the replay of the ten pull requests of 2026-12-11 (issue #4919, maintainer decision 1): one published latest round per state class seen that evening.
+    #[DataProvider('ordinaryWaitsOfThatEvening')]
+    public function testOrdinaryPublishedPullRequestsNeverWaitOnTheOwner(string $pull, Verdict $verdict, Labels $labels, ?string $redHead): void
     {
-        $this->publishedRound();
+        $this->publishedRoundOf($pull, $verdict, $labels);
+        if (null !== $redHead) {
+            $this->fixture->recordRedCi($pull, $redHead);
+        }
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertNotSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', $pull));
+    }
+
+    /**
+     * @return iterable<string, array{string, Verdict, Labels, ?string}>
+     */
+    public static function ordinaryWaitsOfThatEvening(): iterable
+    {
+        yield 'changes with red audit CI on the head' => [self::PULL.'1', self::changes(), new Labels(), SampleIdentity::HEAD];
+        yield 'changes with a P1 finding the builder fixes' => [self::PULL.'2', self::changes(), new Labels(), null];
+        yield 'approval waiting for the automated approval job' => [self::PULL.'3', self::approval(), new Labels(), null];
+        yield 'approval carrying maintainer-merge and landing' => [self::PULL.'4', self::approval(), new Labels('maintainer-merge'), null];
+    }
+
+    public function testAPublishedRequestForChangesIsWithTheBuilder(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::changes(), new Labels());
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testAPublishedApprovalIsApproved(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    // Read approved first, then red CI recorded, so the order the lane and the reader meet in is forced.
+    public function testRedCiRecordedAfterAPublishedApprovalSendsTheChangeBackToTheBuilder(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+        $status = $this->latestStatus();
+        $before = $status->of('alpha', self::PULL.'5');
+        $this->fixture->clock->sleep(60);
+
+        $this->fixture->recordRedCi(self::PULL.'5', SampleIdentity::NEW_HEAD);
+
+        self::assertSame([ReviewStatus::Approved, ReviewStatus::WithBuilder], [$before, $status->of('alpha', self::PULL.'5')]);
+    }
+
+    public function testRedCiOfAnOlderHeadRecordedBeforeTheApprovalLeavesItApproved(): void
+    {
+        $this->fixture->recordRedCi(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->fixture->clock->sleep(60);
+
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testRedCiOfAnotherPullRequestLeavesAnApprovalApproved(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        $this->fixture->recordRedCi(self::PULL.'6', SampleIdentity::HEAD);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    // Kept from before the split of #4889, because the publication of such a head asks the owner; part 3 owns the rest of this case.
+    public function testAnApprovalWhosePublicationAskedTheOwnerIsWaitingOnYou(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        $this->fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::HEAD);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testAnOwnerAskOnAnotherHeadLeavesTheApprovalApproved(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+
+        $this->fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::NEW_HEAD);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
     }
 
     public function testAPublicationAnotherWorkerRecordsAfterThisReaderReadTheRoundIsSeen(): void
@@ -60,7 +155,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $writer = $this->fixture->anotherWorkersRounds();
         $writer->recordPublication($writer->stored($roundId));
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $status->of('alpha', RoundFixture::CHANGE));
+        self::assertSame(ReviewStatus::Approved, $status->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testANewRoundAfterAPublishedVerdictIsInReviewAgain(): void
@@ -142,9 +237,35 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
+    private static function changes(): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The total drops the discount.', FixableBy::Builder, false, null, null)], [], []);
+    }
+
+    private static function approval(): Verdict
+    {
+        return new Verdict(Decision::Approve, [], [], []);
+    }
+
     private function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->fixture->transactions());
+        return $this->fixture->latestRoundStatus();
+    }
+
+    private function publishedRoundOf(string $pull, Verdict $verdict, Labels $labels): void
+    {
+        $vendor = new VerdictPerRole([], null, $verdict);
+        $sent = count($this->fixture->bus->messages);
+        $judged = count($this->fixture->judgings());
+        $roundId = $this->fixture->startFromRepositoryAtHead($pull, SampleIdentity::HEAD, $labels);
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId));
     }
 
     private function roundOf(string $change): void

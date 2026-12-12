@@ -129,6 +129,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
@@ -741,11 +742,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([['status:waiting-on-you'], 2, 1], [$this->statusLabels->on('7'), $this->statusLabels->writes, $this->listing->conditionalAnswers]);
     }
 
-    // Over Review's own store, because only it knows whether the publication of a judged round ran.
+    // Over Review's own store, because only it knows whether the publication of a judged round ran; with an owner ask on the head, so the publication has a status to move to.
     public function testAJudgedRoundWhosePublicationHasNotRunStaysInReviewUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $fixture->recordOwnerAsk(RoundFixture::CHANGE, SampleIdentity::HEAD);
+        $this->latest = $fixture->latestRoundStatus();
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change(RoundFixture::CHANGE, self::GREEN, '2026-11-02T09:00:00Z'));
         $roundId = $this->judgedRound($fixture);

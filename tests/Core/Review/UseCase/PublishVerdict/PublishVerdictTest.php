@@ -424,8 +424,28 @@ final class PublishVerdictTest extends KernelTestCase
         }
     }
 
-    public function testAPublishedVerdictReconcilesTheStatusLabelToWaitingOnYou(): void
+    public function testAPublishedApprovalReplacesAStaleWaitingOnYouLabelWithInReview(): void
     {
+        $this->labels = new RecordingStatusLabels(['status:waiting-on-you']);
+
+        $this->publishRoundJudgedOn([]);
+
+        self::assertSame(['status:in-review'], $this->labels->labels);
+    }
+
+    public function testAPublishedRequestForChangesReplacesAStaleWaitingOnYouLabelWithInReview(): void
+    {
+        $this->labels = new RecordingStatusLabels(['status:waiting-on-you']);
+
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The total drops the discount.', FixableBy::Builder, false, null, null))]);
+
+        self::assertSame(['status:in-review'], $this->labels->labels);
+    }
+
+    public function testAPublishedApprovalThatAskedTheOwnerReconcilesTheStatusLabelToWaitingOnYou(): void
+    {
+        $this->fixture->recordOwnerAsk(self::PULL, SampleIdentity::HEAD);
+
         $this->publishRoundJudgedOn([]);
 
         self::assertSame(['status:waiting-on-you'], $this->labels->labels);
@@ -445,8 +465,10 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     // The order is forced from inside the queue writer's reads: the publication commits while the writer holds the lock, so its own reconcile is skipped and the writer puts back the round state it read before.
+    // With an owner ask on the head, so the publication moves the stored status and the label has somewhere to go.
     public function testAPublicationWhileTheQueueWriterHoldsTheLockLeavesOnlyTheStoredRoundsStatusAfterTheNextReconcile(): void
     {
+        $this->fixture->recordOwnerAsk(self::PULL, SampleIdentity::HEAD);
         $roundId = $this->judgedRound(self::PULL, []);
         $handler = $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
         $this->labels->whileReading(function () use ($handler, $roundId): void {
@@ -466,6 +488,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     public function testAPublicationThatCommitsBeforeTheQueueWritersReconcileLeavesTheStoredRoundsStatus(): void
     {
+        $this->fixture->recordOwnerAsk(self::PULL, SampleIdentity::HEAD);
         $this->publishRoundJudgedOn([]);
 
         $this->mirror()->reconcile('alpha', new ChangeId(self::PULL));
@@ -1182,7 +1205,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(['error'], array_slice(array_column(array_column($this->github->writes, 1), 'state'), -1));
         self::assertNull($round->publishedAt());
-        self::assertSame(ReviewStatus::InReview, new StoredLatestRoundStatus($this->fixture->transactions())->of($round->project(), $round->change()));
+        self::assertSame(ReviewStatus::InReview, $this->fixture->latestRoundStatus()->of($round->project(), $round->change()));
     }
 
     /**
@@ -1412,7 +1435,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function mirror(): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($this->fixture->transactions()), $this->locks, new NullLogger(), $this->labels);
+        return new RoundStatusMirror($this->fixture->latestRoundStatus(), $this->locks, new NullLogger(), $this->labels);
     }
 
     private function recognizer(): ChangesHandedToIntakt

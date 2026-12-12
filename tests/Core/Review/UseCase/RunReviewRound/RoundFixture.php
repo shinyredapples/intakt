@@ -60,6 +60,15 @@ use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
@@ -572,6 +581,46 @@ final readonly class RoundFixture
         if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
             $connection->executeStatement('PRAGMA journal_mode=WAL');
         }
+    }
+
+    // Over this fixture's rounds, verdicts and ledger, because the status follows the verdict the loop would publish and the red CI the lane recorded.
+    public function latestRoundStatus(): StoredLatestRoundStatus
+    {
+        return new StoredLatestRoundStatus($this->transactions(), $this->verdictsForTheLoop(), $this->ledger, $this->ledgerPayloads(), $this->ownerAsks());
+    }
+
+    // Over a head that touches no protected path, because the status only reads the asks a publication recorded.
+    public function ownerAsks(): OwnerAsks
+    {
+        $untouched = new readonly class implements ProtectedHeads {
+            public function of(string $project, string $head): ProtectedChanges
+            {
+                return ProtectedChanges::touching(new Paths());
+            }
+        };
+
+        return new OwnerAsks(new HandedOverChanges($this->ledger), $untouched, $this->ledger);
+    }
+
+    // Recorded as a publication records the owner's ask for a protected head, so a test can put a head before the owner.
+    public function recordOwnerAsk(string $change, string $head): void
+    {
+        $payload = json_encode(['project' => 'alpha', 'change' => $change, 'head' => $head, 'round' => '', 'paths' => ['config/gates/phpstan.neon']], JSON_THROW_ON_ERROR);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, $payload, 'alpha'));
+        assert($recorded->succeeded());
+    }
+
+    public function verdictsForTheLoop(): VerdictForTheLoop
+    {
+        return new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+    }
+
+    // Recorded as the lane records a send-back, so a test can put red CI on a head of the change.
+    public function recordRedCi(string $change, string $head): void
+    {
+        $payload = $this->serializer->serialize(new RedCiSentBack('alpha', $change, $head, 1, 0), JsonEncoder::FORMAT);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'alpha'));
+        assert($recorded->succeeded());
     }
 
     public function leases(EntityManagerInterface $entities, ?Ledger $ledger = null): ReviewerLeases

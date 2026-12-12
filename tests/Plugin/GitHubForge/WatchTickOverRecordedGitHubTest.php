@@ -105,6 +105,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\TrustedPullRequestLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -212,11 +213,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([['status:in-review'], ['status:waiting-on-you'], [], 1], [$inReview, $this->status->labels, $this->status->comments, count($commands->started)]);
     }
 
-    // Over the real stored round state, because only the recorded publication may move the label on.
+    // Over the real stored round state, because only the recorded publication may move the label on; with an owner ask on the head, so the publication has a status to move to.
     public function testAJudgedRoundWhosePublicationHasNotRunKeepsTheInReviewLabelUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $fixture->recordOwnerAsk(self::GREEN_PULL, SampleIdentity::HEAD);
+        $this->latest = $fixture->latestRoundStatus();
         $roundId = $this->judgedRound($fixture);
         $commands = new RecordingCommandBus();
         $this->handler($commands)(new WatchPullRequests('alpha'));
@@ -245,7 +247,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
 
-        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:waiting-on-you'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+        // Still in review after the publication, because an approval waits for CI and the merge and asks the owner nothing (#4919).
+        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
@@ -478,7 +481,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
+        return new RoundStatusMirror($fixture->latestRoundStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
     }
 
     private function judgedRound(RoundFixture $fixture): string
