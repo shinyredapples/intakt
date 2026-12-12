@@ -8,6 +8,9 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
@@ -81,8 +84,11 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
 
-        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard)
-            ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+        $lane = self::createStub(ReviewLaneAdmission::class);
+        $lane->method('takeAdmitted')->willReturn(true);
+
+        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class))
+            ->startFor($project, new HeadDecision($open, HeadAdmission::Green), self::createStub(AdmittedReviewHead::class), $project->taskAt($open));
 
         self::assertTrue($peerWroteWhileReading);
     }
