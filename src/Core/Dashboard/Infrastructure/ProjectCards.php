@@ -112,7 +112,8 @@ final readonly class ProjectCards
         return new ProjectCard(
             $name,
             count($running),
-            count(array_filter($reviews, static fn (Review $review): bool => BoardColumn::Done === $review->column())),
+            // Judged, not Done, because a checked change whose builder is fixing it sits in In review (issue #4919).
+            count(array_filter($reviews, static fn (Review $review): bool => $review->latest()->isJudged())),
             count($retrying),
             count(array_filter($reviews, static fn (Review $review): bool => BoardColumn::WaitingOnYou === $review->column())),
             [] === $retrying ? null : $this->redactor->redact(array_first($retrying)->fault->cause),

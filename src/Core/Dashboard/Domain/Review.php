@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 
 final readonly class Review
@@ -15,7 +16,8 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current)
+    // $status is Review's derived status of the change, null where the board does not read it (an unjudged card, a spelling kept apart, a read without the store).
+    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null)
     {
         $this->project = $rounds[0]->project;
         $this->change = $rounds[0]->change;
@@ -42,10 +44,18 @@ final readonly class Review
         return array_last($this->rounds);
     }
 
-    // Only In review and Done, because a review is all the ledger knows of a change until intake and the build lane place tasks in the other columns.
+    // A judged card follows the status the forge label mirrors, so the column and the label cannot disagree (issue #4919): the builder's turn stays in review, only an owner decision waits on you, and an approval, a local branch or a verdict not yet published is done.
     public function column(): BoardColumn
     {
-        return $this->latest()->isJudged() ? BoardColumn::Done : BoardColumn::InReview;
+        if (!$this->latest()->isJudged()) {
+            return BoardColumn::InReview;
+        }
+
+        return match ($this->status) {
+            ReviewStatus::WithBuilder => BoardColumn::InReview,
+            ReviewStatus::WaitingOnYou => BoardColumn::WaitingOnYou,
+            ReviewStatus::Approved, ReviewStatus::InReview, null => BoardColumn::Done,
+        };
     }
 
     // Only the latest round counts, because the button starts the round after it on the head the change has now.

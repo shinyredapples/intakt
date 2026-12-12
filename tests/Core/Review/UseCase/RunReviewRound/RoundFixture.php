@@ -31,6 +31,7 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\QuorumPolicy;
@@ -613,6 +614,33 @@ final readonly class RoundFixture
     public function verdictsForTheLoop(): VerdictForTheLoop
     {
         return new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+    }
+
+    // As judgeRound(), with its publication recorded, so a test gets the latest round of a pull request as the forge last saw it.
+    public function publishRound(string $change, Verdict $verdict, Labels $labels = new Labels()): string
+    {
+        $roundId = $this->judgeRound($change, $verdict, $labels);
+        $rounds = $this->transactions();
+        $rounds->recordPublication($rounds->stored($roundId));
+
+        return $roundId;
+    }
+
+    // Started at the sample head, then reviewed and judged on the verdict the test names.
+    public function judgeRound(string $change, Verdict $verdict, Labels $labels = new Labels()): string
+    {
+        $vendor = new VerdictPerRole([], null, $verdict);
+        $sent = count($this->bus->messages);
+        $judged = count($this->judgings());
+        $roundId = $this->startFromRepositoryAtHead($change, SampleIdentity::HEAD, $labels);
+        foreach (array_slice($this->bus->messages, $sent) as $message) {
+            $this->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->judgings(), $judged) as $judging) {
+            $this->judge($vendor)($judging);
+        }
+
+        return $roundId;
     }
 
     // Recorded as the lane records a send-back, so a test can put red CI on a head of the change.

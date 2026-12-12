@@ -254,18 +254,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     private function publishedRoundOf(string $pull, Verdict $verdict, Labels $labels): void
     {
-        $vendor = new VerdictPerRole([], null, $verdict);
-        $sent = count($this->fixture->bus->messages);
-        $judged = count($this->fixture->judgings());
-        $roundId = $this->fixture->startFromRepositoryAtHead($pull, SampleIdentity::HEAD, $labels);
-        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
-            $this->fixture->judge($vendor)($judging);
-        }
-        $rounds = $this->fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId));
+        $this->fixture->publishRound($pull, $verdict, $labels);
     }
 
     private function roundOf(string $change): void

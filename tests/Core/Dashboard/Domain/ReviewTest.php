@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -14,6 +15,7 @@ use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
@@ -69,6 +71,25 @@ final class ReviewTest extends TestCase
         $this->expectExceptionObject(new LogicException('Round round-1 was read without its replay mark.'));
 
         $this->round('round-1', 1)->replayMark();
+    }
+
+    public function testAJudgedReviewSitsInTheColumnOfItsStatus(): void
+    {
+        $columns = array_map(fn (?ReviewStatus $status): BoardColumn => new Review([$this->judged('round-1', 1)], Timeline::Current, $status)->column(), [ReviewStatus::WithBuilder, ReviewStatus::WaitingOnYou, ReviewStatus::Approved, ReviewStatus::InReview, null]);
+
+        self::assertSame([BoardColumn::InReview, BoardColumn::WaitingOnYou, BoardColumn::Done, BoardColumn::Done, BoardColumn::Done], $columns);
+    }
+
+    public function testAnUnjudgedReviewIsInReviewWhateverItsStatus(): void
+    {
+        $review = new Review([$this->judged('round-1', 1), $this->round('round-2', 2)], Timeline::Current, ReviewStatus::Approved);
+
+        self::assertSame(BoardColumn::InReview, $review->column());
+    }
+
+    public function testAJudgedReviewWithTheBuildersTurnHasNoActiveRound(): void
+    {
+        self::assertNull(new Review([$this->judged('round-1', 1)], Timeline::Current, ReviewStatus::WithBuilder)->activeRound());
     }
 
     public function testAReviewWhoseLatestRoundIsJudgedHasNoActiveRound(): void

@@ -23,6 +23,8 @@ use Intakt\Core\Review\Contract\CountedQuotes;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -81,6 +83,8 @@ final class LedgerRounds
         private readonly RoundEndings $endings,
         private readonly ReplayMarks $marks,
         private readonly CountedQuotes $quotes = new CountedQuotes(),
+        // Null in a read that places cards by judgment alone, as before #4919.
+        private readonly ?LatestRoundStatus $statuses = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
     }
@@ -354,7 +358,28 @@ final class LedgerRounds
      */
     private function reviewOn(array $rounds, RoundCostList $costs): Review
     {
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $this->timelineOf($rounds));
+        return $this->placed(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds));
+    }
+
+    // The page and the card place a review alike, from its rounds, its timeline and Review's status of the change.
+    /**
+     * @param non-empty-list<ReviewedRound> $rounds
+     */
+    private function placed(array $rounds): Review
+    {
+        $timeline = $this->timelineOf($rounds);
+
+        return new Review($rounds, $timeline, $this->statusOf(array_last($rounds), $timeline));
+    }
+
+    // Read only for a judged current review, because an unjudged card is in review whatever the status says and a spelling kept apart is history whose change now has other rounds.
+    private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
+    {
+        if (!$latest->isJudged() || Timeline::HistoryOnly === $timeline) {
+            return null;
+        }
+
+        return $this->statuses?->of($latest->project, $latest->change);
     }
 
     private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
@@ -367,7 +392,7 @@ final class LedgerRounds
      */
     private function cardOn(array $rounds, RoundCostList $costs): Review
     {
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $this->timelineOf($rounds));
+        return $this->placed(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
