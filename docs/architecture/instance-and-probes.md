@@ -94,9 +94,9 @@ PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_
 
 **The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
 
-Nothing in the product calls it yet: the watcher's probe canary after a boot and the `probes:` line of `intakt:review` and `intakt:demo` come in the next part of #1651, and no reviewer has a probe tool yet (#4555).
+The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result; no reviewer has a probe tool yet (#4555).
 
-The image ships the sandbox's `unshare`, `mount` and `setpriv`, but not yet `composer` or `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`. The next part of #1651, which adds the callers, adds both to the image.
+The image ships the sandbox's `unshare`, `mount` and `setpriv`, and `composer` and `ip` (see [Requirements](requirements.md)), which the probe step also needs: the install runs `composer install`, and `bin/probe` brings loopback up with `ip`.
 
 Tests: `tests/Core/Review/Contract/ProbeBudgetTest.php`, `tests/Core/Review/Contract/ProbeFileTest.php` (names on both sides of the rule) and `tests/Plugin/LocalGitForge/ProbeRunTest.php`, with a stub `bin/probe`:
 

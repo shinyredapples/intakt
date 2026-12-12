@@ -60,7 +60,7 @@ On some machines (some desktop container setups), a command can't get a limit of
 
 ## When Intakt restarts
 
-This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start throws away the boxes and networks a restart or reboot left behind, except those a running Intakt owns. Boxes from before an update need a [one-time cleanup](../reference/user-manual.md#job-containers).
+This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start throws away boxes and networks a restart or reboot left behind, except those a running Intakt owns. Only boxes from before the install id need a [one-time cleanup](../reference/user-manual.md#job-containers).
 
 ## Services your tests need
 
@@ -76,7 +76,7 @@ Intakt finds them in your project's config, your `compose.yaml`, the services yo
 
 ## Can reviewers use them?
 
-Planned, not built yet: today a reviewer reads the change and runs nothing, and the review's output says so on its `probes:` line. With `INTAKT_CONTAINER_ENGINE=docker`, each Claude Code or Codex reviewer already works in a review job of its own, with a read-only copy of exactly the commit under review, and reaches only its AI company.
+Planned, not built yet: today a reviewer reads the change and runs nothing. With a container engine set, the `probes:` line says whether Intakt's test probe runs. With `INTAKT_CONTAINER_ENGINE=docker`, each Claude Code or Codex reviewer works in its own review job, with a read-only copy of the commit under review, and reaches only its AI company.
 
 Once built, a review job gets the same sidecars as the check job, so a reviewer can:
 - run the project's tests against a **real database**;

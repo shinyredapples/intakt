@@ -37,12 +37,14 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\CleanupOnStop;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\DemoReviewCommand;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\OutputFormat;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewChangeInput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\StoredSerializerFactory;
@@ -50,6 +52,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -250,7 +253,7 @@ final class DemoReviewCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        return new ReviewReport(StoredSerializerFactory::create());
     }
 
     /**
@@ -276,7 +279,7 @@ final class DemoReviewCommandTest extends TestCase
         $routes->add(DashboardRoutes::SHOW_REVIEW, new Route('/reviews/{round}'));
 
         // The base URL with a trailing slash, as an owner may set it, so the line proves it is trimmed.
-        return new DemoReviewCommand($review, $this->report(), new UrlGenerator($routes, new RequestContext()), $repository, 7781, 'http://localhost:7781/', new OwnerToken($ownerToken, null));
+        return new DemoReviewCommand($review, $this->report(), new UrlGenerator($routes, new RequestContext()), $repository, 7781, 'http://localhost:7781/', new OwnerToken($ownerToken, null), new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger()));
     }
 
     private function whenTheDemoIsRun(DemoReviewCommand $command): CommandTester

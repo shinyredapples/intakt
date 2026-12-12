@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -14,7 +16,6 @@ use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\BootState;
-use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
@@ -45,16 +46,16 @@ final readonly class BootResults
     ) {
     }
 
-    public function ofMain(BootKey $key, ChangeSource $source, string $image): BootOutcome
+    // Only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it.
+    /**
+     * @param Closure(BootKey): void $afterFreshPass
+     */
+    public function ofMain(BootAt $main, string $toolFingerprint, Closure $afterFreshPass = static function (): void {
+    }): BootOutcome
     {
+        $key = new BootKey($main->project, $main->commit, $toolFingerprint);
         $now = $this->clock->now();
-        $stored = $this->storedFor($key);
-
-        if ($stored instanceof BootRecord && !$stored->answersAt($now)) {
-            // Read again, because the entity manager keeps the expired crash although another worker may have stored a fresh result over it meanwhile.
-            $this->entities->detach($stored);
-            $stored = $this->storedFor($key);
-        }
+        $stored = $this->latestStoredFor($key, $now);
 
         if ($stored instanceof BootRecord && $stored->answersAt($now)) {
             $outcome = $stored->outcome();
@@ -70,12 +71,16 @@ final readonly class BootResults
             return $outcome;
         }
 
-        $outcome = $this->safe($this->boot(new BootHarness(new BootAt($key->project, $source, $key->main, $image))));
+        $outcome = $this->safe($this->boot(new BootHarness($main)));
         $kept = $this->remember($key, $outcome, $stored);
         $this->record($key, $outcome);
 
         if ($kept && BootState::Failed === $outcome->state) {
             $this->alert($key, $outcome);
+        }
+
+        if ($kept && BootState::Booted === $outcome->state) {
+            $afterFreshPass($key);
         }
 
         return $outcome;
@@ -85,6 +90,20 @@ final readonly class BootResults
     public function ofHead(BootAt $head, CommitId $main): BootOutcome
     {
         return $this->safe($this->boot(new BootHarnessAtMain($head, $main)));
+    }
+
+    private function latestStoredFor(BootKey $key, DateTimeImmutable $now): ?BootRecord
+    {
+        $stored = $this->storedFor($key);
+
+        if (!$stored instanceof BootRecord || $stored->answersAt($now)) {
+            return $stored;
+        }
+
+        // Read again, because the entity manager keeps the expired crash although another worker may have stored a fresh result over it meanwhile.
+        $this->entities->detach($stored);
+
+        return $this->storedFor($key);
     }
 
     private function storedFor(BootKey $key): ?BootRecord

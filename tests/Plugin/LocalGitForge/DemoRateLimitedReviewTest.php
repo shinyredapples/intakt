@@ -31,8 +31,10 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMovesToAnotherAccount;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\DemoReviewCommand;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Ai\Infrastructure\FailingWhenRead;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -44,6 +46,7 @@ use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -188,9 +191,9 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
     {
         $routes = new RouteCollection();
         $routes->add(DashboardRoutes::SHOW_REVIEW, new Route('/reviews/{round}'));
-        $report = new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        $report = new ReviewReport(StoredSerializerFactory::create());
         $application = new Application();
-        $application->addCommand(new DemoReviewCommand($review, $report, new UrlGenerator($routes, new RequestContext()), $this->sample->path, 7781, 'http://localhost:7781', new OwnerToken('demo-token', null)));
+        $application->addCommand(new DemoReviewCommand($review, $report, new UrlGenerator($routes, new RequestContext()), $this->sample->path, 7781, 'http://localhost:7781', new OwnerToken('demo-token', null), new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger())));
         $tester = new CommandTester($application->find('intakt:demo'));
         $tester->execute([]);
 

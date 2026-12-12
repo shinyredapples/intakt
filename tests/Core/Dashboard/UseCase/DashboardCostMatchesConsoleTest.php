@@ -12,7 +12,6 @@ use Intakt\Core\Budget\Contract\Prices;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\RoundCosts;
@@ -106,7 +105,7 @@ final class DashboardCostMatchesConsoleTest extends DashboardPageTestCase
         self::assertInstanceOf(RoundCosts::class, $costs);
         $review = new ChangeReview(self::ROUND, 1, Decision::Approve, [], [], new RoundTokens(1, 1000, 0, 0, 0, 300, 1300), $costs->costOf(self::ROUND));
 
-        $lines = new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null))->asLines($review);
+        $lines = new ReviewReport(StoredSerializerFactory::create())->asLines($review);
         $cost = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'cost: ')));
         self::assertCount(1, $cost);
 

@@ -2,7 +2,9 @@
 
 ## In short
 
-The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. Main boots with its own `bin/instance`; a pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint in `watcher_boot_result`, records `boot_result_computed`, raises `main_boot_failed` once per failing pair, and keeps the board's banner in step with main. `BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`), and sends a head back like red CI only when main boots and the head fails. A failing or crashing main, a crashed head boot or a gate that throws lets the round start. A refused head is recorded `head_red`.
+The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair.
+
+`BootGate` runs before a green head's round: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
 ## Details
 
@@ -45,7 +47,9 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 4. it asks `BootResults::ofMain` for main's result under the `BootKey` of the project, that commit and a tool fingerprint. The fingerprint is the constant `BootGate::BOOT_TOOLS` (`boot-job-3`, which stands for `docker/job/boot.sh`, because nothing computes a fingerprint of the script yet), a space and the SHA-256 of the image id.
 
    So main's result from another image, from an image rebuilt under the same tag, or from an earlier boot script, never judges a head;
-5. only when main is `booted`, it boots the head with `BootResults::ofHead` in the same image id, so main and the head boot in one image even when the tag moves meanwhile.
+   `ofMain` also gets the canary at main ([below](#the-probe-canary)), which it runs only when main booted now, never for a result read from the store;
+5. only when main is `booted`, it boots the head with `BootResults::ofHead` in the same image id, so main and the head boot in one image even when the tag moves meanwhile;
+6. only when the head is `booted`, it runs the canary at the head ([below](#the-probe-canary)); the canary never changes the decision.
 
 | main | head | decision |
 | --- | --- | --- |
@@ -59,6 +63,34 @@ A project without `bin/instance` has the gate off: main's boot crashes because m
 Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persistence` group; also an untrusted author's head booted neither with main nor alone, also when it would fail to boot, its `head_boot_skipped` line, a trust check that throws booting nothing, a skipped boot the ledger refuses booting nothing, a trusted author's head booted, and the container's `HeadGate` being `BootGate`), `tests/Core/Watcher/Domain/HeadDecisionTest.php` and the main commit case of `tests/Plugin/LocalGitForge/BootHeadHandlersTest.php`.
 
 `BootGateTest` also covers the image: main's result kept for another review job image, or for an image rebuilt under the same tag, not reused while the same image's is; main and the head booted in the resolved id; a project without an image booting main and its head in the default boot image, where a head that fails while main boots still goes back; and an unknown image failing the gate.
+
+## The probe canary
+
+The canary checks the probe path after a boot that passed (plan task T58, part 3; [Reviews](../design/05-architecture/07-reviews.md)). `ProbeCanaries` in `src/Core/Watcher/UseCase/WatchPullRequests/` sends Review's `RunProbe` query with Intakt's own fixed probe, `ProbeCanary::SCRIPT` (in `src/Core/Review/Contract/`) as `tests/Probe/IntaktProbeCanary.php`, at the booted commit with main's commit as the harness. The local git forge runs it through `bin/probe` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)).
+
+The probe requests `/` of the instance `bin/probe` booted and prints `intakt probe canary: the instance answered`. It passes only when it ran, exited with 0 and printed that line as a line of its own. A head's canary runs within a fresh `ProbeBudget::forOneReview()`; main's canary after main's fresh pass gets a budget of its own.
+
+- **After main's fresh pass:** `BootResults::ofMain` runs it only when this worker stored main's fresh result, so a pass read from the store runs none, and of two workers booting the same main only one does. A failure appends the alert `probe_path_broken` (project, `main`, `tool_fingerprint`, `reason`), a pass `main_canary_passed` (project, `main`, `tool_fingerprint`).
+- **After a head's pass:** a failure appends `probes_unavailable` (project, change, head, `reason`): the head's reviewers run with probes marked unavailable.
+- **The alert for a head:** `probe_path_broken` (project, change, head, `reason`) is appended too when the path is broken: main's own canary for the same `BootKey` failed (`WatcherLedger::mainCanaryFailed` reads main's alert or pass line), or, with that line stored, the install failed on main's unchanged `composer.json` and `composer.lock` (`main_lock_failed`).
+
+- **One run of main's canary:** the row of main's fresh pass is inserted with a claim on it (`canary_claimed_at`). A head whose canary failed (on main's lock file too), finding no stored line for that `BootKey`, runs main's canary only if `MainCanaryClaims` takes over a claim older than `HOLD` (20 minutes, above the install plus probe limits); otherwise it records only `probes_unavailable`, so one main raises one alert.
+- **No alert:** a failed install with a `composer.json` or `composer.lock` that differs from main's (`head_lock_failed`), or a failure only the head shows, raises no alert, because the head may have broken its own path.
+
+Known limit: the canary is not part of the boot job. It runs through the local probe sandbox, whose install keeps network access and runs the commit's Composer plugins ([Instance and probes](instance-and-probes.md)). Only a head that passed the gate's trust check reaches it, and the local `review` command's canary runs on a repository the operator picked ([Threat model](../design/05-architecture/14-threat-model.md)). Running that install in an isolated job environment is follow-up #4766.
+
+The reason is the probe step's reason, or `the canary probe ended with exit code <n> without its line: <output>`, scrubbed to UTF-8 and redacted as a log line is. A query that throws is a broken path named by the exception's class and message.
+
+A ledger line that cannot be written is logged as the error `The probe canary could not be recorded, so the review goes on without it.`; nothing the canary does stops the review or sends a head back. No reviewer has a probe tool yet, so `probes_unavailable` is a record for the owner, not yet a note in a reviewer's prompt.
+
+Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both sides) and `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php`:
+
+- the canary at main after a fresh pass, none after a pass read from the store, and none after a crashed head boot;
+- the head's canary in a fresh budget, a failed head canary compared with main's stored canary without running it again, and main's failed canary of another tool fingerprint raising no alert for a head;
+- main's canary claimed once: a head canary failing (also on main's lock file) while another worker's main canary runs (forced order) starts no second run or alert, and a claim older than its hold is taken over;
+- a passing canary at the head recording nothing, one failing at the head after main's own canary failed with one `probes_unavailable` line and the alert at the head, and one failing only at the head with no alert;
+- a Composer failure on main's lock file alerting without asking main again, and one on the head's own lock file not alerting;
+- a failing canary at main's fresh pass alerting, a query that throws, a redacted credential, and a ledger that refuses the line.
 
 ## In the watcher
 
