@@ -99,37 +99,37 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         $cache = $this->emptySandbox();
         $raw = $cache->root.'/raw.json';
         $sandbox = $this->sandboxWith('tests-clean');
-        $sandbox->write('tests/SampleTest.php', <<<'PHP'
-            <?php
-
-            declare(strict_types=1);
-
-            use PHPUnit\Framework\Attributes\CoversNothing;
-            use PHPUnit\Framework\Attributes\DataProvider;
-            use PHPUnit\Framework\TestCase;
-
-            #[CoversNothing]
-            final class SampleTest extends TestCase
+        $sandbox->write('tests/SampleTest.php', <<<'PHP_WRAP'
+        <?php
+        
+        declare(strict_types=1);
+        
+        use PHPUnit\Framework\Attributes\CoversNothing;
+        use PHPUnit\Framework\Attributes\DataProvider;
+        use PHPUnit\Framework\TestCase;
+        
+        #[CoversNothing]
+        final class SampleTest extends TestCase
+        {
+            public static function rows(): iterable
             {
-                public static function rows(): iterable
-                {
-                    yield 'named row' => ['a'];
-                    yield ['b'];
-                }
-
-                #[DataProvider('rows')]
-                public function testFailsWithData(string $value): void
-                {
-                    self::fail("message {$value}\n\n1) SampleTest::testPasses");
-                }
-
-                public function testPasses(): void
-                {
-                    self::assertTrue(true);
-                }
+                yield 'named row' => ['a'];
+                yield ['b'];
             }
-
-            PHP);
+        
+            #[DataProvider('rows')]
+            public function testFailsWithData(string $value): void
+            {
+                self::fail("message {$value}\n\n1) SampleTest::testPasses");
+            }
+        
+            public function testPasses(): void
+            {
+                self::assertTrue(true);
+            }
+        }
+        
+        PHP_WRAP);
 
         $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw], '--only=tests');
 
