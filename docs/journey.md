@@ -12,15 +12,15 @@ behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights
 | | |
 |---|---|
 | First merged pull request | 2026-10-26 |
-| Pull requests merged | 1163 counted (to 2026-11-22) |
-| Issues closed | 1622 counted (1509 done, 113 dropped) |
-| Busiest day | 81 counted merges (2026-11-21) |
-| Tokens per merged pull request | 2.07M measured (2412M measured tokens over 1163 counted merges; not included: 25.61M estimated tokens reserved for killed steps) |
+| Pull requests merged | 1814 counted (to 2026-12-12) |
+| Issues closed | 2446 counted (2301 done, 145 dropped) |
+| Busiest day | 109 counted merges (2026-11-22) |
+| Tokens per merged pull request | 2.37M measured (4304M measured tokens over 1814 counted merges; not included: 25.61M estimated tokens reserved for killed steps) |
 
 Counted: from the pull requests and issues the GitHub API lists. Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
 <!-- journey:end glance -->
 
-The token figures run to 2026-11-21, the last full day of the usage export; the merge counts run to the recording of 2026-11-22, so the figure per merge is slightly low.
+The token figures run to 2026-12-11, the last full day of the usage export; the merge counts run to the recording of 2026-12-12, so the figure per merge is slightly low.
 
 
 Merged pull requests per day, counted from the GitHub API:
@@ -51,9 +51,14 @@ Merged pull requests per day, counted from the GitHub API:
 
 ## Token usage
 
-Tokens per day the loop spent on Intakt across every account: 2412M measured from 10-27 to 11-21, 2068M measured on Claude and 345M measured
-on GPT. Building took 66% measured, reviewing 34% measured (Claude 19.7%, GPT 14.3%). Tokens are counted the same way for both vendors: input
-and output in full, cached input at a tenth. Beside them, 25.61M estimated tokens were reserved for Claude steps that were
+Tokens per day the loop spent on Intakt across every account: 4304M measured from 10-27 to 12-11. To the deadline (10-27
+to 11-21) it was 2213M measured, 1929M measured on Claude and 285M measured on GPT; building took 73% measured, reviewing
+27% measured (Claude 14.3%, GPT 12.9%). Tokens are counted the same way for both vendors: input and output in full,
+cached input at a tenth.
+
+The loop's records name the model of each call from 11-04. Until 11-03 a review step was booked as one charge on its
+Claude account, so the GPT reviewer's tokens of those days are in "Claude, reviewing" and GPT stands apart from 11-04
+only. Beside them, 25.61M estimated tokens were reserved for Claude steps that were
 killed before they reported usage; the charts leave them out.
 
 <!-- journey:begin tokens-by-lane -->
@@ -63,41 +68,63 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 
 <details markdown="1"><summary>Tokens per day by lane (measured), as a table</summary>
 
-| Day | Claude, building (measured) | Claude, reviewing (measured) | GPT, reviewing (measured) |
-|---|---|---|---|
-| 10-27 | 9,743,937 | 1,414,394 | 1,475,652 |
-| 10-28 | 15,080,151 | 3,670,947 | 5,320,086 |
-| 10-29 | 17,634,626 | 6,574,144 | 9,313,894 |
-| 10-30 | 10,410,087 | 2,367,409 | 3,389,857 |
-| 10-31 | 26,116,605 | 5,239,242 | 7,602,051 |
-| 11-01 | 46,799,005 | 6,924,580 | 10,302,741 |
-| 11-02 | 41,154,441 | 6,110,315 | 9,295,766 |
-| 11-03 | 39,788,254 | 5,790,708 | 8,540,343 |
-| 11-04 | 29,590,671 | 6,868,585 | 6,306,327 |
-| 11-05 | 21,101,440 | 7,015,509 | 3,739,786 |
-| 11-06 | 33,312,742 | 15,162,642 | 7,309,720 |
-| 11-07 | 49,929,733 | 14,623,577 | 7,827,106 |
-| 11-08 | 43,452,349 | 11,062,758 | 6,456,744 |
-| 11-09 | 42,880,259 | 6,395,410 | 3,873,823 |
-| 11-10 | 39,897,375 | 13,950,428 | 7,782,678 |
-| 11-11 | 51,627,169 | 16,252,098 | 9,348,347 |
-| 11-12 | 58,288,733 | 19,354,173 | 10,917,017 |
-| 11-13 | 101,198,931 | 24,223,152 | 14,192,612 |
-| 11-14 | 71,332,146 | 18,493,242 | 10,300,181 |
-| 11-15 | 64,468,859 | 15,113,163 | 8,565,064 |
-| 11-16 | 105,518,060 | 24,083,406 | 14,752,328 |
-| 11-17 | 109,156,502 | 21,669,591 | 13,735,417 |
-| 11-18 | 181,425,471 | 66,745,561 | 43,561,360 |
-| 11-19 | 125,886,392 | 53,179,319 | 36,857,642 |
-| 11-20 | 120,385,619 | 56,747,813 | 44,719,942 |
-| 11-21 | 137,390,140 | 45,077,106 | 39,147,860 |
+| Day | Claude, building (measured) | Claude, reviewing (measured) | GPT, building (measured) | GPT, reviewing (measured) |
+|---|---|---|---|---|
+| 10-27 | 9,743,937 | 1,414,394 | 0 | 0 |
+| 10-28 | 15,080,151 | 3,670,947 | 0 | 0 |
+| 10-29 | 17,634,626 | 6,574,144 | 0 | 0 |
+| 10-30 | 10,410,087 | 2,367,409 | 0 | 0 |
+| 10-31 | 26,116,605 | 5,239,242 | 0 | 0 |
+| 11-01 | 46,799,005 | 6,924,580 | 0 | 0 |
+| 11-02 | 41,154,441 | 6,110,315 | 0 | 0 |
+| 11-03 | 39,788,254 | 5,790,708 | 0 | 0 |
+| 11-04 | 29,590,671 | 5,350,060 | 0 | 2,500,734 |
+| 11-05 | 21,101,440 | 4,680,068 | 0 | 3,739,786 |
+| 11-06 | 33,312,742 | 10,665,505 | 0 | 7,309,720 |
+| 11-07 | 49,929,733 | 9,935,324 | 0 | 7,827,106 |
+| 11-08 | 43,452,349 | 7,051,200 | 0 | 6,394,760 |
+| 11-09 | 42,880,259 | 3,963,324 | 0 | 3,873,823 |
+| 11-10 | 39,897,375 | 9,158,252 | 0 | 7,698,675 |
+| 11-11 | 51,627,169 | 10,428,636 | 0 | 9,198,870 |
+| 11-12 | 58,288,733 | 12,208,582 | 0 | 10,917,017 |
+| 11-13 | 101,198,931 | 15,536,852 | 0 | 13,895,732 |
+| 11-14 | 71,332,146 | 11,797,420 | 0 | 10,436,301 |
+| 11-15 | 64,468,859 | 9,724,824 | 0 | 8,565,064 |
+| 11-16 | 105,518,060 | 14,690,667 | 0 | 14,580,305 |
+| 11-17 | 109,156,502 | 13,078,776 | 0 | 13,499,648 |
+| 11-18 | 181,425,471 | 42,277,979 | 0 | 41,089,351 |
+| 11-19 | 125,886,392 | 32,973,980 | 0 | 36,583,816 |
+| 11-20 | 120,385,619 | 35,960,111 | 0 | 43,822,852 |
+| 11-21 | 155,668,124 | 29,421,304 | 0 | 42,619,710 |
+| 11-22 | 178,528,964 | 23,351,549 | 0 | 36,216,455 |
+| 11-23 | 127,677,077 | 23,241,963 | 0 | 32,778,181 |
+| 11-24 | 135,927,482 | 24,177,840 | 0 | 35,393,796 |
+| 11-25 | 105,109,705 | 24,135,862 | 0 | 33,960,937 |
+| 11-26 | 28,578,636 | 7,971,497 | 0 | 8,945,826 |
+| 11-27 | 4,823,273 | 586,551 | 0 | 8,769,847 |
+| 11-28 | 153,249,107 | 32,866,444 | 0 | 40,875,593 |
+| 11-29 | 56,849,230 | 13,573,717 | 0 | 20,951,793 |
+| 11-30 | 73,412,041 | 29,842,890 | 0 | 38,523,385 |
+| 12-01 | 3,491,385 | 15,007,053 | 0 | 19,358,981 |
+| 12-02 | 22,912,782 | 5,439,842 | 0 | 7,751,644 |
+| 12-03 | 0 | 0 | 0 | 0 |
+| 12-04 | 2,569,797 | 833,154 | 0 | 1,357,115 |
+| 12-05 | 60,640,558 | 11,087,263 | 0 | 16,489,085 |
+| 12-06 | 152,944,496 | 20,208,276 | 0 | 31,695,210 |
+| 12-07 | 80,463,166 | 12,162,859 | 1,625,735 | 20,485,671 |
+| 12-08 | 57,640,503 | 9,649,691 | 7,270,124 | 17,333,781 |
+| 12-09 | 44,044,386 | 7,364,624 | 7,028,793 | 12,176,030 |
+| 12-10 | 50,375,411 | 4,024,681 | 8,156,879 | 5,697,905 |
+| 12-11 | 56,309,029 | 2,382,060 | 10,194,459 | 4,273,006 |
 
 </details>
 <!-- journey:end tokens-by-lane -->
 
-By account. Until 10-31 the loop ran on Claude account 1 alone; from 10-31 each job picks the account with the most
-room that would otherwise go unused, and from 11-04 an API key takes over only when the
-subscriptions are spent (120M measured tokens to 11-21: 30M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription.
+By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each job picks the account with the most
+room that would otherwise go unused.
+
+From 11-04 an API key takes over only when the
+subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (34M measured to 12-11).
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -108,32 +135,52 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 
 | Day | Claude account 1 (measured) | Claude account 2 (measured) | Claude API key (measured) | GPT subscription (measured) |
 |---|---|---|---|---|
-| 10-27 | 11,158,331 | 0 | 0 | 1,475,652 |
-| 10-28 | 18,751,098 | 0 | 0 | 5,320,086 |
-| 10-29 | 24,208,770 | 0 | 0 | 9,313,894 |
-| 10-30 | 12,777,496 | 0 | 0 | 3,389,857 |
-| 10-31 | 10,486,257 | 20,869,590 | 0 | 7,602,051 |
-| 11-01 | 45,679,626 | 8,043,959 | 0 | 10,302,741 |
-| 11-02 | 47,264,756 | 0 | 0 | 9,295,766 |
-| 11-03 | 32,292,324 | 13,286,638 | 0 | 8,540,343 |
-| 11-04 | 17,987,592 | 18,471,664 | 0 | 6,306,327 |
-| 11-05 | 9,566,052 | 18,550,897 | 0 | 3,739,786 |
-| 11-06 | 25,735,436 | 7,398,215 | 15,341,733 | 7,309,720 |
-| 11-07 | 0 | 50,675,989 | 13,877,321 | 7,827,106 |
-| 11-08 | 47,143,797 | 6,193,793 | 1,177,517 | 6,456,744 |
-| 11-09 | 49,275,669 | 0 | 0 | 3,873,823 |
-| 11-10 | 53,847,803 | 0 | 0 | 7,782,678 |
-| 11-11 | 58,871,551 | 9,007,716 | 0 | 9,348,347 |
-| 11-12 | 64,662,528 | 12,980,378 | 0 | 10,917,017 |
-| 11-13 | 65,234,089 | 38,711,912 | 21,476,082 | 14,192,612 |
-| 11-14 | 56,025,456 | 30,870,357 | 2,929,575 | 10,300,181 |
-| 11-15 | 71,000,467 | 8,581,555 | 0 | 8,565,064 |
-| 11-16 | 104,167,553 | 25,433,913 | 0 | 14,752,328 |
-| 11-17 | 118,887,991 | 11,938,102 | 0 | 13,735,417 |
-| 11-18 | 120,550,555 | 74,684,921 | 52,935,556 | 43,561,360 |
-| 11-19 | 11,833,521 | 154,973,623 | 12,258,567 | 36,857,642 |
-| 11-20 | 56,734,639 | 120,398,793 | 0 | 44,719,942 |
-| 11-21 | 182,467,246 | 0 | 0 | 39,147,860 |
+| 10-27 | 11,158,331 | 0 | 0 | 0 |
+| 10-28 | 18,751,098 | 0 | 0 | 0 |
+| 10-29 | 24,208,770 | 0 | 0 | 0 |
+| 10-30 | 12,777,496 | 0 | 0 | 0 |
+| 10-31 | 10,486,257 | 20,869,590 | 0 | 0 |
+| 11-01 | 45,679,626 | 8,043,959 | 0 | 0 |
+| 11-02 | 47,264,756 | 0 | 0 | 0 |
+| 11-03 | 32,292,324 | 13,286,638 | 0 | 0 |
+| 11-04 | 17,948,260 | 16,992,471 | 0 | 2,500,734 |
+| 11-05 | 8,055,479 | 17,726,029 | 0 | 3,739,786 |
+| 11-06 | 23,325,996 | 6,381,578 | 14,270,673 | 7,309,720 |
+| 11-07 | 0 | 46,652,972 | 13,212,085 | 7,827,106 |
+| 11-08 | 43,688,655 | 5,637,377 | 1,177,517 | 6,394,760 |
+| 11-09 | 46,843,583 | 0 | 0 | 3,873,823 |
+| 11-10 | 49,055,627 | 0 | 0 | 7,698,675 |
+| 11-11 | 53,519,507 | 8,536,298 | 0 | 9,198,870 |
+| 11-12 | 58,839,235 | 11,658,080 | 0 | 10,917,017 |
+| 11-13 | 60,220,210 | 35,039,491 | 21,476,082 | 13,895,732 |
+| 11-14 | 51,987,410 | 28,212,581 | 2,929,575 | 10,436,301 |
+| 11-15 | 66,163,336 | 8,030,347 | 0 | 8,565,064 |
+| 11-16 | 96,617,604 | 23,591,123 | 0 | 14,580,305 |
+| 11-17 | 111,384,836 | 10,850,442 | 0 | 13,499,648 |
+| 11-18 | 105,689,441 | 65,078,453 | 52,935,556 | 41,089,351 |
+| 11-19 | 9,953,278 | 136,648,527 | 12,258,567 | 36,583,816 |
+| 11-20 | 51,060,125 | 105,285,605 | 0 | 43,822,852 |
+| 11-21 | 181,570,862 | 3,518,566 | 0 | 42,619,710 |
+| 11-22 | 86,004,267 | 115,876,246 | 0 | 36,216,455 |
+| 11-23 | 75,038,151 | 75,880,889 | 0 | 32,778,181 |
+| 11-24 | 100,933,004 | 59,172,318 | 0 | 35,393,796 |
+| 11-25 | 93,771,279 | 35,474,288 | 0 | 33,960,937 |
+| 11-26 | 36,550,133 | 0 | 0 | 8,945,826 |
+| 11-27 | 0 | 5,409,824 | 0 | 8,769,847 |
+| 11-28 | 0 | 186,115,551 | 0 | 40,875,593 |
+| 11-29 | 67,746,094 | 2,676,853 | 0 | 20,951,793 |
+| 11-30 | 87,161,828 | 16,093,103 | 0 | 38,523,385 |
+| 12-01 | 5,751,691 | 12,746,747 | 0 | 19,358,981 |
+| 12-02 | 10,897,881 | 17,454,743 | 0 | 7,751,644 |
+| 12-03 | 0 | 0 | 0 | 0 |
+| 12-04 | 0 | 3,402,951 | 0 | 1,357,115 |
+| 12-05 | 0 | 71,727,821 | 0 | 16,489,085 |
+| 12-06 | 131,500,109 | 41,652,663 | 0 | 31,695,210 |
+| 12-07 | 60,106,293 | 32,519,732 | 0 | 22,111,406 |
+| 12-08 | 56,078,244 | 11,211,950 | 0 | 24,603,905 |
+| 12-09 | 48,554,996 | 2,854,014 | 0 | 19,204,823 |
+| 12-10 | 54,400,092 | 0 | 0 | 13,854,784 |
+| 12-11 | 37,553,576 | 21,137,513 | 0 | 14,467,465 |
 
 </details>
 <!-- journey:end tokens-by-account -->
@@ -149,35 +196,55 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 
 | Day | Tokens per merge (measured) |
 |---|---|
-| 10-27 | 789,623 |
-| 10-28 | 1,046,573 |
-| 10-29 | 644,666 |
-| 10-30 | 734,879 |
-| 10-31 | 763,880 |
-| 11-01 | 1,333,881 |
-| 11-02 | 1,346,679 |
-| 11-03 | 1,104,475 |
-| 11-04 | 1,257,811 |
-| 11-05 | 1,769,818 |
-| 11-06 | 1,743,284 |
-| 11-07 | 2,412,680 |
-| 11-08 | 2,650,950 |
-| 11-09 | 3,126,440 |
-| 11-10 | 2,054,349 |
-| 11-11 | 2,271,400 |
-| 11-12 | 1,213,149 |
-| 11-13 | 2,737,543 |
-| 11-14 | 1,925,491 |
-| 11-15 | 1,958,824 |
-| 11-16 | 2,328,287 |
-| 11-17 | 2,258,773 |
-| 11-18 | 3,646,654 |
-| 11-19 | 4,233,791 |
-| 11-20 | 2,919,123 |
-| 11-21 | 2,735,988 |
+| 10-27 | 697,395 |
+| 10-28 | 815,265 |
+| 10-29 | 465,553 |
+| 10-30 | 580,795 |
+| 10-31 | 614,820 |
+| 11-01 | 1,119,241 |
+| 11-02 | 1,125,351 |
+| 11-03 | 930,182 |
+| 11-04 | 1,101,219 |
+| 11-05 | 1,640,071 |
+| 11-06 | 1,602,748 |
+| 11-07 | 2,256,405 |
+| 11-08 | 2,473,839 |
+| 11-09 | 2,983,376 |
+| 11-10 | 1,891,810 |
+| 11-11 | 2,095,725 |
+| 11-12 | 1,115,264 |
+| 11-13 | 2,561,402 |
+| 11-14 | 1,799,343 |
+| 11-15 | 1,839,083 |
+| 11-16 | 2,174,016 |
+| 11-17 | 2,120,858 |
+| 11-18 | 3,309,910 |
+| 11-19 | 3,832,238 |
+| 11-20 | 2,633,797 |
+| 11-21 | 2,811,223 |
+| 11-22 | 2,184,375 |
+| 11-23 | 2,355,092 |
+| 11-24 | 2,962,107 |
+| 11-25 | 3,626,811 |
+| 11-26 | 1,624,855 |
+| 11-27 | 4,726,557 |
+| 11-28 | 4,829,598 |
+| 11-29 | 2,947,572 |
+| 11-30 | 3,635,341 |
+| 12-01 | 2,912,109 |
+| 12-02 | 6,017,378 |
+| 12-03 | none |
+| 12-04 | none |
+| 12-05 | 4,200,805 |
+| 12-06 | 5,852,799 |
+| 12-07 | 3,585,544 |
+| 12-08 | 4,836,531 |
+| 12-09 | 2,521,922 |
+| 12-10 | 2,437,674 |
+| 12-11 | 3,850,450 |
 
 </details>
-<!-- merges counted for usage sha256:ef57a76a775d044dffebc04990d58e8f7914e9bcad594559704e7157b2d1c827: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 -->
+<!-- merges counted for usage sha256:08074848f0ead5b81cae192b2b1338d9b26becdc629800eaa9990a3db2951f84: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 2026-11-22=109 2026-11-23=78 2026-11-24=66 2026-11-25=45 2026-11-26=28 2026-11-27=3 2026-11-28=47 2026-11-29=31 2026-11-30=39 2026-12-01=13 2026-12-02=6 2026-12-05=21 2026-12-06=35 2026-12-07=32 2026-12-08=19 2026-12-09=28 2026-12-10=28 2026-12-11=19 -->
 <!-- journey:end tokens-per-merge -->
 
 
@@ -224,7 +291,27 @@ Counted: from the issues the GitHub API lists.
 | 11-19 | 74 | 71 |
 | 11-20 | 81 | 109 |
 | 11-21 | 88 | 99 |
-| 11-22 | 7 | 5 |
+| 11-22 | 93 | 111 |
+| 11-23 | 56 | 97 |
+| 11-24 | 67 | 78 |
+| 11-25 | 55 | 87 |
+| 11-26 | 24 | 28 |
+| 11-27 | 10 | 13 |
+| 11-28 | 51 | 72 |
+| 11-29 | 29 | 43 |
+| 11-30 | 34 | 41 |
+| 12-01 | 15 | 14 |
+| 12-02 | 7 | 8 |
+| 12-03 | 0 | 0 |
+| 12-04 | 5 | 0 |
+| 12-05 | 20 | 33 |
+| 12-06 | 58 | 46 |
+| 12-07 | 25 | 44 |
+| 12-08 | 45 | 19 |
+| 12-09 | 66 | 30 |
+| 12-10 | 40 | 29 |
+| 12-11 | 49 | 24 |
+| 12-12 | 9 | 12 |
 
 </details>
 <!-- journey:end issues-per-day -->
@@ -266,7 +353,27 @@ Counted: from the issues the GitHub API lists.
 | 11-19 | 385 |
 | 11-20 | 357 |
 | 11-21 | 346 |
-| 11-22 | 348 |
+| 11-22 | 328 |
+| 11-23 | 287 |
+| 11-24 | 276 |
+| 11-25 | 244 |
+| 11-26 | 240 |
+| 11-27 | 237 |
+| 11-28 | 216 |
+| 11-29 | 202 |
+| 11-30 | 195 |
+| 12-01 | 196 |
+| 12-02 | 195 |
+| 12-03 | 195 |
+| 12-04 | 200 |
+| 12-05 | 187 |
+| 12-06 | 199 |
+| 12-07 | 180 |
+| 12-08 | 206 |
+| 12-09 | 242 |
+| 12-10 | 253 |
+| 12-11 | 278 |
+| 12-12 | 275 |
 
 </details>
 <!-- journey:end open-issues -->
@@ -311,11 +418,11 @@ timeline
 | M2 Panel and rounds | A configured panel, quorum, persistent finding ids, the judge, a console command | 11-09 | 11-12 | 53 / 0 |
 | M3 Agents and memory | MCP server and client, the Store briefing, labels, GitHub, branch cleanup | 11-14 | 11-03 | 31 / 0 |
 | M4 Live dashboard | Rounds, streaming progress, verdicts and cost, live | 11-17 | 11-06 | 25 / 0 |
-| M5 Demo | Image in worker mode with no state leaks, docker compose up, sample repository, the five\-minute path, hardening | 11-21 | open | 618 / 33 |
-| M6 Shadow | Plan T37 to T43 \(\#319 to \#325\) and their parts; readied early by the owner on 2026\-11\-01\. | 11-24 | open | 213 / 4 |
-| M7 Builder half | Plan T44 to T69 \(\#326 to \#351\)\. | 12-14 | open | 324 / 147 |
-| M8 Switch | Plan T70 to T74 \(\#352 to \#356\)\. | 2027-01-07 | open | 21 / 34 |
-| After the hackathon | Planned, but not part of the hackathon release \(2026\-11\-22\)\. | none | open | 28 / 98 |
+| M5 Demo | Image in worker mode with no state leaks, docker compose up, sample repository, the five\-minute path, hardening | 11-21 | 11-25 | 651 / 0 |
+| M6 Reviewer for the loop | Plan T37 to T43 \(\#319 to \#325\) and their parts; readied early by the owner on 2026\-11\-01\. | 11-24 | 12-12 | 222 / 0 |
+| M7 Builder half | Plan T44 to T69 \(\#326 to \#351\)\. | 12-14 | open | 718 / 136 |
+| M8 Switch | Plan T70 to T74 \(\#352 to \#356\)\. | 2027-01-07 | open | 74 / 17 |
+| After the hackathon | Planned, but not part of the hackathon release \(2026\-11\-22\)\. | none | open | 283 / 80 |
 
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
@@ -455,20 +562,23 @@ team, history, settings, setup) follow after the hackathon.
   the first build and first review; 47% counted of merged issues passed the first review; 349 of 1,091 counted issues were follow-ups.
 - **Run the judged path the way a juror will.** The first clean-machine run happened on 11-13 and found four defects
   no test had ([#1801](https://github.com/shinyredapples/intakt/issues/1801) to [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
-- **More builders do not by themselves mean more merges.** 11-12: 73 counted merges for 89M measured tokens with three
-  builders. Builders 4 and 5 started on 11-13, the last day of the hand-written snapshot, whose merges it counts only to 07:30 (18).
-  From 11-14 to 11-21 the five builders merged 45 to 81 counted pull requests a day at 1.9M to 4.2M measured tokens each, against 1.2M on 11-12;
-  the tickets got harder and builders waited for the two check slots, so the limit is tokens per week, not builders.
+- **More builders do not by themselves mean more merges.** 11-12: 73 counted merges for 81M measured tokens with three
+  builders. Builders 4 and 5 started on 11-13. From 11-14 to 11-21 five builders merged 45 to 81 counted pull requests
+  a day at 1.8M to 3.8M measured tokens each, against 1.1M on 11-12: harder tickets, and builders waited for the two
+  check slots. The limit is tokens per week, not builders.
 - **Cut the backlog on purpose.** More issues were opened than closed on almost every day; the cut of 11-13 (70
   closed as not planned, 84 parked) made the deadline's work visible again.
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`. The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow `docs/journey/usage.jsonl` to 2026-11-21. `docs/journey/usage.jsonl`
-holds tokens per day, vendor, account and lane, nothing about limits; Claude and GPT are counted the same way (input and
-output in full, cached input at a tenth). A step that was killed (out of memory, a host restart) reports no usage and
-counts at its reservation: 25.61M tokens, about 1.1% beside the measured ones, are such reservations. The file keeps them in
-a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
+
+The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
+`docs/journey/usage.jsonl` to 2026-12-11. That file holds tokens per day, vendor, account and lane, nothing about
+limits; Claude and GPT are counted alike (input and output in full, cached input at a tenth). A step that was killed (out of memory, a restart) reports no usage and
+counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
+
+The file keeps them in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
 glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 
