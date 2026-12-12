@@ -81,16 +81,13 @@ final readonly class AsyncDeliveryLocks
         }
     }
 
-    // Listed by name inside the literal directory, because glob() reads brackets and braces in an install path as pattern syntax.
+    // Listed by name inside the literal directory, because glob() reads brackets and braces in an install path as pattern syntax. Made first instead of checked with is_dir(), because is_dir() is also false behind a parent without search permission, where a consumer may still hold its lock; making it there fails, and the failure stops recovery.
     /**
      * @return list<string>
      */
     private function lockFiles(): array
     {
-        if (!is_dir($this->directory)) {
-            return [];
-        }
-
+        $this->makeDirectory();
         $names = @scandir($this->directory);
 
         if (false === $names) {

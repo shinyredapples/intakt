@@ -123,6 +123,36 @@ final class AsyncDeliveryLocksTest extends TestCase
         }
     }
 
+    // A parent without search permission makes is_dir() of the lock directory false, as for a directory that does not exist yet, while a consumer still holds its lock inside.
+    public function testALockDirectoryBehindAnUnsearchableParentStopsRecoveryInsteadOfShowingNoConsumer(): void
+    {
+        $parent = $this->directory.'/install';
+        $locks = new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $parent.'/deliveries');
+        $held = $locks->hold('7');
+        chmod($parent, 0600);
+        clearstatcache();
+
+        try {
+            if (is_dir($parent.'/deliveries')) {
+                self::markTestSkipped('The directory stays reachable for this user.');
+            }
+
+            $this->expectException(IOException::class);
+            $locks->holdWhenNoConsumerIsAlive('7');
+        } finally {
+            chmod($parent, 0700);
+            $held?->release();
+        }
+    }
+
+    public function testALockDirectoryThatDoesNotExistYetIsMadeAndShowsNoConsumer(): void
+    {
+        $locks = $this->locks();
+
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertDirectoryExists($this->directory.'/deliveries');
+    }
+
     public function testTheClaimIsHeldUntilItIsReleased(): void
     {
         $locks = $this->locks();
