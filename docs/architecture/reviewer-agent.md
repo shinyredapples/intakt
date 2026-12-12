@@ -45,6 +45,8 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   They name the tools and the rubric of [How code reads](../design/02-principles.md#how-code-reads): Storytelling, SOLID pragmatically, DRY without speculation, No overengineering, Comments say why never what, each finding naming the rule in its `requirement` field.
 
+  Below the rubric, the code lane says that an addition without a production caller breaks No overengineering, except in a split part whose task text names the later part that adds the caller: that caller goes under `follow_ups` as a note naming the part, not into `findings` (#4902, see [A caller in a later split part](review-flow.md#a-caller-in-a-later-split-part)).
+
   Between the tools and the rubric, both lanes carry `ReviewerPrompt::CHECKS` (#2602), joined into each instructions constant by concatenation between two heredocs, so the answer rules stay last (`ReviewerPromptChecksTest` pins the code lane's ending).
 
   The reviewer never runs the whole check or the whole test runner: a head Intakt builds is checked before the push and in CI, and a local change by its author. With tools that run commands, it may run its own probe or one test file to prove a finding. It reads the report file a check names, never pipes a check through `tail`, `head` or `grep`, and never repeats one only because of a commit.
