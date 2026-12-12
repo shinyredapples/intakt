@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 
 final readonly class HeadsWithoutRound
@@ -12,21 +12,30 @@ final readonly class HeadsWithoutRound
     public function __construct(
         private WatcherLedger $ledger,
         private PendingHeads $pending,
+        private ReviewLaneQueue $reviewLane,
     ) {
     }
 
     public function record(string $project, HeadDecision $decision): void
     {
-        $this->ledger->headDecided($project, $decision);
+        if ($decision->isReadAgain()) {
+            $this->pending->keepAndRecord($project, $decision, fn () => $this->ledger->headDecided($project, $decision));
 
-        if (HeadAdmission::Pending === $decision->admission) {
-            $this->pending->keep($project, $decision);
+            return;
         }
+
+        $this->ledger->headDecided($project, $decision);
     }
 
+    // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.
     public function settled(string $project, HeadDecision $decision): void
     {
         if ($decision->goesBack()) {
+            // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again.
+            $this->reviewLane->clearFinishedMark($project, $decision->change->id, $decision->change->head);
+        }
+
+        if ($decision->goesBack() && !$decision->isReadAgain()) {
             $this->pending->forget($project, $decision->change);
 
             return;

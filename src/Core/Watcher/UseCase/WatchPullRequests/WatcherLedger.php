@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\OutageEnded;
 use Intakt\Core\Outage\Contract\StepResumed;
@@ -32,6 +33,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
+    // Only the lines that set a pull request's watcher state, because the dashboard shows that state from the latest of them.
+    private const array STATE_LINES = [
+        LedgerEventKind::HeadPending,
+        LedgerEventKind::HeadRed,
+        LedgerEventKind::HeadFailed,
+        LedgerEventKind::HeadHandedOver,
+        LedgerEventKind::RoundQueued,
+        LedgerEventKind::HeadForgotten,
+    ];
 
     public function __construct(
         private Ledger $ledger,
@@ -49,20 +59,20 @@ final readonly class WatcherLedger
             HeadAdmission::Green => null,
         };
 
-        if (null !== $kind) {
-            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision));
+        if (null !== $kind && !$this->stillRed($project, $decision)) {
+            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision), $this->subjectOf($project, $decision->change->id->value));
         }
     }
 
     // A pending line, so it settles an earlier failure as a pending head does; its cause tells the views it waits for its head, not for CI.
     public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
     {
-        $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value]);
+        $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
     }
 
     public function roundQueued(StartedRound $round): void
     {
-        $this->append(LedgerEventKind::RoundQueued, ['project' => $round->project(), 'change' => $round->change(), 'head' => $round->head(), 'round' => $round->roundId()]);
+        $this->append(LedgerEventKind::RoundQueued, ['project' => $round->project(), 'change' => $round->change(), 'head' => $round->head(), 'round' => $round->roundId()], $this->subjectOf($round->project(), $round->change()));
     }
 
     public function verdictsStale(StartedRound $round): void
@@ -72,7 +82,7 @@ final readonly class WatcherLedger
 
     public function headForgotten(string $project, OpenChange $closed): void
     {
-        $this->append(LedgerEventKind::HeadForgotten, ['project' => $project, 'change' => $closed->id->value, 'head' => $closed->head->hash]);
+        $this->append(LedgerEventKind::HeadForgotten, ['project' => $project, 'change' => $closed->id->value, 'head' => $closed->head->hash], $this->subjectOf($project, $closed->id->value));
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void
@@ -92,12 +102,12 @@ final readonly class WatcherLedger
 
     public function headHandedOver(HeadFailure $failure, int $failures, DateTimeImmutable $retryAt): void
     {
-        $this->append(LedgerEventKind::HeadHandedOver, $this->failureOf($failure, $failures, $retryAt));
+        $this->append(LedgerEventKind::HeadHandedOver, $this->failureOf($failure, $failures, $retryAt), $this->subjectOf($failure->project, $failure->head->id->value));
     }
 
     public function headFailed(HeadFailure $failure, int $failures, DateTimeImmutable $retryAt): void
     {
-        $this->append(LedgerEventKind::HeadFailed, $this->failureOf($failure, $failures, $retryAt));
+        $this->append(LedgerEventKind::HeadFailed, $this->failureOf($failure, $failures, $retryAt), $this->subjectOf($failure->project, $failure->head->id->value));
     }
 
     public function bootResultComputed(BootKey $key, BootOutcome $outcome): void
@@ -163,6 +173,38 @@ final readonly class WatcherLedger
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
 
+    // A red head is read again every interval (#4780), so a line is written only when the pull request's newest state line is already red CI on this head; any other state line after it, a failed read, a failed boot or a new wait, makes the next red answer a new one. Each state line carries the project and change as its subject, so the check reads one row per kind instead of the history; a tie of recording times writes a line.
+    private function stillRed(string $project, HeadDecision $decision): bool
+    {
+        if (HeadAdmission::Red !== $decision->admission) {
+            return false;
+        }
+
+        $subject = $this->subjectOf($project, $decision->change->id->value);
+        $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
+
+        return $red instanceof RecordedEvent && $this->isRedCiOn($red, $decision->change) && !$this->anyStateLineSince($red, $subject);
+    }
+
+    private function isRedCiOn(RecordedEvent $line, OpenChange $change): bool
+    {
+        $fields = PayloadFields::of($line);
+
+        return LedgerEventKind::HeadRed === $line->event->kind && $change->head->hash === $fields->text('head') && $fields->lacks('cause');
+    }
+
+    private function anyStateLineSince(RecordedEvent $red, string $subject): bool
+    {
+        return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
+    }
+
+    private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
+    {
+        $newest = $this->ledger->newestOfKindAbout($kind, $subject);
+
+        return $newest instanceof RecordedEvent && $newest->recordedAt >= $red->recordedAt;
+    }
+
     /**
      * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string}
      */
@@ -193,6 +235,12 @@ final readonly class WatcherLedger
     private function bootFailureOf(HeadDecision $decision): array
     {
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
+    }
+
+    // Length-prefixed, so no project name can run into a change id.
+    private function subjectOf(string $project, string $change): string
+    {
+        return 'watch:'.strlen($project).':'.$project.':'.$change;
     }
 
     private function outageNamedBy(?RecordedEvent $ended): ?string

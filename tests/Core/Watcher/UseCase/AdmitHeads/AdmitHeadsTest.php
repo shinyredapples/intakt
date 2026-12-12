@@ -64,6 +64,13 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame(str_repeat('c', 40), $this->log->logged[0][1]['head']);
     }
 
+    public function testARedHeadIsReadAgainAfterTheIntervalLikeAPendingOne(): void
+    {
+        $decision = ($this->admit)('demo', $this->change('3', 'c'));
+
+        self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
+    }
+
     public function testACancelledRunOnTheHeadIsWaitedOnNotRecordedAsRed(): void
     {
         $decision = ($this->admit)('demo', $this->change('4', 'd'));

@@ -25,6 +25,24 @@ final readonly class ReviewerConversation
         public bool $askedToNameFindings = false,
         // Carried by every retry, because a retry in the code lane would show the Technical writer the code rules instead of its own.
         public ReviewLane $lane = ReviewLane::Code,
+        // Set on the retry after an approval Intakt refused as unread, because the reviewer judged the change from the prompt alone and would again.
+        public bool $askedToReadFirst = false,
     ) {
+    }
+
+    // The retry's conversation under a new id, because the store refuses a second start under the first one; what the first try was told is not carried over.
+    public function askedAgainAs(AbstractUid&TimeBasedUidInterface $id): self
+    {
+        return clone($this, ['id' => $id, 'askedAgain' => true, 'askedToNameFindings' => false, 'askedToReadFirst' => false]);
+    }
+
+    public function toldToNameFindings(): self
+    {
+        return clone($this, ['askedToNameFindings' => true]);
+    }
+
+    public function toldToReadFirst(): self
+    {
+        return clone($this, ['askedToReadFirst' => true]);
     }
 }

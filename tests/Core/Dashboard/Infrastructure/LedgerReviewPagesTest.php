@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Domain\ReviewOutcome;
+use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
@@ -23,6 +26,9 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Core\Dashboard\UseCase\ReviewBoundLedger;
@@ -320,6 +326,95 @@ final class LedgerReviewPagesTest extends TestCase
         self::assertNull($this->pagesOn(new ReviewBoundLedger($ledger))->startedReviewerOf('r1', 'r1-correctness'));
     }
 
+    public function testABoardCardLeavesOutTheFindingsOfItsRound(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'r1', 1);
+        $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
+
+        $card = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::Done)[0];
+
+        self::assertSame([], $card->latest()->findings);
+    }
+
+    public function testABoardCardLeavesOutTheTokensOfItsRoundButKeepsItsCost(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'r1', 1);
+        $ledger->useTokens('r1', 1000, 200);
+
+        $card = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::InReview)[0];
+
+        self::assertSame([0, 0.5], [$card->latest()->tokens->total(), $card->cost()->usd]);
+    }
+
+    public function testTheReviewOfABoardCardsRoundStillHoldsItsFindings(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'r1', 1);
+        $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
+        $round = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::Done)[0]->latest()->round;
+
+        $review = $this->pagesOn(new ReviewBoundLedger($ledger))->reviewOf($round);
+
+        self::assertSame(['F1', 'F2'], array_map(static fn (RoundFinding $finding): string => $finding->id, $review?->latest()->findings ?? []));
+    }
+
+    public function testTheCardBoardPlacesDecidesPricesAndMarksEveryCardAsTheFullBoard(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOfQuorumAll('feat/a', 'a1', 1);
+        $ledger->answer('a1', 'correctness', 1);
+        $ledger->answer('a1', 'security', 0);
+        $ledger->judgeFindings('a1', ['F1' => 'act']);
+        $ledger->startRoundOfQuorumAll('feat/a', 'a2', 2);
+        $ledger->answer('a2', 'correctness', 0);
+        $ledger->answer('a2', 'security', 0);
+        $ledger->judgeFindings('a2', []);
+        $ledger->startRoundOf('feat/b', 'b1', 1);
+        $ledger->startReviewer('b1', 'correctness');
+        $ledger->useTokens('b1', 1000, 200);
+        $ledger->startRound('c1', 'beta');
+        $ledger->failReviewer('c1', 'correctness', 'timeout');
+        $pages = $this->pagesOn($ledger, ['beta']);
+
+        self::assertSame($this->shownOn($pages->board()), $this->shownOn($pages->cardBoard()));
+    }
+
+    public function testAnUnjudgedRoundThatEndedIsACardInReviewWithNothingRunning(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'r1', 1);
+        $ledger->startReviewer('r1', 'correctness');
+        $ending = new RoundEnding(RoundEnds::NoOutcomeInTime, 'No outcome in time.', new DateTimeImmutable('2026-10-28T13:00:00+00:00'));
+
+        $board = $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus()), new FixedRoundEndings($ending))->cardBoard();
+
+        self::assertSame([1, []], [$board->countOf(BoardColumn::InReview), $board->workingNow()]);
+        self::assertSame(ReviewOutcome::Blocked, $board->cardsIn(BoardColumn::InReview)[0]->latest()->reviewOutcome());
+    }
+
+    /**
+     * @return array<string, list<array{list<string>, ?string, ?float, ?string, ?string, int}>>
+     */
+    private function shownOn(Board $board): array
+    {
+        $shown = [];
+
+        foreach (BoardColumn::cases() as $column) {
+            $shown[$column->value] = array_map(static fn (Review $card): array => [
+                array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds),
+                $card->latest()->reviewOutcome()?->value,
+                $card->cost()->usd,
+                $card->latest()->mark?->value,
+                $card->activeRound()?->round,
+                count($card->latest()->outcomes),
+            ], $board->cardsIn($column));
+        }
+
+        return $shown;
+    }
+
     /**
      * @return list<?ReplayMark>
      */
@@ -334,8 +429,13 @@ final class LedgerReviewPagesTest extends TestCase
      */
     private function pagesOn(Ledger $ledger, array $replays = [], array $stored = []): LedgerReviewPages
     {
+        return $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus($replays, $stored)), new FixedRoundEndings());
+    }
+
+    private function pagesWith(Ledger $ledger, ReplayMarks $marks, RoundEndings $endings): LedgerReviewPages
+    {
         $costs = new FixedRoundCosts(Cost::inUsd(0.5));
 
-        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus($replays, $stored)));
+        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, $marks);
     }
 }

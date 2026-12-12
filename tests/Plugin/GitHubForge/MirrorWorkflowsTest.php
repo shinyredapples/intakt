@@ -6,9 +6,11 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CiWorkflows;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
+use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -16,9 +18,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(MirrorWorkflows::class)]
+#[UsesClass(CiRunRevisions::class)]
 #[UsesClass(CiWorkflows::class)]
 #[UsesClass(CommitNotRead::class)]
 #[UsesClass(WorkflowFile::class)]
+#[UsesClass(MirrorCommits::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 final class MirrorWorkflowsTest extends TestCase
@@ -123,7 +127,7 @@ final class MirrorWorkflowsTest extends TestCase
         chdir($this->repository->path);
 
         try {
-            $workflows = new MirrorWorkflows(new HardenedGit())->of('.git', 'head');
+            $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of('.git', 'head');
         } finally {
             chdir($directory);
         }
@@ -166,6 +170,55 @@ final class MirrorWorkflowsTest extends TestCase
         self::assertSame([], $this->readAgainst('head')->changedPaths);
     }
 
+    public function testAPinnedMainIsReadAndNotTheBranchThatMovedAfterwards(): void
+    {
+        $this->repository->checkout('main');
+        $this->repository->commitFile('.github/workflows/nightly.yaml', "pinned nightly\n");
+        $git = $this->repository->path.'/.git';
+        $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()));
+        $pinned = $workflows->mainOf($git);
+        $this->repository->resetTo('head');
+
+        $read = $workflows->ofPinned($git, $pinned, 'head');
+
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n", '.github/workflows/nightly.yaml' => "pinned nightly\n"], $this->texts($read->main));
+        self::assertSame(['.github/workflows/nightly.yaml'], $read->changedPaths);
+    }
+
+    public function testTheMergeTheRunCheckedOutIsReadAsItIsAndNotRebuilt(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $base = $this->repository->objectAt('main');
+        $this->repository->checkoutDetached($base);
+        $merge = $this->repository->craftMerge($head, '.github/workflows/extra.yml', "forge's merge\n");
+        $this->repository->checkout('main');
+
+        $read = new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->ofRunMerge($this->repository->path.'/.git', new CiRunRevisions($head, $base, $merge));
+
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n", '.github/workflows/extra.yml' => "forge's merge\n"], $this->texts($read->merged));
+        self::assertSame(['.github/workflows/ci.yml' => "main's ci\n"], $this->texts($read->main));
+        self::assertSame(['src/app.php', '.github/workflows/extra.yml'], $read->changedPaths);
+    }
+
+    public function testAMergeWhoseParentsAreNotTheRunBaseAndHeadInOrderIsNotRead(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $base = $this->repository->objectAt('main');
+        $this->repository->checkoutDetached($base);
+        $merge = $this->repository->craftMerge($head, 'README.md', "merged\n");
+        $this->repository->checkout('main');
+        $workflows = new MirrorWorkflows(new MirrorCommits(new HardenedGit()));
+
+        foreach ([[$head, $base, $merge], [$base, $head, $head], [$base, $base, $merge]] as [$runBase, $runHead, $runMerge]) {
+            try {
+                $workflows->ofRunMerge($this->repository->path.'/.git', new CiRunRevisions($runHead, $runBase, $runMerge));
+                self::fail('The read did not fail.');
+            } catch (CommitNotRead $notRead) {
+                self::assertSame(sprintf('%s is not the merge of the run head into the run base', $runMerge), $notRead->getMessage());
+            }
+        }
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -187,13 +240,13 @@ final class MirrorWorkflowsTest extends TestCase
     {
         $this->repository->checkout($main);
 
-        return new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', 'head');
+        return new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of($this->repository->path.'/.git', 'head');
     }
 
     private function failureReading(string $head): string
     {
         try {
-            new MirrorWorkflows(new HardenedGit())->of($this->repository->path.'/.git', $head);
+            new MirrorWorkflows(new MirrorCommits(new HardenedGit()))->of($this->repository->path.'/.git', $head);
         } catch (CommitNotRead $notRead) {
             return $notRead->getMessage();
         }

@@ -19,6 +19,8 @@ How a task (its issue on the forge) becomes a build. Every step is cheap and run
 
    **The split tier is measured.** By default a change of 700 changed lines or more is split, because builds over 700 changed lines cost about twice the tokens of builds under 300 (572k against about 285k) and are two thirds of the builds that run out of turns. Each project can set its own tier. On a one-account pool the tier is 400 changed lines, or the project's own tier when that is lower.
 
+   **Each part of a split is a vertical slice.** Every class, method, option, column, dependency or extension point a part adds has its production caller in the same part. A split that would leave one without a caller moves the caller into that part or merges the two parts. The sizing instructions state this rule for every split; plain code does not check it.
+
    Today the split tier is applied to the sizing estimate, in changed lines. The measure of a pushed head above, which counts prose by words, is planned (T48).
 
    **A build that runs out of turns sends its task back to sizing, once.** After a task's first build that ended at the turn limit, the next step is not another build at the same size but the sizing call again, with that build's evidence. The sizing call may split the task, or keep it whole and state why; a kept task is built again with that reason in its plan. A part of an earlier split is never split again (T48), so its re-size can only keep it whole with a reason.

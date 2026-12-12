@@ -9,7 +9,7 @@
 - Exit code: 0 only when every check passes, otherwise 1.
 - A piece that is down (D5): each admin API call has the 2-second timeout and limit of `Infrastructure/AdminApi`, so a stopped or hanging web server makes each check fail with `<source> down (<path> did not answer)` within a few seconds instead of hanging. A `FRANKENPHP_ADMIN_URL` that `AdminApi` refuses (not plain `http` on `localhost`, `127.0.0.1` or `[::1]`) sends nothing; every check then fails as `cannot run (<message>)` with the fix `set FRANKENPHP_ADMIN_URL to plain http on localhost, for example http://localhost:2019`.
 
-`WebServerCheck` sends `GET http://localhost:<SERVER_PORT>/status` (`SERVER_PORT` defaults to `7781` in `config/services.yaml`, as in the Caddyfile) with `Host: localhost:<DASHBOARD_PORT>`, because `Dashboard/Infrastructure/DashboardHost` answers a loopback name only with that port (and the names in `DASHBOARD_HOSTS`, which the check does not use); `docker/healthcheck.sh` probes the same server the same way.
+`WebServerCheck` sends `GET http://localhost:<SERVER_PORT>/status` (`SERVER_PORT` defaults to `7781` in `config/services.yaml`, as in the Caddyfile) with `Host: localhost:<DASHBOARD_PORT>`, because `Dashboard/Infrastructure/DashboardHost` answers a loopback name only with that port (and the names in `DASHBOARD_HOSTS`, which the check does not use); `docker/healthcheck.sh` probes the same server with the same `Host`, but asks `/` and waits up to 10 seconds, so a slow board does not fail it.
 
 It asks `/status`, not the board, because a board load can wait up to 15 seconds on the forge check. It follows no redirect, bypasses any proxy and has a 4-second timeout and `max_duration`, so a hung server fails the line (D5). Failure texts:
 

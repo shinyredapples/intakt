@@ -11,6 +11,8 @@ use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
@@ -112,6 +114,20 @@ final class VerdictParserTest extends KernelTestCase
         $output = VerdictDocument::fromTheDesign()->withFinding('gate_gap', true)->json();
 
         self::assertTrue($this->reviewer()->verdictFor($output)->findings[0]->gate_gap);
+    }
+
+    public function testAFindingMapsWithTheSearchTargetTheReviewerNamed(): void
+    {
+        $output = VerdictDocument::fromTheDesign()->withFinding('search_target', ['kind' => 'test', 'value' => 'CartTotalTest'])->json();
+
+        self::assertEquals(new SearchTarget(SearchTargetKind::Test, 'CartTotalTest'), $this->reviewer()->verdictFor($output)->findings[0]->search_target);
+    }
+
+    public function testAFindingWithoutASearchTargetMapsWithNone(): void
+    {
+        $output = VerdictDocument::fromTheDesign()->withoutFinding('search_target')->json();
+
+        self::assertNull($this->reviewer()->verdictFor($output)->findings[0]->search_target);
     }
 
     public function testAFindingWithoutTheGateGapMarkerMapsAsNotAGateGap(): void

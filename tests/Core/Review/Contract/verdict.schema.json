@@ -129,6 +129,35 @@
                             ]
                         },
                         "description": "Every risk the problem carries: \"security\", \"data loss\" or \"concurrency\"; empty when it carries none."
+                    },
+                    "search_target": {
+                        "type": [
+                            "object",
+                            "null"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": [
+                                    "name",
+                                    "file",
+                                    "test"
+                                ],
+                                "description": "What was searched for: \"name\" for a class, method or constant, \"file\" for a path, \"test\" for a test."
+                            },
+                            "value": {
+                                "type": "string",
+                                "nullable": false,
+                                "minLength": 1,
+                                "description": "The exact name, path or test name that was searched for, as written in the code."
+                            }
+                        },
+                        "required": [
+                            "kind",
+                            "value"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Only when the finding claims a name, file or test is missing or not implemented: what you searched for. null otherwise."
                     }
                 },
                 "required": [
@@ -146,7 +175,8 @@
                     "gate_gap",
                     "title",
                     "kind",
-                    "tags"
+                    "tags",
+                    "search_target"
                 ],
                 "additionalProperties": false
             }

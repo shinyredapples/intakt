@@ -44,14 +44,7 @@ final readonly class JobContainers
     {
         $this->refuseImageVolumes($spec);
 
-        try {
-            $end = $this->runInContainer($spec, $this->definition->of($spec, $outputDirectory, $this->egress->open($spec)), $look);
-            $this->egress->recordRefusals($spec);
-
-            return $end;
-        } finally {
-            $this->egress->close($spec);
-        }
+        return $this->egress->around($spec, fn (EgressRoute $route): ContainerEnd => $this->runInContainer($spec, $this->definition->of($spec, $outputDirectory, $route), $look));
     }
 
     // A volume the image declares stays writable under ReadonlyRootfs, so the job could write outside its work area and output directory.

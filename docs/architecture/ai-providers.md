@@ -51,6 +51,8 @@ A read is a `tool_use` block of an `assistant` event named as one of the access'
 
 Without a read, the approval becomes `Verdict::unreadApproval()`, a `blocked` verdict whose finding `unread-approval` gives the reason, as for a `claude_code` call without a round. Its usage is settled as usual. The check runs inside each attempt, so a retry at the output limit is checked by its own options.
 
+A `claude_code` reviewer's first unread approval is asked once more, told to read the change first, and that retry is checked by its own events; a `codex` one is refused at once ([Vendor](vendor.md)).
+
 `FinishedProcessResult` turns a run without its final result event into `IncompleteStreamException`, whether the CLI exited, was killed or timed out (a run that wrote its final result and failed stays a failure). It also drops the `tool_calls` the bridge collects from the tools the CLI ran itself, so the agent never runs them again (both in `upstream/`).
 
 `SymfonyAiVendor` catches that one exception, leaves the call unsettled once and returns `Verdict::incompleteStream()`, a `blocked` verdict. Every other failure keeps its mapping.

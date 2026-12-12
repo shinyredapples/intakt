@@ -8,7 +8,7 @@ The review page stops moving. The owl's card reads "Changes needed", with "5 to 
 
 One meerkat stands for each reviewer, labelled with its model's AI lab (or the model's id when Intakt does not know the lab) and marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words.
 
-Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened files of the change, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
+Under an approval, a line says how Intakt knows the reviewer read the change: "read the checkout" when it opened a file of the change, even in part, or "cited the change" when it named a line the change adds or removes. A Claude Code reviewer, and a Codex reviewer inside Intakt, read the checkout; a Codex reviewer in a review job cites the change. A reviewer with its own file tools shows no such line.
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
@@ -51,6 +51,8 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
+When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly. Intakt keeps it with the finding. Nothing shows it or checks it yet.
+
 ## What the owl may drop, and what it may not
 
 The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
@@ -58,6 +60,12 @@ The owl marks each finding to fix now, to defer to a follow-up, or to reject. It
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
 A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, and then has to show why the reason no longer holds.
+
+## When the change is too long
+
+A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note saying so. A Claude subscription reviewer in a review job also gets the whole change as a file in its copy of the code, and the note names it.
+
+An approval counts only when the job's record shows one whole read of that file; otherwise it is `blocked` with `cut-approval`.
 
 ## The next pass keeps the ids
 
