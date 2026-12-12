@@ -26,7 +26,7 @@ final readonly class MissingNameClaim
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor|nothing|nobody|none)\b|n\'t\b/i';
     // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim.
-    // No `implements`: callsItUnimplemented already turns down any text that says "implement".
+    // No `implements`, because callsItUnimplemented already turns down any text that says "implement".
     private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
@@ -115,14 +115,6 @@ final readonly class MissingNameClaim
         ];
     }
 
-    /**
-     * @param array<int|string, array{string, int}> $match
-     */
-    private static function saysItIsUndeclared(array $match): bool
-    {
-        return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
-    }
-
     private static function kind(string $group): string
     {
         return '(?<'.$group.'>'.(in_array($group, ['after', 'afterLast'], true) ? self::KINDS_AFTER_NAME : self::KINDS).')';
@@ -138,6 +130,14 @@ final readonly class MissingNameClaim
         [$words, $offset] = $matched;
 
         return [substr($own, 0, $offset), substr($own, $offset + strlen($words))];
+    }
+
+    /**
+     * @param array<int|string, array{string, int}> $match
+     */
+    private static function saysItIsUndeclared(array $match): bool
+    {
+        return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
     }
 
     private static function isTheReviewersClaim(?string $lead, string $before, string $after): bool
