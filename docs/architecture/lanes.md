@@ -521,7 +521,7 @@ Without a matching admission the start throws `StaleReviewAdmission` before it q
 
 A take that returns false (a push replaced the entry, a hand-over holds it, a newer look changed its CI, or a later admission chose it again) throws `StaleReviewAdmission` inside the transaction: the round rolls back, its kept snapshot is discarded and no `round_queued` line is written. Nothing queues the head again after it, so a newer head a push queued stays, and a pull request a listing closed meanwhile keeps no entry.
 
-A head the lane handed over (its review cycles used up) gets no admission, and the offer leaves the hand-over as it is: the watcher keeps it due and reads its CI on each tick, so when the Maintainer returns the entry (`returnHandedOver()`), its round starts on the next tick without a push.
+A head whose entry of exactly that commit the lane handed over (review cycles used up, or a missed CI start) gets no admission, so `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again.
 
 ### The review cycle limit
 

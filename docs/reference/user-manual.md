@@ -1515,7 +1515,7 @@ After four failures in a row the ledger records `head_handed_over` once (the Mai
 
 The latest failure of each head is shown as a card at the top of `/reviews`. Such a failure holds every account (a [failure back-off](#cooldowns-pauses-and-outage-notices)) only when no single pull request causes it: GitHub refuses Intakt's credentials, the disk is full, a second pull request fails with the same error within an hour, or the hand-over itself cannot be recorded. One pull request that keeps failing never starts it.
 
-A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed starts nothing either, and is recorded once as `head_red`; it is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts at the next read.
+A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed starts nothing either, and is recorded once as `head_red`; it is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts once the review lane lets it in, at the next read or a later one.
 
 A head that failed Intakt's start-up check is not read again until the pull request changes. A pull request closed before its CI finished is no longer read, and the ledger records `head_forgotten` for its queued head, which also takes its card off `/reviews`.
 
