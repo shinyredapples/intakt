@@ -812,13 +812,13 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`; a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`; a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a round published before its status was kept, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
-`tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back.
+`tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back. `tests/Application/ReviewRoundPublishedStatusMigrationTest.php` checks the same three for `published_status`.
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
