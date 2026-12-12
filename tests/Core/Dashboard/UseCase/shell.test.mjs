@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Browser } from './shell-page.mjs';
+import { root } from './stimulus-controller.mjs';
+
+const { showMoreCards } = await import(new URL('assets/column-more.js', root));
 
 test('a first visit shows the rail open', () => {
     const page = new Browser('light').open();
@@ -297,6 +300,18 @@ test('a board link to a project the picker does not list shows every project ove
     const page = browser.open();
 
     assert.deepEqual([page.projectFilter.value, page.shownRows(), page.boardScope(), browser.storage.get('intakt-project')], ['', ['quiet', 'alpha'], 'quiet', 'alpha']);
+});
+
+// The layout's filter hides cards and assets/column-more.js only marks pages, so the two together must leave the linked project's first page in sight on a desktop.
+test('a first page link to a project the picker does not list shows its cards on a desktop with another project stored', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'beta'], rows: ['quiet', 'alpha', 'alpha'], cardScopes: [['quiet'], ['', 'alpha'], ['']] });
+    browser.storage.set('intakt-project', 'alpha');
+    globalThis.matchMedia = () => ({ matches: false });
+    const page = browser.open();
+
+    showMoreCards(page.document);
+
+    assert.deepEqual(page.shownCards(), ['quiet']);
 });
 
 test('a board link to a listed project still chooses its project over the stored one', () => {
