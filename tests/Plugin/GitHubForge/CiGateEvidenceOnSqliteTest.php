@@ -68,7 +68,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private const string WORKFLOW = '10';
     private const string LOGS = 'https://logs.example.test/job/';
     private const string GATE_STEP_END = '2026-12-11T09:09:00Z';
-    private const string MAIN_RUNS ='runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
+    private const string MAIN_RUNS = 'runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
 
     /** @var array<string, string> */
     private array $answers = [];
