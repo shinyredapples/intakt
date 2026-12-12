@@ -29,9 +29,9 @@ final readonly class ClosedChangeHeads
     {
         $connection = $this->manager->getConnection();
         $stillOpen = array_flip(array_map(static fn (ChangeId $change): string => $change->value, $open));
-        $queued = $connection->fetchFirstColumn('SELECT change_id FROM review_lane_head WHERE project = ?', [$project]);
+        $queued = array_filter($connection->fetchFirstColumn('SELECT change_id FROM review_lane_head WHERE project = ?', [$project]), is_string(...));
         $candidates = array_unique([...$queued, ...array_map(static fn (ChangeId $change): string => $change->value, $knownClosed)]);
-        $closed = array_values(array_filter($candidates, static fn (mixed $change): bool => is_string($change) && !isset($stillOpen[$change])));
+        $closed = array_values(array_filter($candidates, static fn (string $change): bool => !isset($stillOpen[$change])));
 
         foreach (array_chunk($closed, self::BATCH) as $batch) {
             $connection->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id IN (?)', [$project, $batch], [Types::STRING, ArrayParameterType::STRING]);

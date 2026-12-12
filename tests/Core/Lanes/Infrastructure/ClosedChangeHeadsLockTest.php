@@ -75,24 +75,14 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function second(): Connection
+    private function first(): Connection
     {
-        if (!$this->second instanceof Connection) {
-            $this->second = DriverManager::getConnection($this->first()->getParams());
-            $this->second->executeStatement($this->second->getDatabasePlatform() instanceof PostgreSQLPlatform ? "SET lock_timeout = '200ms'" : 'SET SESSION innodb_lock_wait_timeout = 1');
-        }
-
-        return $this->second;
+        return $this->manager()->getConnection();
     }
 
     private function queue(Connection $connection, string $change): void
     {
         new ReviewLaneHeads(new EntityManager($connection, $this->manager()->getConfiguration()))->queue(new PushedHead('alpha', new ChangeId($change), new CommitId(self::HEAD)), new MockClock('2026-12-06 10:00:00 UTC')->now());
-    }
-
-    private function first(): Connection
-    {
-        return $this->manager()->getConnection();
     }
 
     private function manager(): EntityManagerInterface
@@ -101,6 +91,16 @@ final class ClosedChangeHeadsLockTest extends KernelTestCase
         self::assertInstanceOf(EntityManager::class, $manager);
 
         return $manager;
+    }
+
+    private function second(): Connection
+    {
+        if (!$this->second instanceof Connection) {
+            $this->second = DriverManager::getConnection($this->first()->getParams());
+            $this->second->executeStatement($this->second->getDatabasePlatform() instanceof PostgreSQLPlatform ? "SET lock_timeout = '200ms'" : 'SET SESSION innodb_lock_wait_timeout = 1');
+        }
+
+        return $this->second;
     }
 
     /**
