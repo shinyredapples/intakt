@@ -380,7 +380,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the project it pages, `BoardColumnPage::pagedProject()`), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''` and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
 
-  On a page holding the board (`.board[data-scope]`), the layout's shell script treats an address with both `column` and `page` as a board page link; another page's address with those names keeps the stored choice and keeps them on a project choice: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`; a board option sets `project`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
+  The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`; a board option sets `project`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
+
+  Only a page holding the board (`.board[data-scope]`) counts: on another page, an address with `column` and `page` keeps the stored choice, and a project choice keeps both names.
 
   So choosing a project shows its own first page and Show more without a request. Builder choice: the pages are cut by the server, so the board shows 12 cards before the module runs, and a request carries at most one page per project per column plus the requested page.
 
