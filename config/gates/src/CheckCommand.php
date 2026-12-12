@@ -20,6 +20,8 @@ final readonly class CheckCommand
      */
     public function run(array $arguments): int
     {
+        $this->removeEarlierRawResult();
+
         // Because CI runs these gates and the rest in two containers, each on its own copy, and takes the split and the order from here.
         if (['--static-gates'] === $arguments) {
             $this->print(['static' => $this->staticGateNames(), 'order' => $this->gateNames()]);
@@ -84,9 +86,17 @@ final readonly class CheckCommand
         // Because a gate may start a nested bin/check or gate child of its own, none of them may write in place of this child's whole result.
         putenv(GateChildren::FULL_RESULT_VARIABLE);
         unset($_ENV[GateChildren::FULL_RESULT_VARIABLE], $_SERVER[GateChildren::FULL_RESULT_VARIABLE]);
+        $withTestIds = null !== $this->variable(GateChildren::TEST_IDS_VARIABLE);
+        putenv(GateChildren::TEST_IDS_VARIABLE);
+        unset($_ENV[GateChildren::TEST_IDS_VARIABLE], $_SERVER[GateChildren::TEST_IDS_VARIABLE]);
 
         $result = $this->resultOf($gate, new Workspace($options->root ?? $this->home, $this->home, $options->mode, $options->base));
         fwrite(STDOUT, $result->toJson()."\n");
+
+        // Because the ids leave on stdout, they reach the parent also when there is no scratch folder for the whole result.
+        if ($withTestIds) {
+            fwrite(STDOUT, $result->toTestIdsJson()."\n");
+        }
 
         if (null !== $wholeResultFile) {
             $this->keep($result, $wholeResultFile);
@@ -233,6 +243,7 @@ final readonly class CheckCommand
         $toRun = $reused ? array_values(array_filter($selected, static fn (Gate $gate): bool => $gate instanceof ComposerAuditGate)) : $selected;
 
         if ($reused && [] === $toRun) {
+            $this->writeRawResult([], []);
             $this->print(['result' => 'pass', 'failed' => [], 'reused' => true]);
 
             return 0;
@@ -242,7 +253,7 @@ final readonly class CheckCommand
 
         $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode);
         $scratch = $children->scratchOutsideTheTree();
-        $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
+        $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch, null !== $this->variable(self::RESULT_VARIABLE));
 
         // Because without the scratch folder no gate could keep its whole result, a report then would hold only the lines, so none is written.
         $fullReport = $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null;
@@ -353,5 +364,15 @@ final readonly class CheckCommand
         $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
 
         @file_put_contents($file, $raw);
+    }
+
+    // Because a run that stops before its gates (a refused option, a missing tool) writes no raw report, a file an earlier run left must not read as this run's result.
+    private function removeEarlierRawResult(): void
+    {
+        $file = $this->variable(self::RESULT_VARIABLE);
+
+        if (null !== $file && (is_file($file) || is_link($file))) {
+            @unlink($file);
+        }
     }
 }

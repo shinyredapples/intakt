@@ -80,10 +80,13 @@ final readonly class GateResult
     // Because the line keeps at most ten findings of at most 300 columns, the child also keeps every finding whole for the parent to collect.
     public function toFullJson(): string
     {
-        $report = $this->reportOf(array_map(self::scrubbed(...), $this->findings), 0);
+        return json_encode($this->reportOf(array_map(self::scrubbed(...), $this->findings), 0), self::JSON_FLAGS);
+    }
 
-        // Because the test ids ride only in the whole result, the line and its checks stay as they were.
-        return json_encode($report + ([] === ($this->extras['tests'] ?? []) ? [] : ['tests' => $this->extras['tests']]), self::JSON_FLAGS);
+    // Because the test ids go only into the raw report, they leave the child on a line of their own, and neither the gate line nor the whole result changes.
+    public function toTestIdsJson(): string
+    {
+        return json_encode(['tests' => $this->extras['tests'] ?? []], self::JSON_FLAGS);
     }
 
     // Because the line cannot tell a finding it shortened from one that was just as long, a finding that long counts as cut either way.

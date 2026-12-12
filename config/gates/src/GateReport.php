@@ -20,14 +20,15 @@ final readonly class GateReport
     ) {
     }
 
-    // Because a child that crashes, times out or prints anything but its own gate's line must fail that gate, never pass it.
-    public static function fromChild(string $gate, ProcessResult $child): self
+    // Because a child that crashes, times out or prints anything but its own gate's line (and, when asked for them, its test ids on a second line) must fail that gate, never pass it.
+    public static function fromChild(string $gate, ProcessResult $child, bool $withTestIds = false): self
     {
-        $line = str_ends_with($child->output, "\n") ? substr($child->output, 0, -1) : null;
+        [$output, $tests] = $withTestIds ? self::testIdsSplitFrom($child->output) : [$child->output, []];
+        $line = null !== $output && str_ends_with($output, "\n") ? substr($output, 0, -1) : null;
         $passing = null === $line ? null : self::verdictOf($gate, $line);
 
         if (null !== $passing && $child->exitCode === ($passing ? 0 : 1)) {
-            return new self($gate, $line, GateLine::Printed);
+            return new self($gate, $line, GateLine::Printed, null, $tests);
         }
 
         $reason = 'gate process ended with exit code '.$child->exitCode.' and no valid result line: ';
@@ -60,7 +61,7 @@ final readonly class GateReport
         $recut = $this->shownOf(GateResult::withFindings($this->gate, $strings)->toJson());
         $shown = $this->shownOf($this->line);
 
-        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, $this->testsOf($whole)) : $this;
+        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, $this->tests) : $this;
     }
 
     public function lineIsCut(): bool
@@ -93,18 +94,27 @@ final readonly class GateReport
         return ['findings' => is_array($findings) ? $findings : [], 'omitted' => is_array($shown) ? ($shown['omitted'] ?? null) : null];
     }
 
+    // Because only the exact bytes GateResult::toTestIdsJson() writes may pass, anything else leaves no output, which fails the gate.
     /**
-     * @param array<array-key, mixed> $whole
-     *
-     * @return list<string>
+     * @return array{?string, list<string>}
      */
-    private function testsOf(array $whole): array
+    private static function testIdsSplitFrom(string $output): array
     {
-        $tests = $whole['tests'] ?? [];
+        $cut = str_ends_with($output, "\n") && strlen($output) > 1 ? strrpos($output, "\n", -2) : false;
 
-        $strings = is_array($tests) && array_is_list($tests) ? array_values(array_filter($tests, is_string(...))) : [];
+        if (false === $cut) {
+            return [null, []];
+        }
 
-        return count($strings) === (is_array($tests) ? count($tests) : 0) ? $strings : [];
+        $line = substr($output, $cut + 1, -1);
+        $decoded = json_decode($line, true);
+        $tests = is_array($decoded) && ['tests'] === array_keys($decoded) && self::isEncodedAs($decoded, $line) ? $decoded['tests'] : null;
+
+        if (!is_array($tests) || !array_is_list($tests) || !array_all($tests, static fn (mixed $test): bool => is_string($test))) {
+            return [null, []];
+        }
+
+        return [substr($output, 0, $cut + 1), $tests];
     }
 
     // Because only the exact bytes a gate's own GateResult writes may pass: no stray byte, repeated key or object where a list belongs.

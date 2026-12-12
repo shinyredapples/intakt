@@ -26,11 +26,13 @@ final class PhpunitReport
         return array_map(static fn (array $entry): string => self::finding($run, $entry[1], trim($entry[2])), $entries);
     }
 
-    // Because the raw report names tests and never what they said, the ids come from the header capture alone.
+    // Because the raw report names tests and never what they said, the ids come from the header capture alone, and a numbered line inside a message counts only when it names a test the run's JUnit log records.
     /**
+     * @param list<string> $ran
+     *
      * @return list<string>
      */
-    public static function testIds(ProcessResult $result): array
+    public static function testIds(ProcessResult $result, array $ran): array
     {
         if ($result->succeeded()) {
             return [];
@@ -38,7 +40,9 @@ final class PhpunitReport
 
         preg_match_all(self::ENTRY, $result->output, $entries, PREG_SET_ORDER);
 
-        return array_map(static fn (array $entry): string => $entry[1], $entries);
+        $ids = array_map(static fn (array $entry): string => $entry[1], $entries);
+
+        return array_values(array_filter($ids, static fn (string $id): bool => in_array($id, $ran, true)));
     }
 
     /**

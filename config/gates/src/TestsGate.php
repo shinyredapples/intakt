@@ -162,13 +162,22 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         [$concurrent, $serial] = $this->withTests($numbered, $alone, $listings);
-        $results = $this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings));
+        $runs = [$this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings))];
 
         foreach ($serial as $worker) {
-            $results += $this->concurrently($workspace, [$worker], $this->testRun(...));
+            $runs[] = $this->concurrently($workspace, [$worker], $this->testRun(...));
         }
 
-        return [$this->findingsOf($results), $this->testIdsOf($results)];
+        $ran = JunitTestIds::ranIn($workers->junitReports());
+        $findings = [];
+        $tests = [];
+
+        foreach ($runs as $results) {
+            $findings = [...$findings, ...$this->findingsOf($results)];
+            $tests = [...$tests, ...$this->testIdsOf($results, $ran)];
+        }
+
+        return [$findings, array_values(array_unique($tests))];
     }
 
     /**
@@ -259,17 +268,6 @@ final readonly class TestsGate implements RunsTheChangesCode
     }
 
     /**
-     * @return list<string>
-     */
-    private function testRun(TestWorker $worker): array
-    {
-        return [
-            ...self::FAIL_CLOSED,
-            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
-        ];
-    }
-
-    /**
      * @param array<string, ProcessResult> $results
      *
      * @return list<string>
@@ -287,18 +285,19 @@ final readonly class TestsGate implements RunsTheChangesCode
 
     /**
      * @param array<string, ProcessResult> $results
+     * @param list<string>                 $ran
      *
      * @return list<string>
      */
-    private function testIdsOf(array $results): array
+    private function testIdsOf(array $results, array $ran): array
     {
         $ids = [];
 
         foreach ($results as $result) {
-            $ids = [...$ids, ...PhpunitReport::testIds($result)];
+            $ids = [...$ids, ...PhpunitReport::testIds($result, $ran)];
         }
 
-        return array_values(array_unique($ids));
+        return $ids;
     }
 
     /**
@@ -326,5 +325,16 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         rmdir($directory);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function testRun(TestWorker $worker): array
+    {
+        return [
+            ...self::FAIL_CLOSED,
+            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
+        ];
     }
 }

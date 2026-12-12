@@ -10,6 +10,8 @@ final readonly class GateChildren
 {
     public const string FULL_RESULT_VARIABLE = 'INTAKT_GATE_FULL_RESULT';
 
+    public const string TEST_IDS_VARIABLE = 'INTAKT_GATE_TEST_IDS';
+
     private const string ENTRY = 'config/gates/run-gate.php';
 
     private const string SCRATCH_PREFIX = 'intakt-gate-results';
@@ -39,12 +41,12 @@ final readonly class GateChildren
      * @return list<GateReport>
      */
     // Because the folder holds every child's whole result, it goes whatever ends the run, also when starting a child throws.
-    public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
+    public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch, bool $withTestIds = false): array
     {
         try {
-            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
+            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch, $withTestIds), $scratch);
 
-            return array_map(static fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate])), $gates);
+            return array_map(static fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate], $withTestIds)), $gates);
         } finally {
             $scratch?->discard();
         }
@@ -71,13 +73,17 @@ final readonly class GateChildren
      *
      * @return array<string, ChildCommand>
      */
-    private function childrenOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
+    private function childrenOf(array $gates, array $arguments, ?ScratchDirectory $scratch, bool $withTestIds): array
     {
         $children = [];
 
         foreach ($gates as $gate) {
-            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder.
-            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false, CheckCommand::RESULT_VARIABLE => false];
+            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder, or ask for test ids this run does not read.
+            $handOff = [
+                self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false,
+                self::TEST_IDS_VARIABLE => $withTestIds ? '1' : false,
+                CheckCommand::RESULT_VARIABLE => false,
+            ];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
 

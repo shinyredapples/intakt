@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\GateReport;
+use Intakt\Gates\GateResult;
+use Intakt\Gates\ProcessResult;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(GateReport::class)]
+#[UsesClass(GateResult::class)]
+#[UsesClass(ProcessResult::class)]
+final class GateReportTestIdsTest extends TestCase
+{
+    private const string FAILING = '{"gate":"tests","ok":false,"findings":["sqlite: SampleTest::testA: message"],"omitted":0}';
+
+    public function testAChildAskedForTestIdsKeepsItsLineAndTheIds(): void
+    {
+        $report = GateReport::fromChild('tests', new ProcessResult(1, self::FAILING."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), true);
+
+        self::assertSame(self::FAILING, $report->line);
+        self::assertSame(['SampleTest::testA'], $report->tests);
+        self::assertFalse($report->isPassing());
+    }
+
+    public function testAChildAskedForTestIdsThatPrintsOnlyItsLineFailsTheGate(): void
+    {
+        $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
+
+        $report = GateReport::fromChild('cs', new ProcessResult(0, $passing."\n", ''), true);
+
+        self::assertFalse($report->isPassing());
+        self::assertSame([], $report->tests);
+    }
+
+    public function testAnIdsLineWithAnythingButAListOfStringsFailsTheGate(): void
+    {
+        $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
+
+        foreach (['{"tests":[1]}', '{"tests":{"a":"b"}}', '{"tests":[],"note":"x"}', '{"tests": []}'] as $ids) {
+            self::assertFalse(GateReport::fromChild('cs', new ProcessResult(0, $passing."\n".$ids."\n", ''), true)->isPassing(), $ids);
+        }
+    }
+
+    public function testAChildNotAskedForTestIdsThatPrintsThemFailsTheGate(): void
+    {
+        $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
+
+        self::assertFalse(GateReport::fromChild('cs', new ProcessResult(0, $passing."\n".'{"tests":[]}'."\n", ''))->isPassing());
+    }
+
+    public function testKeepingTheWholeResultKeepsTheTestIds(): void
+    {
+        $result = GateResult::withFindings('tests', ['sqlite: SampleTest::testA: message']);
+
+        $report = GateReport::fromChild('tests', new ProcessResult(1, $result->toJson()."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), true)->keeping($result->toFullJson());
+
+        self::assertSame($result->toFullJson(), $report->kept);
+        self::assertSame(['SampleTest::testA'], $report->tests);
+    }
+}
