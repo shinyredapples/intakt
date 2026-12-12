@@ -183,14 +183,6 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         self::assertSame([basename($raw)], array_values(array_diff((array) scandir($folder->root), ['.', '..'])));
     }
 
-    /**
-     * @return array<string, string>
-     */
-    private function environment(Sandbox $cache, string $raw): array
-    {
-        return ['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw, TestWorkerCount::VARIABLE => '1'];
-    }
-
     private function sandboxWithTest(string $methods): Sandbox
     {
         $sandbox = $this->sandboxWith('tests-clean');
@@ -212,5 +204,13 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
             PHP);
 
         return $sandbox;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function environment(Sandbox $cache, string $raw): array
+    {
+        return ['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => $raw, TestWorkerCount::VARIABLE => '1'];
     }
 }
