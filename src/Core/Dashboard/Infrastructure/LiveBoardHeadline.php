@@ -52,7 +52,7 @@ final readonly class LiveBoardHeadline
         }
     }
 
-    // Without a round, because removing the demo project's rows follows no round and can leave the board empty again, which brings its octopus back (#2437).
+    // Without a round, because removing the demo project's rows follows no round and can leave the board empty again, which brings its octopus back (#2437), and a watch tick that reads red CI moves a card without one.
     public function publishTheBoard(): void
     {
         try {

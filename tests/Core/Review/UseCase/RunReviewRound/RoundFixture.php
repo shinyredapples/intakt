@@ -108,6 +108,7 @@ use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -593,7 +594,7 @@ final readonly class RoundFixture
     // Over this fixture's rounds, verdicts and ledger, because the status follows the verdict the loop would publish and the red CI the lane recorded.
     public function latestRoundStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), $this->verdictsForTheLoop(), $this->ledger, $this->ledgerPayloads(), $this->ownerAsks());
+        return new StoredLatestRoundStatus($this->transactions(), $this->verdictsForTheLoop(), $this->ledger, $this->ledgerPayloads(), $this->ownerAsks(), new WatchedHeads($this->ledger));
     }
 
     // Over a head that touches no protected path, because the status only reads the asks a publication recorded.
@@ -662,6 +663,12 @@ final readonly class RoundFixture
     {
         $read = new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now());
         new WatcherLedger($this->ledger)->headDecided('alpha', new HeadDecision($read, HeadAdmission::Red, $this->clock->now()));
+    }
+
+    public function recordWatcherPending(string $change, string $head): void
+    {
+        $read = new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now());
+        new WatcherLedger($this->ledger)->headDecided('alpha', new HeadDecision($read, HeadAdmission::Pending, $this->clock->now()));
     }
 
     public function leases(EntityManagerInterface $entities, ?Ledger $ledger = null): ReviewerLeases

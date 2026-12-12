@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -33,6 +34,7 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[UsesClass(ReviewStatus::class)]
 #[UsesClass(VerdictForTheLoop::class)]
 #[UsesClass(RedCiSentBack::class)]
+#[UsesClass(WatchedHeads::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/10';
@@ -124,6 +126,32 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->clock->sleep(60);
 
         $this->fixture->recordWatcherRed(self::PULL.'5', SampleIdentity::NEW_HEAD);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testANewerHeadTheWatcherWaitsForAfterTheRedOneLeavesTheApprovalApproved(): void
+    {
+        $this->publishedRoundOf(self::PULL.'5', self::approval(), new Labels());
+        $this->fixture->clock->sleep(60);
+        $this->fixture->recordWatcherRed(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->fixture->clock->sleep(60);
+
+        $this->fixture->recordWatcherPending(self::PULL.'5', str_repeat('b', 40));
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL.'5'));
+    }
+
+    public function testRedCiTheWatcherReadOnANewerHeadInTheRoundsOpeningSecondSurvivesTheReload(): void
+    {
+        $this->fixture->clock->sleep(0.25);
+        $roundId = $this->fixture->judgeRound(self::PULL.'5', self::approval());
+        $this->fixture->clock->sleep(0.25);
+        $this->fixture->recordWatcherRed(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->fixture->clock->sleep(60);
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId));
+        self::getContainer()->get(EntityManagerInterface::class)->clear();
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL.'5'));
     }

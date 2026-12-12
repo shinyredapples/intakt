@@ -8,9 +8,6 @@ use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
-use Intakt\Core\Ledger\Contract\Mentions;
-use Intakt\Core\Ledger\Contract\PayloadFields;
-use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -19,6 +16,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\UuidV7;
 
@@ -31,6 +29,8 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private Ledger $ledger,
         private LedgerPayloads $payloads,
         private OwnerAsks $asks,
+        // The watcher's state as well, because a newer head of an approved pull request is read by the watcher and goes red there without passing the lane.
+        private WatchedHeads $watched,
     ) {
     }
 
@@ -67,7 +67,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     private function afterApproval(ReviewRound $round, DateTimeImmutable $publishedAt): ReviewStatus
     {
         $since = $this->startOf($round, $publishedAt);
-        if ($this->sentBackSince($round, $since) || $this->watcherSawRedSince($round, $since)) {
+        if ($this->sentBackSince($round, $since) || $this->watched->isRedSince($round->project(), $round->change(), $since)) {
             return ReviewStatus::WithBuilder;
         }
 
@@ -75,12 +75,12 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $this->asks->isAskedOn($round, $round->identity()->commits->head->hash) ? ReviewStatus::WaitingOnYou : ReviewStatus::Approved;
     }
 
-    // From the round's start and not its publication, because a newer head can go red while the older approval is still being published; red CI from before the round belongs to a head the round already replaced.
+    // From the round's start and not its publication, because a newer head can go red while the older approval is still being published; red CI from before the round belongs to a head the round already replaced. Cut to the whole second, because a database may keep the ledger's times only to the second while the id keeps milliseconds: red CI later in the opening second must still count.
     private function startOf(ReviewRound $round, DateTimeImmutable $publishedAt): DateTimeImmutable
     {
         $id = $round->id();
 
-        return $id instanceof UuidV7 ? $id->getDateTime() : $publishedAt;
+        return ($id instanceof UuidV7 ? $id->getDateTime() : $publishedAt)->setMicrosecond(0);
     }
 
     // The lane's send-back of any head of the change, because the lane only sends back a head that is newer than the review or that CI failed on since.
@@ -89,22 +89,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $round->project()) as $recorded) {
             $sentBack = $this->payloads->of($recorded, RedCiSentBack::class);
             if ($sentBack instanceof RedCiSentBack && $sentBack->isOf($round->change()) && $recorded->recordedAt >= $since) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // The watcher's red line as well, because a newer head of an approved pull request is read by the watcher and goes red there without passing the lane.
-    private function watcherSawRedSince(ReviewRound $round, DateTimeImmutable $since): bool
-    {
-        $lines = $this->ledger->readOfKindsMentioning(new Mentions('"project":'.json_encode($round->project(), JSON_THROW_ON_ERROR)), LedgerEventKind::HeadRed);
-
-        foreach ($lines as $recorded) {
-            $fields = PayloadFields::of($recorded);
-            $change = $fields->text('change');
-            if ($round->project() === $fields->text('project') && null !== $change && ChangeAddress::sameChange($change, $round->change()) && $recorded->recordedAt >= $since) {
                 return true;
             }
         }
