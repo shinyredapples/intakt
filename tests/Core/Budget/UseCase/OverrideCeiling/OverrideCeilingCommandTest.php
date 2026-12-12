@@ -15,6 +15,7 @@ use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
@@ -322,8 +323,10 @@ final class OverrideCeilingCommandTest extends KernelTestCase
     private function readMainAt(float $fiveHour, float $weekly = 10.0): void
     {
         $measured = $this->measured();
-        $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
-        $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage($weekly, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+        self::assertSame([ReadingOutcome::Recorded, ReadingOutcome::Recorded], [
+            $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z')))),
+            $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage($weekly, new DateTimeImmutable('2026-12-14T08:00:00Z')))),
+        ]);
     }
 
     private function measured(): MeasuredUse

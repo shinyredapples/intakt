@@ -483,7 +483,7 @@ final class CeilingStartGuardTest extends TestCase
         self::assertFalse($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
     }
 
-    // One day into the week the pace of 90 holds the short window at about 45.1, and a weekly ceiling of 100 lifts it to about 50.1.
+    // Relieved, because one day into the week the pace of 90 holds the short window at about 45.1, and a weekly ceiling of 100 lifts it to about 50.1.
     public function testAWeeklyOverrideRelievesAFiveHourHoldThatOnlyTheWeeklyPaceCauses(): void
     {
         $this->read(46.0, 31.0);
@@ -563,7 +563,7 @@ final class CeilingStartGuardTest extends TestCase
         $this->overrides->place($this->placement($window, $ceiling, $until));
     }
 
-    // Placed now and not stored, as the owner's command asks before it records the override.
+    // Not stored, because the owner's command asks the guard before it records the override.
     private function placement(UsageWindow $window, float $ceiling, ?DateTimeImmutable $until = null): CeilingOverrideRecord
     {
         return new CeilingOverrideRecord($this->account(), $window, $ceiling, $until ?? $this->clock->now()->modify('+1 day'), $this->clock->now());
