@@ -87,6 +87,7 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
     private function held(Envelope $envelope): Envelope
     {
         $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+
         return $envelope->with($this->locks->hold(is_int($id) || is_string($id) ? (string) $id : ''));
     }
 

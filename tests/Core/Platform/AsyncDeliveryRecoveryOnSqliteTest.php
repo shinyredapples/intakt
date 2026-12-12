@@ -384,16 +384,13 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
 
     private function queueDecodingWith(SerializerInterface $serializer): DoctrineTransport
     {
-        $queue = new DoctrineTransportFactory(self::getContainer()->get('doctrine'))->createTransport('doctrine://default', ['auto_setup' => false], $serializer);
-        assert($queue instanceof DoctrineTransport);
-
-        return $queue;
+        return new DoctrineTransportFactory(self::getContainer()->get('doctrine'))->createTransport('doctrine://default', ['auto_setup' => false], $serializer);
     }
 
     private function pausingSerializer(SecondProcess $self): SerializerInterface
     {
-        return new class($self, new PhpSerializer(), self::RECEIVED, self::DECODE) implements SerializerInterface {
-            public function __construct(private readonly SecondProcess $self, private readonly SerializerInterface $serializer, private readonly string $received, private readonly string $decode)
+        return new readonly class($self, new PhpSerializer(), self::RECEIVED, self::DECODE) implements SerializerInterface {
+            public function __construct(private SecondProcess $self, private SerializerInterface $serializer, private string $received, private string $decode)
             {
             }
 
@@ -415,8 +412,8 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
     // Sleeps only when the claim was taken, so its mark proves recovery tried to take it.
     private function clockMarkingEachWait(SecondProcess $self): ClockInterface
     {
-        return new class($self, new NativeClock(), self::WAITING_FOR_THE_CLAIM) implements ClockInterface {
-            public function __construct(private readonly SecondProcess $self, private readonly NativeClock $clock, private readonly string $waiting)
+        return new readonly class($self, new NativeClock(), self::WAITING_FOR_THE_CLAIM) implements ClockInterface {
+            public function __construct(private SecondProcess $self, private NativeClock $clock, private string $waiting)
             {
             }
 
