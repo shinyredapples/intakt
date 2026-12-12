@@ -1549,9 +1549,9 @@ That check also reads the new head from the local repository and fetches it as d
 
 A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
 
-A description that would make the task longer than 100000 bytes is cut so the `task` text still arrives whole: the reviewers get its beginning and a line saying how many of its bytes are shown.
+When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`, so shorten the description to get one.
 
-Reviewers read it all as untrusted text, like any task. When the title and description cannot be read, no round starts and the head is tried again later. An edited title or description (in the part the reviewers get) counts as a new task, so once the pull request gets a new head, the verdicts of the earlier round no longer count.
+Reviewers read it all as untrusted text, like any task. When the title and description cannot be read, no round starts and the head is tried again later. An edited title or description counts as a new task, so once the pull request gets a new head, the verdicts of the earlier round no longer count.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
