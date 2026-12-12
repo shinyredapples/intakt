@@ -81,11 +81,6 @@ final readonly class BoardColumnPage
         return '' === $project ? null : $project;
     }
 
-    private function isLaterPage(string $scope): bool
-    {
-        return $this->isPaged() && $scope === $this->shownScope();
-    }
-
     // At most one page, because Show more opens the next page and not every older card.
     public function nextCountIn(string $scope): int
     {
@@ -93,5 +88,10 @@ final readonly class BoardColumnPage
         $total = null === $project ? $this->count : $this->countOf($project);
 
         return max(0, min(Board::PAGE_LIMIT, $total - $this->pageIn($scope) * Board::PAGE_LIMIT));
+    }
+
+    private function isLaterPage(string $scope): bool
+    {
+        return $this->isPaged() && $scope === $this->shownScope();
     }
 }
