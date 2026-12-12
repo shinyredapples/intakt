@@ -44,6 +44,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
+use Pdo\Sqlite;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
@@ -242,6 +243,30 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
         $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
 
+        self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
+        self::assertStringNotContainsString('has ended', $tester->getDisplay());
+    }
+
+    public function testAnOverrideThatExpiresDuringTheHoldUpdateLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $clock = $this->clock;
+        $native = $this->entities->getConnection()->getNativeConnection();
+        $register = $native instanceof Sqlite ? $native->createFunction(...) : $native->sqliteCreateFunction(...);
+        $register('advance_probe_clock', static function () use ($clock): int {
+            $clock->pinAt('2026-12-08T10:00:02Z');
+
+            return 1;
+        }, 0);
+        $this->entities->getConnection()->executeStatement('CREATE TEMP TRIGGER advance_on_backoff BEFORE UPDATE ON budget_shared_hold BEGIN SELECT advance_probe_clock(); END');
+        $overrides = new DoctrineCeilingOverrides($this->entities);
+        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($this->measured(), $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
+        $tester = new CommandTester(new Command(null, $command));
+
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
+
+        $tester->assertCommandIsSuccessful();
         self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
         self::assertStringNotContainsString('has ended', $tester->getDisplay());
     }

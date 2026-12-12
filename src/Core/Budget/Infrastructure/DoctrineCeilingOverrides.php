@@ -52,22 +52,26 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     }
 
     /**
-     * @param list<int>              $positions
-     * @param (Closure(): bool)|null $stillActive
+     * @param list<int>      $positions
+     * @param Closure(): bool $stillActive
      */
-    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. $stillActive is asked after the insert, inside the transaction, because an override that expired while it was written lifts nothing and must end no back-off; the result says whether the back-offs ended.
-    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions, ?Closure $stillActive = null): bool
+    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. $stillActive is asked after the update, as the last step before the commit, because an override that expired while it was written lifts nothing: the whole transaction is then undone and the override is stored alone. The result says whether the back-offs ended.
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions, Closure $stillActive): bool
     {
-        $ended = false;
         try {
-            $this->entities->getConnection()->transactional(function () use ($override, $positions, $stillActive, &$ended): void {
+            $this->entities->getConnection()->transactional(function () use ($override, $positions, $stillActive): void {
                 $this->entities->persist($override);
                 $this->entities->flush();
-                if (!$stillActive instanceof Closure || $stillActive()) {
-                    $this->endBudgetBackOffs($positions, $override->placedAt);
-                    $ended = true;
+                $this->endBudgetBackOffs($positions, $override->placedAt);
+                if (!$stillActive()) {
+                    throw new OverrideExpiredWhileEnding();
                 }
             });
+        } catch (OverrideExpiredWhileEnding) {
+            $this->entities->detach($override);
+            $this->record($override);
+
+            return false;
             // Boundary: detaches the rolled-back override on any failure and rethrows it, because the database may give its position to the next override, which the entity manager then refuses as a second object of one identity.
         } catch (Throwable $failure) {
             $this->entities->detach($override);
@@ -77,7 +81,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
 
         $this->entities->detach($override);
 
-        return $ended;
+        return true;
     }
 
     // Every placement still in force, not only the newest of each window, because the guard's forecast needs the older one that takes over when a newer one expires.
