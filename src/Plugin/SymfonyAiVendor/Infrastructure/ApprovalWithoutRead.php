@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use DomainException;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ReviewerConversation;
+use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
 
 // Thrown instead of returning the refusal on a first try, so the review's one retry asks the same reviewer again; the refusal stands when no retry fits.
@@ -23,14 +26,16 @@ final class ApprovalWithoutRead extends DomainException
         });
     }
 
-    // Only a first try whose reviewer can still give a proof on a retry ($proofOnRetry), because one that cannot would only be refused again; a retry's refusal stands, because a review is asked again only once.
-    public static function askedAgainIfFirst(Verdict $verdict, ReviewerConversation $conversation, ?ApprovalProof $proofOnRetry): Verdict
+    // Only a first try whose reviewer can still give a proof on a retry, because one that cannot would only be refused again; a retry's refusal stands, because a review is asked again only once.
+    public static function askedAgainIfFirst(Verdict $verdict, ResolvedModel $answering, ReviewRequest $request): Verdict
     {
-        if (!$proofOnRetry instanceof ApprovalProof || $conversation->askedAgain || !self::isUnread($verdict)) {
+        $proof = self::proofOnRetry($answering, $request);
+
+        if (!$proof instanceof ApprovalProof || $request->conversation->askedAgain || !self::isUnread($verdict)) {
             return $verdict;
         }
 
-        throw new self($verdict, $proofOnRetry);
+        throw new self($verdict, $proof);
     }
 
     // The retry told what the refused approval lacked, so it is asked for the proof its reviewer can give.
@@ -39,6 +44,16 @@ final class ApprovalWithoutRead extends DomainException
         return match ($this->asked) {
             ApprovalProof::CheckoutRead => $retry->toldToReadFirst(),
             ApprovalProof::ChangeCited => $retry->toldToCite(),
+        };
+    }
+
+    // A Claude Code reviewer's CLI can read the change and may only have skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job may only have left out the citation its answer form asks for (#4791); a Codex reviewer in the app's own process is held to the review server's read rule, which no notice changes.
+    private static function proofOnRetry(ResolvedModel $answering, ReviewRequest $request): ?ApprovalProof
+    {
+        return match (true) {
+            Provider::ClaudeCode === $answering->provider => ApprovalProof::CheckoutRead,
+            Provider::Codex === $answering->provider && JobRoute::takes($answering, $request) => ApprovalProof::ChangeCited,
+            default => null,
         };
     }
 

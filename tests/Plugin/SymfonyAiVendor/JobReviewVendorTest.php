@@ -39,6 +39,7 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnsweringTier;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\ApprovalWithoutRead;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\JobReportedNoUsage;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\JobRoute;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageReservation;
@@ -63,6 +64,7 @@ use Symfony\Component\Uid\UuidV7;
 // The job reviewer is a stand-in, because what is under test is how the vendor counts a job's approve and settles its usage, not the job itself.
 #[CoversClass(SymfonyAiVendor::class)]
 #[CoversClass(ApprovalWithoutRead::class)]
+#[CoversClass(JobRoute::class)]
 #[CoversClass(UsageLedger::class)]
 #[CoversClass(JobReportedNoUsage::class)]
 #[UsesClass(ConfiguredTierResolver::class)]

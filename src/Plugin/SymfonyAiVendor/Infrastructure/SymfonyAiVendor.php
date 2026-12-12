@@ -60,9 +60,6 @@ final readonly class SymfonyAiVendor implements Vendor
     // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
-    // The one switch for where a subscription CLI reviews, when the install has a container engine; Codex is here only together with the citation rule of jobReadOrRefused(), because its job reads no file its events show. An API-key provider has no CLI in the review image.
-    private const array ROUTED_TO_JOBS = [Provider::ClaudeCode, Provider::Codex];
-
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -147,23 +144,13 @@ final readonly class SymfonyAiVendor implements Vendor
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
-        return ApprovalWithoutRead::askedAgainIfFirst($this->answerOn($answering, $reservation, $request), $request->conversation, $this->proofOnRetry($answering, $request));
-    }
-
-    // A Claude Code reviewer's CLI can read the change and may only have skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job may only have left out the citation its answer form asks for (#4791); a Codex reviewer in the app's own process is held to the review server's read rule, which no notice changes.
-    private function proofOnRetry(ResolvedModel $answering, ReviewRequest $request): ?ApprovalProof
-    {
-        return match (true) {
-            Provider::ClaudeCode === $answering->provider => ApprovalProof::CheckoutRead,
-            Provider::Codex === $answering->provider && $this->runsInAJob($answering, $request) => ApprovalProof::ChangeCited,
-            default => null,
-        };
+        return ApprovalWithoutRead::askedAgainIfFirst($this->answerOn($answering, $reservation, $request), $answering, $request);
     }
 
     private function answerOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
-        if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
+        if ($job instanceof JobReview && JobRoute::takes($answering, $request)) {
             return $this->jobVerdictOn($answering, $reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
@@ -195,16 +182,11 @@ final readonly class SymfonyAiVendor implements Vendor
     private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
     {
         $job = $request->job;
-        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
+        if (!$job instanceof JobReview || !JobRoute::takes($answering, $request)) {
             return $request;
         }
 
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
-    }
-
-    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
-    {
-        return $request->job instanceof JobReview && in_array($answering->provider, self::ROUTED_TO_JOBS, true);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -212,7 +194,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $left = $this->jobSecondsLeft($started);
 
-        return $this->runsInAJob($answering, $request) && $left <= 0 ? null : $left;
+        return JobRoute::takes($answering, $request) && $left <= 0 ? null : $left;
     }
 
     // Settled with no usage, because no job started for the reservation; the failure before it stands.
