@@ -173,7 +173,9 @@ Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 l
 
 `ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and `readWhole()` finds no whole read of the file Intakt named. For `claude_code` that is the name in `ReviewJobAnswer::$completelyReadFiles`. For `codex` it is `ReviewJobAnswer::showsAWholeDiffRead()` with the text Intakt wrote into the file: the reader takes no path, so the text itself must match.
 
-`ReviewJobAnswer::read()` takes that proof from the raw events, before redaction, because a redacted copy is no longer the file's text. It keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`. A started or failed call, a result split into several blocks or cut short, and an agent message keep nothing. Only the digest is kept, not the text.
+`ReviewJobAnswer::read()` takes that proof from the raw events, before redaction, because a redacted copy is no longer the file's text.
+
+It keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`. A started or failed call, a result split into several blocks or cut short, and an agent message keep nothing. Only the digest is kept, not the text.
 
 The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies to `claude_code`; a `codex` approval still needs its cited changed line (`JobVerdict::counted()`).
 
@@ -207,7 +209,9 @@ For the diff file it covers the file read by the CLI, also with a login before i
 
 It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
-For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, with a bare environment, makes the scripted tool calls, writes every answer to `mcp.json` in the record folder, and prints its calls as `mcp_tool_call` events, then a scripted agent message and `turn.completed`. It takes the record folder, the calls as JSON (`[[tool, arguments], ...]`) and then the CLI's own arguments. In the record folder, `agent-message.txt` replaces the agent message, and `cut-results` holds a length each logged result text is cut to after the reader returned it.
+For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, with a bare environment, makes the scripted tool calls, writes every answer to `mcp.json` in the record folder, and prints its calls as `mcp_tool_call` events, then a scripted agent message and `turn.completed`. It takes the record folder, the calls as JSON (`[[tool, arguments], ...]`) and then the CLI's own arguments.
+
+In the record folder, `agent-message.txt` replaces the agent message, and `cut-results` holds a length each logged result text is cut to after the reader returned it.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs that scripted `codex` with the real reader behind `ReviewerInJob` and the real script on an oversized diff. A cited approval counts after a whole read; it stays `cut-approval` with no read, with a result the log shows cut, and when the task was cut too. `ReviewJobAnswerTest` covers which events give the proof.
 
