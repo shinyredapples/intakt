@@ -17,6 +17,9 @@ final readonly class AsyncDeliveryLocks
     // Taken shared by every fetch, so a recovery that takes it exclusively never sees a row Doctrine has handed out before its delivery lock exists.
     public const string CLAIM = 'async-delivery-claim';
 
+    // Bounded, because each retry follows a release by another consumer, and a name that keeps changing under every open is a fault, not a race to wait out.
+    private const int OPENS = 8;
+
     public function __construct(
         #[Autowire(param: PlatformServices::ASYNC_DELIVERY_LOCKS)]
         private string $directory,
@@ -71,9 +74,6 @@ final readonly class AsyncDeliveryLocks
 
         return $this->directory.'/'.$deliveryId.'.lock';
     }
-
-    // Bounded, because each retry follows a release by another consumer, and a name that keeps changing under every open is a fault, not a race to wait out.
-    private const int OPENS = 8;
 
     // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
     /**

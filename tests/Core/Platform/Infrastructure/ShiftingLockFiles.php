@@ -32,7 +32,7 @@ final class ShiftingLockFiles
     /**
      * @return array<int|string, int>|false
      */
-    public function url_stat(string $path, int $flags): array|false
+    public function url_stat(string $path): array|false
     {
         if (!str_ends_with($path, '.lock')) {
             return $this->metadata(0o040700, 1);
@@ -51,17 +51,17 @@ final class ShiftingLockFiles
         return $this->metadata(0o100600, 2);
     }
 
-    public function mkdir(string $path, int $mode, int $options): bool
+    public function mkdir(): bool
     {
         return true;
     }
 
-    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    public function stream_open(): bool
     {
         return true;
     }
 
-    public function stream_lock(int $operation): bool
+    public function stream_lock(): bool
     {
         return true;
     }
@@ -74,16 +74,12 @@ final class ShiftingLockFiles
         return self::$failingFstat ? false : $this->metadata(0o100600, 2);
     }
 
-    public function stream_close(): void
-    {
-    }
-
-    public function stream_metadata(string $path, int $option, mixed $value): bool
+    public function stream_metadata(): bool
     {
         return true;
     }
 
-    public function unlink(string $path): bool
+    public function unlink(): bool
     {
         return true;
     }
