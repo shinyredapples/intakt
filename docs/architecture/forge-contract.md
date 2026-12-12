@@ -152,7 +152,7 @@ In a cancelled run it counts the jobs with such a conclusion: a run cancelled be
 
 The count stays the real one, 0 included: the lane sends a head back with any count, and its record carries the cause `ci_cancelled` separately, so the ledger and the builder prompt tell a send-back the cancel triggered from a plain red run without an invented job, while the count still includes jobs that failed before the cancel. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
 
-A cancelled run counts its `cancelled` jobs only when the watcher's fold over all the pull request's runs of the head gives `Cancelled`: when another workflow's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs.
+A cancelled run counts its `cancelled` jobs only when the watcher's fold over the head's workflow runs and check suites (`GitHubCiRuns::ofHead()`, one more read) gives `Cancelled`: when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs.
 
 An unfinished run is not read. A newer passed or unfinished run of the same workflow and event decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure. The lane sends a head back with a count of 0 as well.
 

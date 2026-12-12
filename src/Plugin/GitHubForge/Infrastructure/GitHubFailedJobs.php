@@ -41,7 +41,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
-        $headState = $this->headStateOf($repository, $head, $runs);
+        $headState = $this->headStateOf($repository, $head, $listed);
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $headState), $failedRuns));
     }
@@ -124,12 +124,15 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
+    // The watcher's mapping over the head's runs and check suites, because the lane picks the send-back's cause from that state and an outside suite that failed makes it ci_failed.
     /**
-     * @param list<array<mixed>> $runs
+     * @param list<array<mixed>> $listed
      */
-    private function headStateOf(RepositoryAddress $repository, CommitId $head, array $runs): ?CiRunState
+    private function headStateOf(RepositoryAddress $repository, CommitId $head, array $listed): ?CiRunState
     {
-        return new CiState($head, array_map(fn (array $run): CiRun => $this->ciRunOf(['origin' => $this->origins->workflowOriginOf($repository, $run), 'run' => $run]), $runs))->decidingState();
+        $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
+
+        return new CiState($head, $this->origins->ofHead($repository, $head, ['workflow_runs' => ['workflow_runs' => $listed], 'check_suites' => ['check_suites' => $suites]]))->decidingState();
     }
 
     /**
