@@ -10,7 +10,10 @@ use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
@@ -33,6 +36,9 @@ abstract class DashboardPageTestCase extends WebTestCase
     protected KernelBrowser $browser;
 
     protected ServerStatus $server;
+
+    // None by default, as for a review never published, so each card is placed by its judge's call.
+    protected ?ReviewStatus $publishedStatus = null;
 
     private ReplayMarkBus $replayMarks;
 
@@ -123,6 +129,10 @@ abstract class DashboardPageTestCase extends WebTestCase
     {
         $container->set(Ledger::class, $this->ledger);
         $container->set(ReplayMarks::class, new ReplayMarks($this->replayMarks));
+        // The published status in memory too, for the same reason; read through a stub, because the container refuses a second replacement.
+        $statuses = self::createStub(LatestRoundStatus::class);
+        $statuses->method('of')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatus);
+        $container->set(StoredLatestRoundStatus::class, $statuses);
         // Recorded answers, because the board reads the server status on every load and no test may reach a live admin API; read through a stub, because the container refuses a second replacement.
         $this->server = new RecordedAdminApi()->status();
         $status = self::createStub(ServerStatus::class);

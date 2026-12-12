@@ -22,9 +22,7 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
-use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -110,9 +108,7 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
 
     public function testAPublishedReviewWaitingOnItsBuilderStillCountsAsJudged(): void
     {
-        $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('of')->willReturn(ReviewStatus::WithBuilder);
-        self::getContainer()->set(StoredLatestRoundStatus::class, $statuses);
+        $this->publishedStatus = ReviewStatus::WithBuilder;
         $this->ledger->startRound('round-1', 'alpha');
         $this->ledger->judgeRound('round-1');
 
