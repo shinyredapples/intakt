@@ -34,9 +34,7 @@ final readonly class RawResult
 
         $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        if (false !== $raw) {
-            $this->publish($raw);
-        }
+        $this->publish($raw);
     }
 
     // Because a reader must never see half a report, the bytes go to a file beside the target first and replace it only once all of them are written.

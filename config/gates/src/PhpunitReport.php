@@ -26,9 +26,9 @@ final class PhpunitReport
         return array_map(static fn (array $entry): string => self::finding($run, $entry[1], trim($entry[2])), $entries);
     }
 
-    // Because the raw report names tests and never what they said, the ids come from the header capture alone: for each testcase the JUnit log records as failed, the first header that names it, so a numbered line inside a message adds no test.
+    // Because the raw report names tests and never what they said, the ids come from the header capture alone: for each JUnit `class::name` of a failed testcase in $failed, the first header that names it, so a numbered line inside a message adds no test.
     /**
-     * @param list<string> $failed JUnit `class::name` of each failed testcase
+     * @param list<string> $failed
      *
      * @return list<string>
      */
@@ -85,8 +85,12 @@ final class PhpunitReport
     // Because the JUnit log names a data set `m with data set #0` or `m with data set "name"` where the header prints `m#0 with data (...)` or `m@name with data (...)`.
     private static function headerPrefix(string $case): string
     {
-        if (1 === preg_match('/^(\S+::\S+) with data set (?:#(\d+)|"(.*)")/s', $case, $parts)) {
-            return isset($parts[3]) ? $parts[1].'@'.$parts[3] : $parts[1].'#'.$parts[2];
+        if (1 === preg_match('/^(\S+::\S+) with data set #(\d+)/', $case, $parts)) {
+            return $parts[1].'#'.$parts[2];
+        }
+
+        if (1 === preg_match('/^(\S+::\S+) with data set "(.*)"/s', $case, $parts)) {
+            return $parts[1].'@'.$parts[2];
         }
 
         return 1 === preg_match('/^\S+::\S+/', $case, $parts) ? $parts[0] : $case;
