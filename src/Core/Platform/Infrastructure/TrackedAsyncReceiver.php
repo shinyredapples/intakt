@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Platform\Infrastructure;
+
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+
+// The receiver every consumer of the async queue takes its messages from: each row it hands out carries the lock that marks its consumer alive, so a recovery after a restart can tell a live delivery from an abandoned one.
+final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, MessageCountAwareInterface, KeepaliveReceiverInterface
+{
+    public const string TRANSPORT = 'messenger.transport.async';
+
+    public function __construct(
+        #[Autowire(service: self::TRANSPORT)]
+        private ListableReceiverInterface&MessageCountAwareInterface $receiver,
+        private AsyncDeliveryLocks $locks,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    // The fetch size goes through as the worker passed it, because the receiver interface declares no parameter for it and a transport reads it from its arguments.
+    /**
+     * @return list<Envelope>
+     */
+    public function get(int $fetchSize = 1): iterable
+    {
+        $claim = $this->locks->claimForFetch();
+
+        try {
+            return $this->heldDeliveries($this->receiver->get(...func_get_args()));
+        } finally {
+            $claim->release();
+        }
+    }
+
+    public function ack(Envelope $envelope): void
+    {
+        try {
+            $this->receiver->ack($envelope);
+        } finally {
+            $this->release($envelope);
+        }
+    }
+
+    public function reject(Envelope $envelope): void
+    {
+        try {
+            $this->receiver->reject($envelope);
+        } finally {
+            $this->release($envelope);
+        }
+    }
+
+    // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; the test environment's in-memory transport has no keepalive.
+    public function keepalive(Envelope $envelope, ?int $seconds = null): void
+    {
+        if ($this->receiver instanceof KeepaliveReceiverInterface) {
+            $this->receiver->keepalive($envelope, $seconds);
+        }
+
+        $envelope->last(HeldDelivery::class)?->touch($this->clock->now());
+    }
+
+    public function getMessageCount(): int
+    {
+        return $this->receiver->getMessageCount();
+    }
+
+    public function all(?int $limit = null): iterable
+    {
+        return $this->receiver->all($limit);
+    }
+
+    public function find(mixed $id): ?Envelope
+    {
+        return $this->receiver->find($id);
+    }
+
+    // Every lock of the fetch is taken before any envelope leaves, and all of them are given back when one fails, so a fetch hands out held deliveries or none.
+    /**
+     * @param iterable<Envelope> $envelopes
+     *
+     * @return list<Envelope>
+     */
+    private function heldDeliveries(iterable $envelopes): array
+    {
+        $held = [];
+
+        try {
+            foreach ($envelopes as $envelope) {
+                $held[] = $envelope->with($this->locks->hold($this->deliveryIdOf($envelope)));
+            }
+        } catch (DeliveryLockFailed $failure) {
+            array_map($this->release(...), $held);
+
+            throw $failure;
+        }
+
+        return $held;
+    }
+
+    private function deliveryIdOf(Envelope $envelope): string
+    {
+        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+
+        return null === $id ? throw DeliveryLockFailed::unnamed('') : (string) $id;
+    }
+
+    private function release(Envelope $envelope): void
+    {
+        $envelope->last(HeldDelivery::class)?->release();
+    }
+}

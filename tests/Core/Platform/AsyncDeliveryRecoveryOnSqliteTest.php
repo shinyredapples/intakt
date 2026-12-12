@@ -1,0 +1,242 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Platform;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
+use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
+use Intakt\Core\Platform\Infrastructure\HeldDelivery;
+use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
+use Intakt\Tests\Support\SecondProcess;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use stdClass;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Symfony\Component\Process\Process;
+
+// Every receiver and lock set is built anew on the same queue file and lock directory, as two containers on one volume would build theirs, because flock tells apart open files, not processes.
+#[RequiresPhpExtension('pcntl')]
+#[RequiresPhpExtension('posix')]
+#[CoversClass(TrackedAsyncReceiver::class)]
+#[CoversClass(AsyncDeliveryLocks::class)]
+#[CoversClass(HeldDelivery::class)]
+#[UsesClass(DeliveryLockFailed::class)]
+final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
+{
+    private const string DELIVERED_LONG_AGO = '2026-01-01 00:00:00';
+
+    private string $folder;
+    private MockClock $clock;
+
+    public function testTheReceiverHoldsAFetchedDeliveryUntilItIsAcknowledged(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+
+        [$envelope] = $receiver->get();
+        $whileHandled = $this->locks()->lockedAt($id);
+        $receiver->ack($envelope);
+
+        self::assertNull($whileHandled);
+        self::assertEquals(new MockClock('@0')->now(), $this->locks()->lockedAt($id));
+    }
+
+    public function testTheReceiverGivesUpTheLockOfARejectedDelivery(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+
+        [$envelope] = $receiver->get();
+        $receiver->reject($envelope);
+
+        self::assertNotNull($this->locks()->lockedAt($id));
+        self::assertNull($this->deliveredAt($id));
+    }
+
+    public function testASecondInstanceOnTheSameDirectorySeesALiveDeliveryAsHeldAndLeavesItsRowAlone(): void
+    {
+        $id = $this->queued();
+        [$envelope] = $this->receiver()->get();
+        $other = $this->locks();
+
+        $probes = [$other->lockedAt($id), $other->lockedAt($id)];
+        $fetchedByTheOther = $this->receiver()->get();
+
+        self::assertSame([null, null], $probes);
+        self::assertSame([], $fetchedByTheOther);
+        self::assertNotNull($this->deliveredAt($id));
+        self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
+    }
+
+    public function testTheClaimShutsOutASecondClaimantWhileDoctrineHasTakenTheRowButNotYetItsLock(): void
+    {
+        $id = $this->queued();
+        $insideTheFetch = [];
+        $paused = new SerializerPausedInsideTheFetch(function () use (&$insideTheFetch, $id): void {
+            $insideTheFetch = [
+                'row delivered' => null !== $this->deliveredAt($id),
+                'delivery locked' => null === $this->locks()->lockedAt($id),
+                'claim taken by another' => $this->claimTakenExclusively(),
+            ];
+        });
+
+        [$envelope] = $this->receiver($paused)->get();
+
+        self::assertSame(['row delivered' => true, 'delivery locked' => false, 'claim taken by another' => false], $insideTheFetch);
+        self::assertTrue($this->claimTakenExclusively());
+        self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
+    }
+
+    public function testALockFailureDuringAFetchHandsOutNothingAndGivesBackTheLocksAndTheClaim(): void
+    {
+        $first = $this->queued();
+        $blocked = $this->locks()->hold($this->queued());
+        $failure = null;
+
+        try {
+            $this->receiver()->get(2);
+        } catch (DeliveryLockFailed $caught) {
+            $failure = $caught;
+        }
+
+        self::assertInstanceOf(DeliveryLockFailed::class, $failure);
+        self::assertNotNull($this->locks()->lockedAt($first));
+        self::assertTrue($this->claimTakenExclusively());
+        $blocked->release();
+    }
+
+    public function testKeepaliveMovesTheRowsDeliveryAndItsMarkerForward(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+        $markedAtTheFetch = $this->markerTimeOf($id);
+        $this->clock->sleep(600);
+
+        $receiver->keepalive($envelope);
+
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertSame($markedAtTheFetch + 600, $this->markerTimeOf($id));
+    }
+
+    // The consumer is killed and reaped only once its job runs, and the delivery is probed while that job still lives, because a lock the job inherited would outlive the consumer only then.
+    public function testAChildProcessOfAKilledConsumerDoesNotKeepItsDeliveryLookingAlive(): void
+    {
+        $id = $this->queued();
+        $jobPid = $this->folder.'/job.pid';
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($jobPid): string {
+            $held = $this->receiver()->get();
+            new Process([PHP_BINARY, '-r', 'file_put_contents($argv[1].".part", (string) getmypid()); rename($argv[1].".part", $argv[1]); sleep(60);', $jobPid])->start();
+            $this->waitForFile($jobPid);
+            $consumer->mark('job started');
+            sleep(60);
+
+            return count($held).' held';
+        });
+        $consumer->waitFor('job started');
+        $job = (int) file_get_contents($jobPid);
+
+        $consumer->abandon();
+        $jobAlive = posix_kill($job, 0);
+        $lockedAt = $this->locks()->lockedAt($id);
+        posix_kill($job, SIGKILL);
+
+        self::assertTrue($jobAlive);
+        self::assertNotNull($lockedAt);
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-async-deliveries-'.bin2hex(random_bytes(6));
+        mkdir($this->folder);
+        $this->clock = new MockClock('2026-12-12 10:00:00');
+        $this->queue($this->connection())->setup();
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
+    }
+
+    private function queued(): string
+    {
+        $sent = $this->transport(new PhpSerializer())->send(new Envelope(new stdClass()));
+
+        return (string) $sent->last(TransportMessageIdStamp::class)?->getId();
+    }
+
+    private function receiver(SerializerInterface $serializer = new PhpSerializer()): TrackedAsyncReceiver
+    {
+        return new TrackedAsyncReceiver($this->transport($serializer), $this->locks(), $this->clock);
+    }
+
+    private function locks(): AsyncDeliveryLocks
+    {
+        return new AsyncDeliveryLocks($this->folder.'/locks', $this->clock);
+    }
+
+    private function deliveredAt(string $id): ?string
+    {
+        $deliveredAt = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
+
+        return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    private function claimTakenExclusively(): bool
+    {
+        $claim = new LockFactory(new FlockStore($this->folder.'/locks'))->createLock(AsyncDeliveryLocks::CLAIM);
+        $taken = $claim->acquire(false);
+
+        if ($taken) {
+            $claim->release();
+        }
+
+        return $taken;
+    }
+
+    private function connection(): Connection
+    {
+        return DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->folder.'/queue.db']);
+    }
+
+    private function markerTimeOf(string $id): int
+    {
+        clearstatcache();
+
+        return (int) filemtime($this->folder.'/locks/'.$id.'.lock');
+    }
+
+    private function waitForFile(string $file): void
+    {
+        $deadline = hrtime(true) + 10_000_000_000;
+
+        while (!is_file($file) && hrtime(true) < $deadline) {
+            usleep(5_000);
+        }
+    }
+
+    private function transport(SerializerInterface $serializer): DoctrineTransport
+    {
+        return new DoctrineTransport($this->queue($this->connection()), $serializer);
+    }
+
+    private function queue(Connection $connection): DoctrineQueue
+    {
+        return new DoctrineQueue(['redeliver_timeout' => 5400, 'auto_setup' => false], $connection);
+    }
+}
