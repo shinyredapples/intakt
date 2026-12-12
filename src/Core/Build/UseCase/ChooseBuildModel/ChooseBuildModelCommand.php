@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\MapInput;
@@ -52,7 +53,7 @@ final readonly class ChooseBuildModelCommand
                 new BuildAttempt($input->project, $input->task, $input->attempt),
                 BuildFacts::fromLabels(new Labels(...$input->label), new Paths(...$input->path), $setback)->afterEscalation($this->escalationOf($input)),
             );
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|ModelChoiceNotRecorded|EscalationStillPending|TaskHandedOverOnRecurringP1 $failure) {
+        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|ModelChoiceNotRecorded|EscalationStillPending|TaskHandedOverOnRecurringP1|TaskHandedOverAtReviewBudget $failure) {
             $io->error($failure->getMessage());
 
             return Command::FAILURE;

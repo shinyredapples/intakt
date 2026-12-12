@@ -37,6 +37,17 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         }
     }
 
+    public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void
+    {
+        try {
+            $this->heads->queueUnlessQueued(new PushedHead($project, $change, $head), $this->clock->now());
+        } catch (Exception $failure) {
+            $this->logger->error('Could not queue a stale round\'s head again in the review lane.', ['project' => $project, 'change' => $change->value, 'head' => $head->hash, 'exception' => $failure]);
+
+            throw $failure;
+        }
+    }
+
     public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void
     {
         $this->heads->clearFinishedMark(new PushedHead($project, $change, $head), $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS)));

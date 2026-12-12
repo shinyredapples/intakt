@@ -23,7 +23,7 @@ final readonly class UndrainCommand
     ) {
     }
 
-    // Succeeds without a drain too, so a script may undrain without asking first; the deploy claim is held through the delete, so no deploy starts between the check and the lift.
+    // Succeeds without a drain too, so a script may undrain without asking first; the deploy lock is held through the delete, so a deploy that starts meanwhile waits in its claim and places its drain after the lift, never before it.
     public function __invoke(SymfonyStyle $io): int
     {
         try {

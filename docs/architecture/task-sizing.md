@@ -24,6 +24,8 @@ Otherwise it asks `SizingVendor::size()` once. When the answer says the task is 
 
 `SizingAgent` calls an agent with no tools and `PlatformSubscriber::RESPONSE_FORMAT => SizingVerdict::class`. `SizingPrompt` builds the messages only through `PromptAssembly`; the title and the body of the task are fenced as untrusted (`UntrustedSource::Task`). The prompt asks for the size the task earns by itself, never a decision to split, and for size `split` the parts in the split line form of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 3). `SplitTask` splits every ready task of size `split`, and plain code applies the split tier (below).
 
+Both system messages share one parts paragraph, `SizingPrompt::PARTS`. It asks for each part as a vertical slice: every class, method, option, column, dependency or extension point a part adds has its production caller in the same part, and a split that would leave one without a caller moves the caller into that part or merges the two parts. The rule is an instruction to the model only: `SplitLines` checks the line form of a part, not what it adds.
+
 ## The split tier
 
 `SplitThreshold` (`UseCase/SizeTask/`) applies the measured tier of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 3). A project's tier is its `build.split_lines`, a whole number of at least 1 that `BuildRoutingConfiguration` checks at boot, defaulting to `SplitThreshold::DEFAULT_LINES` (700). `config/packages/ai.php` passes it per project in the parameter `BuildServices::SPLIT_LINES` and keeps it out of `BuildServices::ROUTING`. A project missing from the map gets 700.
@@ -102,7 +104,7 @@ Tests:
 - `SizeTaskTest`: overlap forced by a re-entrant run inside the vendor call, failed park and comment, a comment stored but answered with 502 and its retry, an edit that makes the task ready, repeat sizing.
 - `SizingRetryTest`: a retry after a comment stored but answered with 502 asks no second model call, whatever that call would answer.
 - `SizingASampleTaskTest`: the whole path over a scripted platform. Its split case and its cases one line below and at the default tier, a project's tier and the one-account tier are in the `persistence` group, on `DoctrineLedger`.
-- `SizingAgentTest`: the first call sends the unchanged instructions, the call for parts its own.
+- `SizingAgentTest`: the first call sends the unchanged instructions, the call for parts its own; both carry the vertical-slice sentence.
 - `SplitLinesTest`, `GitHubTaskPartsTest`, `EligibleTasksTest`, `SizeTaskCommandTest`, `SymfonyAiSizingVendorTest`, `GitHubTaskCommentsTest`.
 
 The umbrella's close is tested with intake ([Work intake](work-intake.md#closing-an-umbrella)).

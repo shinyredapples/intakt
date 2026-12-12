@@ -15,6 +15,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
+use Intakt\Core\Budget\Domain\WeeklyRoomForecast;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
@@ -26,9 +27,6 @@ use Throwable;
 #[AsAlias(MeasuredUse::class)]
 final readonly class DoctrineMeasuredUse implements MeasuredUse
 {
-    // An hour, because the vendor's reset of one week drifts a little between readings, while a reset further away is another week.
-    private const int SAME_WEEK_WITHIN_SECONDS = 3600;
-
     public function __construct(
         private EntityManagerInterface $entities,
         private ClockInterface $clock,
@@ -72,6 +70,18 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
         $age = ($at ?? $this->clock->now())->getTimestamp() - $latest->takenAt->getTimestamp();
 
         return new WindowUse($latest->usage(), $latest->takenAt, max(0, $age));
+    }
+
+    // The room left at the weekly reset as a fraction of the week, or null when unknown; one read of the kept rows, so a reading committed meanwhile never pairs an old baseline with a new latest one.
+    public function weeklyRoomOf(Account $account): ?float
+    {
+        /** @var list<WindowReadingRecord> $readings */
+        $readings = $this->entities->getRepository(WindowReadingRecord::class)->findBy(
+            ['provider' => $account->provider, 'account' => $account->name, 'usageWindow' => UsageWindow::Weekly],
+            ['takenAt' => 'ASC', 'position' => 'ASC'],
+        );
+
+        return new WeeklyRoomForecast($readings)->roomAt($this->clock->now());
     }
 
     // A refused reading stores nothing, so the last good one stays.
@@ -179,8 +189,8 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
         $first = $this->olderReadingsOf($record, $this->entities->createQueryBuilder()->select('reading.position')->from(WindowReadingRecord::class, 'reading'))
             ->andWhere('reading.resetsAt > :takenAt')
             ->andWhere('reading.resetsAt BETWEEN :earliestReset AND :latestReset')
-            ->setParameter('earliestReset', $resetsAt->setTimestamp($resetsAt->getTimestamp() - self::SAME_WEEK_WITHIN_SECONDS), 'utc_datetime_immutable')
-            ->setParameter('latestReset', $resetsAt->setTimestamp($resetsAt->getTimestamp() + self::SAME_WEEK_WITHIN_SECONDS), 'utc_datetime_immutable')
+            ->setParameter('earliestReset', $resetsAt->setTimestamp($resetsAt->getTimestamp() - WeeklyRoomForecast::SAME_RESET_WITHIN_SECONDS), 'utc_datetime_immutable')
+            ->setParameter('latestReset', $resetsAt->setTimestamp($resetsAt->getTimestamp() + WeeklyRoomForecast::SAME_RESET_WITHIN_SECONDS), 'utc_datetime_immutable')
             ->orderBy('reading.takenAt', 'ASC')
             ->addOrderBy('reading.position', 'ASC')
             ->setMaxResults(1)
