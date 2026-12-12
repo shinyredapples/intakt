@@ -98,6 +98,8 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
+`intakt:budget:override claude_code.main five-hour 95 <until>` sets one account's ceiling for one window until a UTC time. When the new ceiling lets that held account start again, it also ends the budget back-off; a failure back-off, a pause or a drain stays ([details](../reference/user-manual.md#overriding-a-ceiling)).
+
 ## What comes next
 
 Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
