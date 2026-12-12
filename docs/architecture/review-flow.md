@@ -814,7 +814,9 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second, or as a withdrawal in the same one). Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
+Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second, or as a withdrawal in the same one).
+
+Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
 
@@ -830,7 +832,9 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
-The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, also when it withdrew it in the same second (while this release's own withdrawal on a marked round waits for the builder), and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
+The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
+
+It also reads an approval the release before withdrew in the same second as in review, while this release's own withdrawal on a marked round waits for the builder.
 
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
