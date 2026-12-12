@@ -1,10 +1,13 @@
 // Stands in for the Codex CLI because no test may reach a model, yet the diff reader must run for real behind the CLI's own --config settings.
+// Optional files in the record folder script the rest: agent-message.txt is the answer, and cut-results holds a length every logged result text is cut to after the reader returned it.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [record, scriptedCalls, ...cliArguments] = process.argv.slice(2);
 const calls = JSON.parse(scriptedCalls);
+const message = scripted('agent-message.txt') ?? 'answered';
+const cut = scripted('cut-results');
 const servers = serversIn(cliArguments);
 const recorded = { servers, sessions: {} };
 
@@ -18,11 +21,23 @@ for (const [name, session] of Object.entries(recorded.sessions)) {
     session.calls.forEach((answer, index) => {
         const [tool, args] = calls[index];
         const failed = 'error' in answer;
-        print({ type: 'item.completed', item: { id: `item_${index}`, type: 'mcp_tool_call', server: name, tool, arguments: args, result: failed ? null : answer.result, error: failed ? answer.error : null, status: failed ? 'failed' : 'completed' } });
+        print({ type: 'item.completed', item: { id: `item_${index}`, type: 'mcp_tool_call', server: name, tool, arguments: args, result: failed ? null : logged(answer.result), error: failed ? answer.error : null, status: failed ? 'failed' : 'completed' } });
     });
 }
-print({ type: 'item.completed', item: { id: 'item_answer', type: 'agent_message', text: 'answered' } });
+print({ type: 'item.completed', item: { id: 'item_answer', type: 'agent_message', text: message } });
 print({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
+
+function scripted(file) {
+    return existsSync(`${record}/${file}`) ? readFileSync(`${record}/${file}`, 'utf8') : null;
+}
+
+function logged(result) {
+    if (cut === null) {
+        return result;
+    }
+
+    return { ...result, content: result.content.map((block) => ({ ...block, text: block.text.slice(0, Number(cut)) })) };
+}
 
 function serversIn(args) {
     const found = {};
