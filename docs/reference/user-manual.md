@@ -2108,7 +2108,9 @@ A slot whose build never ran (a rework, which queues no build yet, or a task tha
 
 The deploy has until a minute before its drain's end. If the install is not idle by then, it runs nothing. If the command still runs then, it is stopped with its processes. Either way the drain is lifted and the call exits with 1. Ctrl-C, SIGTERM or SIGHUP stops it the same way and exits with 128 plus the signal's number.
 
-The cleanup reaches the command's process group and every process that keeps the deploy's mark (`INTAKT_DEPLOY_MARK`, set in the command's environment), also one that started a session of its own. A process the command detaches with a cleared environment is not tracked and can outlive the drain. A deploy process that is still there after SIGKILL keeps the drain, and the call names its process id: run `intakt:undrain` once it is gone. A deploy killed with `kill -9` leaves its drain until its end or `intakt:undrain`, and its command keeps running. The deploy needs Linux (`setsid` and `/proc`), as the image provides.
+The cleanup reaches the command's process group and every process that keeps the deploy's mark (`INTAKT_DEPLOY_MARK`, set in the command's environment), also one that started a session of its own.
+
+A process the command detaches with a cleared environment is not tracked and can outlive the drain. A deploy process that is still there after SIGKILL keeps the drain, and the call names its process id: run `intakt:undrain` once it is gone. A deploy killed with `kill -9` leaves its drain until its end or `intakt:undrain`, and its command keeps running. The deploy needs Linux (`setsid` and `/proc`), as the image provides.
 
 ### Overriding a ceiling
 
