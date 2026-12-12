@@ -16,19 +16,6 @@ final class SchemaRebuildTimeTest extends TestCase
 {
     private string $file;
 
-    protected function setUp(): void
-    {
-        $this->file = (string) tempnam(sys_get_temp_dir(), 'intakt-schema-rebuild-test-');
-    }
-
-    protected function tearDown(): void
-    {
-        if (is_file($this->file)) {
-            chmod($this->file, 0o600);
-            unlink($this->file);
-        }
-    }
-
     public function testTheReportAddsUpTheTimeOfEveryRebuild(): void
     {
         $clock = new MockClock();
@@ -92,6 +79,19 @@ final class SchemaRebuildTimeTest extends TestCase
 
         self::assertSame($first->getErrorOutput(), $second->getErrorOutput());
         self::assertSame(1, substr_count($second->getErrorOutput(), 'Schema rebuild time'));
+    }
+
+    protected function setUp(): void
+    {
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'intakt-schema-rebuild-test-');
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->file)) {
+            chmod($this->file, 0o600);
+            unlink($this->file);
+        }
     }
 
     private function reportOf(SchemaRebuildTime $time): string
