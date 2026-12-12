@@ -798,7 +798,9 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $links = $this->shownLinksIn($this->column($this->browser->request('GET', '/?board=1&column=done&page=2'), 'Done'));
         self::assertSame([['Show the newest 12', '/?board=1&column=done&page=1#col-done']], $links);
 
-        $page = $this->browser->request('GET', $links[0][1]);
+        // Without the fragment, which a browser keeps to itself.
+        $page = $this->browser->request('GET', (string) strstr($links[0][1], '#', true));
+        self::assertResponseIsSuccessful();
         $done = $this->column($page, 'Done');
 
         self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
