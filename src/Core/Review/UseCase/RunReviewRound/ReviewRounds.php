@@ -174,16 +174,6 @@ final readonly class ReviewRounds
         return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
     }
 
-    /**
-     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool} $row
-     */
-    private function keptStatusOf(array $row): ?HeadStatus
-    {
-        $publication = new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt']);
-
-        return $row['verdictsStale'] ? $publication->statusOfAMarkedRound() : $publication->status();
-    }
-
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
     /**
      * @return list<ReviewRound>
@@ -260,6 +250,16 @@ final readonly class ReviewRounds
     public function openFindingsOf(ReviewRound $round): array
     {
         return $this->findings->openFor($round);
+    }
+
+    /**
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool} $row
+     */
+    private function keptStatusOf(array $row): ?HeadStatus
+    {
+        $publication = new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt']);
+
+        return $row['verdictsStale'] ? $publication->statusOfAMarkedRound() : $publication->status();
     }
 
     // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.
