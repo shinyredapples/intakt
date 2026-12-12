@@ -239,7 +239,9 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryCannotBeMade(): void
     {
         $this->drainTheInstall();
+        // The compiled container keeps the share directory it was built with, so its cache goes with the change.
         $this->share = $this->directory.'/a-file/share';
+        new Filesystem()->remove($this->directory.'/cache');
         new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
         $drain = $this->console(['intakt:drain', '+5 hours']);
         self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
