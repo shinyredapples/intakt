@@ -92,6 +92,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
@@ -109,6 +110,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\OutvotedLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustedPullRequestLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -159,6 +161,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private ReviewStatus $roundStatus = ReviewStatus::InReview;
 
     private ?LatestRoundStatus $latest = null;
+
+    private bool $appAuthored = false;
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
@@ -280,6 +284,20 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         self::assertSame(["fix: keep the watched title in the task\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
+    }
+
+    // Evidence of #4967 over the real author check: GitHub names an App with write access as #8's author, so the boot gate lets its head boot and the queued task holds its title and description.
+    public function testATickQueuesTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(): void
+    {
+        $this->appAuthored = true;
+        $commands = new RecordingCommandBus();
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame(["fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
+        $stored = $this->entities->getRepository(StartedRound::class)->findOneBy(['change' => self::GREEN_PULL]);
+        self::assertInstanceOf(StartedRound::class, $stored);
+        self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
     }
 
     public function testATickQueuesTheRoundOfAHeadWhoseQueuedRunANewerGreenRunOfTheSameOriginReplaced(): void
@@ -427,8 +445,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(self::GREEN)), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $queries = new StandingQueryBus($recorded, $this->entities);
         // Main's boot and canary lines go to ledgers of their own, because the test counts only the lines of the two heads.
-        $authors = self::createStub(AuthorTrust::class);
-        $authors->method('isAuthorTrusted')->willReturn(true);
+        $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts), $starts, $backOff);
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
@@ -467,7 +484,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
-            1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture('pull_titled.json')),
+            1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture($this->appAuthored ? 'pull_titled_by_app_writer.json' : 'pull_titled.json')),
             str_contains($url, '/pulls') => new MockResponse($this->fixture('pulls_open.json'), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -478,6 +495,25 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function panel(): Panel
     {
         return new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All);
+    }
+
+    // The real author check over the App-authored answer, with the permission answers recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
+    private function authors(): AuthorTrust
+    {
+        if (!$this->appAuthored) {
+            $authors = self::createStub(AuthorTrust::class);
+            $authors->method('isAuthorTrusted')->willReturn(true);
+
+            return $authors;
+        }
+
+        $identity = new RecordedTrust(TrustChecks::clock())->client();
+        $http = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => 1 === preg_match('~/pulls/[78]$~', $url)
+            ? $this->answer($url)
+            : $identity->request($method, str_replace('/repos/acme/widgets/', '/repos/acme/widget/', $url), $options), 'https://api.github.com');
+        $wiring = TrustChecks::wiring($http);
+
+        return new GitHubAuthorTrust(new TrustAnswers($wiring->calls), $wiring->tokens, $wiring->check, new NullLogger());
     }
 
     // The real title read over the same recorded answers, so the queued task holds the title GitHub returned for the watcher's project and change.
