@@ -131,7 +131,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A review is a card: `Review::latest()` is its latest round (its id is the card's link target `dashboard_show_review`, with its `number` and `reviewers`), `Review::column()` places the card by the status the `status:` label reads (issue #4932, see [Shared status](#shared-status-of-a-published-review) below), `Review::$project` is the card's project, `Review::cost()` its cost, and each round carries its own replay mark (`ReviewedRound::$mark`, see Replay mark below).
 
-  The replay mark is the Review module's one-column query per round (`ReplayMarkOfRound`), so the board selects no stored diff (test `BoardCardsOnSqliteTest`).
+  The replay mark is the Review module's one-column query per round (`ReplayMarkOfRound`), and the shared status (below) reads only the change, state and `published_status` columns of a change's rounds, so the board selects no stored diff (test `BoardCardsOnSqliteTest`).
 
   `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran, then times `cardBoardOf()` and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services), then prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
 
