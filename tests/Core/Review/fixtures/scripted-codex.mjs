@@ -1,7 +1,4 @@
-// A scripted Codex CLI for ReviewScriptTest: it starts each stdio MCP server its --config settings name, as the real CLI does,
-// with a bare environment, speaks MCP with it, makes the scripted tool calls, writes every answer to <record>/mcp.json
-// and prints the calls as the CLI's own mcp_tool_call events, followed by a scripted agent message and turn.completed.
-// Usage: node scripted-codex.mjs <record folder> <calls as JSON: [[tool, arguments], ...]> <the CLI's arguments...>
+// Stands in for the Codex CLI because no test may reach a model, yet the diff reader must run for real behind the CLI's own --config settings.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';

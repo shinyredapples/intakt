@@ -1,7 +1,4 @@
-// The review job's diff reader: a stdio MCP server (newline-delimited JSON-RPC 2.0) that docker/job/review.sh gives a Codex reviewer.
-// Usage: node read-review-diff.mjs <diff file>
-// Its one tool, read_diff, takes no argument and returns the whole file it was started with, so no model input can name another path.
-// The file is opened anew for each call without following a link and must be a regular file; any other tool, any argument or any other request is refused.
+// read_diff takes no argument, so no model input can name another path than the one file the job started the reader with.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 

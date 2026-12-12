@@ -203,7 +203,7 @@ For the diff file it covers the file read by the CLI, also with a login before i
 
 It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
-For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, and prints its calls as `mcp_tool_call` events.
+For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, with a bare environment, makes the test's scripted tool calls, writes every answer to `mcp.json` in the test's record folder, and prints its calls as `mcp_tool_call` events, then a scripted agent message and `turn.completed`. It takes the record folder, the calls as JSON (`[[tool, arguments], ...]`) and then the CLI's own arguments.
 
 It covers the whole file read through `read_diff`, the four settings with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
 
