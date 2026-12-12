@@ -23,7 +23,7 @@ use LogicException;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Serves recorded pull requests, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
+// Serves recorded pull requests, their titles, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
 /**
  * @phpstan-type Pull array{number: int, title?: string, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
