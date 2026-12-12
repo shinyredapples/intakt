@@ -33,10 +33,7 @@ final readonly class RoundStarts
             return;
         }
 
-        // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round, because that start queues nothing and a failed read would back off a head that only has to settle.
-        if (!$this->rounds->hasStartedAt($project->name, $decision->change)) {
-            new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
-        }
+        $this->readTaskBeforeTheStartTransaction($project, $decision, $task);
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
         try {
@@ -53,6 +50,14 @@ final readonly class RoundStarts
     {
         foreach ($this->rounds->notYetRecorded($project) as $round) {
             $this->rounds->recordOnce($round, $this->ledger->roundQueued(...));
+        }
+    }
+
+    // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round, because that start queues nothing and a failed read would back off a head that only has to settle.
+    private function readTaskBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): void
+    {
+        if (!$this->rounds->hasStartedAt($project->name, $decision->change)) {
+            new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
         }
     }
 
