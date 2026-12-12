@@ -79,7 +79,28 @@ final class DiffReaderScriptTest extends TestCase
 
         $answer = json_decode(trim($reader->getOutput()), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($answer);
-        self::assertSame($content, $answer['result']['content'][0]['text']);
+        $result = $answer['result'] ?? null;
+        self::assertIsArray($result);
+        $blocks = $result['content'] ?? null;
+        self::assertIsArray($blocks);
+        self::assertIsArray($blocks[0]);
+        self::assertSame($content, $blocks[0]['text'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/diff-reader-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
+    }
+
+    private function commandNamed(string $name): string
+    {
+        return new ExecutableFinder()->find($name) ?? self::markTestSkipped('This machine has no '.$name.'.');
     }
 
     private function readAfterSwap(string $diff, callable $swap): string
@@ -100,21 +121,5 @@ final class DiffReaderScriptTest extends TestCase
         }
 
         return $reader->getOutput();
-    }
-
-    protected function setUp(): void
-    {
-        $this->folder = sys_get_temp_dir().'/diff-reader-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->folder);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->folder);
-    }
-
-    private function commandNamed(string $name): string
-    {
-        return new ExecutableFinder()->find($name) ?? self::markTestSkipped('This machine has no '.$name.'.');
     }
 }
