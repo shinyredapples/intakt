@@ -73,7 +73,9 @@ Both `journeys` jobs get the same seccomp profile as `check` (`.github/ci/seccom
 
 ## What Intakt reads from a run
 
-Intakt names the gates that failed on a commit from the log of the `check` job's `Run the gates` step: the last line `bin/check` prints, `{"result":"fail","failed":[...]}`, lists them when the runner's `Process completed with exit code 1.` follows it ([Forge contract](../architecture/forge-contract.md#failed-gates-of-an-exact-head)). Only lines stamped up to the step's `completed_at` count, and in that last second only those before the next step's `##[group]Run` header. A later step that fails after that second does not hide the gates; one that fails within it names no gate, because a kill after a printed header looks the same.
+Intakt names the gates that failed on a commit from the log of the `check` job's `Run the gates` step: the last line `bin/check` prints, `{"result":"fail","failed":[...]}`, lists them when the runner's `Process completed with exit code 1.` follows it ([Forge contract](../architecture/forge-contract.md#failed-gates-of-an-exact-head)). Only lines stamped up to the step's `completed_at` count, and in that last second only those before the next step's `##[group]Run` header.
+
+A later step that fails after that second does not hide the gates; one that fails within it names no gate, because a kill after a printed header looks the same.
 
 A runner or wrapper that renames the step, changes or drops that line or prints its own output after it leaves the failed job without a named gate, and a vouched summary in another shape fails the read.
 

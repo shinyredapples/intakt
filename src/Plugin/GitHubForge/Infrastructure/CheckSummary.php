@@ -55,16 +55,7 @@ final readonly class CheckSummary
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
     }
 
-    // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run `.
-    /**
-     * @param array{bool, bool, ?string, ?string, bool} $state
-     */
-    private function opensTheNextStep(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): bool
-    {
-        return $state[1] && !$state[0] && str_starts_with($text, self::STEP_START);
-    }
-
-    // A runner error after that header is the next step's own failure when the header is real, and the gate step's real end after a forged one, so it names no gate.
+    // A runner error after the next step's header is that step's own failure when the header is real, and the gate step's real end after a forged one, so it names no gate.
     /**
      * @param array{bool, bool, ?string, ?string, bool} $state
      *
@@ -73,6 +64,15 @@ final readonly class CheckSummary
     private function pastTheNextStepsHeader(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
     {
         return str_starts_with($text, self::RUNNER_ERROR) ? [false, false, null, null, true] : $state;
+    }
+
+    // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run `.
+    /**
+     * @param array{bool, bool, ?string, ?string, bool} $state
+     */
+    private function opensTheNextStep(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): bool
+    {
+        return $state[1] && !$state[0] && str_starts_with($text, self::STEP_START);
     }
 
     /**
