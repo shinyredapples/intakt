@@ -185,7 +185,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $lane = new ReviewLaneOverRecordedCi(new LaneReadsOfRecordedChecks($this->checks), $entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class));
+        $lane = new ReviewLaneOverRecordedCi(new LaneReadsOfRecordedChecks($this->checks), $entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $this->listing);
         $admission = $lane->admission();
         $queue = $lane->queue();
         $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard(), $admission, $queue);

@@ -462,7 +462,9 @@ A failed delete is logged as an error and rethrown, so the listing's record roll
 
 **A look at a queued head.** `UseCase\LookAtQueuedHead\LookAtQueuedHead` reads the head's CI through the Forge contract `HeadChecks::ciStateOf()` and folds it with `Domain\HeadLook::of()`.
 
-The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go, as the watcher makes it red; a queued or unfinished run is `Pending`; else `Finished`. A `ForgeReadFailed`, a read the forge's pause refused (`ForgeRateLimited`), or an answer about another head, is `Unread`.
+The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go; a queued or unfinished run is `Pending`; else `Finished`.
+
+A `ForgeReadFailed`, a read the forge's pause refused (`ForgeRateLimited`), or an answer about another head, is `Unread`.
 
 A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, a read of that one pull request after the CI read that takes no listing slot, still names it as its pull request's head, because a push cancels the old head's run.
 
