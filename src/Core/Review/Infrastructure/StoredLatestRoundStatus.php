@@ -56,6 +56,11 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return null;
         }
 
+        // Another reader may have kept it since the narrow read, and then deciding it again would only read the ledger for nothing.
+        if (null !== $round->publishedStatus()) {
+            return $round->publishedStatus();
+        }
+
         $status = $this->verdicts->of($round)->status;
 
         return $this->rounds->keepPublishedStatus($roundId, HeadStatus::Success === $status && $this->ownerAsks->wasAskedOn($round, $round->identity()->commits->head->hash) ? HeadStatus::Pending : $status);

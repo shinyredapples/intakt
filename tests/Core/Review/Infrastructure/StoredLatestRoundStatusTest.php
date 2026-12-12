@@ -283,10 +283,16 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
      */
     private function roundReadsIn(DebugDataHolder $queries): array
     {
-        return array_values(array_filter(
-            array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData()))),
-            static fn (string $sql): bool => str_contains($sql, 'review_round'),
-        ));
+        $logged = array_merge(...array_values(array_filter($queries->getData(), is_array(...))));
+        $reads = [];
+
+        foreach (array_map(static fn (mixed $query): mixed => is_array($query) ? $query['sql'] ?? null : null, $logged) as $sql) {
+            if (is_string($sql) && str_contains($sql, 'review_round')) {
+                $reads[] = $sql;
+            }
+        }
+
+        return $reads;
     }
 
     // Cleared in the database, because a round published before migration Version20261212110000 kept only the time of its publication.

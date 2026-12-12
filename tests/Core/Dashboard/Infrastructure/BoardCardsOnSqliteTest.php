@@ -64,7 +64,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $this->pages()->cardBoard();
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
-        // One replay mark per round and one status read per current review, and nothing else.
+        // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
         self::assertSame([2, 1, 3], $this->narrowReadsIn($queries));
     }
 
@@ -191,8 +191,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $reads = $this->storedRoundReadsIn($queries);
 
         return [
-            count(preg_grep(self::REPLAY_READ, $reads) ?: []),
-            count(preg_grep(self::STATUS_READ, $reads) ?: []),
+            count(array_filter($reads, static fn (string $sql): bool => 1 === preg_match(self::REPLAY_READ, $sql))),
+            count(array_filter($reads, static fn (string $sql): bool => 1 === preg_match(self::STATUS_READ, $sql))),
             count($reads),
         ];
     }
