@@ -101,7 +101,7 @@ function readTheDiff(params) {
     if (params === null || typeof params !== 'object' || Array.isArray(params) || params.name !== TOOL) {
         throw new Refused(INVALID_PARAMS, `the only tool is ${TOOL}`);
     }
-    const args = params.arguments ?? {};
+    const args = 'arguments' in params ? params.arguments : {};
     if (args === null || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length !== 0) {
         throw new Refused(INVALID_PARAMS, `${TOOL} takes no argument`);
     }
@@ -109,11 +109,12 @@ function readTheDiff(params) {
     return wholeFile();
 }
 
-// O_NOFOLLOW and the check on the open file, so a link put in place after the start is never followed.
+// O_NOFOLLOW and the check on the open file, so a link put in place after the start is never followed;
+// O_NONBLOCK so a pipe put in place after the start cannot block the open before the check refuses it.
 function wholeFile() {
     let descriptor;
     try {
-        descriptor = openSync(diff, constants.O_RDONLY | constants.O_NOFOLLOW);
+        descriptor = openSync(diff, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch {
         throw new Refused(INVALID_PARAMS, 'the diff file cannot be read');
     }
