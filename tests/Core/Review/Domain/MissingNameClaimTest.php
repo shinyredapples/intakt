@@ -81,6 +81,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'an independent allegation before the claim' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing'];
         yield 'a bare lowercase word without a kind' => ['The order does not exist.', 'order'];
         yield 'a bare function name after a using verb' => ['The handler calls a missing `helper`.', 'helper'];
+        yield 'a bare capitalized function name after calls' => ['The handler calls a missing `Helper`.', 'Helper'];
+        yield 'a member called without its marker' => ['The handler calls a missing `Cart::save`.', 'Cart::save'];
         yield 'a call marker the target lacks' => ['`helper()` does not exist.', 'helper'];
         yield 'another owner before the last part' => ['The call to `OtherCart` uses a missing method `save`.', 'Cart::save()'];
         yield 'another owner in plain code before the last part' => ['The call to OtherCart uses a missing method `save`.', 'Cart::save()'];

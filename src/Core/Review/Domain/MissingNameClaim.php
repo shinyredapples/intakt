@@ -73,11 +73,23 @@ final readonly class MissingNameClaim
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
             if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                return self::claim($target, self::kindWordOf($match));
+                $kind = self::kindWordOf($match);
+
+                if ('' === $kind && self::callsTheName($lead, $before)) {
+                    continue;
+                }
+
+                return self::claim($target, $kind);
             }
         }
 
         return null;
+    }
+
+    // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
+    private static function callsTheName(?string $lead, string $before): bool
+    {
+        return self::USING_VERB === $lead && 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:undefined|undeclared|nonexistent|non-existent|missing)\s+)?$/i', self::clauseEnding($before));
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
