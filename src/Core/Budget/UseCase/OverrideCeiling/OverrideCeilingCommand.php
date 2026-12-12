@@ -11,6 +11,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -27,6 +29,8 @@ final readonly class OverrideCeilingCommand
 
     public function __construct(
         private DoctrineCeilingOverrides $overrides,
+        private CeilingStartGuard $ceilings,
+        private AccountReadingLock $accountLock,
         private ClockInterface $clock,
     ) {
     }
@@ -34,22 +38,22 @@ final readonly class OverrideCeilingCommand
     // Every owner control carries an expiry (docs/design/05-architecture/13-dashboard.md#controls), so the end is required.
     public function __invoke(SymfonyStyle $io, #[MapInput] OverrideCeilingInput $input): int
     {
-        $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
         try {
-            $override = new CeilingOverrideRecord($this->account($input->account), $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
+            $account = $this->account($input->account);
+            [$override, $endedBackOff] = $this->accountLock->around($account, fn (): array => $this->place($account, $input));
         } catch (OverrideNotUnderstood|CeilingOverrideAccountTooLong $refusal) {
             $io->error($refusal->getMessage());
 
             return Command::FAILURE;
         }
 
-        $this->overrides->record($override);
         $io->success(sprintf(
-            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.',
+            'Recorded a %s ceiling of %s%% for %s until %s UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling.%s',
             $override->usageWindow->value,
             $override->ceiling,
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
+            $endedBackOff ? ' The budget back-off in effect has ended, because the account is below its ceilings under this one (a crash back-off can still hold it).' : '',
         ));
 
         return Command::SUCCESS;
@@ -64,6 +68,18 @@ final readonly class OverrideCeilingCommand
         }
 
         return new Account($knownProvider, $name);
+    }
+
+    // Placed under the account's lock and timed after taking it, because a reading recorded between the relief decision and the write would let the override end a back-off on use the decision never saw.
+    /**
+     * @return array{CeilingOverrideRecord, bool}
+     */
+    private function place(Account $account, OverrideCeilingInput $input): array
+    {
+        $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
+        $override = new CeilingOverrideRecord($account, $this->window($input->window), $this->ceiling($input->ceiling), $this->expiry($input->until, $now), $now);
+
+        return [$override, $this->record($override)];
     }
 
     private function window(string $window): UsageWindow
@@ -108,5 +124,19 @@ final readonly class OverrideCeilingCommand
         }
 
         return $expiry;
+    }
+
+    // The positions are read before the decision, so a budget back-off committed while it runs rests on a reading the decision never saw and stays; one a relieving override lifts ends in the override's own transaction, and every other hold keeps its end.
+    private function record(CeilingOverrideRecord $override): bool
+    {
+        $backOffs = $this->overrides->budgetBackOffPositions($override->placedAt);
+        if ([] === $backOffs || !$this->ceilings->relievedBy($override)) {
+            $this->overrides->record($override);
+
+            return false;
+        }
+
+        // The decision and the insert take time: an override whose expiry passes meanwhile lifts nothing, so the check runs inside the transaction.
+        return $this->overrides->recordEndingBudgetBackOff($override, $backOffs, fn (): bool => $this->clock->now() < $override->until);
     }
 }

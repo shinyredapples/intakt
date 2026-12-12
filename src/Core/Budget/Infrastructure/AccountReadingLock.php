@@ -9,7 +9,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
 
-// One lock per account for both writers of an outage's end: recording a reading holds it across its commit and noticing an outage holds it across its last look, so neither runs between the other's update and commit on a read-committed engine.
+// One lock per account for the writers that judge its readings: recording a reading holds it across its commit, noticing an outage across its last look and the owner's ceiling override across its relief decision and write, so none runs between another's read and commit on a read-committed engine.
 final readonly class AccountReadingLock
 {
     public function __construct(

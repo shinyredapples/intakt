@@ -2014,7 +2014,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while a running build finishes and the review lane goes on queuing pushed work. You place it with `intakt:drain` and lift it with `intakt:undrain` ([Draining and undraining](#draining-and-undraining)). A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume). A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (a pause also when you resume, a budget back-off when your [override](#overriding-a-ceiling) frees a held account). Only on a free build slot does a pause win over a drain, so its log line names `pause` when both apply.
 
 When no usage reading of an account has arrived for 3 hours, Intakt writes one warning to its log, for example `No usage of account claude_code.main has been read since 2026-11-02T08:00:00+00:00, so only one call at a time runs on it.` It writes it once for that outage, also with several workers; if writing the warning fails, Intakt tries again at the next decision; after a new reading, a later outage gets its own warning.
 
@@ -2111,7 +2111,9 @@ From the second it is recorded until its expiry, the override replaces the confi
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
-An override changes ceilings only. In the start decision a hold in effect, a budget back-off included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). Ending the budget back-off that an override lifts, while a failure back-off stays, is planned for this command.
+An override can also end the budget back-off. When the account is at a ceiling at the second the override is recorded, and the new ceiling lets it start a first call (judged under your other overrides in force and the weekly pace), the budget back-off in effect ends in the same database write as the override, and the success message says so. Otherwise the back-off stays, and so does one placed while the command decides.
+
+Every other hold, a failure back-off, a pause, a drain and a cooldown included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). The override waits while a reading of that account is being recorded, so its decision sees the newest use.
 
 ## Summarizing a branch
 

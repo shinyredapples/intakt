@@ -1,0 +1,2 @@
+## Symfony components
+| Lock | the owner's ceiling override takes the account's reading lock, waited for (`AccountReadingLock::around()`), across its relief decision and its write, so no reading of that account commits between the use the decision read and the end of the budget back-off it lifts | in progress | T69, #4784 (part of #4640), `src/Core/Budget/UseCase/OverrideCeiling/OverrideCeilingCommand.php` |
