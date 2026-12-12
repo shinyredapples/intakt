@@ -113,6 +113,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'an error as the subject' => ['The error references an undefined class `Thing`.', 'Thing'];
         yield 'nothing as the subject' => ['Nothing calls a missing class `Thing`.', 'Thing'];
         yield 'a condition as the subject' => ['`if ($guest)` calls a missing class `Thing`.', 'Thing'];
+        yield 'a missing parent constructor call' => ['`parent::__construct()` is missing.', 'parent::__construct()'];
+        yield 'a missing method call' => ['`Cart::authorize()` is missing.', 'Cart::authorize()'];
+        yield 'an absent name without a kind' => ['`Thing` is absent.', 'Thing'];
     }
 
     /**

@@ -16,7 +16,9 @@ final readonly class MissingNameClaim
     private const string KINDS_AFTER_NAME = 'class|interface|trait|enum|method|function|constant|property|type';
     // "case" only before the name: "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
     private const string KINDS = self::KINDS_AFTER_NAME.'|case';
-    private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
+    private const string UNDECLARED = 'does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is nowhere declared|cannot be found|is not found';
+    // Only beside a kind word, because "`parent::__construct()` is missing" usually means a missing call, which a declaration cannot disprove.
+    private const string MISSING = 'is missing|is absent';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
     private const string DIAGNOSTIC = '/\b(?:errors?|exceptions?|warnings?|messages?|diagnostics?|reports?|reported|says|said|complains?|complained|throws?|threw|prints?|printed|logs?|logged|fails?|failed|failing)\b/i';
@@ -24,6 +26,7 @@ final readonly class MissingNameClaim
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor|nothing|nobody|none)\b|n\'t\b/i';
     // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim.
+    // No `implements`: callsItUnimplemented already turns down any text that says "implement".
     private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
@@ -72,7 +75,7 @@ final readonly class MissingNameClaim
 
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
-            if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
+            if (self::saysItIsUndeclared($match) && self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
                 return self::claim($target, self::kindWordOf($match), self::clauseEnding($before));
             }
         }
@@ -106,10 +109,18 @@ final readonly class MissingNameClaim
         $name = '(?:(?:'.self::kind('before').'\s+)?'.$full.'(?:\s+'.self::kind('after').')?|'.self::kind('beforeLast').'\s+'.$last.'|'.$last.'\s+'.self::kind('afterLast').')';
 
         return [
-            '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+'.self::ABSENT.self::END.'/i' => null,
+            '/(?:^|(?<=[.;:!?])\s+)(?:(?:the|a|an)\s+)?'.$name.'(?:\s+(?:that|which))?\s+(?:'.self::UNDECLARED.'|(?<missing>'.self::MISSING.'))'.self::END.'/i' => null,
             '/\b(?:undefined|undeclared|nonexistent|non-existent|missing)\s+'.$name.self::END.'/i' => self::USING_VERB,
             '/\bno\s+'.self::kind('none').'\s+(?:named\s+|called\s+)?(?:'.$full.'|'.$last.')'.self::END.'/i' => self::HEAD_SUBJECT,
         ];
+    }
+
+    /**
+     * @param array<int|string, array{string, int}> $match
+     */
+    private static function saysItIsUndeclared(array $match): bool
+    {
+        return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
     }
 
     private static function kind(string $group): string

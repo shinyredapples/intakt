@@ -21,6 +21,8 @@ final readonly class SoughtName
     private const array MEMBER_KINDS = ['method', 'function', 'constant', 'case'];
     // A call marker names a callable, which a constant or an enum case declaration cannot disprove.
     private const array NEVER_CALLED_KINDS = ['constant', 'case'];
+    // They stand for the class a call is made from, not for a declaration of their own.
+    private const array RELATIVE_CLASS_LIKES = ['self', 'parent', 'static'];
 
     private function __construct(
         public string $classLike,
@@ -47,7 +49,7 @@ final readonly class SoughtName
 
     private static function isClassLikeName(string $name): bool
     {
-        return 1 === preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $name);
+        return 1 === preg_match('/^\\\\?(?:'.self::NAME.'\\\\)*'.self::NAME.'$/', $name) && !in_array(strtolower($name), self::RELATIVE_CLASS_LIKES, true);
     }
 
     private static function fits(string $kind, ?string $member): bool

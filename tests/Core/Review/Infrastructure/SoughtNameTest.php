@@ -49,6 +49,9 @@ final class SoughtNameTest extends TestCase
         yield 'a constant called like a method' => ['Cart::CURRENCY()', 'constant'];
         yield 'an enum case called like a method' => ['Status::Closed()', 'case'];
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
+        yield 'a member of the parent class' => ['parent::__construct()', ''];
+        yield 'a member of the class itself' => ['self::total()', 'method'];
+        yield 'a member of the late static class' => ['Static::create()', ''];
     }
 
     /**
