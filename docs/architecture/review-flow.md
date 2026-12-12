@@ -798,11 +798,13 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 A decided, published round takes its status from the `HeadStatus` that `PublishVerdict/VerdictForTheLoop::of()` gives it, so the status tells the outcome the pull request shows (issue #4919). `Failure` (changes asked, or a review withdrawn because the head does not boot) is `ReviewStatus::WithBuilder`, and `Error` stays `InReview`.
 
-`Success` is `WithBuilder` when a `red_ci_sent_back` line of the change (any head, `RedCiSentBack::isOf()`) was recorded at or after `published_at`, `WaitingOnYou` when `PublishVerdict/OwnerAsks::isAskedOn()` finds the `owner_asked` line a protected head's publication recorded for the round's head, and `Approved` otherwise. So `WaitingOnYou` means only that the owner has to decide something now.
+`Success` is `WithBuilder` when a `red_ci_sent_back` line of the change (any head, `RedCiSentBack::isOf()`) or a watcher `head_red` line of it (any head, `ChangeAddress::sameChange()`) was recorded at or after the round started: the time of its UuidV7 id, or `published_at` for an id of another version. The start and not the publication, because a newer head can go red while the older approval is still being published.
+
+It is `WaitingOnYou` when `PublishVerdict/OwnerAsks::isAskedOn()` finds the `owner_asked` line a protected head's publication recorded for the round's head, and `Approved` otherwise. So `WaitingOnYou` means only that the owner has to decide something now.
 
 `Plugin/Forge/Contract/RoundStatusLabel::of()` maps `WaitingOnYou` to `status:waiting-on-you` and every other status (`InReview`, `WithBuilder`, `Approved`) to `status:in-review`, so the forge sees no new label. The board reads the same status for its columns ([Dashboard](dashboard.md#board-placement-by-review-status)).
 
-`Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request, which every watcher tick reconciles, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
+`Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request, which every watcher tick reconciles, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` and the owner ask's record once `publishVerdict()` returned true. It then dispatches `Review\Contract\RoundPublished`, on which the board pushes again ([Dashboard](dashboard.md)).
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -812,7 +814,7 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 
 `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time; a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
-`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published request for changes (`WithBuilder`), a published approval (`Approved`), red CI recorded after a published approval (`WithBuilder`, read approved first so the order is forced).
+`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published request for changes (`WithBuilder`), a published approval (`Approved`), red CI recorded after a published approval (`WithBuilder`, read approved first so the order is forced), a watcher red line after it (`WithBuilder`), one from before the round or of another pull request (`Approved`), and a newer head sent back before the older approval is published (`WithBuilder`).
 
 It also covers red CI of an older head recorded before the approval or of another pull request (still `Approved`), an approval whose publication asked the owner (`WaitingOnYou`), an ask on another head (`Approved`), a publication another worker commits after the reader loaded the round, a new round after a published one, another project.
 

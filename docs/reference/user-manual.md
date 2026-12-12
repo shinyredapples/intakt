@@ -105,7 +105,7 @@ The role doing the work stands on the current step: the beaver on Build, the mee
 
 While a review runs, the part that names what the Code reviewers are reviewing is a link: clicking it opens the review page of the first change it names. It keeps up as reviewers start and rounds change while the live connection is up. On a phone (narrower than 761 pixels) it counts the running changes instead of naming them ("The Code reviewers are reviewing 3 changes."), so it stays within two lines; the Status page names them.
 
-Each change under review is one card, in In review while its latest round runs. Once that round is judged, an open pull request the watcher last listed follows its status label: In review while its builder fixes it (a published request for changes, or CI red since the verdict), Waiting on you while you have to decide something on it (`status:waiting-on-you`), and Done once it is approved and waits only for CI or the merge.
+Each change under review is one card, in In review while its latest round runs. Once that round is judged, an open pull request the watcher last listed follows its status label: In review while its builder fixes it (a published request for changes, or CI red since its latest review began), Waiting on you while you have to decide something on it (`status:waiting-on-you`), and Done once it is approved and waits only for CI or the merge.
 
 Every other judged card is in Done: a local branch, a closed or merged pull request, and a verdict not yet published. The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
 
@@ -1590,9 +1590,9 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: today, an approved head that touches a protected path, whose published verdict asked you to approve it, with no red CI recorded on the pull request since.
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: today, an approved head that touches a protected path, whose published verdict asked you to approve it, with no red CI recorded on the pull request since its review began.
 
-Otherwise it is `status:in-review`: while the round is running or its verdict is not yet published, after a published request for changes (or a review withdrawn because the head does not boot), after red CI recorded since the verdict, after an approval waiting for CI or the merge, and after an `error` verdict.
+Otherwise it is `status:in-review`: while the round is running or its verdict is not yet published, after a published request for changes (or a review withdrawn because the head does not boot), after red CI recorded since the review began (on any head, sent back by the review lane or seen by the watcher), after an approval waiting for CI or the merge, and after an `error` verdict.
 
 The label comes from the round Intakt stores, never from the labels that are on the pull request. It is reconciled when a worker takes up a round's queued start message (after the round is stored, so a round that was never stored gets no label), right after a verdict is published, and on every watcher pass over the project's open pull requests.
 

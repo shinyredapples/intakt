@@ -141,7 +141,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   <a id="board-placement-by-review-status"></a>**Board placement by review status (#4919, part 1 of #4889):** `Domain/Review::column()` puts a card whose latest round is not judged in In review. A judged card follows `Review\Contract\LatestRoundStatus`, the status the `status:` label mirrors, so column and label cannot disagree.
 
-  `ReviewStatus::WithBuilder` (a published request for changes, or red CI since the verdict) is In review, `WaitingOnYou` (the owner has to decide something now) is Waiting on you, and `Approved`, `InReview` (not yet published, or an `error`) and no status are Done.
+  `ReviewStatus::WithBuilder` (a published request for changes, or red CI since the round started) is In review, `WaitingOnYou` (the owner has to decide something now) is Waiting on you, and `Approved`, `InReview` (not yet published, or an `error`) and no status are Done.
 
   `Infrastructure/LedgerRounds` reads the status only for a judged card on the current timeline whose change the watcher's last stored open listing holds: `Watcher\Contract\PullRequestListings::of(project)`, read once per project, returns a `ListedOpenPullRequests` whose `holds(change)` compares `ChangeAddress::canonical()` spellings (`SeenListings` forgets a pull request once a listing drops it).
 
@@ -230,7 +230,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A project or change name wider than 32 display columns (`mb_strimwidth`, so a wide character such as CJK counts as two) is cut to fit 31 columns and an ellipsis; lanes and cards show it whole.
 
-  Push (#2107, part 1 of #2105, decision D3 in part): the headline is published on the shell topic after each reviewer start and each round change that leaves the board different from the last one pushed (#3540), as a morphing `update` (`method="morph"`) of the target `board-headline` (see Board headline in [Live updates](live-updates.md)).
+  Push (#2107, part 1 of #2105, decision D3 in part): the headline is published on the shell topic after each reviewer start, each round change and each published verdict (`Infrastructure/BoardOnRoundPublished` listens to Review's `RoundPublished`, issue #4919) that leaves the board different from the last one pushed (#3540), as a morphing `update` (`method="morph"`) of the target `board-headline` (see Board headline in [Live updates](live-updates.md)).
 
   The page's `.lead` carries the id `board-headline` (#2108, part 2 of #2105), so on a page with live updates Turbo morphs the words inside the line into the pushed ones and keeps the element, and a line pushed unchanged (an empty board pushed to an empty board) keeps its first-day link as the same node with the keyboard focus it holds, as the setup slot below does.
 
@@ -240,7 +240,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A build step publishes nothing, so a build card comes and goes only on a reload or the next review push. The id is not `working`, because the Status page holds `#working` and listens to the same shell topic.
 
-  Columns (#2219, part 1 of #2207): the same publish also pushes the board's In review and Done columns as `replace` streams of the targets `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
+  Columns (#2219, part 1 of #2207): the same publish also pushes the board's Waiting on you, In review and Done columns as `replace` streams of the targets `col-waiting-on-you`, `col-in-review` and `col-done` (Waiting on you since issue #4919), each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
 
   So a pushed column is the markup of a column on a page loaded after it (the random tooltip ids aside), except that the stream passes `pushed: true`, with which the partial renders at most `Board::PAGE_LIMIT` (12) cards, the first 12 the page would show.
 
