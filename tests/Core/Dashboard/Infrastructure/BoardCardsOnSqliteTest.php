@@ -60,7 +60,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     // Exactly the replay mark's one column, or the status read's six, so a wildcard, the diff or another column fails.
     private const string REPLAY_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/';
-    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5 FROM review_round \w+ WHERE /';
+    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5, \w+\.verdicts_stale AS verdicts_stale_6 FROM review_round \w+ WHERE /';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {

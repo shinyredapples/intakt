@@ -8,6 +8,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(StoredLatestRoundStatus::class)]
@@ -85,6 +87,27 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->publishAgainAsTheReleaseBefore();
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnApprovalWhoseWithdrawalTheReleaseBeforePublishedInTheSameSecondIsReadLikeAnUnpublishedRound(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Success);
+
+        // The release before marks the round and publishes its withdrawal with the same published_at second, so only the mark tells the write apart.
+        $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAWithdrawalThisReleasePublishedOnAMarkedRoundWaitsForTheBuilder(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Success);
+        $rounds = $this->fixture->transactions();
+        $rounds->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testThePublicationAfterTheUpgradeAgainKeepsTheStatusOfARoundTheReleaseBeforePublished(): void

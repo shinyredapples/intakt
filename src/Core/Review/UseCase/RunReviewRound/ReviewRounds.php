@@ -166,11 +166,11 @@ final readonly class ReviewRounds
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedStatusAt AS publishedStatusAt, r.publishedAt AS publishedAt', $project, $change)->getArrayResult();
+        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedStatusAt AS publishedStatusAt, r.publishedAt AS publishedAt, r.verdictsStale AS verdictsStale', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => ReviewRound::statusOfThePublication($latest['published'], $latest['publishedStatusAt'], $latest['publishedAt'])];
+        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => ReviewRound::statusOfThePublication($latest['published'], $latest['publishedStatusAt'], $latest['publishedAt'], $latest['verdictsStale'])];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.

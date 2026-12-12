@@ -136,15 +136,14 @@ final class ReviewRound implements HasPlace
         $this->publishedStatusAt = $at;
     }
 
-    public function publishedStatus(): ?HeadStatus
+    // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept. The times hold whole seconds, so a withdrawal that release published in the same second is told apart by the stale mark instead: a marked round publishes only failure (VerdictForTheLoop), and any other kept status predates the mark.
+    public static function statusOfThePublication(?HeadStatus $status, ?DateTimeImmutable $statusAt, ?DateTimeImmutable $publishedAt, bool $verdictsStale): ?HeadStatus
     {
-        return self::statusOfThePublication($this->publishedStatus, $this->publishedStatusAt, $this->publishedAt);
-    }
+        if (!$statusAt instanceof DateTimeImmutable || $statusAt->getTimestamp() !== $publishedAt?->getTimestamp()) {
+            return null;
+        }
 
-    // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
-    public static function statusOfThePublication(?HeadStatus $status, ?DateTimeImmutable $statusAt, ?DateTimeImmutable $publishedAt): ?HeadStatus
-    {
-        return $statusAt instanceof DateTimeImmutable && $statusAt->getTimestamp() === $publishedAt?->getTimestamp() ? $status : null;
+        return $verdictsStale && HeadStatus::Failure !== $status ? null : $status;
     }
 
     public function publishedAt(): ?DateTimeImmutable
