@@ -1,0 +1,2 @@
+## Symfony components
+| Scheduler | the watcher's existing tick now also gives a round it starts the pull request's description (only from an author with write access) between the title and the project's `watch.task`, cut so the task stays within 100000 bytes with the `watch.task` whole and a cut notice; no new Symfony feature | in progress | #4763 (part 2 of #4750), `src/Core/Watcher/Domain/WatchedTaskText.php`, `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` |

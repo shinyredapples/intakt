@@ -173,23 +173,25 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title counts only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and no title is read. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both to each `WatchedProject`. The body is not part of the task yet.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read. Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
-A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title stays out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+The reviewer prompt cuts a task over `PromptCut::CEILING_BYTES` (100000 bytes) from its end, so `WatchedTaskText` cuts the description first: when the whole task would pass the ceiling, it keeps the description's first bytes at a UTF-8 character boundary and puts the line `Intakt cut the pull request description above: <shown> of <all> bytes are shown and the rest is left out.` after them, so the title, the shown part, the notice and the `watch.task` together stay within the ceiling and the `watch.task` arrives whole. The stored task, and so the verdict identity, holds the cut text.
 
-The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title on its first use, so a head with no earlier round and no start asks and reads nothing.
+A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title and description stay out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+
+The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
 `RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
 
 It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
-A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
+A failed read of the title and description fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
-`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
+`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title, description and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
 
-A head's stale check and round start share one title read, so a title edited during the settling cannot make the stale check judge a task other than the one the new round starts with. A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
+A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision (an edit only past the cut point of a cut description does not, since the task holds only the shown part), so the earlier round's verdicts are `stale` once the head moves.
 
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 

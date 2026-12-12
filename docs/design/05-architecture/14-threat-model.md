@@ -85,6 +85,12 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
 
+  Watched pull request description (#4763): the same round's task holds the pull request's description between the title and the configured `watch.task`, read in the same forge call as the title and under the same write-access rule, so an author without write access adds no description either. It stays under the one task fence with the rest of the task, and no code decides anything on it.
+
+  The reviewer prompt cuts a task over 100000 bytes from its end, which would let a long description push the configured instruction out. So the watcher cuts the description first (`WatchedTaskText`): the title, the description's first bytes, Intakt's line `Intakt cut the pull request description above: <shown> of <all> bytes are shown and the rest is left out.` and the whole instruction together stay within the ceiling.
+
+  That line is inside the task fence, unlike the cut notice of a prompt cut (above), because the task stored for the round is already the cut one. A description could forge such a line, but only an author with write access supplies one, and a forged line only tells the reviewer that less was shown. Since the stored task is within the ceiling, the prompt cut and its `cut-approval` refusal do not apply; the hidden part is description text, while the diff and the instruction arrive whole. The verdict identity hashes the cut task, which is what the reviewers read.
+
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
@@ -181,7 +187,7 @@ The Security engineer (#864; team names in #862) covers the security of the prod
 The model call of the Code reviewers' verdict step (formerly the judge), which marks the findings of a round.
 - **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion.
 
-  For a round the watcher starts, the task opens with the pull request's title only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
+  For a round the watcher starts, the task opens with the pull request's title and description (the description cut so the instruction stays whole) only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
