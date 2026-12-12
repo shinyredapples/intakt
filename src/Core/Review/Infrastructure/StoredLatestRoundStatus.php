@@ -57,7 +57,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         }
 
         // Another reader may have kept it since the narrow read, and then deciding it again would only read the ledger for nothing.
-        if (null !== $round->publishedStatus()) {
+        if ($round->publishedStatus() instanceof HeadStatus) {
             return $round->publishedStatus();
         }
 
