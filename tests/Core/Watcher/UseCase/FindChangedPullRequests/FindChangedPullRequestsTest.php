@@ -133,6 +133,18 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertSame(['7'], $this->ids($this->find('alpha')));
     }
 
+    public function testTheListedOpenPullRequestsAreThoseOfTheProjectsLastListing(): void
+    {
+        $this->forge->opens('alpha', RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z'), RecordedForge::change('8', 'b', '2026-11-01T10:00:00Z'));
+        $this->forge->opens('beta', RecordedForge::change('9', 'a', '2026-11-01T10:00:00Z'));
+        $this->find('alpha');
+        $this->find('beta');
+        $this->forge->opens('alpha', RecordedForge::change('8', 'b', '2026-11-01T10:00:00Z'));
+        $this->find('alpha');
+
+        self::assertSame(['8'], new SeenListings($this->entities, $this->locks)->of('alpha'));
+    }
+
     public function testTheValidatorOfOneProjectNeverAffectsAnother(): void
     {
         $this->forge->opens('alpha', RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z'));

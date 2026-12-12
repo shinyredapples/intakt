@@ -21,6 +21,7 @@ use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Watcher\Contract\ListedOpenPullRequests;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class LedgerReviewPages
@@ -38,6 +39,8 @@ final readonly class LedgerReviewPages
         private CountedQuotes $quotes = new CountedQuotes(),
         // Review's status of each judged change, so a card sits in the column its forge label names (issue #4919).
         private ?LatestRoundStatus $statuses = null,
+        // The watcher's open listing, so a closed or merged pull request leaves In review and Waiting on you.
+        private ?ListedOpenPullRequests $open = null,
     ) {
     }
 
@@ -158,7 +161,7 @@ final readonly class LedgerReviewPages
 
     private function rounds(RecordedEvents $events): LedgerRounds
     {
-        $rounds = new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses);
+        $rounds = new LedgerRounds($this->payloads, $this->costs, $this->decision, $this->failures, $this->endings, $this->marks, $this->quotes, $this->statuses, $this->open);
 
         foreach ($events as $recorded) {
             $rounds->add($recorded);

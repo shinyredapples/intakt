@@ -42,6 +42,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
+use Intakt\Core\Watcher\Contract\ListedOpenPullRequests;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Collected per round and joined at the end, because a reviewer's, the judge's or a call's event says nothing about where its round's start sits in the ledger; excluded from the container because LedgerReviewPages builds one per read.
@@ -75,6 +76,10 @@ final class LedgerRounds
     // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
     private ?LedgerTokens $tokens = null;
 
+    // The watcher's open pull requests per project in canonical spelling, read once per project and read.
+    /** @var array<string, array<string, true>> */
+    private array $openByProject = [];
+
     public function __construct(
         private readonly RoundPayloads $payloads,
         private readonly RoundCosts $costs,
@@ -85,6 +90,7 @@ final class LedgerRounds
         private readonly CountedQuotes $quotes = new CountedQuotes(),
         // Null in a read that places cards by judgment alone, as before #4919.
         private readonly ?LatestRoundStatus $statuses = null,
+        private readonly ?ListedOpenPullRequests $open = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
     }
@@ -372,14 +378,25 @@ final class LedgerRounds
         return new Review($rounds, $timeline, $this->statusOf(array_last($rounds), $timeline));
     }
 
-    // Read only for a judged current review, because an unjudged card is in review whatever the status says and a spelling kept apart is history whose change now has other rounds.
+    // Read only for a judged current review of a pull request the watcher last listed open, because an unjudged card is in review whatever the status says, a spelling kept apart is history whose change now has other rounds, and a closed or merged pull request waits for nobody whatever its last verdict said.
     private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
     {
-        if (!$latest->isJudged() || Timeline::HistoryOnly === $timeline) {
+        if (!$latest->isJudged() || Timeline::HistoryOnly === $timeline || !$this->isListedOpen($latest)) {
             return null;
         }
 
         return $this->statuses?->of($latest->project, $latest->change);
+    }
+
+    private function isListedOpen(ReviewedRound $latest): bool
+    {
+        if (!$this->open instanceof ListedOpenPullRequests) {
+            return false;
+        }
+
+        $this->openByProject[$latest->project] ??= array_fill_keys(array_map(ChangeAddress::canonical(...), $this->open->of($latest->project)), true);
+
+        return isset($this->openByProject[$latest->project][ChangeAddress::canonical($latest->change)]);
     }
 
     private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound

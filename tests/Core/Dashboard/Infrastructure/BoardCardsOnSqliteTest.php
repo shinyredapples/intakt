@@ -17,12 +17,17 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use DateTimeImmutable;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 
 // On the stored rounds a real round opening writes, diff included, because only the database's own query log shows which columns a read selects.
@@ -30,6 +35,7 @@ use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
+#[UsesClass(SeenListings::class)]
 final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
@@ -96,8 +102,32 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer());
         $fixture->publishRound(self::PULL.'5', self::approval());
         $fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::HEAD);
+        $this->listedOpen(self::PULL.'5');
 
         self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // Closed or merged since its verdict, so the watcher's last listing no longer holds it.
+    public function testAPullRequestTheWatcherNoLongerListsOpenIsDoneWhateverItsVerdict(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $fixture->publishRound(self::PULL.'1', self::changes());
+        $fixture->publishRound(self::PULL.'5', self::approval());
+        $fixture->recordOwnerAsk(self::PULL.'5', SampleIdentity::HEAD);
+        $this->listedOpen(self::PULL.'7');
+
+        $pages = $this->pages();
+
+        self::assertSame([[0, 0, 2], [0, 0, 2]], array_map(static fn (Board $board): array => array_map($board->countOf(...), [BoardColumn::WaitingOnYou, BoardColumn::InReview, BoardColumn::Done]), [$pages->board(), $pages->cardBoard()]));
+    }
+
+    public function testAnOpenPullRequestListedInAnotherSpellingStillFollowsItsStatus(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $fixture->publishRound(self::PULL.'1', self::changes());
+        $this->listedOpen('https://github.com/Acme/Widgets/pull/101');
+
+        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::InReview));
     }
 
     private static function changes(): Verdict
@@ -121,6 +151,15 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture->publishRound(self::PULL.'4', self::approval(), new Labels('maintainer-merge'));
         $fixture->publishRound(self::PULL.'5', self::approval());
         $fixture->recordRedCi(self::PULL.'5', SampleIdentity::NEW_HEAD);
+        $this->listedOpen(self::PULL.'1', self::PULL.'2', self::PULL.'3', self::PULL.'4', self::PULL.'5');
+    }
+
+    // As a watcher pass stores the open pull requests it listed.
+    private function listedOpen(string ...$pulls): void
+    {
+        $listings = self::getContainer()->get(SeenListings::class);
+        self::assertInstanceOf(SeenListings::class, $listings);
+        $listings->record('alpha', array_map(static fn (string $pull): OpenChange => new OpenChange(new ChangeId($pull), new CommitId(SampleIdentity::HEAD), new DateTimeImmutable('2026-12-11 18:00:00')), array_values($pulls)), null);
     }
 
     private function twoRoundsOfOneChange(): void

@@ -8,13 +8,14 @@ use Closure;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
+use Intakt\Core\Watcher\Contract\ListedOpenPullRequests;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Lock\LockFactory;
 use Throwable;
 
-final readonly class SeenListings
+final readonly class SeenListings implements ListedOpenPullRequests
 {
     public function __construct(
         private EntityManagerInterface $entities,
@@ -81,6 +82,11 @@ final readonly class SeenListings
     public function openOf(string $project): array
     {
         return array_map(static fn (SeenChange $seen): OpenChange => $seen->asOpenChange(), $this->entities->getRepository(SeenChange::class)->findBy(['project' => $project], ['change' => 'ASC']));
+    }
+
+    public function of(string $project): array
+    {
+        return array_map(static fn (OpenChange $open): string => $open->id->value, $this->openOf($project));
     }
 
     /**
