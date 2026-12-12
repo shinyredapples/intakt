@@ -86,14 +86,14 @@ final class WatchedProjectTest extends TestCase
         self::assertSame("fix: stop the leak\n\nReview it.", $start->start->task);
     }
 
-    public function testALongDescriptionIsCutSoTheConfiguredInstructionStaysWholeAtTheEnd(): void
+    public function testALongDescriptionStaysWholeWithTheConfiguredInstructionInsideTheCeiling(): void
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: stop the leak', str_repeat('d', 200_000)), new TrustedAuthors());
 
         $task = $project->startAt($this->open(), $project->taskAt($this->open()))->start->task;
 
-        self::assertStringEndsWith("of 200000 bytes are shown and the rest is left out.\n\nReview it.", $task);
-        self::assertLessThanOrEqual(PromptCut::CEILING_BYTES, strlen($task));
+        self::assertSame(200_000, substr_count($task, 'd'));
+        self::assertStringEndsWith("\n\nReview it.", substr($task, 0, PromptCut::CEILING_BYTES));
     }
 
     public function testTheDescriptionOfAnAuthorWithoutWriteAccessStaysOutOfTheTask(): void

@@ -6,11 +6,9 @@ namespace Intakt\Core\Watcher\Domain;
 
 use Intakt\Core\Review\Contract\PromptCut;
 
-// The description is cut here, before the reviewer prompt's own cut, because that cut keeps the head of the whole task and a long description would push the configured instruction after it out of the prompt.
+// The whole description stays in the task, so the reviewer prompt's own cut announces the rest outside the fence and refuses an approval; only its order changes when the task passes the ceiling, because that cut keeps the head and would otherwise drop the configured instruction.
 final readonly class WatchedTaskText
 {
-    public const string CUT_NOTE = 'Intakt cut the pull request description above: %d of %d bytes are shown and the rest is left out.';
-
     private const string GAP = "\n\n";
 
     public function __construct(private string $instruction)
@@ -23,20 +21,17 @@ final readonly class WatchedTaskText
             return $title.self::GAP.$this->instruction;
         }
 
-        $room = PromptCut::CEILING_BYTES - strlen($title.self::GAP.self::GAP.$this->instruction);
+        $whole = implode(self::GAP, [$title, $description, $this->instruction]);
 
-        return strlen($description) <= $room
-            ? implode(self::GAP, [$title, $description, $this->instruction])
-            : $this->withCut($title, $description, $room);
+        return strlen($whole) <= PromptCut::CEILING_BYTES ? $whole : $this->withTheInstructionInsideTheCeiling($title, $description);
     }
 
-    // The notice is measured at its longest, with the whole size in both places, so the shown part can never push the task past the ceiling.
-    private function withCut(string $title, string $description, int $room): string
+    // The part of the description that fits goes before the instruction and the rest after it, so the prompt cut drops only description text; with no room, the instruction directly follows the title, as without a description.
+    private function withTheInstructionInsideTheCeiling(string $title, string $description): string
     {
-        $all = strlen($description);
-        $shown = mb_strcut($description, 0, max(0, $room - strlen(self::GAP.sprintf(self::CUT_NOTE, $all, $all))), 'UTF-8');
-        $notice = sprintf(self::CUT_NOTE, strlen($shown), $all);
+        $room = PromptCut::CEILING_BYTES - strlen($title.self::GAP.self::GAP.$this->instruction);
+        $shown = mb_strcut($description, 0, max(0, $room), 'UTF-8');
 
-        return implode(self::GAP, array_filter([$title, $shown, $notice, $this->instruction], static fn (string $part): bool => '' !== $part));
+        return implode(self::GAP, array_filter([$title, $shown, $this->instruction, substr($description, strlen($shown))], static fn (string $part): bool => '' !== $part));
     }
 }
