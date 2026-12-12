@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Application;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Process\Process;
+
+#[CoversClass(SchemaRebuildTime::class)]
+final class SchemaRebuildTimeTest extends TestCase
+{
+    private string $file;
+
+    protected function setUp(): void
+    {
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'intakt-schema-rebuild-test-');
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->file)) {
+            chmod($this->file, 0o600);
+            unlink($this->file);
+        }
+    }
+
+    public function testTheReportAddsUpTheTimeOfEveryRebuild(): void
+    {
+        $clock = new MockClock();
+        $time = new SchemaRebuildTime($this->file);
+
+        $time->measure(static fn () => $clock->sleep(1.5), $clock);
+        $time->measure(static fn () => $clock->sleep(0.25), $clock);
+
+        self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 1.750 s over 2 rebuilds.'.PHP_EOL, $this->reportOf($time));
+    }
+
+    public function testARebuildThatFailsIsStillCounted(): void
+    {
+        $clock = new MockClock();
+        $time = new SchemaRebuildTime($this->file);
+
+        try {
+            $time->measure(static function () use ($clock): void {
+                $clock->sleep(2.0);
+
+                throw new RuntimeException('The schema could not be created.');
+            }, $clock);
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 2.000 s over 1 rebuilds.'.PHP_EOL, $this->reportOf($time));
+    }
+
+    public function testARunReportsItsTotalOnlyOnce(): void
+    {
+        $clock = new MockClock();
+        $time = new SchemaRebuildTime($this->file);
+        $time->measure(static fn () => $clock->sleep(1.0), $clock);
+        $this->reportOf($time);
+
+        self::assertSame('', $this->reportOf($time));
+    }
+
+    public function testAnUnreadableTimeFileIsReportedWithoutFailing(): void
+    {
+        chmod($this->file, 0o000);
+
+        self::assertSame(sprintf('Schema rebuild time could not be read from %s.%s', $this->file, PHP_EOL), $this->reportOf(new SchemaRebuildTime($this->file)));
+    }
+
+    #[TestWith([0])]
+    #[TestWith([1])]
+    public function testAnEngineRunPrintsOneReportAfterItsSummaryAndKeepsItsExitStatus(int $status): void
+    {
+        $run = $this->engineRun($status);
+
+        self::assertSame($status, $run->getExitCode());
+        self::assertSame(sprintf('Tests: 2, Assertions: 2, Failures: %d.%s', $status, PHP_EOL), $run->getOutput());
+        self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 0.500 s over 2 rebuilds.'.PHP_EOL, $run->getErrorOutput());
+    }
+
+    public function testEachEngineRunReportsItsOwnTotal(): void
+    {
+        $first = $this->engineRun(0);
+        $second = $this->engineRun(0);
+
+        self::assertSame($first->getErrorOutput(), $second->getErrorOutput());
+        self::assertSame(1, substr_count($second->getErrorOutput(), 'Schema rebuild time'));
+    }
+
+    private function reportOf(SchemaRebuildTime $time): string
+    {
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+        $time->report($stream);
+
+        return (string) stream_get_contents($stream, offset: 0);
+    }
+
+    private function engineRun(int $status): Process
+    {
+        $run = new Process([PHP_BINARY, __DIR__.'/Fixtures/server-engine-run.php', (string) $status], env: [SchemaRebuildTime::FILE_VARIABLE => false]);
+        $run->run();
+
+        return $run;
+    }
+}
