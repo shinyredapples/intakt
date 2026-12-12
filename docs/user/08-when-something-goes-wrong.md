@@ -65,6 +65,12 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
   Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
+## A worker stopped while it held a message
+
+- **What you see:** after a restart, a reviewer still shows as running.
+- **Why:** workers mark the messages they hold, but a stopped worker's message still waits 90 minutes.
+- **What to do:** wait.
+
 ## The cost reads "unknown"
 
 - **What you see:** "Cost: unknown, no price for" and a model name.
