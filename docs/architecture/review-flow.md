@@ -236,11 +236,13 @@ An `approve` from a `claude_code` reviewer in a review job counts only when the 
 
 One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
+On the first try that refusal is not returned either: the same reviewer is asked once more, told to cite a changed line, and only a second uncited approval is returned (#4791).
+
 The rule below is for a reviewer in the app's own process.
 
 An `approve` from a reviewer in Intakt's own process that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict.
 
-A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one is not.
+A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one in Intakt's own process is not (only a `codex` job is, above).
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
@@ -268,7 +270,7 @@ For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head 
 
 A head or base it cannot read is `canary_failed` with a logged warning; `isLeftEmpty()` never throws, so a refused value still prints the review. Tests: `ProbesInReviewOutputTest`, `HeadProbesTest`, `ContainerEngineTest`.
 
-**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by a provider in `SymfonyAiVendor::ROUTED_TO_JOBS`, the one switch, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
+**The provider decides next.** `JobRoute::takes()` (`Plugin/SymfonyAiVendor/Infrastructure`) is true only for a `JobReview` request answered by a provider in its `PROVIDERS`, the one switch the vendor and `ApprovalWithoutRead` share, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
@@ -307,6 +309,12 @@ The check runs on the accepted head, and the push signs it into another commit, 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+
+## A caller in a later split part
+
+A class, method, option, column or extension point the change adds without a production caller breaks No overengineering, and the code lane's instructions (`ReviewerPrompt::INSTRUCTIONS`, #4902) ask for a finding. One exception lets the parts of a split converge: when the change is a split part whose task text names the later part that adds the caller, the reviewer leaves the missing caller out of `findings` and writes a note naming that part under `follow_ups`.
+
+A whole task, and a split part whose task names no such part, keep the rule, also when the task only promises the caller for later. The task reaches the reviewer fenced as always, so the exception reads it as data. The follow-up note takes the path of any reviewer's follow-up item: it is no finding, so it never reaches the act list. The quorum and the reviewers' roles are unchanged. Test: `ReviewerPromptWiringTest`.
 
 ## The review size limit
 

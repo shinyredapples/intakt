@@ -88,7 +88,7 @@ In a review job there is no review server:
 
 Without that proof, a reviewer **cannot vouch for a change**:
 
-- if it answers **approve**, Intakt turns that into **blocked** (held for a person, not passed); a Claude one is first asked again to read;
+- if it answers **approve**, Intakt turns that into **blocked** (held for a person, not passed); a Claude or job reviewer is first asked again;
 - if it answers **changes**, that stays **changes**.
 
 So such a reviewer can ask for more work, but it can never pass a change on its own. The exact rules are in the user docs ([Claude](../reference/user-manual.md#a-reviewer-on-a-claude-subscription), [Codex](../reference/user-manual.md#a-reviewer-on-a-codex-subscription)) and the [threat model](../design/05-architecture/14-threat-model.md).

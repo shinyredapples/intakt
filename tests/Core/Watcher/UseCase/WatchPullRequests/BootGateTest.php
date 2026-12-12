@@ -46,6 +46,8 @@ use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use Intakt\Tests\Support\Log\LogRecords;
@@ -676,7 +678,7 @@ final class BootGateTest extends KernelTestCase
 
     private function project(): WatchedProject
     {
-        return new WatchedProject('alpha', new ChangeSource('/repos/alpha', 'main'), 'Review it.');
+        return new WatchedProject('alpha', new ChangeSource('/repos/alpha', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
     }
 
     private function green(): HeadDecision
