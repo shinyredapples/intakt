@@ -449,8 +449,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
     /**
      * @param array{routes: RouteCollection, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
-     * @param list<array<mixed>>                                                                                                                                 $listings
-     * @param array<int|string, string>                                                                                                                          $listed
+     * @param list<array<mixed>>                                                                                                          $listings
+     * @param array<int|string, string>                                                                                                   $listed
      *
      * @return list<string>|string
      */
