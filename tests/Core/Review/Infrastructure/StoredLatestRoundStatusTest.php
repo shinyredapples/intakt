@@ -58,27 +58,27 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    // Stands in for the replay of the ten pull requests of 2026-12-11 (issue #4919, maintainer decision 1): one published latest round per state class seen that evening.
+    // One published latest round per state class seen on 2026-12-11, because this stands in for the replay of those ten pull requests (issue #4919, maintainer decision 1).
     #[DataProvider('ordinaryWaitsOfThatEvening')]
-    public function testOrdinaryPublishedPullRequestsNeverWaitOnTheOwner(string $pull, Verdict $verdict, Labels $labels, ?string $redHead): void
+    public function testOrdinaryPublishedPullRequestsNeverWaitOnTheOwner(Verdict $verdict, Labels $labels, ?string $redHead): void
     {
-        $this->publishedRoundOf($pull, $verdict, $labels);
+        $this->publishedRoundOf(self::PULL, $verdict, $labels);
         if (null !== $redHead) {
-            $this->fixture->recordRedCi($pull, $redHead);
+            $this->fixture->recordRedCi(self::PULL, $redHead);
         }
 
-        self::assertNotSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', $pull));
+        self::assertNotSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     /**
-     * @return iterable<string, array{string, Verdict, Labels, ?string}>
+     * @return iterable<string, array{Verdict, Labels, ?string}>
      */
     public static function ordinaryWaitsOfThatEvening(): iterable
     {
-        yield 'changes with red audit CI on the head' => [self::PULL.'1', self::changes(), new Labels(), SampleIdentity::HEAD];
-        yield 'changes with a P1 finding the builder fixes' => [self::PULL.'2', self::changes(), new Labels(), null];
-        yield 'approval waiting for the automated approval job' => [self::PULL.'3', self::approval(), new Labels(), null];
-        yield 'approval carrying maintainer-merge and landing' => [self::PULL.'4', self::approval(), new Labels('maintainer-merge'), null];
+        yield 'changes with red audit CI on the head' => [self::changes(), new Labels(), SampleIdentity::HEAD];
+        yield 'changes with a P1 finding the builder fixes' => [self::changes(), new Labels(), null];
+        yield 'approval waiting for the automated approval job' => [self::approval(), new Labels(), null];
+        yield 'approval carrying maintainer-merge and landing' => [self::approval(), new Labels('maintainer-merge'), null];
     }
 
     public function testAPublishedRequestForChangesIsWithTheBuilder(): void

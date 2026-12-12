@@ -626,7 +626,7 @@ final readonly class RoundFixture
         return $roundId;
     }
 
-    // Started at the sample head, then reviewed and judged on the verdict the test names.
+    // Judged on the verdict the test names, because a status or a board test needs the outcome it checks and not a vendor's.
     public function judgeRound(string $change, Verdict $verdict, Labels $labels = new Labels()): string
     {
         $vendor = new VerdictPerRole([], null, $verdict);

@@ -54,7 +54,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Failure => ReviewStatus::WithBuilder,
             // Intakt could not review the head, so the next move is still its own.
             HeadStatus::Error => ReviewStatus::InReview,
-            // An approved protected head waits for the owner's approval: docs/architecture/handed-to-intakt.md
+            // The owner's, because a pending head waits for a person's approval (docs/architecture/handed-to-intakt.md).
             HeadStatus::Pending => ReviewStatus::WaitingOnYou,
         };
     }

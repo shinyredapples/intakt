@@ -16,7 +16,7 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    // $status is Review's derived status of the change, null where the board does not read it (an unjudged card, a spelling kept apart, a read without the store).
+    // $status is null where the board does not read it, because an unjudged card, a spelling kept apart and a closed pull request are placed by judgment alone.
     public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null)
     {
         $this->project = $rounds[0]->project;

@@ -142,7 +142,9 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $this->forge->opens('alpha', RecordedForge::change('8', 'b', '2026-11-01T10:00:00Z'));
         $this->find('alpha');
 
-        self::assertSame(['8'], new SeenListings($this->entities, $this->locks)->of('alpha'));
+        $listed = new SeenListings($this->entities, $this->locks)->of('alpha');
+
+        self::assertSame([false, true, false], [$listed->holds('7'), $listed->holds('8'), $listed->holds('9')]);
     }
 
     public function testTheValidatorOfOneProjectNeverAffectsAnother(): void

@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Contract;
 
-// The pull requests the watcher's last listing of a project found open, so a reader can leave a closed or merged pull request out of what still waits.
-interface ListedOpenPullRequests
+use Intakt\Core\Review\Contract\ChangeAddress;
+
+// Compared in canonical spelling, because the forge lists a pull request as it spells the repository while a round may name it in another spelling.
+final readonly class ListedOpenPullRequests
 {
-    /**
-     * @return list<string> the change addresses as the forge listed them
-     */
-    public function of(string $project): array;
+    /** @var array<string, true> */
+    private array $canonical;
+
+    public function __construct(string ...$addresses)
+    {
+        $this->canonical = array_fill_keys(array_map(ChangeAddress::canonical(...), array_values($addresses)), true);
+    }
+
+    public function holds(string $change): bool
+    {
+        return isset($this->canonical[ChangeAddress::canonical($change)]);
+    }
 }

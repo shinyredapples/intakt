@@ -464,8 +464,7 @@ final class PublishVerdictTest extends KernelTestCase
         }
     }
 
-    // The order is forced from inside the queue writer's reads: the publication commits while the writer holds the lock, so its own reconcile is skipped and the writer puts back the round state it read before.
-    // With an owner ask on the head, so the publication moves the stored status and the label has somewhere to go.
+    // Forced from inside the queue writer's reads, with an owner ask on the head so the publication moves the stored status: the publication commits while the writer holds the lock, so its own reconcile is skipped and the writer puts back the round state it read before.
     public function testAPublicationWhileTheQueueWriterHoldsTheLockLeavesOnlyTheStoredRoundsStatusAfterTheNextReconcile(): void
     {
         $this->fixture->recordOwnerAsk(self::PULL, SampleIdentity::HEAD);

@@ -68,7 +68,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds ?? []));
     }
 
-    // The state classes of the pull requests of 2026-12-11 (issue #4919), read by both board reads over the container's wiring.
+    // Both board reads over the container's wiring, because the column must come from the status the label mirrors (issue #4919).
     public function testBothBoardReadsPutBuilderAndRedCiWaitsInReviewAndApprovedWaitsInDoneWithNothingWaitingOnYou(): void
     {
         $this->ordinaryWaits();
@@ -140,7 +140,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return new Verdict(Decision::Approve, [], [], []);
     }
 
-    // Changes with red CI, changes for a P1, an approval waiting for the approval job, an approval landing with maintainer-merge, and an approval whose next head went red.
+    // The state classes of the pull requests of 2026-12-11 plus an approval whose next head went red, because those are the ordinary waits (issue #4919, maintainer decision 1).
     private function ordinaryWaits(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -154,7 +154,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->listedOpen(self::PULL.'1', self::PULL.'2', self::PULL.'3', self::PULL.'4', self::PULL.'5');
     }
 
-    // As a watcher pass stores the open pull requests it listed.
+    // Stored as a watcher pass stores its listing, because the board reads the status only for a pull request listed open.
     private function listedOpen(string ...$pulls): void
     {
         $listings = self::getContainer()->get(SeenListings::class);

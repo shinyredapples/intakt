@@ -43,6 +43,7 @@ use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Watcher\Contract\ListedOpenPullRequests;
+use Intakt\Core\Watcher\Contract\PullRequestListings;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Collected per round and joined at the end, because a reviewer's, the judge's or a call's event says nothing about where its round's start sits in the ledger; excluded from the container because LedgerReviewPages builds one per read.
@@ -76,8 +77,8 @@ final class LedgerRounds
     // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
     private ?LedgerTokens $tokens = null;
 
-    // The watcher's open pull requests per project in canonical spelling, read once per project and read.
-    /** @var array<string, array<string, true>> */
+    // Kept per project, because the board asks once per judged card and one listing read per project and read is enough.
+    /** @var array<string, ListedOpenPullRequests> */
     private array $openByProject = [];
 
     public function __construct(
@@ -88,9 +89,9 @@ final class LedgerRounds
         private readonly RoundEndings $endings,
         private readonly ReplayMarks $marks,
         private readonly CountedQuotes $quotes = new CountedQuotes(),
-        // Null in a read that places cards by judgment alone, as before #4919.
+        // Null in a read that places cards by judgment alone, because a test of another concern needs no status store (issue #4919).
         private readonly ?LatestRoundStatus $statuses = null,
-        private readonly ?ListedOpenPullRequests $open = null,
+        private readonly ?PullRequestListings $listings = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
     }
@@ -367,7 +368,12 @@ final class LedgerRounds
         return $this->placed(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds));
     }
 
-    // The page and the card place a review alike, from its rounds, its timeline and Review's status of the change.
+    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
+    {
+        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
+    // One placement for the page and the card, because a review must sit in the same column on both (issue #4919).
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
@@ -376,32 +382,6 @@ final class LedgerRounds
         $timeline = $this->timelineOf($rounds);
 
         return new Review($rounds, $timeline, $this->statusOf(array_last($rounds), $timeline));
-    }
-
-    // Read only for a judged current review of a pull request the watcher last listed open, because an unjudged card is in review whatever the status says, a spelling kept apart is history whose change now has other rounds, and a closed or merged pull request waits for nobody whatever its last verdict said.
-    private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
-    {
-        if (!$latest->isJudged() || Timeline::HistoryOnly === $timeline || !$this->isListedOpen($latest)) {
-            return null;
-        }
-
-        return $this->statuses?->of($latest->project, $latest->change);
-    }
-
-    private function isListedOpen(ReviewedRound $latest): bool
-    {
-        if (!$this->open instanceof ListedOpenPullRequests) {
-            return false;
-        }
-
-        $this->openByProject[$latest->project] ??= array_fill_keys(array_map(ChangeAddress::canonical(...), $this->open->of($latest->project)), true);
-
-        return isset($this->openByProject[$latest->project][ChangeAddress::canonical($latest->change)]);
-    }
-
-    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
-    {
-        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
     }
 
     /**
@@ -422,6 +402,27 @@ final class LedgerRounds
         $keptApart = $member->change !== ChangeAddress::canonical($member->change) && count($members) < count($this->sameReviewAs($member));
 
         return $keptApart ? Timeline::HistoryOnly : Timeline::Current;
+    }
+
+    // Read only for a judged current review of a pull request the watcher last listed open, because an unjudged card is in review whatever the status says, a spelling kept apart is history whose change now has other rounds, and a closed or merged pull request waits for nobody whatever its last verdict said.
+    private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
+    {
+        if (!$latest->isJudged() || Timeline::HistoryOnly === $timeline || !$this->isListedOpen($latest)) {
+            return null;
+        }
+
+        return $this->statuses?->of($latest->project, $latest->change);
+    }
+
+    private function isListedOpen(ReviewedRound $latest): bool
+    {
+        if (!$this->listings instanceof PullRequestListings) {
+            return false;
+        }
+
+        $this->openByProject[$latest->project] ??= $this->listings->of($latest->project);
+
+        return $this->openByProject[$latest->project]->holds($latest->change);
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.
