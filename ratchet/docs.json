@@ -333,7 +333,6 @@
       "e2a4061654911e9d": 342,
       "e3e9e229867d72f5": 92,
       "e873548e553942be": 372,
-      "ec58ed68263b8672": 212,
       "fba23fdbb1c99322": 105,
       "fbf116736040a925": 288
     },
@@ -1292,7 +1291,6 @@
       "6830e90b9da887ed": 89,
       "722ea631168345b6": 88,
       "9cb2be99ca74e78e": 95,
-      "bf477cd5f26fddc8": 278,
       "d09df049d7c0bf1a": 95,
       "d6b7271db2820aa0": 95,
       "d974a56ce4b407c8": 138,
@@ -1895,9 +1893,9 @@
   },
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14707,
-    "docs/guide/accounts-and-costs.md": 2995,
+    "docs/guide/accounts-and-costs.md": 2994,
     "docs/guide/demo-walkthrough.md": 1980,
-    "docs/guide/glossary.md": 2239,
+    "docs/guide/glossary.md": 2237,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2363,
     "docs/guide/symfony-in-intakt.md": 2648,

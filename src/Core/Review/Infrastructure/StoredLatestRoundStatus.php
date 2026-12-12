@@ -58,7 +58,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Failure => ReviewStatus::WithBuilder,
             // Intakt could not review the head, so the next move is still its own.
             HeadStatus::Error => ReviewStatus::InReview,
-            // Never returned by the loop's verdict, which only the publication turns into pending; kept for the match to be complete, read as the owner's like the pending head a publication posts.
+            // Unreachable, because only the publication turns the loop's verdict into pending; the owner's if it ever came, as the pending head a publication posts waits for the owner.
             HeadStatus::Pending => ReviewStatus::WaitingOnYou,
         };
     }
