@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
@@ -84,6 +85,25 @@ final class DeployIdleTest extends TestCase
         self::assertSame(15, $this->stop->signal());
     }
 
+    public function testTheDeadlineReachedWhileTheIdleReadRanWinsOverTheIdleInstall(): void
+    {
+        $deadline = $this->clock->now()->modify('+5 seconds');
+        $idle = $this->idleAfterTheRead(function () use ($deadline): void {
+            $this->clock->modify($deadline->format('Y-m-d H:i:s'));
+        });
+
+        self::assertSame(DeployEnd::OutOfTime, $idle->waitUntil($deadline, $this->io()));
+    }
+
+    public function testAStopRequestedWhileTheIdleReadRanWinsOverTheIdleInstall(): void
+    {
+        $idle = $this->idleAfterTheRead(function (): void {
+            $this->stop->request(15);
+        });
+
+        self::assertSame(DeployEnd::Stopped, $idle->waitUntil($this->clock->now()->modify('+1 hour'), $this->io()));
+    }
+
     public function testAResetForgetsTheStopRequest(): void
     {
         $this->stop->request(15);
@@ -117,6 +137,23 @@ final class DeployIdleTest extends TestCase
         $marks->method('finished')->willReturnOnConsecutiveCalls(...$finished);
         $inProgress = self::createStub(RoundsInProgress::class);
         $inProgress->method('count')->willReturn($rounds);
+
+        return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
+    }
+
+    // The step runs inside the idle read, while the database answers, and the read then reports an idle install.
+    private function idleAfterTheRead(Closure $duringTheRead): DeployIdle
+    {
+        $current = self::createStub(CurrentBuildClaims::class);
+        $current->method('held')->willReturn([$this->claim()]);
+        $marks = self::createStub(FinishedBuildClaims::class);
+        $marks->method('finished')->willReturnCallback(static function () use ($duringTheRead): bool {
+            $duringTheRead();
+
+            return true;
+        });
+        $inProgress = self::createStub(RoundsInProgress::class);
+        $inProgress->method('count')->willReturn(0);
 
         return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
     }

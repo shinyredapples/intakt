@@ -317,6 +317,79 @@ final class DeployDrainTest extends TestCase
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
+    public function testADeployCommandGivenWithoutTheSeparatorIsRefusedBeforeItDrains(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', 'echo', 'deployed']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString('Name the deploy command after --', $this->oneLine($deploy->getOutput()));
+        self::assertStringNotContainsString('deployed', $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testAnEndGivenBeforeTheSeparatorIsRefusedInsteadOfRunAsTheCommand(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '+2 hours', '--', 'echo', 'deployed']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString('with nothing between --wait and --', $this->oneLine($deploy->getOutput()));
+        self::assertStringNotContainsString('deployed', $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testADeployRunsAProgramWhoseNameStartsWithADash(): void
+    {
+        $this->migrateTheInstall();
+        $bin = $this->directory.'/bin';
+        new Filesystem()->dumpFile($bin.'/--version', "#!/bin/sh\necho \"dash-named program ran\"\n");
+        new Filesystem()->chmod($bin.'/--version', 0o755);
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', '--version'], ['PATH' => $bin.':'.(string) getenv('PATH')]);
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString("dash-named program ran\n", $deploy->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    // The leader exits at once and its child clears its environment, so only the group id recorded before the command ran can find that child.
+    public function testADeployWhoseCommandExitsAtOnceEndsTheChildItLeftInItsGroup(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'sh', '-c', 'env -i sleep 600 & echo "child $!"']);
+        $this->children = $this->pidsIn($deploy->getOutput());
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertCount(1, $this->children);
+        self::assertFalse($this->runs($this->children[0]), 'The child left in the deploy\'s group should have ended.');
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testAManualDrainIsRefusedWhileADeployRunsAndTheDeployLiftsOnlyItsOwnDrainAtItsEnd(): void
+    {
+        $this->migrateTheInstall();
+        $done = $this->directory.'/deploy-may-end';
+        $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'sh', '-c', 'echo "running $$"; while [ ! -e "$1" ]; do sleep 0.1; done', 'deploy', $done], '/^running \d+$/m');
+        $this->owner = $deploy;
+        $placed = $this->drainEnd();
+
+        $manual = $this->console(['intakt:drain', '+5 hours']);
+
+        self::assertSame(1, $manual->getExitCode(), $manual->getOutput());
+        self::assertStringContainsString('A deploy is running', $this->oneLine($manual->getOutput()));
+        self::assertSame($placed, $this->drainEnd());
+
+        touch($done);
+        $deploy->wait();
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
     public function testADeployWaitsForAnAdmittedBuildAndRunsOnceThatBuildFinished(): void
     {
         $this->migrateTheInstall();
@@ -453,11 +526,12 @@ final class DeployDrainTest extends TestCase
     }
 
     /**
-     * @param list<string> $arguments
+     * @param list<string>          $arguments
+     * @param array<string, string> $environment
      */
-    private function console(array $arguments): Process
+    private function console(array $arguments, array $environment = []): Process
     {
-        $process = new Process([$this->php(), 'bin/console', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process = new Process([$this->php(), 'bin/console', ...$arguments], dirname(__DIR__, 5), [...$this->environment(), ...$environment], timeout: self::SECONDS_TO_WAIT);
         $process->run();
 
         return $process;

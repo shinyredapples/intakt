@@ -6,6 +6,8 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The console builds this object per run for #[MapInput], so the container has no reason to hold it.
@@ -30,5 +32,22 @@ final class DrainInput
     public function deployCommand(): array
     {
         return null === $this->until ? $this->words : [$this->until, ...$this->words];
+    }
+
+    // Empty unless every word of the command came after "--", because the console drops the separator: an end such as "+2 hours" given by mistake before it, or a command without it, would otherwise run as the command.
+    /**
+     * @return list<string>
+     */
+    public function deployCommandAfterTheSeparator(InputInterface $given): array
+    {
+        if (!$given instanceof ArgvInput) {
+            return [];
+        }
+
+        $tokens = $given->getRawTokens();
+        $separator = array_search('--', $tokens, true);
+        $command = $this->deployCommand();
+
+        return false !== $separator && array_slice($tokens, $separator + 1) === $command ? $command : [];
     }
 }
