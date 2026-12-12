@@ -84,11 +84,11 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     {
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
-            $gateStepEnd = $this->failedGateStepEndOf($job);
-            if (!$gateStepEnd instanceof LogMoment) {
+            $gateStep = $this->failedGateStepOf($job);
+            if (null === $gateStep) {
                 continue;
             }
-            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStepEnd)];
+            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), ...$gateStep)];
         }
 
         return array_values(array_unique($gates));
@@ -97,9 +97,11 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     /**
      * @param array<mixed> $job
      *
+     * @return array{LogMoment, LogMoment}|null
+     *
      * @throws ForgeReadFailed
      */
-    private function failedGateStepEndOf(array $job): ?LogMoment
+    private function failedGateStepOf(array $job): ?array
     {
         $steps = $job['steps'] ?? null;
         if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
@@ -111,8 +113,11 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             return null;
         }
 
+        $started = $gateStep['started_at'] ?? null;
         $completed = $gateStep['completed_at'] ?? null;
 
-        return is_string($completed) ? $this->stamps->momentOf($completed) : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its completion.', $this->ci->idOf($job)));
+        return is_string($started) && is_string($completed)
+            ? [$this->stamps->momentOf($started), $this->stamps->momentOf($completed)]
+            : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its start or completion.', $this->ci->idOf($job)));
     }
 }

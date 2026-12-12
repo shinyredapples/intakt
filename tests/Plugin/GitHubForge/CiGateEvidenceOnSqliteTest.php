@@ -238,7 +238,21 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/891' => $this->listing('jobs', [$job]),
         ];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the failed gate step of job 9891 without its completion.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the failed gate step of job 9891 without its start or completion.'));
+
+        (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
+    }
+
+    public function testAFailedGateStepListedWithoutItsStartFailsTheRead(): void
+    {
+        $job = $this->job(9891, 891, 'failure');
+        $job['steps'] = [['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'completed_at' => self::GATE_STEP_END]];
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(891, self::MAIN_HEAD, 'failure')]),
+            'jobs/891' => $this->listing('jobs', [$job]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the failed gate step of job 9891 without its start or completion.'));
 
         (void) $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
     }

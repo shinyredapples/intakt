@@ -35,7 +35,7 @@ final readonly class CheckSummary
      *
      * @throws ForgeReadFailed
      */
-    public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepEnd): array
+    public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepStart, LogMoment $gateStepEnd): array
     {
         // In the step header, in the gate step, the pending summary, the vouched one, past the next step's header: a tuple, because the step's lines are read once as they stream in.
         $state = [false, false, null, null, false];
@@ -45,9 +45,11 @@ final readonly class CheckSummary
             if (true === $moment?->isPast($gateStepEnd)) {
                 break;
             }
+            $inTheEndSecond = false === $moment?->isBeforeTheSecondOf($gateStepEnd);
             $state = match (true) {
                 $state[4] => $this->pastTheNextStepsHeader($state, $text),
-                false === $moment?->isBeforeTheSecondOf($gateStepEnd) && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
+                $this->opensAStepByTheStart($moment, $gateStepStart, $text) && !($inTheEndSecond && null !== $state[3]) => [true, false, null, null, false],
+                $inTheEndSecond && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
                 default => $this->after($state, $text),
             };
         }
@@ -64,6 +66,12 @@ final readonly class CheckSummary
     private function pastTheNextStepsHeader(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
     {
         return str_starts_with($text, self::RUNNER_ERROR) ? [false, false, null, null, true] : $state;
+    }
+
+    // Up to the start's second every step header opens a step, because the gate step's own header may follow an earlier step that mentions `bin/check`; only a header after a vouched summary in the completion's second ends the gate step instead.
+    private function opensAStepByTheStart(?LogMoment $moment, LogMoment $gateStepStart, #[SensitiveParameter] string $text): bool
+    {
+        return $moment instanceof LogMoment && !$gateStepStart->isBeforeTheSecondOf($moment) && str_starts_with($text, self::STEP_START);
     }
 
     // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run `.

@@ -26,6 +26,7 @@ final class CheckSummaryTest extends TestCase
     // Late enough for every case below, so only the cases about the step's end depend on it.
     private const string LATE_END = '2026-12-11T09:30:00Z';
     private const string CHECK_END = '2026-12-11T09:03:10Z';
+    private const string GATE_START = '2026-12-11T09:00:41Z';
 
     public function testTheSummaryRightBeforeTheGateStepsExitNamesItsFailedGates(): void
     {
@@ -116,7 +117,35 @@ final class CheckSummaryTest extends TestCase
             '2026-12-11T09:03:10.0002000Z ##[endgroup]',
             self::SUMMARY,
             self::CHECK_FAILED,
-        ], self::CHECK_END));
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testAShortGateStepAfterAnEarlierStepMentioningTheCheckNamesItsFailedGates(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:09'),
+            ...$this->shortGateStep(),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testAShortGateStepAfterAnEarlierStepMentioningTheCheckInTheSameSecondNamesItsFailedGates(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:10'),
+            ...$this->shortGateStep(),
+            ...$this->cleanupStepAt('09:03:10', ['Stopped']),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testASummaryAfterAnEarlierStepMentioningTheCheckNamesNoGateWhenNoLaterHeaderOpensTheGateStep(): void
+    {
+        self::assertSame([], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:09'),
+            '2026-12-11T09:03:10.0000000Z ##[group]Run a different command',
+            '2026-12-11T09:03:10.0001000Z ##[endgroup]',
+            self::SUMMARY,
+            self::CHECK_FAILED,
+        ], self::CHECK_END, self::CHECK_END));
     }
 
     public function testACleanupStepFailingInTheSecondTheGateStepCompletedNamesNoGateBecauseAKillAfterAForgedHeaderPrintsTheSame(): void
@@ -229,6 +258,32 @@ final class CheckSummaryTest extends TestCase
     }
 
     /**
+     * @return list<string>
+     */
+    private function earlierStepOnTheCheckAt(string $second): array
+    {
+        return [
+            sprintf('2026-12-11T%s.0000000Z ##[group]Run test -x bin/check', $second),
+            sprintf('2026-12-11T%s.0000100Z test -x bin/check', $second),
+            sprintf('2026-12-11T%s.0000200Z ##[endgroup]', $second),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function shortGateStep(): array
+    {
+        return [
+            '2026-12-11T09:03:10.0001000Z ##[group]Run set -eu',
+            '2026-12-11T09:03:10.0002000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"',
+            '2026-12-11T09:03:10.0003000Z ##[endgroup]',
+            self::SUMMARY,
+            self::CHECK_FAILED,
+        ];
+    }
+
+    /**
      * @param list<string> $output
      *
      * @return list<string>
@@ -251,10 +306,10 @@ final class CheckSummaryTest extends TestCase
      *
      * @return list<string>
      */
-    private function failedGatesIn(#[SensitiveParameter] array $log, string $gateStepEnd = self::LATE_END): array
+    private function failedGatesIn(#[SensitiveParameter] array $log, string $gateStepEnd = self::LATE_END, string $gateStepStart = self::GATE_START): array
     {
         $stamps = new LogStamps(new GitHubMoments());
 
-        return new CheckSummary($stamps)->failedGatesIn($log, $stamps->momentOf($gateStepEnd));
+        return new CheckSummary($stamps)->failedGatesIn($log, $stamps->momentOf($gateStepStart), $stamps->momentOf($gateStepEnd));
     }
 }
