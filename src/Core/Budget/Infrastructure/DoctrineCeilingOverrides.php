@@ -52,10 +52,10 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     }
 
     /**
-     * @param list<int> $positions
+     * @param list<int>              $positions
+     * @param (Closure(): bool)|null $stillActive
      */
-    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is.
-    // $stillActive is asked after the insert, inside the transaction: an override that expired while it was written lifts nothing and ends no back-off. Returns whether the back-offs were ended.
+    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. $stillActive is asked after the insert, inside the transaction, because an override that expired while it was written lifts nothing and must end no back-off; the result says whether the back-offs ended.
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions, ?Closure $stillActive = null): bool
     {
         $ended = false;
@@ -63,7 +63,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             $this->entities->getConnection()->transactional(function () use ($override, $positions, $stillActive, &$ended): void {
                 $this->entities->persist($override);
                 $this->entities->flush();
-                if (null === $stillActive || $stillActive()) {
+                if (!$stillActive instanceof Closure || $stillActive()) {
                     $this->endBudgetBackOffs($positions, $override->placedAt);
                     $ended = true;
                 }

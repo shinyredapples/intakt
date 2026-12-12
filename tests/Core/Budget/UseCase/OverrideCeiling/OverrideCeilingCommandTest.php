@@ -226,8 +226,8 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->readMainAt(92.0);
         $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
         $clock = $this->clock;
-        $this->entities->getEventManager()->addEventListener([Events::postPersist], new class($clock) {
-            public function __construct(private readonly object $clock)
+        $this->entities->getEventManager()->addEventListener([Events::postPersist], new readonly class($clock) {
+            public function __construct(private PinnableClock $clock)
             {
             }
 
