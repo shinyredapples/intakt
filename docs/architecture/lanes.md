@@ -141,11 +141,34 @@ Another holder throws `DeployInProgress`; a directory that cannot be made, a fil
 
 A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
 
-Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller, the deploy command (`intakt:drain --wait`), is planned.
+Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller is the drained deploy (below).
 
 `DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
 
 It covers undrain against a live owner or deploy and after a kill (also with a running child), a second deploy refused before it drains, a deploy that waits through a lift or an earlier deploy's end, and bad lock paths. `DeployOwnershipTest` steps a test clock to the deadline's edge.
+
+### A drained deploy
+
+Built in issue #4717 (part 2 of #4630, plan T69). `intakt:drain --wait -- <command>` (`Budget\UseCase\Drain\DrainCommand`, its words mapped by `DrainInput`) hands the words to `DrainedDeploy::run()`, which does everything inside `DeployOwnership::claim()`:
+
+1. Places the owner drain until `+2 hours` (read by `OwnerHoldEnd`).
+2. `DeployIdle::waitUntil()` polls every two seconds until idle, until a minute before the drain's end (`OutOfTime`), or until a stop.
+3. `DeployProcesses::run()` runs the command and ends its processes.
+4. The drain is lifted with `OwnerHolds::lift()`, unless a process survived.
+
+**What idle means.** `DeployIdle::outstanding()` counts two things through module contracts. Each claim of Lanes' `CurrentBuildClaims::held()` counts while Build's `FinishedBuildClaims::finished()` has no mark for exactly that claim: a slot stays held after its build (#4689), so the slot alone would never let the deploy run. Review's `RoundsInProgress::count()` counts each `review_started` in the ledger with no `judge_done` while `RoundEndingLookup::ofUnjudged()` answers null, the rule the review page ends a round by.
+
+A claim whose build never runs (a rework, which queues none yet, or a task no longer eligible) has no mark, so it holds the deploy until `OutOfTime`. The review lane reads no hold and can start a round after the check.
+
+**Claims across the drain.** `SlotCurrentBuildClaims` reads `BuildSlots::claims()` in one transaction after `BuildSlots::lockAdmission()`. On a row-locking database a claim that read the holds before the drain committed may commit after it; the lock waits for it, so it is counted. On SQLite the drain's write already waited for the claim's write lock.
+
+**The command's processes.** `DeployProcesses` starts `setsid <command>` through Symfony `Process` with the variable `INTAKT_DEPLOY_MARK` set to a random value, and passes its output through. It polls the process every 100 ms against the deadline and `DeployStop`. Afterwards, also after a normal exit, it signals the process group and every process `/proc` shows with that group or the mark (zombies left out): SIGTERM, up to 10 seconds, then SIGKILL, up to 5. A process that both leaves the session and clears its environment is not tracked (decided in #4717).
+
+**Signals.** `DrainCommand` implements `SignalableCommandInterface` for SIGINT, SIGTERM and SIGHUP. `handleSignal()` records the signal in `DeployStop` and returns `false`, so the console does not exit: the wait or the supervision sees the stop, the cleanup runs, the drain is lifted, and the command exits with 128 plus the signal. A `kill -9` skips all of it; the lock goes with the process, and `intakt:undrain` lifts the drain.
+
+**Exit codes.** The command's own code after a run, 1 for a refusal or `OutOfTime` or a process left after SIGKILL (the drain then stays), and 128 plus the signal after a stop.
+
+`DeployDrainTest` runs each case as real console processes on one SQLite file and one share directory. Fixture roles of `deploy-owner.php` hold a build claim, mark it finished, start a round and judge it. The test waits for the deploy's `Waiting for` line before it ends the work, so the order is forced. `DeployIdleTest` steps a `MockClock` through the wait and its deadline.
 
 ### A long drain is an owner notice
 

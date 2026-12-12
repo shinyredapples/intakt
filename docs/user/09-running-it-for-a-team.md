@@ -96,6 +96,8 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 `intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each; undrain keeps a running deploy's drain until it ends or is killed ([details](../reference/user-manual.md#draining-and-undraining)).
 
+To update, run `intakt:drain --wait -- ./deploy.sh`: it drains, waits until no build or review runs, runs the script, then undrains. The script's process group and every process that keeps the deploy's mark end before the drain does; one the script detaches with a cleared environment is not tracked ([details](../reference/user-manual.md#deploying-under-a-drain)).
+
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
 ## What comes next

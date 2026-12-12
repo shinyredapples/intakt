@@ -181,7 +181,7 @@ A drain is meant for the minutes an update takes, so one that has held new build
 - What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and review rounds and queued reviewers go on. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
-The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. Nothing places a drain yet ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so the card waits for the drain control.
+The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. A deploy's own drain lasts two hours at most ([Deploying under a drain](#deploying-under-a-drain)), so it never shows the card.
 
 A hand-over item is a card with the Developer (a beaver, with its name "Developer" written beside it) and these parts:
 
@@ -2083,9 +2083,32 @@ It says whether a drain was lifted; with none in effect it changes nothing and s
 
 A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running`, and the drain stays.
 
-A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running` before it drains or runs anything.
 
 Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
+
+### Deploying under a drain
+
+Run an update's command under a drain once nothing runs:
+
+```bash
+php bin/console intakt:drain --wait -- ./deploy.sh new-image
+```
+
+Every word after `--` is the command, passed as it is, with no shell. Without a command, or with an end and a command but no `--wait`, the drain command refuses and drains nothing. In order, the deploy:
+
+1. Takes the deploy lock (above) and keeps it to the end.
+2. Places a drain until two hours from now, the age at which a drain becomes a notice. It replaces the end of a drain you placed yourself.
+3. Waits, checking every two seconds, until no build and no review round runs, and prints what it waits for (`Waiting for 1 build(s) and 0 review round(s) to end.`). A build counts until it is recorded as finished, even while its slot stays taken. A review round counts until it is judged, its judging failed, or its longest wait passed. A pull request waiting for CI, or a reviewer waiting in the queue, does not count.
+4. Runs the command in a session of its own, with its output passed through.
+5. Ends the command's processes: SIGTERM, then SIGKILL to what is left after 10 seconds.
+6. Lifts the drain and exits with the command's exit code, so a failed deploy fails the call too.
+
+A slot whose build never ran (a rework, which queues no build yet, or a task that stopped being eligible) has no finished record, so the deploy waits for it until its time runs out. Review rounds can still start while the deploy waits or runs, because a drain does not hold the review lane: idle means idle when it was checked.
+
+The deploy has until a minute before its drain's end. If the install is not idle by then, it runs nothing. If the command still runs then, it is stopped with its processes. Either way the drain is lifted and the call exits with 1. Ctrl-C, SIGTERM or SIGHUP stops it the same way and exits with 128 plus the signal's number.
+
+The cleanup reaches the command's process group and every process that keeps the deploy's mark (`INTAKT_DEPLOY_MARK`, set in the command's environment), also one that started a session of its own. A process the command detaches with a cleared environment is not tracked and can outlive the drain. A deploy process that is still there after SIGKILL keeps the drain, and the call names its process id: run `intakt:undrain` once it is gone. A deploy killed with `kill -9` leaves its drain until its end or `intakt:undrain`, and its command keeps running. The deploy needs Linux (`setsid` and `/proc`), as the image provides.
 
 ### Overriding a ceiling
 
