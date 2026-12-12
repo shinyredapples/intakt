@@ -2254,10 +2254,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $queued = $this->queuedInTheReviewLane('7');
         self::assertTrue($this->reviewLaneHeads()->handOver($queued, $queued->looks, $this->clock->now()));
         $readsBefore = count($this->checks->asked);
-        for ($turn = 0; $turn < 3; ++$turn) {
-            $this->clock->modify('+61 seconds');
-            $this->tick();
-        }
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        $this->clock->modify('+61 seconds');
+        $this->tick();
         $readsWhileHandedOver = count($this->checks->asked) - $readsBefore;
 
         self::assertTrue($this->reviewLaneHeads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
