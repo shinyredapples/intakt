@@ -137,7 +137,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->clock->pinAt('2026-12-08T10:20:00Z');
 
         $override->assertCommandIsSuccessful();
-        self::assertStringContainsString('The budget back-off in effect has ended, because the account can start again under this ceiling.', $this->flat($override));
+        self::assertStringContainsString('The budget back-off in effect has ended, because the account is below its ceilings under this one (a crash back-off can still hold it).', $this->flat($override));
         self::assertSame([['budget-back-off', '2026-12-08 10:00:00']], $this->storedHolds());
         self::assertSame([StartDecision::BudgetBackedOff, StartDecision::Start, StartDecision::AtCeiling], [$backedOff, $admitted, $this->startGuard()->decide($this->main(), 0)]);
     }
@@ -200,6 +200,24 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $tester->assertCommandIsSuccessful();
         self::assertSame([['budget-back-off', '2026-12-08 10:00:00'], ['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
         self::assertSame(StartDecision::BudgetBackedOff, $this->startGuard()->decide($this->main(), 0));
+    }
+
+    public function testAnOverrideThatExpiresDuringTheReliefDecisionLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $clock = $this->clock;
+        $measured = new AnotherWorkerBacksOffDuringTheDecision($this->measured(), static function () use ($clock): void {
+            $clock->pinAt('2026-12-08T10:00:02Z');
+        });
+        $overrides = new DoctrineCeilingOverrides($this->entities);
+        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($measured, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
+        $tester = new CommandTester(new Command(null, $command));
+
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
+
+        self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
+        self::assertStringNotContainsString('has ended', $tester->getDisplay());
     }
 
     #[TestWith(['main'], 'no provider')]

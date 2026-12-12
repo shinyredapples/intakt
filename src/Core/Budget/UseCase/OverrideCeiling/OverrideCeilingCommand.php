@@ -53,7 +53,7 @@ final readonly class OverrideCeilingCommand
             $override->ceiling,
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
-            $endedBackOff ? ' The budget back-off in effect has ended, because the account can start again under this ceiling.' : '',
+            $endedBackOff ? ' The budget back-off in effect has ended, because the account is below its ceilings under this one (a crash back-off can still hold it).' : '',
         ));
 
         return Command::SUCCESS;
@@ -130,7 +130,7 @@ final readonly class OverrideCeilingCommand
     private function record(CeilingOverrideRecord $override): bool
     {
         $backOffs = $this->overrides->budgetBackOffPositions($override->placedAt);
-        if ([] === $backOffs || !$this->ceilings->relievedBy($override)) {
+        if ([] === $backOffs || !$this->ceilings->relievedBy($override) || !$this->stillAhead($override)) {
             $this->overrides->record($override);
 
             return false;
@@ -139,5 +139,11 @@ final readonly class OverrideCeilingCommand
         $this->overrides->recordEndingBudgetBackOff($override, $backOffs);
 
         return true;
+    }
+
+    // The decision reads usage and can take time: an override whose expiry passed meanwhile lifts nothing, so it must not end the back-off.
+    private function stillAhead(CeilingOverrideRecord $override): bool
+    {
+        return $this->clock->now() < $override->until;
     }
 }
