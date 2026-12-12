@@ -23,6 +23,7 @@ use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(WatchedProject::class)]
 #[CoversClass(WatchedTask::class)]
@@ -90,6 +91,19 @@ final class WatchedProjectTest extends TestCase
         $texts->expects($this->never())->method('publishedOf');
         $authors = $this->createMock(AuthorTrust::class);
         $authors->expects($this->once())->method('isAuthorTrusted')->with(new ChangeId('7'))->willReturn(false);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, $authors);
+
+        $start = $project->startAt($this->open(), $project->taskAt($this->open()));
+
+        self::assertSame('Review it.', $start->start->task);
+    }
+
+    public function testTheTaskOfAnAuthorWhoseTrustCheckFailsIsTheConfiguredInstructionAloneAndReadsNoTitle(): void
+    {
+        $texts = $this->createMock(ChangeTexts::class);
+        $texts->expects($this->never())->method('publishedOf');
+        $authors = self::createStub(AuthorTrust::class);
+        $authors->method('isAuthorTrusted')->willThrowException(new RuntimeException('The permission API is down.'));
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, $authors);
 
         $start = $project->startAt($this->open(), $project->taskAt($this->open()));

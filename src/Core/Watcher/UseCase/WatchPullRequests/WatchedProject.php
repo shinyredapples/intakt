@@ -12,7 +12,10 @@ use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use ReflectionClass;
+use Throwable;
 
 final readonly class WatchedProject
 {
@@ -22,6 +25,7 @@ final readonly class WatchedProject
         public string $task,
         private ChangeTexts $texts,
         private AuthorTrust $authors,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -39,11 +43,23 @@ final readonly class WatchedProject
     // Built here alone, because the verdict identity holds the task; only a write-access author's title counts (AGENTS.md), else, or when trust cannot be checked, the instruction alone.
     private function watchedTask(OpenChange $open): string
     {
-        if (!$this->authors->isAuthorTrusted($open->id)) {
+        if (!$this->authorTrusted($open)) {
             return $this->task;
         }
 
         return $this->publishedTitleOf($open)."\n\n".$this->task;
+    }
+
+    private function authorTrusted(OpenChange $open): bool
+    {
+        try {
+            return $this->authors->isAuthorTrusted($open->id);
+            // Boundary: logs a trust check that throws and counts the author as untrusted, because a check that cannot answer must neither let a title in nor stop the round.
+        } catch (Throwable $unanswered) {
+            $this->logger->warning('The pull request title stays out of the task, because the trust check failed.', ['change' => $open->id->value, 'exception' => $unanswered]);
+
+            return false;
+        }
     }
 
     // A failed read throws out of the task's first use, so the caller's forge-read back-off holds the head and no round starts with the configured text alone.

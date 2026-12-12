@@ -172,6 +172,8 @@ The project's task that the tick above gives `StartReview`, and asks the identit
 
 The title counts only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and no title is read. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both to each `WatchedProject`. The body is not part of the task yet.
 
+A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title stays out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title on its first use, so a head with no earlier round and no start asks and reads nothing.
 
 `RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
@@ -188,7 +190,7 @@ In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjec
 
 `RecordedPullRequests` answers a recorded pull request's `title` and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
 
-Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access).
+Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws) and `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
