@@ -178,7 +178,7 @@ final readonly class MissingNameClaim
             return false;
         }
 
-        // A namespace has no receiver: only a member's owner can be named as the receiver of a call.
+        // Because a namespace is no receiver, a name beside "Cart" says nothing about which `Cart\Thing` it means.
         if (!str_contains($value, '::')) {
             return true;
         }
