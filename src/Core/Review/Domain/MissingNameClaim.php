@@ -9,7 +9,7 @@ use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// A finding's claim that a name is missing, with the kind word its text gives the name ("class", "method"; empty when it gives none), because the kind decides which declaration disproves the claim; a value built per finding, not a service.
+// A finding's claim that a name is missing, with the kind word its text gives the name ("class", "method"; empty when it gives none), because the kind decides which declaration disproves the claim; a value built per finding, not a service; nothing outside the tests builds it yet, because the verdict step that drops a refuted finding wires it in through issue #4848, so until then it drops no finding.
 #[Exclude]
 final readonly class MissingNameClaim
 {
