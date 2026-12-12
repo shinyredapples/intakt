@@ -70,15 +70,20 @@ final readonly class BoardColumnPage
 
     public function pageIn(string $scope): int
     {
-        return $this->isPaged() && $scope === $this->shownScope() ? $this->pagedPage : 1;
+        return $this->isLaterPage($scope) ? $this->pagedPage : 1;
     }
 
     // The project whose cards a scope pages, null for every project, so a later page's links name the project the request named.
     public function projectIn(string $scope): ?string
     {
-        $project = $this->isPaged() && $scope === $this->shownScope() ? $this->pagedProject : $scope;
+        $project = $this->isLaterPage($scope) ? $this->pagedProject : $scope;
 
         return '' === $project ? null : $project;
+    }
+
+    private function isLaterPage(string $scope): bool
+    {
+        return $this->isPaged() && $scope === $this->shownScope();
     }
 
     // At most one page, because Show more opens the next page and not every older card.
