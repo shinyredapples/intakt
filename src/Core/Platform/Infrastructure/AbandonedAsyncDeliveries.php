@@ -132,7 +132,7 @@ final readonly class AbandonedAsyncDeliveries
         return array_all($this->skipped, static fn (string $class): bool => !$message instanceof $class);
     }
 
-    // Decoded as Symfony's Doctrine connection decodes them, a JSON object of string values.
+    // A JSON object of string values, as Symfony's Doctrine connection stores them, so a row reads here as it reads for its consumer.
     /**
      * @return ?array<string, string>
      */
