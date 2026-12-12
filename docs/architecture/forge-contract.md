@@ -112,7 +112,7 @@ Nothing calls it yet: the log transport is built ([Reading a CI job's log](#read
 - **Private key blocks:** `PrivateKeyBlock` follows every line from the first line of the log up to the step's completion, lines before the step and lines of an earlier step included, on the line with its colour codes taken out. A begin line of a private key block, in the shape redaction looks for, opens a block and its end line closes it; when one line holds both, the last one decides. When a block is open before the first line of the final selection (the first failure line, or the first of the last 20 lines), `of()` returns null: redaction finds a block by its begin line, and such a selection leaves that line out. A selection that starts at the begin line itself, or after the block ended, goes out as before.
 - **The first failure stays first:** an assertion such as `Expected 2, got 1` is kept first, and a `##[error]Cleanup failed` later in the same whole last second follows it instead of replacing it.
 
-Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
+Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`, and over logs put together in the test at run time for the private key block cases, since the secret gate refuses a key's begin line in a committed file. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
 
 ### Reading a CI job's log
 
