@@ -178,7 +178,10 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $sent = $this->transport(new PhpSerializer())->send(new Envelope(new stdClass()));
 
-        return (string) $sent->last(TransportMessageIdStamp::class)?->getId();
+        $id = $sent->last(TransportMessageIdStamp::class)?->getId();
+        self::assertIsNumeric($id);
+
+        return (string) $id;
     }
 
     private function receiver(SerializerInterface $serializer = new PhpSerializer()): TrackedAsyncReceiver

@@ -138,17 +138,17 @@ final class AsyncDeliveryLocksTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function locksIn(string $directory): AsyncDeliveryLocks
-    {
-        return new AsyncDeliveryLocks($directory, $this->clock);
-    }
-
     private function unsearchable(): string
     {
         mkdir($this->folder.'/closed');
         chmod($this->folder.'/closed', 0o600);
 
         return $this->folder.'/closed';
+    }
+
+    private function locksIn(string $directory): AsyncDeliveryLocks
+    {
+        return new AsyncDeliveryLocks($directory, $this->clock);
     }
 
     private function locks(): AsyncDeliveryLocks

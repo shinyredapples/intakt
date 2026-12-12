@@ -110,7 +110,11 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     {
         $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
 
-        return null === $id ? throw DeliveryLockFailed::unnamed('') : (string) $id;
+        return match (true) {
+            is_string($id) => $id,
+            is_int($id) => (string) $id,
+            default => throw DeliveryLockFailed::unnamed(get_debug_type($id)),
+        };
     }
 
     private function release(Envelope $envelope): void
