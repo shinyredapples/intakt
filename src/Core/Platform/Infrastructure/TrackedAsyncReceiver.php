@@ -102,7 +102,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
                     $held[] = $envelope->with($delivery);
                 }
             }
-            // Boundary: any failure in the middle of a fetch gives back the locks it already took before it is rethrown.
+            // Boundary: gives back the locks already taken and rethrows, because a fetch that fails halfway must not leave rows looking alive that no handler runs.
         } catch (Throwable $failure) {
             array_map($this->release(...), $held);
 
