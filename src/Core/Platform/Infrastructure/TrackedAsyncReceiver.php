@@ -97,7 +97,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
             foreach ($envelopes as $envelope) {
                 $delivery = $this->holdOrSkip($envelope);
 
-                if (null !== $delivery) {
+                if ($delivery instanceof HeldDelivery) {
                     $held[] = $envelope->with($delivery);
                 }
             }

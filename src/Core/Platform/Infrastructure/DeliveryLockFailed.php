@@ -9,7 +9,7 @@ use RuntimeException;
 // A delivery whose lock cannot be taken or read is never handed out or judged, because an unreadable lock must not pass for an abandoned delivery.
 final class DeliveryLockFailed extends RuntimeException
 {
-    // Not a fault: the row is a live delivery of another consumer, which a fetch skips.
+    // Not a fault but a live delivery of another consumer, because a fetch skips such a row instead of failing.
     public bool $liveElsewhere = false;
 
     public static function heldElsewhere(string $deliveryId): self
