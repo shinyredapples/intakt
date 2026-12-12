@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\Infrastructure;
+
+use DateTimeImmutable;
+use Intakt\Core\Job\Contract\JobOutput;
+use Intakt\Core\Job\Contract\JobOutputFile;
+use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Review\Contract\JobProbes;
+use Intakt\Core\Review\Contract\ProbeFile;
+use InvalidArgumentException;
+use JsonException;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
+
+// The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget.
+final readonly class ProbeRequests implements JobWatcher
+{
+    public const string REQUEST = '/\Aprobe-([1-9][0-9]{0,5})\.json\z/D';
+
+    public const string ANSWER = 'answer-%d.json';
+
+    // The same limit the job's tool keeps, so a request it would refuse is refused here too.
+    public const int LONGEST_CONTENT_BYTES = 65536;
+
+    private const string REFUSED = 'The probe request was refused: %s No probe ran, and there is no output.';
+
+    public function __construct(
+        private ReviewProbes $probes,
+        private JobProbes $review,
+        // Mounted read-only into the job, so the job reads its answers there and cannot write one itself.
+        private string $answers,
+        private DateTimeImmutable $deadline,
+        private ClockInterface $clock,
+        private Filesystem $filesystem = new Filesystem(),
+    ) {
+    }
+
+    // Never winds the job down: the look only serves the probe tool, and the job's time limit ends it.
+    public function shouldWindDown(JobOutput $soFar): bool
+    {
+        foreach ($this->openRequestsIn($soFar) as $number => $request) {
+            $this->answered($number, $this->answerTo($request));
+        }
+
+        return false;
+    }
+
+    public function shouldWindDownSeeingNothing(): bool
+    {
+        return false;
+    }
+
+    public function signalled(): void
+    {
+    }
+
+    // In the order the tool numbered them, and only those without an answer yet, so a request is never run twice.
+    /**
+     * @return array<int, string>
+     */
+    private function openRequestsIn(JobOutput $soFar): array
+    {
+        $open = [];
+
+        foreach ($soFar->files() as $file) {
+            $number = $this->numberOf($file);
+
+            if (null !== $number && !is_file($this->answers.'/'.sprintf(self::ANSWER, $number))) {
+                $open[$number] = $file->contents;
+            }
+        }
+
+        ksort($open);
+
+        return $open;
+    }
+
+    private function numberOf(JobOutputFile $file): ?int
+    {
+        return 1 === preg_match(self::REQUEST, $file->name, $match) ? (int) $match[1] : null;
+    }
+
+    private function answerTo(string $request): string
+    {
+        try {
+            $probe = $this->probeIn($request);
+        } catch (JsonException|InvalidArgumentException $refused) {
+            return sprintf(self::REFUSED, $refused->getMessage());
+        }
+
+        return $this->probes->answer($this->review, $probe, $this->secondsLeft());
+    }
+
+    /**
+     * @throws JsonException
+     * @throws InvalidArgumentException
+     */
+    private function probeIn(string $request): ProbeFile
+    {
+        $fields = json_decode($request, true, 2, JSON_THROW_ON_ERROR);
+
+        if (!is_array($fields) || 2 !== count($fields) || !is_string($fields['name'] ?? null) || !is_string($fields['content'] ?? null)) {
+            throw new InvalidArgumentException('it must be a JSON object of a name and a content, both text.');
+        }
+
+        if (strlen($fields['content']) > self::LONGEST_CONTENT_BYTES) {
+            throw new InvalidArgumentException(sprintf('the content is over %d bytes.', self::LONGEST_CONTENT_BYTES));
+        }
+
+        return new ProbeFile($fields['name'], $fields['content']);
+    }
+
+    private function secondsLeft(): int
+    {
+        return (int) floor((float) $this->deadline->format('U.u') - (float) $this->clock->now()->format('U.u'));
+    }
+
+    // Renamed into place by dumpFile(), so the tool never reads half an answer.
+    private function answered(int $number, string $text): void
+    {
+        $answer = $this->answers.'/'.sprintf(self::ANSWER, $number);
+
+        try {
+            $this->filesystem->dumpFile($answer, json_encode(['text' => $text], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (IOException|JsonException) {
+            // Left unanswered, because a throw here would end the job's run and lose its answer; the tool then waits until the job's time limit.
+        }
+    }
+}

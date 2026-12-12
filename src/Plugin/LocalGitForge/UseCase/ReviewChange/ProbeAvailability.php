@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
-// Available and CanaryFailed report the canary at the head, because no reviewer has a probe tool yet (#4555); Unavailable is an install without an engine.
+// Available and CanaryFailed report the canary at the head, which a reviewer in a review job runs probes behind; Unavailable is an install without an engine, whose reviewers run in the app's own process without probes.
 enum ProbeAvailability: string
 {
     case Unavailable = 'unavailable';
@@ -15,7 +15,7 @@ enum ProbeAvailability: string
     {
         return match ($this) {
             self::Unavailable => 'unavailable, no container engine is set, so reviews run inside Intakt with the read-only review tools',
-            self::Available => 'available, the canary probe passed at the head, though no reviewer runs probes yet',
+            self::Available => 'available, the canary probe passed at the head, so reviewers in review jobs can run probes',
             self::CanaryFailed => 'unavailable, the canary probe failed at the head, so the probe path is broken and gives no findings',
         };
     }

@@ -24,6 +24,8 @@ use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
+use Symfony\Component\Messenger\MessageBus;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
@@ -286,7 +288,7 @@ final class ReviewJobEndsTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $written = array_filter($files, is_string(...));
         $runner->method('run')->willReturn(new JobResult($end, OutputFiles::of(array_map(fn (string $content): string => $this->filledIn($content, $request->model->provider, $end->exitCode), $written))));
-        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
+        $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()));
 
         try {
             (void) $job->run($request);

@@ -28,6 +28,8 @@ use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
+use Symfony\Component\Messenger\MessageBus;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
@@ -155,7 +157,7 @@ final class ReviewJobInContainerTest extends TestCase
             return $container->run($spec);
         });
 
-        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts');
+        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()));
 
         return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt'));
     }

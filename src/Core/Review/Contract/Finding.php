@@ -104,6 +104,11 @@ final readonly class Finding
         return clone ($this, ['severity' => $severity]);
     }
 
+    public function withEvidence(?Evidence $evidence): self
+    {
+        return clone ($this, ['evidence' => $evidence]);
+    }
+
     // The security kind counts as its tag, because a reviewer that names the kind has named the risk; ignored, so stored JSON and the schema never hold it.
     #[Ignore]
     public function isTagged(): bool

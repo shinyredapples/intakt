@@ -32,6 +32,8 @@ final readonly class ReviewJobRequest
         public int $seconds = JobReview::LONGEST_SECONDS,
         // The name of the file at the checkout's root that holds the whole diff the prompt cut, so the job's script allows that one untracked file; null when the prompt cut nothing.
         public ?string $diffFile = null,
+        // The review's probes, so the job gets the probe tool and Intakt answers its calls; null for a job without the tool.
+        public ?JobProbes $probes = null,
     ) {
         // Refused here, because the job script hands a login to Claude Code or Codex alone, and a login of another provider would reach the wrong vendor or be ignored.
         if ($login instanceof AccountLogin && (!in_array($model->provider, [Provider::ClaudeCode, Provider::Codex], true) || $login->account->provider !== $model->provider)) {

@@ -56,6 +56,8 @@ use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewerInJob;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
+use Symfony\Component\Messenger\MessageBus;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
@@ -212,7 +214,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
         self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout, inside the same fence;', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root'], $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n\n".ReviewJob::PROBES, $this->seen['command']);
     }
 
     public function testATechnicalWritersClaudeCodeJobFindsTheDocsDiffOfItsLaneInTheFile(): void
@@ -281,7 +283,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
     }
 
     public function testAClaudeCodeJobWhoseTaskAloneIsCutGetsNoDiffFile(): void
@@ -317,7 +319,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame($this->head, $this->seen['head']);
         self::assertSame($this->head, $this->seen['commits']);
         self::assertStringNotContainsString($this->folder, $this->seen['config']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
     }
 
     public function testACodexReviewerRunsCodexInTheJobWithTheLoginOfItsAccount(): void
@@ -325,7 +327,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::CODEX_APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
         self::assertSame([self::CODEX_LOGIN, self::CODEX_LOGIN], [$this->seen['login'], (string) file_get_contents($this->folder.'/token')]);
         self::assertStringNotContainsString('PLANT-codex', (string) file_get_contents($this->folder.'/arguments'));
         self::assertSame('codex.team', $answer->account?->key());
@@ -976,7 +978,7 @@ final class ReviewerInJobTest extends TestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts'),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
@@ -1016,7 +1018,8 @@ final class ReviewerInJobTest extends TestCase
     {
         [$checkout, $prompt, $login] = array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs);
         [, , , , , , , $provider, $model] = [...$spec->command];
-        $diffFile = array_slice([...$spec->command], 10);
+        $hostPaths = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
+        $diffFile = array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, array_slice([...$spec->command], 10));
         $proxy = 'http://egress-proxy:3128';
         $environment = [
             'HOME' => $this->folder.'/job',

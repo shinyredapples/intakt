@@ -24,6 +24,8 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -75,6 +77,17 @@ final readonly class ReviewJob
     // Beside the script, because both are the job's own files under docker/job.
     private const string READER_FILE = 'read-review-diff.mjs';
 
+    public const string PROBES = '/input/probes';
+
+    public const string PROBE_TOOL_FILE = 'run-review-probe.mjs';
+
+    private const string PROBES_PREFIX = 'probes-';
+
+    private const string ANSWERS_SUFFIX = '.d';
+
+    // Only its lock matters, which tells the sweep that the job using the folder beside it still runs.
+    private const string HELD = "held while its review job runs\n";
+
     public function __construct(
         private ReviewJobImages $images,
         private JobRunner $jobs,
@@ -86,6 +99,7 @@ final readonly class ReviewJob
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $promptFolder,
+        private ReviewProbes $probes,
         private LoggerInterface $logger = new NullLogger(),
     ) {
     }
@@ -107,16 +121,18 @@ final readonly class ReviewJob
         $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
         $login = null;
         $reader = null;
+        $probes = null;
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $reader = $this->readerFor($request);
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader)];
+            $probes = $this->probeFolderFor($request);
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader, $probes)];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
-            return $this->answerOf($request, $this->ranJob($spec));
+            return $this->answerOf($request, $this->ranJob($spec, $this->watcherFor($request, $probes)));
         } finally {
-            $this->removeInputs(array_filter([$prompt, $login, $reader]));
+            $this->removeInputs(array_filter([$prompt, $login, $reader, $probes]));
         }
     }
 
@@ -149,8 +165,8 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
-            $this->filesystem->remove(iterator_to_array($leftBehind));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', self::PROBES_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $this->filesystem->remove($this->withAnswerFolders(array_keys(iterator_to_array($leftBehind))));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
         }
@@ -216,14 +232,41 @@ final readonly class ReviewJob
         return Provider::Codex === $request->model->provider && null !== $request->diffFile;
     }
 
+    // A folder beside a held file, because the engine mounts the folder the job reads its answers from, and the held file's lock tells the sweep whether its job still runs; the tool is a copy in that folder for the same reason as the reader.
+    private function probeFolderFor(#[SensitiveParameter] ReviewJobRequest $request): ?SplFileObject
+    {
+        if (!$request->probes instanceof JobProbes) {
+            return null;
+        }
+
+        $held = $this->inputFile(self::PROBES_PREFIX, '', self::HELD);
+
+        try {
+            $this->filesystem->mkdir($this->answersOf($held), 0o700);
+            $this->filesystem->copy(dirname($this->reviewScript).'/'.self::PROBE_TOOL_FILE, $this->answersOf($held).'/'.self::PROBE_TOOL_FILE);
+        } catch (IOException $failed) {
+            $this->removeInputs([$held]);
+
+            throw $failed;
+        }
+
+        return $held;
+    }
+
+    private function answersOf(SplFileInfo $held): string
+    {
+        return $held->getPathname().self::ANSWERS_SUFFIX;
+    }
+
     /**
      * @return list<JobInput>
      */
-    private function optionalInputs(?SplFileObject $login, ?SplFileObject $reader): array
+    private function optionalInputs(?SplFileObject $login, ?SplFileObject $reader, ?SplFileObject $probes): array
     {
         return [
             ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : []),
             ...($reader instanceof SplFileObject ? [new JobInput($reader->getPathname(), self::DIFF_READER)] : []),
+            ...($probes instanceof SplFileObject ? [new JobInput($this->answersOf($probes), self::PROBES)] : []),
         ];
     }
 
@@ -250,6 +293,7 @@ final readonly class ReviewJob
         $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
 
         return match (true) {
+            $request->probes instanceof JobProbes => [$login, (string) $request->diffFile, $this->readsTheDiffWithTheReader($request) ? self::DIFF_READER : '', self::PROBES],
             $this->readsTheDiffWithTheReader($request) => [$login, (string) $request->diffFile, self::DIFF_READER],
             null !== $request->diffFile => [$login, $request->diffFile],
             '' !== $login => [$login],
@@ -257,10 +301,20 @@ final readonly class ReviewJob
         };
     }
 
-    private function ranJob(JobSpec $spec): ?JobResult
+    // From the job's start, because the watcher gives a probe no more seconds than the job has left.
+    private function watcherFor(#[SensitiveParameter] ReviewJobRequest $request, ?SplFileObject $probes): ?JobWatcher
+    {
+        if (!$request->probes instanceof JobProbes || !$probes instanceof SplFileObject) {
+            return null;
+        }
+
+        return new ProbeRequests($this->probes, $request->probes, $this->answersOf($probes), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock);
+    }
+
+    private function ranJob(JobSpec $spec, ?JobWatcher $watcher): ?JobResult
     {
         try {
-            return $this->jobs->run($spec);
+            return $this->jobs->run($spec, $watcher);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read.
             return null;
@@ -396,9 +450,20 @@ final readonly class ReviewJob
     private function removeInputs(array $held): void
     {
         try {
-            $this->filesystem->remove(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held));
+            $this->filesystem->remove($this->withAnswerFolders(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held)));
         } catch (IOException) {
             // Left to removeInputsLeftBehind(), because it removes a review's inputs once the job's time limit has passed.
         }
+    }
+
+    // A probe folder goes with its held file; the other inputs have none, and removing a path that does not exist does nothing.
+    /**
+     * @param list<string> $paths
+     *
+     * @return list<string>
+     */
+    private function withAnswerFolders(array $paths): array
+    {
+        return [...$paths, ...array_map(static fn (string $path): string => $path.self::ANSWERS_SUFFIX, array_filter($paths, static fn (string $path): bool => str_starts_with(basename($path), self::PROBES_PREFIX)))];
     }
 }
