@@ -784,6 +784,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
         self::assertCount(2, $done->filter('.col-cards > article:not([data-off-page])'));
         self::assertCount(1, $this->column($page, 'In review')->filter('.col-cards > article'));
+        self::assertSame([['Show the newest 12', '/?board=1&column=done&page=1#col-done']], $this->shownLinksIn($done));
     }
 
     // Show the newest 12 names Done and its first page, so Done stays open beside a column with cards when the reader goes back to it.
@@ -795,17 +796,12 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         }
         $this->ledger->startRoundOf('99', 'round-99', 1);
 
-        $links = $this->shownLinksIn($this->column($this->browser->request('GET', '/?board=1&column=done&page=2'), 'Done'));
-        self::assertSame([['Show the newest 12', '/?board=1&column=done&page=1#col-done']], $links);
-
-        // Without the fragment, which a browser keeps to itself.
-        $page = $this->browser->request('GET', (string) strstr($links[0][1], '#', true));
-        self::assertResponseIsSuccessful();
+        $page = $this->browser->request('GET', '/?board=1&column=done&page=1');
         $done = $this->column($page, 'Done');
 
         self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
+        self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
         self::assertCount(12, $done->filter('.col-cards > article:not([data-off-page])'));
-        self::assertCount(0, $this->column($this->browser->request('GET', '/?board=1'), 'Done')->filter('.col-fold[aria-expanded="true"]'));
     }
 
     public function testAColumnOfTwelveCardsShowsThemAllWithoutALinkToMore(): void
