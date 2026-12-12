@@ -57,8 +57,49 @@ final class SchemaRebuildTimeTest extends TestCase
     public function testAnUnreadableTimeFileIsReportedWithoutFailing(): void
     {
         chmod($this->file, 0o000);
+        if (is_readable($this->file)) {
+            self::markTestSkipped('This process can read a file whatever its permissions.');
+        }
 
         self::assertSame(sprintf('Schema rebuild time could not be read from %s.%s', $this->file, PHP_EOL), $this->reportOf(new SchemaRebuildTime($this->file)));
+    }
+
+    public function testARebuildIsKeptWhenItsTimeCannotBeRecorded(): void
+    {
+        $clock = new MockClock();
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+        $file = $this->file.'-missing/time';
+        $rebuilt = false;
+
+        new SchemaRebuildTime($file, $stream)->measure(static function () use (&$rebuilt): void {
+            $rebuilt = true;
+        }, $clock);
+
+        self::assertTrue($rebuilt);
+        self::assertSame(sprintf('Schema rebuild time could not be recorded in %s.%s', $file, PHP_EOL), stream_get_contents($stream, offset: 0));
+    }
+
+    public function testARebuildThatFailsKeepsItsFailureWhenItsTimeCannotBeRecorded(): void
+    {
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+
+        $this->expectExceptionMessage('The schema could not be created.');
+
+        new SchemaRebuildTime($this->file.'-missing/time', $stream)->measure(static function (): never {
+            throw new RuntimeException('The schema could not be created.');
+        }, new MockClock());
+    }
+
+    public function testARunStartedBeforeAnIsolatedFirstRebuildStillReportsOnceAfterItsSummary(): void
+    {
+        $run = new Process([PHP_BINARY, __DIR__.'/Fixtures/isolated-first-rebuild.php'], env: [SchemaRebuildTime::FILE_VARIABLE => false]);
+        $run->run();
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertSame('Tests: 2, Assertions: 2, Failures: 0.'.PHP_EOL, $run->getOutput());
+        self::assertSame('Schema rebuild time in EmptyDatabase::rowsIn(): 0.500 s over 2 rebuilds.'.PHP_EOL, $run->getErrorOutput());
     }
 
     #[TestWith([0])]

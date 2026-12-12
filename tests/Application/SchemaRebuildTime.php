@@ -6,17 +6,19 @@ namespace Intakt\Tests\Application;
 
 use Closure;
 use Psr\Clock\ClockInterface;
-use RuntimeException;
 
 final readonly class SchemaRebuildTime
 {
     public const string FILE_VARIABLE = 'INTAKT_SCHEMA_REBUILD_TIME';
 
-    public function __construct(private string $file)
+    /**
+     * @param resource $diagnostics
+     */
+    public function __construct(private string $file, private mixed $diagnostics = STDERR)
     {
     }
 
-    // A file named in the environment, because the kernel is rebooted between tests, static state is refused and an isolated test runs in its own process; the run's first rebuild creates it and reports when the process ends, after PHPUnit's summary.
+    // The bootstrap calls this before any test, so the process that reports is the PHPUnit run itself and an isolated test, which inherits the environment, only adds to the file; the file is created by the first rebuild, so a run without one prints nothing.
     public static function ofThisRun(): self
     {
         $file = getenv(self::FILE_VARIABLE);
@@ -24,7 +26,8 @@ final readonly class SchemaRebuildTime
             return new self($file);
         }
 
-        $time = self::startRun();
+        $time = new self(sys_get_temp_dir().'/intakt-schema-rebuild-'.bin2hex(random_bytes(8)));
+        putenv(self::FILE_VARIABLE.'='.$time->file);
         register_shutdown_function(static function () use ($time): void {
             $time->report(STDERR);
         });
@@ -41,7 +44,9 @@ final readonly class SchemaRebuildTime
             $rebuild();
         } finally {
             $microseconds = (int) $clock->now()->format('Uu') - (int) $start->format('Uu');
-            file_put_contents($this->file, $microseconds.PHP_EOL, FILE_APPEND | LOCK_EX);
+            if (false === @file_put_contents($this->file, $microseconds.PHP_EOL, FILE_APPEND | LOCK_EX)) {
+                fwrite($this->diagnostics, sprintf('Schema rebuild time could not be recorded in %s.%s', $this->file, PHP_EOL));
+            }
         }
     }
 
@@ -65,17 +70,5 @@ final readonly class SchemaRebuildTime
 
         $seconds = array_sum(array_map(intval(...), $lines)) / 1_000_000;
         fwrite($stream, sprintf('Schema rebuild time in EmptyDatabase::rowsIn(): %.3f s over %d rebuilds.%s', $seconds, count($lines), PHP_EOL));
-    }
-
-    private static function startRun(): self
-    {
-        $file = tempnam(sys_get_temp_dir(), 'intakt-schema-rebuild-');
-        if (false === $file) {
-            throw new RuntimeException('The schema rebuild time file could not be created.');
-        }
-
-        putenv(self::FILE_VARIABLE.'='.$file);
-
-        return new self($file);
     }
 }
