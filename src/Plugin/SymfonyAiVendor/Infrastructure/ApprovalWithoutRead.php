@@ -47,7 +47,7 @@ final class ApprovalWithoutRead extends DomainException
         };
     }
 
-    // A Claude Code reviewer's CLI can read the change and may only have skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job may only have left out the citation its answer form asks for (#4791); a Codex reviewer in the app's own process is held to the review server's read rule, which no notice changes.
+    // None for a Codex reviewer in the app's own process, because the review server's read rule holds it and no notice changes that; asked of the others, because a Claude Code reviewer's CLI can read the change and may only have skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job may only have left out the citation its answer form asks for (#4791).
     private static function proofOnRetry(ResolvedModel $answering, ReviewRequest $request): ?ApprovalProof
     {
         return match (true) {
