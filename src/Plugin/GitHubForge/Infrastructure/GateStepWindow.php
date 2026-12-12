@@ -19,6 +19,11 @@ final readonly class GateStepWindow
         return true === $moment?->isPast($this->end);
     }
 
+    public function hasNotStartedBy(?LogMoment $moment): bool
+    {
+        return true === $moment?->isBeforeTheSecondOf($this->start);
+    }
+
     public function isNotPastTheStartSecond(?LogMoment $moment): bool
     {
         return $moment instanceof LogMoment && !$this->start->isBeforeTheSecondOf($moment);

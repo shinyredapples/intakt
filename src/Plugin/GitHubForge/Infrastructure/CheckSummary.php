@@ -46,6 +46,10 @@ final readonly class CheckSummary
                 break;
             }
             $state = $this->withLine($state, $stamped, $gateStep);
+            // A summary stamped before the gate step's start second is an earlier step's, so it must not hold the gate step's own header off.
+            if ($gateStep->hasNotStartedBy($stamped[0])) {
+                $state = [$state[0], $state[1], null, null, $state[4]];
+            }
         }
 
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);

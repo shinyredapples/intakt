@@ -139,6 +139,16 @@ final class CheckSummaryTest extends TestCase
         ], self::CHECK_END, self::CHECK_END));
     }
 
+    public function testASummaryAndExitStampedBeforeTheGateStepStartedLeaveAShortGateStepsOwnSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:09'),
+            '2026-12-11T09:03:09.5000000Z {"result":"fail","failed":["tests"]}',
+            '2026-12-11T09:03:09.6000000Z ##[error]Process completed with exit code 1.',
+            ...$this->shortGateStep(),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
     public function testASummaryAfterAnEarlierStepMentioningTheCheckNamesNoGateWhenNoLaterHeaderOpensTheGateStep(): void
     {
         self::assertSame([], $this->failedGatesIn([
