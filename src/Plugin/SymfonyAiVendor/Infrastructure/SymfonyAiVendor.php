@@ -147,7 +147,17 @@ final readonly class SymfonyAiVendor implements Vendor
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
-        return ApprovalWithoutRead::askedAgainIfFirst($answering->provider, $this->runsInAJob($answering, $request), $request->conversation, $this->answerOn($answering, $reservation, $request));
+        return ApprovalWithoutRead::askedAgainIfFirst($this->answerOn($answering, $reservation, $request), $request->conversation, $this->proofOnRetry($answering, $request));
+    }
+
+    // A Claude Code reviewer's CLI can read the change and may only have skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job may only have left out the citation its answer form asks for (#4791); a Codex reviewer in the app's own process is held to the review server's read rule, which no notice changes.
+    private function proofOnRetry(ResolvedModel $answering, ReviewRequest $request): ?ApprovalProof
+    {
+        return match (true) {
+            Provider::ClaudeCode === $answering->provider => ApprovalProof::CheckoutRead,
+            Provider::Codex === $answering->provider && $this->runsInAJob($answering, $request) => ApprovalProof::ChangeCited,
+            default => null,
+        };
     }
 
     private function answerOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict

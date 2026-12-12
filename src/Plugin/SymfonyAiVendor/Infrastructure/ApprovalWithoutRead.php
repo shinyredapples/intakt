@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use DomainException;
-use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\Verdict;
 
@@ -14,28 +14,32 @@ final class ApprovalWithoutRead extends DomainException
 {
     public function __construct(
         public readonly Verdict $refusal,
-        // Set for a Codex job, whose proof is a cited changed line, so its retry is told to cite instead of to read.
-        public readonly bool $uncited = false,
+        // The proof the retry is asked for, because a Codex job has no tool that reads a file and can only cite a changed line.
+        public readonly ApprovalProof $asked,
     ) {
-        parent::__construct($uncited ? 'The reviewer approved without citing a line the change adds or removes.' : 'The reviewer approved without reading the change through the review tools.');
+        parent::__construct(match ($asked) {
+            ApprovalProof::CheckoutRead => 'The reviewer approved without reading the change through the review tools.',
+            ApprovalProof::ChangeCited => 'The reviewer approved without citing a line the change adds or removes.',
+        });
     }
 
-    // Only a Claude Code reviewer's first try, because its CLI can read the change and skipped it on a diff small enough to judge from the prompt (#4790), and a Codex job's, because it may only have left out the citation its answer form asks for (#4791); a Codex reviewer in the app's own process is held to the review server's read rule, which no reminder changes. A retry's refusal stands, because a review is asked again only once.
-    public static function askedAgainIfFirst(Provider $provider, bool $inAJob, ReviewerConversation $conversation, Verdict $verdict): Verdict
+    // Only a first try whose reviewer can still give a proof on a retry ($proofOnRetry), because one that cannot would only be refused again; a retry's refusal stands, because a review is asked again only once.
+    public static function askedAgainIfFirst(Verdict $verdict, ReviewerConversation $conversation, ?ApprovalProof $proofOnRetry): Verdict
     {
-        $uncited = Provider::Codex === $provider && $inAJob;
-
-        if ((Provider::ClaudeCode !== $provider && !$uncited) || $conversation->askedAgain || !self::isUnread($verdict)) {
+        if (!$proofOnRetry instanceof ApprovalProof || $conversation->askedAgain || !self::isUnread($verdict)) {
             return $verdict;
         }
 
-        throw new self($verdict, $uncited);
+        throw new self($verdict, $proofOnRetry);
     }
 
-    // The retry told what the refused approval lacked, so it is asked for the proof its provider can give.
+    // The retry told what the refused approval lacked, so it is asked for the proof its reviewer can give.
     public function toldWhy(ReviewerConversation $retry): ReviewerConversation
     {
-        return $this->uncited ? $retry->toldToCite() : $retry->toldToReadFirst();
+        return match ($this->asked) {
+            ApprovalProof::CheckoutRead => $retry->toldToReadFirst(),
+            ApprovalProof::ChangeCited => $retry->toldToCite(),
+        };
     }
 
     // By Intakt's own origin, because a reviewer's answer can never carry this id (Verdict::claimedFailureIds()).
