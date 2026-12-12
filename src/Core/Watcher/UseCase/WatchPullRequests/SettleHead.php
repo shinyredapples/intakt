@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 
 final readonly class SettleHead
 {
@@ -16,7 +18,7 @@ final readonly class SettleHead
     ) {
     }
 
-    public function settle(WatchedProject $project, HeadDecision $decision): void
+    public function settle(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): void
     {
         // First, because a fresh round replaces the stale row of a head that boots again, so the withdrawal it still owes must be taken before.
         $this->stale->withdrawOwed($project, $decision->change);
@@ -26,7 +28,7 @@ final readonly class SettleHead
 
         if ($decision->startsRound()) {
             $this->stale->noteMovedHead($project, $decision->change, $task);
-            $this->starts->startFor($project, $decision, $task);
+            $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
 
             return;
         }
@@ -38,6 +40,12 @@ final readonly class SettleHead
         $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);
+    }
+
+    public function retryOwed(WatchedProject $project, OpenChange $head): void
+    {
+        $this->stale->withdrawOwed($project, $head);
+        $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
     }
 
     // Booted also when the head already has a round, because a head that stopped booting must lose the approvals that round gave it.

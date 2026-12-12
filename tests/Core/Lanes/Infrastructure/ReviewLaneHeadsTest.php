@@ -50,6 +50,26 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame(['early', 'late'], array_map(static fn (ReviewLaneHead $head): string => $head->project, $due));
     }
 
+    public function testDueInReadsMoreHeldChangesThanOneBatchAndKeepsTheEarliestFirstAcrossBatches(): void
+    {
+        $changes = array_map(static fn (int $number): ChangeId => new ChangeId((string) $number), range(1, 501));
+        foreach ($changes as $change) {
+            $this->heads()->queue(new PushedHead('alpha', $change, new CommitId(self::FIRST)), $this->at(1 === (int) $change->value ? '10:02' : '10:01'));
+        }
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('501'), new CommitId(self::SECOND)), $this->at('10:00'));
+
+        $due = $this->heads()->dueIn('alpha', $changes, $this->at('10:05'));
+
+        self::assertSame([501, '501', '1'], [count($due), $due[0]->change, $due[500]->change]);
+    }
+
+    public function testDueInWithNoHeldChangeGivesNoHead(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+
+        self::assertSame([], $this->heads()->dueIn('alpha', [], $this->at('10:05')));
+    }
+
     public function testQueuingASecondHeadForAQueuedChangeKeepsOnlyTheSecondWithItsTimesReset(): void
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
