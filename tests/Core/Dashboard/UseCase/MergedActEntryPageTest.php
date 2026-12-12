@@ -10,7 +10,6 @@ use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
@@ -76,7 +75,7 @@ final class MergedActEntryPageTest extends WebTestCase
     public function testTwoReviewersReportingOnePlaceShowOneEntryWithBothIdsInTheConsoleTheJsonAndOnThePage(): void
     {
         $review = $this->reviewed([$this->findingAt('A', Severity::P2), $this->findingAt('B', Severity::P1)]);
-        $report = new ReviewReport($this->serializer(), new ContainerEngine(null));
+        $report = new ReviewReport($this->serializer());
 
         $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
 
@@ -94,7 +93,7 @@ final class MergedActEntryPageTest extends WebTestCase
         $judgement = new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act, 'F1')]);
 
         $review = $this->reviewed([$second, $first], $judgement, self::DISCOUNT_DIFF);
-        $report = new ReviewReport($this->serializer(), new ContainerEngine(null));
+        $report = new ReviewReport($this->serializer());
         $page = $this->browser->request('GET', '/reviews/'.$review->roundId.'/record');
 
         self::assertResponseIsSuccessful();

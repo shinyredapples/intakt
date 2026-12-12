@@ -37,9 +37,14 @@ The page never shows the key again, only its provider and at most its last four 
 2. Under **First review**, press **Start the first review**.
 3. The live review page opens.
 
-Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line is expected: the demo has no container engine, so reviewers read the change and run nothing.
+Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line (`unavailable` in JSON) is expected: the demo has no container engine, so reviewers read the change and run nothing.
 
 If the provider rate-limits the review, it stops within seconds with "The AI provider is busy" and exit code 1: try again in a few minutes, or add a key for another provider.
+
+On an install with a container engine set (`INTAKT_CONTAINER_ENGINE`), Intakt runs a small probe of its own, the canary, at the commit it just reviewed, through your project's `bin/probe`. First `composer install` runs with network; then the probe itself runs offline. The line then starts one of two ways, and the JSON output (`--format=json`) gives the value in brackets as `probes`:
+
+- `probes: available, the canary probe passed` (`available`): the probe path works for this commit.
+- `probes: unavailable, the canary probe failed` (`canary_failed`): something in the path is broken, for example `bin/probe` is missing on main, `composer install` fails, or the app does not answer. It is never counted as a finding against the change. Run `php bin/probe tests/Probe/<a small script>.php` in your project to see why.
 
 ## What you see while it runs
 

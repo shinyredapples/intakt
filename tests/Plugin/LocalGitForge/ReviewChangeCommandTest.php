@@ -37,6 +37,7 @@ use Intakt\Plugin\LocalGitForge\Contract\RepositoryNotFound;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\CleanupOnStop;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\HeadProbes;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\OutputFormat;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewChangeCommand;
@@ -45,6 +46,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewExit;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewOutputVerdict;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewReport;
+use Intakt\Plugin\LocalGitForge\UseCase\RunProbe\ProbeRun;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\StoredSerializerFactory;
@@ -53,6 +55,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\SignalRegistry\SignalRegistry;
@@ -117,7 +120,7 @@ final class ReviewChangeCommandTest extends TestCase
     public function testTheFormatOptionNamesItsValuesOnceInTheHelp(): void
     {
         $application = new Application();
-        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Blocked)), $this->report()));
+        $application->addCommand(new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Blocked)), $this->report(), $this->probes()));
         $tester = new CommandTester($application->find('help'));
         $tester->execute(['command_name' => 'intakt:review']);
 
@@ -210,7 +213,7 @@ final class ReviewChangeCommandTest extends TestCase
         $snapshot = '';
         $exit = null;
         $reviews = self::createStub(ChangeReviews::class);
-        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $reviews), $this->report());
+        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $reviews), $this->report(), $this->probes());
         $reviews->method('review')->willReturnCallback(function (ChangeReviewRequest $request) use ($command, $signal, &$snapshot, &$exit): ChangeReview {
             $snapshot = $request->checkoutRoot;
             $exit = $command->handleSignal($signal);
@@ -228,7 +231,7 @@ final class ReviewChangeCommandTest extends TestCase
     // One test for a PHP with and without signal support rather than a skipped one, because the tests gate fails on a skip and the CI image has no pcntl.
     public function testItListensForTheStopSignalsOnlyWherePhpCanHandleThem(): void
     {
-        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Approve)), $this->report());
+        $command = new ReviewChangeCommand(new LocalChangeReview($this->onePanel(), $this->reviewing(Decision::Approve)), $this->report(), $this->probes());
 
         $expected = SignalRegistry::isSupported() ? [constant('SIGINT'), constant('SIGTERM')] : [];
 
@@ -351,7 +354,7 @@ final class ReviewChangeCommandTest extends TestCase
      */
     private function whenTheCommandRuns(ChangeReviews $reviews, array $input = [], ?Panels $panels = null): CommandTester
     {
-        return $this->whenTheCommandIsRun(new ReviewChangeCommand(new LocalChangeReview($panels ?? $this->onePanel(), $reviews), $this->report()), $input);
+        return $this->whenTheCommandIsRun(new ReviewChangeCommand(new LocalChangeReview($panels ?? $this->onePanel(), $reviews), $this->report(), $this->probes()), $input);
     }
 
     /**
@@ -369,7 +372,7 @@ final class ReviewChangeCommandTest extends TestCase
 
     private function report(): ReviewReport
     {
-        return new ReviewReport(StoredSerializerFactory::create(), new ContainerEngine(null));
+        return new ReviewReport(StoredSerializerFactory::create());
     }
 
     private function outcome(Decision $decision): ChangeReview
@@ -390,5 +393,10 @@ final class ReviewChangeCommandTest extends TestCase
         $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
 
         return $panels;
+    }
+
+    private function probes(): HeadProbes
+    {
+        return new HeadProbes(new ContainerEngine(null), new ProbeRun(), new NullLogger());
     }
 }

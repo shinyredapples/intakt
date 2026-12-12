@@ -99,7 +99,9 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadDecisions;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
@@ -117,6 +119,8 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
@@ -252,6 +256,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private bool $authorTrusted = true;
     private bool $trustCheckDown = false;
     private Labels $steering;
+    private string $title = 'feat: add the thing';
+    private int $titleReads = 0;
+    private ?ChangeTexts $titleReader = null;
     // Read from its own ledger, because the in-memory one reads nothing back.
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
@@ -674,9 +681,94 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        $start = new StartReview('alpha', 'Review it.', new RequestedRound('7', null, new ChangeSource('repo', 'main')));
+        $start = new StartReview('alpha', "feat: add the thing\n\nReview it.", new RequestedRound('7', null, new ChangeSource('repo', 'main')));
         self::assertEquals([new StartReviewAtHead($start, new CommitId(str_repeat(self::GREEN, 40)))], $this->commands->started);
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAWatchedStartGivesThePullRequestTitleFollowedByTheConfiguredInstructionAsItsTask(): void
+    {
+        $this->title = 'fix: stop the leak';
+
+        $this->startRoundOnGreenHead();
+
+        self::assertSame("fix: stop the leak\n\nReview it.", $this->commands->started[0]->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheSameTaskTheRoundStartedWithWhileTheTitleAndInstructionStayTheSame(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame($this->commands->started[0]->start->task, $this->queries->identitiesAsked[0]->round->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheEditedTitleOnceAPersonChangedIt(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->title = 'feat: add the thing and its docs';
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame("feat: add the thing and its docs\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheTaskTheNewRoundStartsWithWhenTheTitleIsEditedBetweenReads(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->titleEditedOnEveryRead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame($this->commands->started[1]->start->task, $this->queries->identitiesAsked[0]->round->start->task);
+    }
+
+    public function testAMovedGreenHeadReadsItsTitleOnceForTheStaleCheckAndTheRoundStart(): void
+    {
+        $this->startRoundOnGreenHead();
+        $readsBefore = $this->titleReads;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame(1, $this->titleReads - $readsBefore);
+    }
+
+    public function testAGreenHeadWhoseTitleCannotBeReadStartsNoRound(): void
+    {
+        $this->titleCannotBeRead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+    }
+
+    public function testAGreenHeadWhoseTitleCannotBeReadBacksOffWithTheFailedRead(): void
+    {
+        $this->titleCannotBeRead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadFailed], $this->ledger->kinds());
+        self::assertSame(['change' => '7', 'cause' => ForgeReadFailed::class.': Title unavailable', 'failures' => 1], array_intersect_key($this->ledger->payloads()[0], array_flip(['change', 'cause', 'failures'])));
+    }
+
+    public function testAMovedHeadWhoseTitleCannotBeReadBacksOffWithoutAskingTheVerdictIdentity(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->titleCannotBeRead();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->queries->identitiesAsked);
+        self::assertSame(LedgerEventKind::HeadFailed, array_last($this->ledger->kinds()));
     }
 
     public function testTheSteeringLabelsOfThePullRequestReachTheRoundItStarts(): void
@@ -1815,6 +1907,28 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame('boot_skipped_untrusted_author', $this->ledger->payloads()[0]['cause']);
     }
 
+    public function testAnUntrustedAuthorsRoundStartsWithTheConfiguredInstructionAloneAndReadsNoTitle(): void
+    {
+        $this->authorTrusted = false;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame('Review it.', $this->commands->started[0]->start->task);
+        self::assertSame(0, $this->titleReads);
+    }
+
+    public function testARoundWhoseTrustCheckFailsStartsWithTheConfiguredInstructionAloneAndReadsNoTitle(): void
+    {
+        $this->trustCheckDown = true;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame('Review it.', $this->commands->started[0]->start->task);
+        self::assertSame(0, $this->titleReads);
+    }
+
     public function testATrustCheckThatFailsBootsNothingAndTheRoundStillStarts(): void
     {
         $this->trustCheckDown = true;
@@ -2447,6 +2561,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return (bool) $this->entities->getConnection()->fetchOne('SELECT stale FROM watcher_started_round WHERE head = ?', [str_repeat($head, 40)]);
     }
 
+    // Rebuilds the handler, because the watched projects take their title reader when it is built.
+    private function titleCannotBeRead(): void
+    {
+        $this->titleReader = self::createStub(ChangeTexts::class);
+        $this->titleReader->method('publishedOf')->willThrowException(new ForgeReadFailed('Title unavailable'));
+        $this->handler = $this->handler();
+    }
+
+    // Another title on every read, as when a person edits it while a tick settles the head, so a test sees which read a task holds.
+    private function titleEditedOnEveryRead(): void
+    {
+        $reads = 0;
+        $this->titleReader = self::createStub(ChangeTexts::class);
+        $this->titleReader->method('publishedOf')->willReturnCallback(function () use (&$reads): ChangeText {
+            return new ChangeText(sprintf('feat: add the thing (read %d)', ++$reads), 'The body.');
+        });
+        $this->handler = $this->handler();
+    }
+
     // The waits may go to their own pending heads, so a test can break the wait for a forge pause and nothing else.
     private function handler(?InstallWideFailures $installWide = null, ?PendingHeads $waits = null, ?PendingHeads $backOffs = null): WatchPullRequestsHandler
     {
@@ -2466,18 +2599,28 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock));
-        // Main's boot lines go to a ledger of their own, because each test reads only the lines of the heads it settles.
+        // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
-        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class));
+        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts), $starts, $backOff);
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
+        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->titleReader ?? $texts, $authors, $logger);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
+    }
+
+    // Counted, so a test sees how often a tick reads the title.
+    private function publishedText(): ChangeText
+    {
+        ++$this->titleReads;
+
+        return new ChangeText($this->title, 'The body.');
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.

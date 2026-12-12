@@ -236,11 +236,13 @@ An `approve` from a `claude_code` reviewer in a review job counts only when the 
 
 One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
+On the first try that refusal is not returned either: the same reviewer is asked once more, told to cite a changed line, and only a second uncited approval is returned (#4791).
+
 The rule below is for a reviewer in the app's own process.
 
 An `approve` from a reviewer in Intakt's own process that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict.
 
-A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one is not.
+A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one in Intakt's own process is not (only a `codex` job is, above).
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
@@ -262,9 +264,13 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 
 **The install decides first.** `JobReviews::of()` (`Core\Review\UseCase\RunReviewRound\JobReviews`) returns a `JobReview` only when `ContainerEngine::isConfigured()` is true, that is, when `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::VARIABLE`) is `docker`, the only engine it accepts. An unset or empty value makes it false, and every review of that install then runs in the app's own process. Any other value makes it throw, so a misconfigured install does not fall back to in-process review.
 
-**The output says whether probes are available** (#2013). No path runs probes yet. `ReviewReport` reads `ProbeAvailability::on()` (`Plugin\LocalGitForge\UseCase\ReviewChange`), which asks `ContainerEngine::isLeftEmpty()`: `unavailable` for an empty or unset variable, whose reviewers run in the app's own process with the read-only review tools, and `not_yet_built` for any set value. It prints a `probes:` line and writes `probes` in the JSON. `isLeftEmpty()` never throws, so a refused value still prints the review whose reviewers it failed. Tests: `ProbesInReviewOutputTest`, `ContainerEngineTest`.
+**The output says whether probes are available** (#2013). No reviewer has a probe tool yet (#4555). After the review, `intakt:review` and `intakt:demo` ask `HeadProbes::at()` (`Plugin\LocalGitForge\UseCase\ReviewChange`) for a `ProbeAvailability`, which `ReviewReport` prints as the `probes:` line and writes as `probes` in the JSON. An empty or unset `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::isLeftEmpty()`) is `unavailable` and runs nothing.
 
-**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by a provider in `SymfonyAiVendor::ROUTED_TO_JOBS`, the one switch, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
+For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head the review read with the `bin/probe` of the base the review read (both resolved once by `LocalChangeReview::changeOf()`, so a push during the review changes neither), within its own `ProbeBudget::forOneReview()` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)): `available` when it passed, `canary_failed` otherwise, so a broken path is never read as a finding.
+
+A head or base it cannot read is `canary_failed` with a logged warning; `isLeftEmpty()` never throws, so a refused value still prints the review. Tests: `ProbesInReviewOutputTest`, `HeadProbesTest`, `ContainerEngineTest`.
+
+**The provider decides next.** `JobRoute::takes()` (`Plugin/SymfonyAiVendor/Infrastructure`) is true only for a `JobReview` request answered by a provider in its `PROVIDERS`, the one switch the vendor and `ApprovalWithoutRead` share, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
