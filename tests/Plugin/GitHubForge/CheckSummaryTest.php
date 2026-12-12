@@ -90,7 +90,7 @@ final class CheckSummaryTest extends TestCase
 
     public function testACleanupStepFailingInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
     {
-        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepFailingAt('09:03:10', '##[error]Process completed with exit code 2.')], self::CHECK_END));
+        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepFailingAt('09:03:10', ['##[error]Process completed with exit code 2.'])], self::CHECK_END));
     }
 
     public function testACleanupStepPrintingAnotherSummaryInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
@@ -99,7 +99,7 @@ final class CheckSummaryTest extends TestCase
             ...$this->gateStep(),
             self::SUMMARY,
             self::CHECK_FAILED,
-            ...$this->cleanupStepFailingAt('09:03:10', '{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.'),
+            ...$this->cleanupStepFailingAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
         ], self::CHECK_END));
     }
 
@@ -109,7 +109,7 @@ final class CheckSummaryTest extends TestCase
             ...$this->gateStep(),
             '2026-12-11T09:03:09.9000000Z {"result":"fail","failed":["audit"]}',
             '2026-12-11T09:03:09.9990000Z ##[error]Process completed with exit code 1.',
-            ...$this->cleanupStepFailingAt('09:03:10', '{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.'),
+            ...$this->cleanupStepFailingAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
         ], self::CHECK_END));
     }
 
@@ -193,9 +193,11 @@ final class CheckSummaryTest extends TestCase
     }
 
     /**
+     * @param list<string> $output
+     *
      * @return list<string>
      */
-    private function cleanupStepFailingAt(string $second, string ...$output): array
+    private function cleanupStepFailingAt(string $second, array $output): array
     {
         $lines = [
             sprintf('2026-12-11T%s.6000000Z ##[group]Run cid="$(cat "$RUNNER_TEMP/gates.cid" 2> /dev/null)" || exit 0', $second),

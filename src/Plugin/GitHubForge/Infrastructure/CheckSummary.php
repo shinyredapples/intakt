@@ -42,7 +42,7 @@ final readonly class CheckSummary
         foreach ($log as $line) {
             [$moment, $text] = $this->stamps->lineOf($line);
             // Stops at the first line GitHub stamped after the gate step completed, because a later step's error or output is not the check's; the code under test cannot set a line's stamp.
-            if (true === $moment?->isPast($gateStepEnd) || $this->opensTheNextStep($state, $moment, $text, $gateStepEnd)) {
+            if (true === $moment?->isPast($gateStepEnd) || (false === $moment?->isBeforeTheSecondOf($gateStepEnd) && $this->opensTheNextStep($state, $text))) {
                 break;
             }
             $state = $this->after($state, $text);
@@ -51,15 +51,13 @@ final readonly class CheckSummary
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
     }
 
+    // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run ` right after the runner's exit.
     /**
-     * GitHub gives a step's completion in whole seconds, so in that second only the runner's exit right before the next step's header shows where the gate step ended.
-     * The next step always opens with one: every step .github/workflows/ci.yml runs after a failed gate step is a `run` or `uses` step, which the runner opens with `##[group]Run `.
-     *
      * @param array{bool, bool, ?string, ?string, bool} $state
      */
-    private function opensTheNextStep(#[SensitiveParameter] array $state, ?LogMoment $moment, #[SensitiveParameter] string $text, LogMoment $gateStepEnd): bool
+    private function opensTheNextStep(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): bool
     {
-        return $state[4] && str_starts_with($text, self::STEP_START) && $moment instanceof LogMoment && !$moment->isBeforeTheSecondOf($gateStepEnd);
+        return $state[4] && str_starts_with($text, self::STEP_START);
     }
 
     /**
