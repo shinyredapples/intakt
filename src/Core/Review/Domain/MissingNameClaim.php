@@ -57,11 +57,7 @@ final readonly class MissingNameClaim
     // A target attached to any other claim, such as an authorization bypass in `Foo::save`, is no proof that the finding is wrong, so only the reviewer's own statement that the name is absent counts: quoted text is someone else's. The target keeps its leading separator, because in a namespaced file `Cart` and `\Cart` may name different classes.
     private static function claimedIn(string $text, string $target): ?self
     {
-        $value = preg_replace('/\(\)$/', '', $target) ?? '';
-        $called = str_ends_with($target, '()') ? '(?:\(\))?' : '';
-        $full = self::spelledAsCode($value, $called);
-        // The last part alone ("save") is a plain word too ("returns before the missing save"), so it counts only beside a kind.
-        $last = self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called);
+        [$value, $full, $last] = self::spellingsOf($target);
         $own = self::withoutQuotedText($text);
 
         if (self::saysItExists($own, $full, $last)) {
@@ -81,6 +77,22 @@ final readonly class MissingNameClaim
         }
 
         return null;
+    }
+
+    // The last part alone ("save") is a plain word too ("returns before the missing save"), so the absence patterns let it count only beside a kind.
+    /**
+     * @return array{string, string, string}
+     */
+    private static function spellingsOf(string $target): array
+    {
+        $value = preg_replace('/\(\)$/', '', $target) ?? '';
+        $called = str_ends_with($target, '()') ? '(?:\(\))?' : '';
+
+        return [
+            $value,
+            self::spelledAsCode($value, $called),
+            self::spelledAsCode(preg_replace('/^.*(?:::|\\\\)/', '', $value) ?? '', $called),
+        ];
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
