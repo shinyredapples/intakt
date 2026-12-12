@@ -9,7 +9,6 @@ use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\NoRunsLook;
-use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
@@ -78,7 +77,7 @@ final readonly class LookAtQueuedHead
         return false;
     }
 
-    // A push after the head was queued cancels its run and starts the replacement on the new head, out of the CI read's sight, so the cancellation sends back only a head that a read of its pull request after the CI read still names; any other answer counts as no read, and the next listing queues the new head.
+    // A push after the head was queued cancels its run, so the cancellation sends back only a head that a read of its pull request after the CI read still names; any other answer counts as no read.
     private function isStillTheHeadOf(ReviewLaneHead $queued): bool
     {
         try {
@@ -105,7 +104,7 @@ final readonly class LookAtQueuedHead
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
-            HeadLook::Failed => $this->sendBackRed($queued, $number, CiRunState::Cancelled === $ci?->decidingState() ? RedCiCause::CiCancelled : RedCiCause::CiFailed),
+            HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
             HeadLook::Unread => null,
         };
@@ -117,9 +116,9 @@ final readonly class LookAtQueuedHead
     }
 
     // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.
-    private function sendBackRed(ReviewLaneHead $queued, int $number, RedCiCause $cause): void
+    private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): void
     {
         $this->heads->recordFailed($queued, $number);
-        ($this->sendBack)($queued, $number, $cause);
+        ($this->sendBack)($queued, $number, $ci);
     }
 }

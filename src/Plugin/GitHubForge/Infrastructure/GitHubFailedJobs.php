@@ -34,16 +34,16 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     #[Override]
-    public function countOf(string $project, ChangeId $change, CommitId $head): int
+    public function countOf(string $project, ChangeId $change, CiState $ci): int
     {
+        $head = $ci->head;
         $repository = $this->repositories->addressOf($project);
         $number = $this->numberIn($repository, $change);
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
-        $headState = $this->headStateOf($repository, $head, $listed);
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $headState), $failedRuns));
+        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
@@ -124,17 +124,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
-    // The watcher's mapping over the head's runs and check suites, because the lane picks the send-back's cause from that state and an outside suite that failed makes it ci_failed.
-    /**
-     * @param list<array<mixed>> $listed
-     */
-    private function headStateOf(RepositoryAddress $repository, CommitId $head, array $listed): ?CiRunState
-    {
-        $suites = $this->listed($repository->path().'/commits/'.$head->hash.'/check-suites', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'check_suites');
-
-        return new CiState($head, $this->origins->ofHead($repository, $head, ['workflow_runs' => ['workflow_runs' => $listed], 'check_suites' => ['check_suites' => $suites]]))->decidingState();
-    }
-
     /**
      * @param array<mixed> $run
      */
@@ -143,7 +132,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
         $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
-        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0, and the send-back's cause says the run was cancelled.
+        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }

@@ -29,6 +29,7 @@ use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -220,7 +221,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturn(0);
+        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Failed === $ci->decidingState() ? 0 : 1);
         $this->jobs = $jobs;
 
         $this->admit(self::RED, 1);
@@ -232,7 +233,7 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturn(0);
+        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Cancelled === $ci->decidingState() ? 0 : 1);
         $this->jobs = $jobs;
 
         $this->admit(self::CANCELLED, 1);

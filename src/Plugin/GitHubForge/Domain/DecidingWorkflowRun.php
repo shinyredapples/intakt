@@ -34,7 +34,7 @@ final readonly class DecidingWorkflowRun
             && array_any($others, static fn (CiRun $other): bool => CiRunState::Cancelled !== $other->state && $other->isNewerRunOf($run));
     }
 
-    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself. In a cancelled run it counts only when the watcher's fold over the whole head is Cancelled, because then the send-back's cause says the run was cancelled; a failure elsewhere makes the cause a failed run. No floor of 1, because the lane sends a head back with a count of 0.
+    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself. In a cancelled run it counts only when the head's state the lane read is Cancelled, because then the send-back's cause says the run was cancelled; a failure elsewhere makes the cause a failed run.
     public static function countsCancelledJobs(CiRunState $run, ?CiRunState $head): bool
     {
         return CiRunState::Cancelled === $run && CiRunState::Cancelled === $head;

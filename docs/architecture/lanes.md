@@ -453,9 +453,9 @@ A failed delete is logged as an error and rethrown, so the listing's record roll
 
 The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecision` uses too: it first drops a cancelled or queued run that a newer run of the same origin on the same head replaced. Then no runs is `NoRuns`; a failed run, or a cancelled run nothing replaced, is `Failed`, also while other runs still go, as the watcher makes it red; a queued or unfinished run is `Pending`; else `Finished`. A `ForgeReadFailed`, or an answer about another head, is `Unread`.
 
-A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, a read of that one pull request after the CI read that takes no listing slot (so the budget reserve never holds it back), still names it as its pull request's head, because a push cancels the old head's run and starts the replacement on the new head, out of the CI read's sight.
+A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, a read of that one pull request after the CI read that takes no listing slot, still names it as its pull request's head, because a push cancels the old head's run.
 
-A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read. The read comes before `SendBackRedCi` counts the failed jobs and writes, so a push that lands in between, after a run cancelled for another reason, still sends the old head back once ([Merge](../design/05-architecture/08-merge.md)).
+A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read. A push after this read still sends the old head back once ([Merge](../design/05-architecture/08-merge.md)).
 
 It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty) and `run_seen_look`. No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
 
@@ -527,9 +527,9 @@ With no free slot nothing is chosen, so no head is handed over. Pending CI, red 
 
 ### Sending red CI back
 
-Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and a `Review/Contract/RedCiCause` (`CiCancelled` when `CiState::decidingState()` was `Cancelled`, a cancelled run nothing replaced, else `CiFailed`) to `UseCase\LookAtQueuedHead\SendBackRedCi`, before admission picks any head, so no reviewer starts on red CI. It always sends the one-line failed-job count; the excerpt the workflow scan may allow is a later part of #4428.
+Built in issue #4672 (part 2 of #4428). After a `Failed` look records its mark, `LookAtQueuedHead` hands the head, the look's number and its `CiState` to `UseCase\LookAtQueuedHead\SendBackRedCi`, which takes a `Review/Contract/RedCiCause` from it (`CiCancelled` when `CiState::decidingState()` is `Cancelled`, else `CiFailed`), before admission picks any head, so no reviewer starts on red CI. It always sends the one-line failed-job count; the excerpt the workflow scan may allow is a later part of #4428.
 
-It reads the count with the Forge contract `FailedJobs::countOf()` for the exact project, change and head. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
+It reads the count with the Forge contract `FailedJobs::countOf()` for the exact project, change and the look's `CiState`. `ChangeNotFound`, `ForgeReadFailed` or `ForgeRateLimited` is logged as a warning and the head stays queued and due, so the next turn tries again.
 
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
