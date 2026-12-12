@@ -17,7 +17,7 @@ final class Version20261212110000 extends AbstractMigration
         return 'Keep on review_round the status the forge took with its verdict, and the publication time it was taken with';
     }
 
-    // Nullable for good, because a rollback keeps the database and the release before stores and publishes its rounds without the columns; a round whose status is missing or was taken with an older publication time is read like an unpublished one until its next publication, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Nullable for good, because a rollback keeps the database and the release before stores and publishes its rounds without the columns; a round whose status is missing, or whose published_at no longer holds the marker KeptPublication writes, is read like an unpublished one until its next publication, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('review_round');

@@ -109,6 +109,16 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
+    public function testAnApprovalTheReleaseBeforePublishedOverWithAClockBehindIsReadLikeAnUnpublishedRound(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        // One second before the status time, because a worker of the release before whose clock is a second behind writes that over the approval.
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = datetime(published_status_at, '-1 second')");
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
     public function testAWithdrawalThisReleasePublishedOnAMarkedRoundWaitsForTheBuilder(): void
     {
         $roundId = $this->publishedRound(HeadStatus::Success);

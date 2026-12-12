@@ -39,12 +39,12 @@ final class ReviewRoundPublishedStatusMigrationTest extends TestCase
         self::assertSame([null], $connection->fetchFirstColumn('SELECT published_status FROM review_round'));
     }
 
-    // Checked on the columns, because the reader tells a status that no longer holds only by the publication time moving away from the time the status was taken with.
+    // Checked on the columns, because the reader tells a status that no longer holds only by published_at no longer holding the marker.
     public function testTheReleaseBeforePublishesAKeptRoundAgainWithoutTouchingTheStatusTime(): void
     {
         $connection = $this->roundsOnSqlite();
         $this->migrate($connection, 'up');
-        $connection->executeStatement("INSERT INTO review_round (id, state, published_at, published_status, published_status_at) VALUES ('0196a0a8-0000-7000-8000-000000000004', 'judged', '2026-12-12 09:59:59', 'success', '2026-12-12 10:00:00')");
+        $connection->executeStatement("INSERT INTO review_round (id, state, published_at, published_status, published_status_at) VALUES ('0196a0a8-0000-7000-8000-000000000004', 'judged', '1970-01-01 00:00:00', 'success', '2026-12-12 10:00:00')");
 
         $connection->executeStatement("UPDATE review_round SET published_at = '2026-12-12 11:00:00'");
 

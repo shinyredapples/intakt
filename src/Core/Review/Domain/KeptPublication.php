@@ -12,6 +12,9 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 #[ORM\Embeddable]
 final class KeptPublication
 {
+    // The epoch, because the release before writes the clock's time into published_at when it publishes a round again after a rollback, and no worker's clock reads the epoch, however far apart the workers' clocks are; that release reads published_at only as set or not (StoredChangeRequests, StoredLatestRoundStatus), so the marker keeps its rounds published for it.
+    private const string MARK = '1970-01-01 00:00:00';
+
     public function __construct(
         // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
         #[ORM\Column(name: 'published_at', nullable: true)]
@@ -19,16 +22,15 @@ final class KeptPublication
         // Kept with the publication, because the label and the board place a published round by the status the forge took, and deciding it again from the ledger would read the whole ledger for every card.
         #[ORM\Column(name: 'published_status', length: 16, nullable: true, enumType: HeadStatus::class)]
         private ?HeadStatus $status = null,
-        // The publication time the status was taken with, because the release before this column updates only published_at when it publishes the round again after a rollback, and the status then no longer says what the forge shows.
+        // The time the status was taken, because published_at holds the marker while the status counts.
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
     ) {
     }
 
-    // published_at one second before the status time, because the columns hold whole seconds and the release before writes only the current second: its publication after this one, even in the same second, never leaves the pair one second apart.
     public static function taken(DateTimeImmutable $at, HeadStatus $status): self
     {
-        return new self($at->modify('-1 second'), $status, $at);
+        return new self(new DateTimeImmutable(self::MARK), $status, $at);
     }
 
     public function at(): ?DateTimeImmutable
@@ -36,7 +38,7 @@ final class KeptPublication
         return $this->isKept() ? $this->statusAt : $this->at;
     }
 
-    // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
+    // None unless published_at still holds the marker, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
     public function status(): ?HeadStatus
     {
         return $this->isKept() ? $this->status : null;
@@ -48,8 +50,9 @@ final class KeptPublication
         return HeadStatus::Failure === $this->status() ? HeadStatus::Failure : null;
     }
 
+    // Compared as written, without a time zone, because the column holds the text the writer formatted.
     private function isKept(): bool
     {
-        return $this->at instanceof DateTimeImmutable && $this->statusAt instanceof DateTimeImmutable && $this->at->getTimestamp() === $this->statusAt->getTimestamp() - 1;
+        return self::MARK === $this->at?->format('Y-m-d H:i:s') && $this->statusAt instanceof DateTimeImmutable;
     }
 }
