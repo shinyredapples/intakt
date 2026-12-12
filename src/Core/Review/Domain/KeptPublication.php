@@ -30,7 +30,8 @@ final class KeptPublication
 
     public static function taken(DateTimeImmutable $at, HeadStatus $status): self
     {
-        return new self(new DateTimeImmutable(self::MARK), $status, $at);
+        // A literal, not self::MARK, because the clock gate accepts only a literal moment here; KeptPublicationTest checks that isKept() reads what this writes.
+        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at);
     }
 
     public function at(): ?DateTimeImmutable

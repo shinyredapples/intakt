@@ -93,7 +93,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $roundId = $this->publishedRound(HeadStatus::Pending);
 
-        // Marked by another worker, as the watcher marks a refused head, before the forge took the withdrawal.
+        // Through another worker's rounds, because the watcher marks a refused head while the withdrawal is still queued for the forge.
         $this->fixture->anotherWorkersRounds()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
