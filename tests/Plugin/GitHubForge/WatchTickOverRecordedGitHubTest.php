@@ -11,6 +11,8 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -24,6 +26,9 @@ use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\Panel;
@@ -33,7 +38,9 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\ReviewTerms;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
@@ -123,6 +130,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -146,6 +154,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private EntityManagerInterface $entities;
 
     private string $firstHeadRuns = 'runs_in_progress.json';
+
+    private string $listing = 'pulls_open.json';
 
     private ?ChangeLabels $steering = null;
 
@@ -254,6 +264,39 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
 
         self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+    }
+
+    // The close comes from the watcher's own listing, because the round started (so #8 has no pending head any more) before the pull request was closed or merged (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhosePullRequestTheNextListingNoLongerNamesIsDoneOnTheBoardAndInWaitingForOwner(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        // Built first, because the fixture empties the database.
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $before = $this->pages()->cardBoard()->countOf($waiting);
+        $this->listing = 'pulls_open_without_8.json';
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0, 1], [$before, $cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame([], $this->pages()->board()->cardsIn(BoardColumn::WaitingOnYou));
+        self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Verdict>, ?HeadStatus, BoardColumn}>
+     */
+    public static function publishedWaits(): iterable
+    {
+        yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null)], [], [])], null, BoardColumn::InReview];
+        // Pending, the owner ask on an approved protected head, then merged.
+        yield 'owner ask, then merged' => [[], HeadStatus::Pending, BoardColumn::WaitingOnYou];
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
@@ -463,7 +506,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     {
         return match (true) {
             1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture('pull_titled.json')),
-            str_contains($url, '/pulls') => new MockResponse($this->fixture('pulls_open.json'), ['response_headers' => ['ETag' => 'W/"recorded"']]),
+            str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing),['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
             default => new MockResponse($this->fixture('suites_none.json')),
@@ -531,6 +574,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         foreach ($fixture->judgings() as $judging) {
             $fixture->judge($vendor)($judging);
         }
+    }
+
+    // Recorded with the status the publication would send, or the one given, as an owner ask sends pending.
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status): void
+    {
+        $vendor = new VerdictPerRole($verdicts);
+        $roundId = $fixture->startFor(self::GREEN_PULL, $fixture->bus, 2);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+        $rounds = $fixture->transactions();
+        $round = $rounds->stored($roundId);
+        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+    }
+
+    private function pages(): LedgerReviewPages
+    {
+        $pages = self::getContainer()->get(LedgerReviewPages::class);
+        self::assertInstanceOf(LedgerReviewPages::class, $pages);
+
+        return $pages;
     }
 
     private function publicationHandler(RoundFixture $fixture): PublishVerdictHandler

@@ -49,14 +49,28 @@ final readonly class ChangedHeads
     private function recordListing(string $project, OpenChangeListing $listing): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
-        $changed = $this->find->recordListing($project, $listing);
+        $recorded = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
-        $this->pending->enqueue($project, $changed);
-        $this->recordForgotten($project, $this->pending->forgetClosed($project));
+        $this->pending->enqueue($project, $recorded->changed);
+        $this->recordForgotten($project, $this->closedOnce($this->pending->forgetClosed($project), $recorded->closed));
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
         $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
+    }
+
+    // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
+    /**
+     * @param list<OpenChange> $pending
+     * @param list<OpenChange> $seen
+     *
+     * @return list<OpenChange>
+     */
+    private function closedOnce(array $pending, array $seen): array
+    {
+        $forgotten = array_map(static fn (OpenChange $head): string => $head->id->value, $pending);
+
+        return [...$pending, ...array_values(array_filter($seen, static fn (OpenChange $head): bool => !in_array($head->id->value, $forgotten, true)))];
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.

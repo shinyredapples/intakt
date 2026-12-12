@@ -109,7 +109,7 @@ Each change under review is one card, in In review while its latest round runs a
 
 Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you.
 
-A finished review goes to Done once Intakt noticed its pull request closed or merged, whatever the status said. Intakt notices that only for a pull request closed while its head still waited for CI; one closed after its head's review started keeps its column. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
+A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
 
 The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
 
@@ -1539,7 +1539,7 @@ The latest failure of each head is shown as a card at the top of `/reviews`. Suc
 
 A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed starts nothing either, and is recorded once as `head_red`; it is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts at the next read.
 
-A head that failed Intakt's start-up check is not read again until the pull request changes. A pull request closed before its CI finished is no longer read, and the ledger records `head_forgotten` for its queued head, which also takes its card off `/reviews`.
+A head that failed Intakt's start-up check is not read again until the pull request changes. A closed pull request is no longer read, and the ledger records `head_forgotten` for it (its queued head, or the head last listed), which also takes a failed head's card off `/reviews`.
 
 A head gets one round, however often it is seen, also when two ticks run at once, except that a head that returns after its round was reported stale (the pull request moved to another head and back) gets a fresh round, because the old verdicts no longer count. The ledger records `round_queued` for each round; when the ledger cannot take that line, the round still starts, the tick reports the failure, and a later tick writes the line once.
 
