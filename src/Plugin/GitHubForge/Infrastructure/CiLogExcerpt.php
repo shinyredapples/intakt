@@ -9,13 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 
 final readonly class CiLogExcerpt
 {
-    private const string MOMENT = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)\z/';
-    // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
-    private const string WHOLE_SECOND_FRACTION = '000';
-    private const string BOM = "\u{FEFF}";
-    private const string ZERO_OFFSET = '/^[+-]00:00\z/';
-
-    public function __construct(private GitHubMoments $moments)
+    public function __construct(private LogStamps $stamps)
     {
     }
 
@@ -77,8 +71,8 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        $start = $this->moment($this->textOf($failed['step'], 'started_at'));
-        $end = $this->moment($this->textOf($failed['step'], 'completed_at'));
+        $start = $this->stamps->momentOf($this->textOf($failed['step'], 'started_at'));
+        $end = $this->stamps->momentOf($this->textOf($failed['step'], 'completed_at'));
         if ($start->isPast($end)) {
             throw new ForgeReadFailed('GitHub answered a failed job step that completed before it started.');
         }
@@ -108,26 +102,6 @@ final readonly class CiLogExcerpt
         $text = $step[$key] ?? null;
 
         return is_string($text) ? $text : throw new ForgeReadFailed(sprintf('GitHub answered a failed job step without its %s.', $key));
-    }
-
-    /**
-     * @throws ForgeReadFailed
-     */
-    private function moment(string $text): LogMoment
-    {
-        if (1 !== preg_match(self::MOMENT, $text, $parts)) {
-            throw new ForgeReadFailed('GitHub answered a moment this forge cannot read.');
-        }
-
-        $fraction = $parts[2];
-        // Written as `Z` before parsing, because the parser reads only a moment that formats back to its text and formats a zero offset as `Z`.
-        $offset = (string) preg_replace(self::ZERO_OFFSET, 'Z', $parts[3]);
-
-        return new LogMoment(
-            $this->moments->parse($parts[1].$offset)->getTimestamp(),
-            (int) str_pad($fraction, 9, '0'),
-            '' === $fraction || self::WHOLE_SECOND_FRACTION === $fraction,
-        );
     }
 
     /**
@@ -181,7 +155,7 @@ final readonly class CiLogExcerpt
             return null;
         }
 
-        return is_string($text) ? $this->moment($text) : throw new ForgeReadFailed(sprintf('GitHub answered a job step with a %s that is no text.', $key));
+        return is_string($text) ? $this->stamps->momentOf($text) : throw new ForgeReadFailed(sprintf('GitHub answered a job step with a %s that is no text.', $key));
     }
 
     /**
@@ -233,33 +207,14 @@ final readonly class CiLogExcerpt
     {
         $moment = null;
         foreach ($log as $raw) {
-            [$moment, $text] = $this->stamped($this->clean($raw), $moment);
+            [$own, $text] = $this->stamps->lineOf($raw);
+            // GitHub stamps every line it writes, so a line without a stamp continues the output of the line before.
+            $moment = $own ?? $moment;
             if (true === $moment?->isPast($end)) {
                 return;
             }
 
             yield [$moment, $text];
         }
-    }
-
-    // GitHub opens a job's log with a byte order mark, which would hide the stamp of its first line.
-    private function clean(string $raw): string
-    {
-        $line = rtrim($raw, "\r\n");
-
-        return str_starts_with($line, self::BOM) ? substr($line, strlen(self::BOM)) : $line;
-    }
-
-    /**
-     * @return array{?LogMoment, string}
-     *
-     * @throws ForgeReadFailed
-     */
-    private function stamped(string $line, ?LogMoment $previous): array
-    {
-        [$stamp, $text] = explode(' ', $line, 2) + [1 => ''];
-
-        // GitHub stamps every line it writes, so a line without a stamp continues the output of the line before.
-        return 1 === preg_match(self::MOMENT, $stamp) ? [$this->moment($stamp), $text] : [$previous, $line];
     }
 }

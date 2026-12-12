@@ -71,6 +71,14 @@ The script that registers your ephemeral runner should do three things before ea
 
 Both `journeys` jobs get the same seccomp profile as `check` (`.github/ci/seccomp-userns.json`). The workflows do not change any of this on a self-hosted runner: they set the sysctl and `apparmor=unconfined` only on GitHub's runners and with `CI_DISPOSABLE_RUNNER`, both thrown away after the job. Prepare the clean state so the host meets them.
 
+## What Intakt reads from a run
+
+Intakt names the gates that failed on a commit from the log of the `check` job's `Run the gates` step: the last line `bin/check` prints, `{"result":"fail","failed":[...]}`, lists them when the runner's `Process completed with exit code 1.` follows it ([Forge contract](../architecture/forge-contract.md#failed-gates-of-an-exact-head)). Only lines stamped from the step's `started_at` up to its `completed_at` count, and in that last second only those before the next step's `##[group]Run` header.
+
+A later step that fails after that second does not hide the gates; one that fails within it names no gate, because a kill after a printed header looks the same.
+
+A runner or wrapper that renames the step, changes or drops that line or prints its own output after it leaves the failed job without a named gate, and a vouched summary in another shape fails the read.
+
 ## When it goes wrong
 
 - **The `image` job built nothing:** the pull request changes only `docs/`, `tests/` or `upstream/`, so the job skips the image and still reports.
