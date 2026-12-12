@@ -48,7 +48,7 @@ final readonly class HeadProbes
         return null === ProbeCanary::failureOf($canary) ? ProbeAvailability::Available : ProbeAvailability::CanaryFailed;
     }
 
-    // The base's tip the review resolved, or its merge base when the forge knew no tip, and never the base branch read again, because a moved or stale base would pick another harness than the review checked.
+    // Never the base branch read again, because a moved base would pick another harness than the review checked.
     private function canaryAt(ReviewChangeInput $input, Change $reviewed): ProbeOutcome
     {
         $source = new ChangeSource($input->repository, $input->base);

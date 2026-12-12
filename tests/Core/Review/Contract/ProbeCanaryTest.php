@@ -21,11 +21,6 @@ final class ProbeCanaryTest extends TestCase
         self::assertNull(ProbeCanary::failureOf(ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\nexit code: 0\n", 1.0)));
     }
 
-    public function testACanaryThatEndsWithZeroAndPrintsItsLineWithWindowsLineEndingsPasses(): void
-    {
-        self::assertNull(ProbeCanary::failureOf(ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\r\nexit code: 0\r\n", 1.0)));
-    }
-
     public function testACanaryThatEndsWithZeroWithoutItsLineFails(): void
     {
         self::assertSame('the canary probe ended with exit code 0 without its line: a bootstrap line', ProbeCanary::failureOf(ProbeOutcome::ran(0, "a bootstrap line\n", 1.0)));

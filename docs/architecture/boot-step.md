@@ -74,11 +74,7 @@ The probe requests `/` of the instance `bin/probe` booted and prints `intakt pro
 - **After a head's pass:** a failure appends `probes_unavailable` (project, change, head, `reason`): the head's reviewers run with probes marked unavailable.
 - **The alert for a head:** `probe_path_broken` (project, change, head, `reason`) is appended too when the path is broken: the install failed while the head carried main's `composer.json` and `composer.lock` unchanged (`main_lock_failed`), or main's own canary for the same `BootKey` failed (`WatcherLedger::mainCanaryFailed` reads main's alert or pass line).
 
-- **One run of main's canary:** the row of main's fresh pass is inserted with a claim on main's canary (column `canary_claimed_at` of `watcher_boot_result`), so the worker whose row is kept holds it.
-
-  A head whose canary failed reads main's stored line first. When neither line is stored for that `BootKey`, it runs main's canary only if `MainCanaryClaims` takes the claim over: one conditional update that succeeds only when the claim is older than `MainCanaryClaims::HOLD` (20 minutes, above the probe step's install limit plus its probe limit), as for a worker that stopped before its canary.
-
-  While the claim is younger, the head records only `probes_unavailable` and leaves main's alert to the run that holds it, so one main raises one alert.
+- **One run of main's canary:** the row of main's fresh pass is inserted with a claim on it (`canary_claimed_at`). A head whose canary failed, finding no stored line for that `BootKey`, runs main's canary only if `MainCanaryClaims` takes over a claim older than `HOLD` (20 minutes, above the install plus probe limits); otherwise it records only `probes_unavailable`, so one main raises one alert.
 - **No alert:** a failed install with a `composer.json` or `composer.lock` that differs from main's (`head_lock_failed`), or a failure only the head shows, raises no alert, because the head may have broken its own path.
 
 Known limit: the canary is not part of the boot job. It runs through the local probe sandbox, whose install keeps network access and runs the commit's Composer plugins ([Instance and probes](instance-and-probes.md)). Only a head that passed the gate's trust check reaches it, and the local `review` command's canary runs on a repository the operator picked ([Threat model](../design/05-architecture/14-threat-model.md)). Running that install in an isolated job environment is follow-up #4766.
@@ -91,7 +87,7 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 
 - the canary at main after a fresh pass, none after a pass read from the store, and none after a crashed head boot;
 - the head's canary in a fresh budget, a failed head canary compared with main's stored canary without running it again, and main's failed canary of another tool fingerprint raising no alert for a head;
-- main's canary claimed once: a head whose canary fails while another worker's main canary runs (forced order) runs no second main canary and raises no second alert, a claim within its hold runs none, and one older than the hold is taken over;
+- main's canary claimed once: a head canary failing while another worker's main canary runs (forced order) starts no second run or alert, and a claim older than its hold is taken over;
 - a passing canary at the head recording nothing, one failing at the head after main's own canary failed with one `probes_unavailable` line and the alert at the head, and one failing only at the head with no alert;
 - a Composer failure on main's lock file alerting without asking main again, and one on the head's own lock file not alerting;
 - a failing canary at main's fresh pass alerting, a query that throws, a redacted credential, and a ledger that refuses the line.

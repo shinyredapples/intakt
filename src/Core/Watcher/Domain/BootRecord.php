@@ -47,7 +47,7 @@ final readonly class BootRecord
     #[ORM\Column(name: 'alert_pending', options: ['default' => false])]
     private bool $alertPending;
 
-    // When a worker claimed main's canary for this pass, so main's canary runs once per main and tool fingerprint: a booted row is inserted claimed by the worker that stores it, because that insert is the one only one worker wins; MainCanaryClaims takes over a claim older than its hold. Null for a failed or crashed row, which runs no canary.
+    // Set on a booted row's insert, because only one worker wins that insert, so main's canary runs once (MainCanaryClaims).
     #[ORM\Column(name: self::CANARY_CLAIMED_AT, type: self::DATE_TYPE, nullable: true)]
     private ?DateTimeImmutable $canaryClaimedAt;
 

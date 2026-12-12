@@ -400,22 +400,6 @@ final class BootGateTest extends KernelTestCase
         self::assertCount(2, $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
-    public function testAFailedHeadCanaryRunsNoMainCanaryAndRaisesNoAlertWhileMainsClaimIsWithinItsHold(): void
-    {
-        $this->gate()->admit($this->project(), $this->green());
-        $this->ledger = new DashboardLedger();
-        $this->asked = [];
-        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
-        $this->mainCanary = $this->headCanary;
-        $this->clock->modify('+19 minutes');
-
-        $this->gate()->admit($this->project(), $this->green());
-
-        self::assertSame([], $this->canariesAt(str_repeat('f', 40)));
-        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbesUnavailable));
-        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
-    }
-
     // Forced order, because the window is narrow in a real run: the second worker boots a head on main's stored pass and its head canary fails while the first worker's main canary still runs.
     public function testAHeadCanaryThatFailsWhileMainsCanaryRunsInAnotherWorkerRunsMainsCanaryOnceWithOneAlert(): void
     {

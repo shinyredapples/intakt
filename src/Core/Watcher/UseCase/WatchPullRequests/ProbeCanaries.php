@@ -34,7 +34,7 @@ final readonly class ProbeCanaries
     ) {
     }
 
-    // A budget of its own, because main's canary serves every head of the project rather than one review; claimed already, because the row of main's fresh pass this worker stored is inserted with the claim.
+    // A budget of its own, because main's canary serves every head of the project rather than one review; its stored row holds the claim.
     public function afterMainBoot(BootKey $key, BootAt $main): void
     {
         $this->guarded(function () use ($key, $main): void {
@@ -110,7 +110,7 @@ final readonly class ProbeCanaries
         }
     }
 
-    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools. Main's canary runs here only when none is stored for that main and tool fingerprint and this worker wins its claim, as for a pass stored by a worker that stopped before its canary; while another worker's main canary runs, the head raises no alert and leaves main's to that run.
+    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools. Main's canary runs here only when none is stored and this worker takes the claim over.
     private function pathBroken(BootAt $head, BootKey $main, ProbeOutcome $outcome): bool
     {
         return match ($outcome->state) {
