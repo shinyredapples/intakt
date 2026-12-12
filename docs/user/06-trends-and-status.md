@@ -65,9 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-When the board is wider than its window, a small map above the columns names those in view; click a segment to jump to its column. A phone shows one column at a time: tap a name in the row above it, or swipe.
-
-**Show more** opens the next page of the chosen project, or of all projects.
+A small map above a wide board names the columns in view; click one to jump to it. A phone shows one column at a time: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -91,7 +89,7 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 
 ## Projects: every project at a glance
 
-Open **Projects** in the menu. Every project you configured or that has had a review gets one card.
+To see how each project is doing, open **Projects** in the menu. Every project you configured or that has had a review gets one card.
 
 1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
@@ -102,7 +100,7 @@ Open **Projects** in the menu. Every project you configured or that has had a re
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
-   The Waiting on you count is on the card only. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
+   The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 
 The cards and the project page update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload.
 
