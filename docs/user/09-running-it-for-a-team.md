@@ -90,15 +90,15 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
-A [runbook](../reference/takeover.md) moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code.
+A [runbook](../reference/takeover.md) moves a project from an earlier build loop to Intakt, and back, once Intakt builds tasks on its own.
 
 ## Holding work
 
 `intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds builds and merges, letting running builds finish. `intakt:resume`, `intakt:undrain` end each ([details](../reference/user-manual.md#draining-and-undraining)).
 
-To update, run `intakt:drain --wait -- ./deploy.sh`: it drains, waits until nothing runs, runs the script, ends its processes (not one it detaches with a cleared environment), then undrains. Meanwhile drain and undrain are refused ([details](../reference/user-manual.md#deploying-under-a-drain)).
+`intakt:drain --wait -- ./deploy.sh` drains, waits until idle, runs the script, ends its processes (not one detached with a cleared environment), then undrains ([details](../reference/user-manual.md#deploying-under-a-drain)).
 
-A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
+A drain held over two hours puts a card on **You** ([details](../reference/user-manual.md#the-dashboard)).
 
 ## What comes next
 
