@@ -123,12 +123,6 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** the health check failed three times in a row: the dashboard gave no answer within 10 seconds (a slow answer is fine), the live-update hub reported a problem, no worker was ready, or the server's figures were unreadable.
 - **What to do:** run `docker compose exec intakt php bin/console intakt:doctor`; each `fail:` line names one problem and what to do. `docker compose exec intakt php bin/console intakt:server:health` shows what the health check sees, one `unhealthy:` line per problem.
 
-## The demo does not print the dashboard address
-
-- **What you see:** the start log never shows "the dashboard is ready at ...".
-- **Why:** the demo asks the server for its health a limited number of times, with growing pauses. If it never reported healthy in that time, the start logs that it gave up and stops asking, even if the container becomes healthy later.
-- **What to do:** open `http://localhost:7781` (or your `DASHBOARD_PORT`), and check `docker compose ps` for the container's health.
-
 ## The dashboard says "Open the dashboard on localhost"
 
 On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
