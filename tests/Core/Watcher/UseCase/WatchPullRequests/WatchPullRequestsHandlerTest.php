@@ -153,6 +153,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\MockObject\Stub;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -2308,16 +2309,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAnAdmissionAPushReplacedBeforeTheTakeCommitsNoRoundAndKeepsTheNewerHead(): void
     {
-        $lane = $this->reviewLaneAdmission();
-        $admission = self::createStub(ReviewLaneAdmission::class);
-        $admission->method('admit')->willReturnCallback(function (string $project, array $changes) use ($lane): array {
-            $admitted = $lane->admit($project, $changes);
-            new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::NEXT_GREEN, 40)));
-
-            return $admitted;
-        });
-        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
-        $this->admission = $admission;
+        $this->admission = $this->admittingThen(fn () => new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $this->logger)->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::NEXT_GREEN, 40))));
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
 
@@ -2383,17 +2375,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void
     {
-        $lane = $this->reviewLaneAdmission();
-        $admission = self::createStub(ReviewLaneAdmission::class);
-        $admission->method('admit')->willReturnCallback(function (string $project, array $changes) use ($lane): array {
-            $admitted = $lane->admit($project, $changes);
+        $this->admission = $this->admittingThen(function (): void {
             $this->listing->opens('alpha');
             $this->tick();
-
-            return $admitted;
         });
-        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
-        $this->admission = $admission;
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
 
@@ -2405,15 +2390,12 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAPullRequestClosedBetweenTheGreenReadAndTheOfferIsNotQueuedAgain(): void
     {
-        $closed = false;
+        // Read once only, because the nested tick finds the head's lock held and reads no CI.
         $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use (&$closed): CiState {
+        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
             $ci = $this->checks->ciStateOf($project, $head);
-            if (!$closed) {
-                $closed = true;
-                $this->listing->opens('alpha');
-                $this->tick();
-            }
+            $this->listing->opens('alpha');
+            $this->tick();
 
             return $ci;
         });
@@ -2430,19 +2412,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $other = new LockFactory($this->locks)->createLock('watcher-change-'.hash('sha256', json_encode(['alpha', '8'], JSON_THROW_ON_ERROR)), autoRelease: false);
         self::assertTrue($other->acquire(false));
-        $lane = $this->reviewLaneAdmission();
-        $admission = self::createStub(ReviewLaneAdmission::class);
-        $admission->method('admit')->willReturnCallback(function (string $project, array $changes) use ($lane, $other): array {
-            $admitted = $lane->admit($project, $changes);
-            if ($other->isAcquired()) {
-                $other->release();
-                $this->tick();
-            }
-
-            return $admitted;
+        $second = $this->handler();
+        $this->admission = $this->admittingThen(static function () use ($other, $second): void {
+            $other->release();
+            $second(new WatchPullRequests('alpha'));
         });
-        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
-        $this->admission = $admission;
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
 
@@ -2462,11 +2436,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
     public function testAHeadWhoseHandOverCannotBeReadStaysPendingWhileAnotherHeadStarts(): void
     {
-        $lane = $this->reviewLaneAdmission();
-        $admission = self::createStub(ReviewLaneAdmission::class);
-        $admission->method('admit')->willReturnCallback(static fn (string $project, array $changes): array => $lane->admit($project, $changes));
-        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
-        $admission->method('handedOver')->willReturnCallback(static fn (string $project, ChangeId $change): bool => '8' === $change->value ? throw new RuntimeException('The lane store is down.') : false);
+        $admission = $this->admittingThen(static fn () => null);
+        $answers = ['7' => static fn (): bool => false, '8' => static fn (): bool => throw new RuntimeException('The lane store is down.')];
+        $admission->method('handedOver')->willReturnCallback(static fn (string $project, ChangeId $change): bool => $answers[$change->value]());
         $this->admission = $admission;
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
@@ -2691,6 +2663,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private function admitToTheReviewLane(): array
     {
         return $this->reviewLaneAdmission()(1);
+    }
+
+    // The tick's own admission with a step of the test right after each admit(), so a test can force what another writer does between the admission and the take.
+    /**
+     * @param Closure(): mixed $after
+     */
+    private function admittingThen(Closure $after): ReviewLaneAdmission&Stub
+    {
+        $lane = $this->reviewLaneAdmission();
+        $admission = self::createStub(ReviewLaneAdmission::class);
+        $admission->method('admit')->willReturnCallback(static function (string $project, array $changes) use ($lane, $after): array {
+            $admitted = $lane->admit($project, array_values(array_filter($changes, static fn (mixed $change): bool => $change instanceof ChangeId)));
+            $after();
+
+            return $admitted;
+        });
+        $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
+
+        return $admission;
     }
 
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.

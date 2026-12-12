@@ -115,10 +115,7 @@ final readonly class ReviewLaneHeads
      */
     public function dueIn(string $project, array $changes, DateTimeImmutable $now): array
     {
-        if ([] === $changes) {
-            return [];
-        }
-
+        // DBAL expands an empty list to NULL, so no change given matches no row.
         $rows = $this->connection()->fetchAllAssociative(
             'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
             [$project, array_map(static fn (ChangeId $change): string => $change->value, $changes), $now],
