@@ -123,7 +123,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             return [];
         }
 
-        /** @var list<array{position: int|string, until: DateTimeImmutable}> */
+        /* @var list<array{position: int|string, until: DateTimeImmutable}> */
         return $this->entities->createQuery(
             'SELECT h.position, h.until FROM '.SharedHoldRecord::class.' h'
             .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
