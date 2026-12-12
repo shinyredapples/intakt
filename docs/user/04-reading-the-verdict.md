@@ -59,12 +59,6 @@ The owl marks each finding to fix now, to defer to a follow-up, or to reject. It
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
-## Code that a later part will call
-
-Code that nothing calls yet is normally a finding. When your task is one part of a split and says which later part adds the call, reviewers leave it off the list. You see a follow-up note naming that part instead, so the part can merge.
-
-## Remembered rejections
-
 A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, and then has to show why the reason no longer holds.
 
 ## When the change is too long
