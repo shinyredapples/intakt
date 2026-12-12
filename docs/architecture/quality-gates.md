@@ -382,7 +382,9 @@ Tests in `tests/Gates/RegistrationGateTest.php`:
 
 `bin/check-result` turns a check run's raw report into a result a CI job can publish. The raw report is a JSON object with two lists, `{"failed":[<gate names>],"tests":[<test ids>]}`. A run of untrusted code writes it, so the script keeps only values it can check. It is POSIX `sh` and calls `jq` (1.7 or later), `wc`, `tr`, `mkdir` and `rm`, and no PHP. Downloaded values only pass through `jq` as data: no `eval`, no `source`.
 
-It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary). Nothing calls it yet: no workflow is wired to it, and `bin/check` does not write the raw report yet (the line it prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`).
+It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
+
+Nothing calls it yet: no workflow runs it, and `bin/check` does not write the raw report yet. The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
 
 The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate order that `bin/check --static-gates` prints under `order`. The result holds only these fields:
 
