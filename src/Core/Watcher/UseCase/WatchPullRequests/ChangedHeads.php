@@ -54,9 +54,10 @@ final readonly class ChangedHeads
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
         $this->pending->enqueue($project, $recorded->changed);
-        $this->recordForgotten($project, $this->closedOnce($this->pending->forgetClosed($project), $recorded->closed));
-        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
-        $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
+        $forgotten = $this->pending->forgetClosed($project);
+        $this->recordForgotten($project, $this->closedOnce($forgotten, $recorded->closed));
+        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
+        $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
     }
 
     // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
@@ -82,6 +83,16 @@ final readonly class ChangedHeads
         foreach ($closed as $head) {
             $this->ledger->headForgotten($project, $head);
         }
+    }
+
+    /**
+     * @param list<OpenChange> $changes
+     *
+     * @return list<ChangeId>
+     */
+    private function idsOf(array $changes): array
+    {
+        return array_map(static fn (OpenChange $change): ChangeId => $change->id, $changes);
     }
 
     // Every head the lane has not taken, not only this listing's, so a head whose queue write failed or whose worker stopped is queued by a later tick; a title or label edit leaves the head as queued and is not a push.

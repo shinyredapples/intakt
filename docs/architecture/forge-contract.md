@@ -183,7 +183,7 @@ The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it as
 
 `RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
 
-It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line). That start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
+It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
 A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
@@ -199,7 +199,7 @@ Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one 
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
-Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again).
+Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none).
 
 Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, and the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
 
@@ -245,9 +245,11 @@ An outside app that adds its first check run only after that is not waited for. 
 
 A closed pull request without a pending head (one whose round started) gets its `head_forgotten` line too: `SeenListings::record()` returns each `watcher_seen_change` row it removed at its last seen head, and `ChangedHeads` appends a line for every one that the pending heads did not already cover, in the same transaction. The dashboard reads these lines to put a judged review of a closed or merged pull request in Done ([Dashboard](dashboard.md)).
 
-Red CI is the exception to the removal above (#4780): `AdmitHeads` gives a red decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So a red head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round at the next read.
+Red CI is the exception to the removal above (#4780): `AdmitHeads` gives a red decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So a red head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
-For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810).
+For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
+
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a green head starts its round only with its own admission on finished CI ([Lanes](lanes.md#admission-in-the-watchers-tick)). Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
 `WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. A head sent back for a failed boot carries no read-again time and is still removed, because a CI rerun does not change whether it boots. Tests: `WatchPullRequestsHandlerTest`.
 
