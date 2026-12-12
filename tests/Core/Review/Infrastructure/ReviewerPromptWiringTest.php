@@ -64,4 +64,22 @@ final class ReviewerPromptWiringTest extends KernelTestCase
         self::assertInstanceOf(UserMessage::class, $last);
         self::assertStringContainsString('<<<UNTRUSTED project memory fence-', (string) $last->asText());
     }
+
+    public function testASplitPartThatNamesItsLaterCallerPartIsAskedForAFollowUpInsteadOfAFinding(): void
+    {
+        $memory = self::createStub(ProjectMemory::class);
+        $memory->method('relevantTo')->willReturn(RelevantMemory::within([], 1_000));
+        self::getContainer()->set(ProjectMemory::class, $memory);
+        $prompt = self::getContainer()->get(ReviewerPrompt::class);
+        $task = "Part 1 of 2 of #12.\n\nAdd the Cart::total method. Part 2 of 2 of #12 adds its caller in the checkout page.";
+
+        $bag = $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), new ReviewBrief(new ChangeUnderReview('alpha', $task, "diff --git a/src/Cart.php b/src/Cart.php\n"), [], 1), new Checkout(__DIR__));
+
+        $system = (string) $bag->getSystemMessage()?->getContent();
+        $taskMessage = $bag->getMessages()[1];
+        self::assertInstanceOf(UserMessage::class, $taskMessage);
+        self::assertStringContainsString('when the task is a part of a split and its task text names the later part that adds that caller, do not report the missing caller as a finding: put a note in "follow_ups" that names that part', $system);
+        self::assertStringContainsString('A whole task, or a split part whose task text names no such part, keeps the rule', $system);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED task (fence-\S+)>>>\n.*Part 2 of 2 of #12 adds its caller.*\n<<<END \1>>>/s', (string) $taskMessage->asText());
+    }
 }
