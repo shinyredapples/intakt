@@ -58,7 +58,7 @@ final readonly class DeployProcesses
         }
 
         try {
-            return $this->runInItsOwnSession([$program, ...array_slice($command, 1)],$mark, $groupFile, $deadline, $io);
+            return $this->runInItsOwnSession([$program, ...array_slice($command, 1)], $mark, $groupFile, $deadline, $io);
         } finally {
             $this->files->remove($groupFile);
         }
