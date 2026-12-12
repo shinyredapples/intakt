@@ -10,6 +10,11 @@ parameters:
     !php/const Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS: 3
     # The scanner when INTAKT_GITLEAKS is unset or empty, as for the secrets gates.
     !php/const Intakt\Core\Platform\Contract\PlatformServices::GITLEAKS: gitleaks
+    # On the data volume beside the database the image uses, not in var/locks, because a container started while another on the same volume still consumes must see that consumer's delivery and claim locks.
+    !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_DELIVERY_LOCKS: '%kernel.project_dir%/var/data/locks/async-deliveries'
+    # Left delivered by startup recovery, because the reviewer's hold must end together with its delivery, which recovery does not do yet; such a message waits out redeliver_timeout.
+    !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_RECOVERY_SKIPS:
+        - Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer
     # The GitHub API the forge's scoped client calls; the connectivity check probes the same host.
     !php/const Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices::API_URL: 'https://api.github.com'
     # Seconds each HTTPS probe of the connectivity check waits, so an offline check ends in a few seconds per host.
@@ -251,6 +256,8 @@ when@test:
         # In the run's own share directory, so a test never writes into the install's volume.
         !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.share_dir%/kept-review-snapshots'
         !php/const Intakt\Core\Job\Contract\JobServices::INSTALL_ID_FILE: '%kernel.share_dir%/install-id'
+        # In the worker's own cache directory, because the tests gate runs workers side by side and one worker's claim would hold up another's.
+        !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_DELIVERY_LOCKS: '%kernel.cache_dir%/locks/async-deliveries'
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector

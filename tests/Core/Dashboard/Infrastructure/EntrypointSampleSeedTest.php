@@ -44,6 +44,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console intakt:sample:seed /data/sample <directory>/intakt.yaml',
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:ai:tiers',
+            'bin/console intakt:messenger:recover --no-interaction',
         ], $this->runTheDefaultDemo()['consoleCalls']);
     }
 
@@ -236,6 +237,7 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertSame([
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
+            'bin/console intakt:messenger:recover --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container compiled with the removed project file survived');
     }
@@ -434,6 +436,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:job:sweep --no-interaction',
+            'bin/console intakt:messenger:recover --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
     }
 
@@ -500,6 +503,7 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertSame([
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
+            'bin/console intakt:messenger:recover --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container the image compiled without the project file survived');
     }
@@ -538,6 +542,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:demo:create',
             'bin/console intakt:ai:tiers',
+            'bin/console intakt:messenger:recover --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
     }
 

@@ -1826,6 +1826,18 @@ php bin/console intakt:job:sweep
 
 It prints one line per container it removed and a count, for example `1 orphaned job containers removed.`, and leaves the containers of jobs that are still running alone. When the engine cannot be reached it prints the reason and exits with 1.
 
+### Restarts and the queue
+
+A restart, an update or a host reboot can stop a queue worker in the middle of a message. The Docker image gives such messages back to the queue at every start, after the job sweep, where that sweep runs, and before its workers start, so another worker takes them at once instead of 90 minutes later. When this fails, the start prints the reason and stops.
+
+A reviewer's message is not given back yet: it still waits the 90 minutes. So does a message a worker of a release before this one took, for example during the update onto this release, because such a worker leaves no sign that it has ended. Messages workers are still working on stay with them. To give messages back by hand, also while workers run, use:
+
+```
+php bin/console intakt:messenger:recover
+```
+
+It prints a count, for example `1 abandoned deliveries given back to the async queue.`
+
 ### Job images
 
 The image a project's jobs will run in comes from the project's last commit (files you have not committed do not count), from the first of these it has:
@@ -2874,7 +2886,7 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again. When the Docker image starts again, it hands such messages back before its workers start ([Restarts](#restarts-and-the-queue)). A worker killed while Intakt keeps running is noticed only then, or 90 minutes after it took the message (the queue's redelivery wait, `redeliver_timeout`).
 
 A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

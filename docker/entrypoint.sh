@@ -175,6 +175,12 @@ if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-
     exit 1
 fi
 
+# Before any consumer starts and after the sweep, because a restart, an update or a host reboot ends a consumer in the middle of a message, which the queue would otherwise hand out again only after redeliver_timeout (90 minutes); a reviewer's message stays delivered until its hold can be ended with it.
+if ! php bin/console intakt:messenger:recover --no-interaction; then
+    echo "intakt: could not give back the queue messages of consumers that ended, so nothing is started; the reason is above" >&2
+    exit 1
+fi
+
 # Validating first prints why FrankenPHP rejects the Caddyfile, which the web process alone would end on without a reason.
 frankenphp validate --config Caddyfile --adapter caddyfile
 
