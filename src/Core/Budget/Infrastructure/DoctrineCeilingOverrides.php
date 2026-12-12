@@ -52,7 +52,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     }
 
     /**
-     * @param list<int>      $positions
+     * @param list<int>       $positions
      * @param Closure(): bool $stillActive
      */
     // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is. $stillActive is asked after the update, as the last step before the commit, because an override that expired while it was written lifts nothing: the whole transaction is then undone and the override is stored alone. The result says whether the back-offs ended.

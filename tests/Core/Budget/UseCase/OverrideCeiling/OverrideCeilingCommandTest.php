@@ -38,13 +38,13 @@ use Intakt\Core\Budget\UseCase\OverrideCeiling\OverrideNotUnderstood;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
+use Pdo\Sqlite;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
-use Pdo\Sqlite;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
@@ -253,8 +253,8 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
         $clock = $this->clock;
         $native = $this->entities->getConnection()->getNativeConnection();
-        $register = $native instanceof Sqlite ? $native->createFunction(...) : $native->sqliteCreateFunction(...);
-        $register('advance_probe_clock', static function () use ($clock): int {
+        self::assertInstanceOf(Sqlite::class, $native);
+        $native->createFunction('advance_probe_clock', static function () use ($clock): int {
             $clock->pinAt('2026-12-08T10:00:02Z');
 
             return 1;
