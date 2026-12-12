@@ -18,17 +18,6 @@ final class DiffReaderScriptTest extends TestCase
 
     private string $folder;
 
-    protected function setUp(): void
-    {
-        $this->folder = sys_get_temp_dir().'/diff-reader-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->folder);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->folder);
-    }
-
     public function testTheDiffReaderRefusesAnExplicitNullOrNonObjectArgumentsField(): void
     {
         $diff = $this->folder.'/null-arguments.diff';
@@ -72,5 +61,16 @@ final class DiffReaderScriptTest extends TestCase
         }
 
         self::assertStringContainsString('the diff file is not a regular file', $reader->getOutput());
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/diff-reader-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
     }
 }
