@@ -31,12 +31,12 @@ final readonly class ProbeCanary
         return new ProbeFile(self::NAME, self::SCRIPT);
     }
 
-    // Null when the canary passed; otherwise the reason, unredacted, because the reason carries a tool's output and each caller redacts it where it stores or shows it.
+    // Null when the canary passed, with its line ended by LF or CRLF; otherwise the reason, unredacted, because the reason carries a tool's output and each caller redacts it where it stores or shows it.
     public static function failureOf(ProbeOutcome $outcome): ?string
     {
         return match (true) {
             ProbeState::Ran !== $outcome->state => $outcome->output,
-            0 === $outcome->exitCode && in_array(self::KNOWN_LINE, explode("\n", $outcome->output), true) => null,
+            0 === $outcome->exitCode && in_array(self::KNOWN_LINE, preg_split('/\r?\n/', $outcome->output) ?: [], true) => null,
             default => sprintf('the canary probe ended with exit code %d without its line: %s', $outcome->exitCode, trim($outcome->output)),
         };
     }
