@@ -368,6 +368,36 @@ test('a pushed picker list without the linked project keeps it chosen as the pag
     assert.deepEqual([page.projectFilter.value, page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]), page.shownRows(), browser.storage.get('intakt-project')], ['quiet', [['', false], ['alpha', false], ['quiet', true]], ['quiet'], 'quiet']);
 });
 
+// The cached page is the one a push left: its picker has no server mark, so Back must show the project's requested later card and its first page card stays off the page.
+test('back to a listed project later page cached after a pushed picker list shows that page of its cards', () => {
+    globalThis.matchMedia = () => ({ matches: false });
+    const input = { address: 'http://localhost/?board=1&project=quiet&column=done&page=2', projects: ['alpha', 'quiet'], rows: ['alpha', 'quiet', 'quiet'], cardScopes: [['', 'alpha'], ['quiet'], ['quiet/2']] };
+    const first = new Browser('light', input).open();
+    first.pushStream('projfilter', input.projects);
+    const browser = new Browser('light', { ...input, linked: first.projectFilter.options.filter((option) => option.defaultSelected).map((option) => option.value) });
+    browser.storage.set('intakt-project', 'alpha');
+    const restored = browser.open();
+    const cards = restored.document.querySelectorAll('.col-cards > [data-scopes]');
+    const column = { dataset: { pagedProject: 'quiet', pagedScope: 'quiet/2' } };
+    cards.forEach((card) => { card.parentElement = column; });
+
+    showMoreCards(restored.document);
+
+    assert.deepEqual([restored.projectFilter.value, cards.map((card) => card.hasAttribute('data-off-page')), browser.storage.get('intakt-project')], ['quiet', [true, true, false], 'alpha']);
+});
+
+test('a pushed picker list without the linked project keeps its cards and the picker naming them', () => {
+    globalThis.matchMedia = () => ({ matches: false });
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=1', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'], cardScopes: [['quiet'], ['', 'alpha']] });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+    showMoreCards(page.document);
+
+    page.pushStream('projfilter', ['alpha']);
+
+    assert.deepEqual([page.projectFilter.value, page.shownCards()], ['quiet', ['quiet']]);
+});
+
 test('a board link to a listed project still chooses its project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
     browser.storage.set('intakt-project', 'alpha');
