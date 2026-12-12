@@ -19,7 +19,7 @@
 {% import 'dashboard/_review_summary.html.twig' as totals %}
 {% set latest = review.rounds|last %}
 {% set active = review.activeRound %}
-{% set judged = review.lastCheckedRound %}
+{% set checked = review.lastCheckedRound %}
 {% set open = review.openFindings %}
 {% set can_start = review.source is not null and review.nextNumber is not null %}
 {% set chip = 'dashboard/components/chip.html.twig' %}
@@ -110,7 +110,7 @@
         <div>
             <h3>{{ include(term_tpl, {term: 'fix', words: 'To fix', ask: true}, with_context = false) }}</h3>
             {# The newest round's judged live update removes the whole state block, this list with it, and puts in the finding groups. #}
-            {{ include('dashboard/_now_findings.html.twig', {round: active.round, open: open, judged: judged.round ?? null}, with_context = false) }}
+            {{ include('dashboard/_now_findings.html.twig', {round: active.round, open: open, checked: checked.round ?? null}, with_context = false) }}
         </div>
         <div>
             {# The owl sits beside the heading, outside the judge element, because the judged round's live update replaces that element. #}
@@ -123,7 +123,7 @@
 {% if not record %}
 {# The finding groups only while no round is in review, because the state block lists the findings to fix then, so they never show twice on one screen; the empty holder lets the newest round's judged live update put them in. #}
 {% if active is null and open is not empty %}
-{{ include('dashboard/_to_fix.html.twig', {open: open, judged: judged.round}, with_context = false) }}
+{{ include('dashboard/_to_fix.html.twig', {open: open, checked: checked.round}, with_context = false) }}
 {% else %}
 <div id="review-to-fix" hidden></div>
 {% endif %}

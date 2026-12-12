@@ -2,14 +2,14 @@
 {%- set unranked = open|filter(f => f.urgency is null) -%}
 <section class="to-fix" id="review-to-fix" aria-label="To fix">
     {% for urgency in enum_cases('Intakt\\Core\\Dashboard\\Domain\\FindingUrgency') %}
-    {{ _self.group(urgency.value, urgency.words, open|filter(f => f.urgency is same as(urgency)), judged) }}
+    {{ _self.group(urgency.value, urgency.words, open|filter(f => f.urgency is same as(urgency)), checked) }}
     {% endfor %}
     {% if unranked is not empty %}
-    {{ _self.group('unranked', 'Urgency not recorded', unranked, judged) }}
+    {{ _self.group('unranked', 'Urgency not recorded', unranked, checked) }}
     {% endif %}
 </section>
 
-{%- macro group(key, words, findings, judged) -%}
+{%- macro group(key, words, findings, checked) -%}
 <section class="fix-group {{ key }}" aria-labelledby="fix-group-{{ key }}">
     <h2 id="fix-group-{{ key }}">{{ include('dashboard/_urgency_shape.html.twig', {urgency: key}, with_context = false) }}<span class="fix-group-name">{{ words }}</span> <span class="fix-group-count">{{ findings|length }}</span></h2>
     {% if findings is empty %}
@@ -17,7 +17,7 @@
     {% else %}
     <ul class="fix-rows">
         {% for finding in findings %}
-        <li><a class="fix-row" href="{{ finding_path(judged, finding.id) }}"{% if finding.severity is not null %} title="{{ finding.severity }}"{% endif %}>
+        <li><a class="fix-row" href="{{ finding_path(checked,finding.id) }}"{% if finding.severity is not null %} title="{{ finding.severity }}"{% endif %}>
             {% set headline = finding.shortLine %}
             <span class="fix-title">{{ include('dashboard/_kind_symbol.html.twig', {words: finding.kindWords}, with_context = false) }}{% if headline is null %}Text not recorded.{% else %}{{ include('dashboard/_finding_spans.html.twig', {spans: finding_spans(headline)}, with_context = false) }}{% endif %}</span>
             {{ include('dashboard/components/icon.html.twig', {name: 'chevron', small: true, extra: 'fix-chev'}, with_context = false) }}
