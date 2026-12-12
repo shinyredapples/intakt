@@ -90,9 +90,13 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
-`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. The two Review readers read the round's votes once (`RoundLedgerReading::votesOf()`), not once per reviewer.
+`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result.
 
-The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
+The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
+
+`ReviewChange` passes the panel's quorum; the others read the one `review_started` recorded. The readers read the round's votes once (`RoundLedgerReading::votesOf()`), not once per reviewer; `DecidedRounds` passes the votes it is counting instead.
+
+The console and the review page show that result as the outcome. The published verdict differs from it in one case: `LoopReviewComment::verdict()` publishes an approval whose act list holds a P1 as `changes`, through `ChangeDecision::published()`. So two approvals beside one reviewer's P1 under a majority quorum show `approve` on the console and the page, and are published as `changes` naming the P1.
 
 A reviewer without a verdict still votes `blocked`. A reviewer missing from `votes` (a row written before votes were counted) votes as its verdict was given.
 
@@ -154,6 +158,34 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
+<a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
+
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+
+For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
+
+At or past the budget it gives `Contract\BudgetOutcome::HandOver` when a P1 on the act list is tagged and has `evidence`, else `Merge`. The tag and the evidence must be on the same P1.
+
+Evidence means the finding's `evidence` field (a probe file and its output): the probe is the reviewer's test or script run against the head, so it is the failing test or reproducing input the design asks for, and the verdict schema keeps its shape. Both the probe file and its output must be non-blank: a finding without evidence was only read, and a probe that printed nothing showed nothing.
+
+`CountedVotes::withBudget()` carries the outcome, and `RoundLedger::judgeDone()` records it as `budget` (`merge` or `hand_over`) in `judge_done`, under the round's and the change's locks with the votes. A null budget is left out of the row (`SKIP_NULL_VALUES`), so the rows a release before #4610 wrote and reads stay byte for byte the same.
+
+A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-time): `EscalationsOfChange::outcomeAtLatestHead()` (through `BudgetHandOvers::refusalIn()`) throws `Contract\TaskHandedOverAtReviewBudget` while a judged round on the latest head holds it, from the same settled read, so `intakt:build:tier` and `intakt:build:model` choose no tier ([Model choice](model-choice.md)).
+
+`ChangeEscalations::handedOverAtReviewBudget()` reads the same rows for the head `intakt:build:rework` checked, from a settled read like the outcome's (rounds, ledger, then both again; a round opened meanwhile on that head is read on the next pass, and a change still moving after three passes throws `EscalationStillPending`), so that command refuses the rework with `review_budget_reached`, counts no run and hands the task over to the Maintainer ([Rework](build-rework.md)). A round on a newer head releases it.
+
+That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
+
+A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+
+Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
+
+`ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, also under a majority approval with a P1 to act on. A demonstrated tagged P1 records `hand_over` on the fifth and refuses the build (also after a later approving round on that head).
+
+In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over. An unreadable latest head, or an undecodable `judge_done` on it, leaves the rework pending; one on an older head does not.
+
+`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
+
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
 The class and test names in this section are the ones in the code: #4458 and #4625 renamed the verdict step's types to `Contract\DecidedFindings`, `Contract\VerdictStepDone`, `Infrastructure\VerdictStepAgent` and `UseCase\DecideRound\DecideRoundHandler` (with `DecidedRounds` and `DecideRoundTest`). Stored values such as `judge_done` keep their names.
@@ -204,11 +236,13 @@ An `approve` from a `claude_code` reviewer in a review job counts only when the 
 
 One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
+On the first try that refusal is not returned either: the same reviewer is asked once more, told to cite a changed line, and only a second uncited approval is returned (#4791).
+
 The rule below is for a reviewer in the app's own process.
 
 An `approve` from a reviewer in Intakt's own process that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict.
 
-A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one is not.
+A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one in Intakt's own process is not (only a `codex` job is, above).
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
@@ -230,9 +264,13 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 
 **The install decides first.** `JobReviews::of()` (`Core\Review\UseCase\RunReviewRound\JobReviews`) returns a `JobReview` only when `ContainerEngine::isConfigured()` is true, that is, when `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::VARIABLE`) is `docker`, the only engine it accepts. An unset or empty value makes it false, and every review of that install then runs in the app's own process. Any other value makes it throw, so a misconfigured install does not fall back to in-process review.
 
-**The output says whether probes are available** (#2013). No path runs probes yet. `ReviewReport` reads `ProbeAvailability::on()` (`Plugin\LocalGitForge\UseCase\ReviewChange`), which asks `ContainerEngine::isLeftEmpty()`: `unavailable` for an empty or unset variable, whose reviewers run in the app's own process with the read-only review tools, and `not_yet_built` for any set value. It prints a `probes:` line and writes `probes` in the JSON. `isLeftEmpty()` never throws, so a refused value still prints the review whose reviewers it failed. Tests: `ProbesInReviewOutputTest`, `ContainerEngineTest`.
+**The output says whether probes are available** (#2013). No reviewer has a probe tool yet (#4555). After the review, `intakt:review` and `intakt:demo` ask `HeadProbes::at()` (`Plugin\LocalGitForge\UseCase\ReviewChange`) for a `ProbeAvailability`, which `ReviewReport` prints as the `probes:` line and writes as `probes` in the JSON. An empty or unset `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::isLeftEmpty()`) is `unavailable` and runs nothing.
 
-**The provider decides next.** `SymfonyAiVendor::runsInAJob()` is true only for a `JobReview` request answered by a provider in `SymfonyAiVendor::ROUTED_TO_JOBS`, the one switch, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
+For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head the review read with the `bin/probe` of the base the review read (both resolved once by `LocalChangeReview::changeOf()`, so a push during the review changes neither), within its own `ProbeBudget::forOneReview()` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)): `available` when it passed, `canary_failed` otherwise, so a broken path is never read as a finding.
+
+A head or base it cannot read is `canary_failed` with a logged warning; `isLeftEmpty()` never throws, so a refused value still prints the review. Tests: `ProbesInReviewOutputTest`, `HeadProbesTest`, `ContainerEngineTest`.
+
+**The provider decides next.** `JobRoute::takes()` (`Plugin/SymfonyAiVendor/Infrastructure`) is true only for a `JobReview` request answered by a provider in its `PROVIDERS`, the one switch the vendor and `ApprovalWithoutRead` share, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
 
 **The job path** is `SymfonyAiVendor::jobVerdictOn()`, which calls `JobReview::answerTo()` and so `ReviewerInJob::review()`. That class gets the ranked account's login from `AccountLogins::claudeCode()` (or `codex()` for a Codex reviewer) and takes a clone of the head from `HeadClones::cloneAt()`. It then runs `ReviewJob::run()` on the clone and removes the clone in a `finally`. A removal that fails keeps the result.
 
@@ -271,6 +309,12 @@ The check runs on the accepted head, and the push signs it into another commit, 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+
+## A caller in a later split part
+
+A class, method, option, column or extension point the change adds without a production caller breaks No overengineering, and the code lane's instructions (`ReviewerPrompt::INSTRUCTIONS`, #4902) ask for a finding. One exception lets the parts of a split converge: when the change is a split part whose task text names the later part that adds the caller, the reviewer leaves the missing caller out of `findings` and writes a note naming that part under `follow_ups`.
+
+A whole task, and a split part whose task names no such part, keep the rule, also when the task only promises the caller for later. The task reaches the reviewer fenced as always, so the exception reads it as data. The follow-up note takes the path of any reviewer's follow-up item: it is no finding, so it never reaches the act list. The quorum and the reviewers' roles are unchanged. Test: `ReviewerPromptWiringTest`.
 
 ## The review size limit
 
@@ -606,14 +650,21 @@ Re-review tests, same file: the started command, no start after a confirmation o
 Tests for the limits and failures, in the same file: a busy account and a rate limit retried with `forceRetry` on, a transient failure after forced retries still retried, a busy account after the transient retries ran out still retried, a vendor that keeps failing transiently or rejects the key ending in one `escalation_failed`, and a record that finds the round and key settled or the key's lock held.
 
 `EscalationsOfChange` implements `Contract\ChangeEscalations::outcomeAtLatestHead(project, change)` for the build routing (issue #3287, see [Model choice](model-choice.md)).
+
 It reads only the change's own spellings (`ReviewRounds::ofEverySpelling()`: an exact match on the stored address, or for a GitHub pull request a substring search for `/pull/<n>` in SQL (not `LIKE`, whose SQLite form stops at a NUL byte) followed by the match by canonical form in PHP, which drops `/pull/123` for `/pull/12`), takes the latest (the canonical sequence's highest number, else the highest number left under an old spelling) and every round on that round's head.
+
 It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws `Contract\EscalationStillPending`.
 A `recurring_p1_found` of those rounds without an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for its round and key throws `Contract\EscalationStillPending`.
+
 Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed, else the first verdict's outcome, else null (no recurrence, or only failed escalations).
+Beside the standing recurring-P1 hand-over, a judged round on the latest head with budget `hand_over` throws `Contract\TaskHandedOverAtReviewBudget` (`BudgetHandOvers::refusalIn()`, [the round budget](#the-round-budget)); a later round on that head keeps it, and only a round on a newer head releases it, whatever that round finds.
+
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)); then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
+Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)). When none does, `BudgetHandOvers` looks in the same read for a `judge_done` with `budget` `hand_over` on a round of the latest head ([The round budget](#the-round-budget)); a `judge_done` of such a round that does not decode throws `Contract\EscalationStillPending`.
+
+Then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
 
 Only then does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, also after the last pass.
 

@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -21,12 +23,12 @@ use LogicException;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Serves recorded pull requests, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
+// Serves recorded pull requests, their titles, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
 /**
- * @phpstan-type Pull array{number: int, head: array{sha: string}, updated_at: string, author_trusted?: bool}
+ * @phpstan-type Pull array{number: int, title?: string, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
  */
-final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust
+final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust, ChangeTexts
 {
     public function __construct(
         #[Autowire('%env(WATCHER_RECORDING)%')]
@@ -54,13 +56,25 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         return new CiState($head, array_values(array_map(fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], $run['event'], null), $this->stateOf($run), $this->momentOf($run['created_at'])), $runs)));
     }
 
+    // Only the title, because the watched task reads no body yet.
+    public function publishedOf(string $project, ChangeId $change): ChangeText
+    {
+        return new ChangeText($this->pullOf($change)['title'] ?? throw new LogicException('The recorded pull request '.$change->value.' has no title.'), '');
+    }
+
     // Untrusted unless the recording says so, because the real check answers false when it cannot answer, and a recording without the key must boot nothing.
     #[NoDiscard('an author nobody looks at may run code on the host')]
     public function isAuthorTrusted(ChangeId $change): bool
     {
-        $pull = array_first(array_filter($this->read()['pulls'], static fn (array $pull): bool => (string) $pull['number'] === $change->value));
+        return true === ($this->pullOf($change)['author_trusted'] ?? null);
+    }
 
-        return true === ($pull['author_trusted'] ?? false);
+    /**
+     * @return Pull|null
+     */
+    private function pullOf(ChangeId $change): ?array
+    {
+        return array_first(array_filter($this->read()['pulls'], static fn (array $pull): bool => (string) $pull['number'] === $change->value));
     }
 
     /**

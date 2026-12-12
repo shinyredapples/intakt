@@ -16,9 +16,21 @@ interface ReviewLaneQueue
      */
     public function queue(string $project, ChangeId $change, CommitId $head): void;
 
+    // A stale round must preserve an entry that is already queued, so a newer head queued meanwhile is never replaced. An entry of this same commit that is not due is made due now, because the caller read its CI finished; a hand-over is kept. Callers must run it inside the guard that the change is still open (the watcher's pending row lock, `PendingHeads::whileStillPending()`), in one transaction, because this write does not check that the pull request is open and a listing that closed it meanwhile must not find it queued again.
+    /**
+     * @throws Exception
+     */
+    public function requeueUnlessSuperseded(string $project, ChangeId $change, CommitId $head): void;
+
     // For a head the watcher sent back (red CI or a failed boot): the lane never offers it again, so its finished mark would hold the install-wide review cap until the next push. Only the entry of exactly this commit, so a newer head keeps its mark; a failed write throws and the watcher settles the head again.
     /**
      * @throws Exception
      */
     public function clearFinishedMark(string $project, ChangeId $change, CommitId $head): void;
+
+    // Like clearFinishedMark(), but the entry stays due (one a failed boot parked is due now), because the lane's own look at red CI sends the head back with its failed-job count, and one whose count could not be read stays queued for the next look.
+    /**
+     * @throws Exception
+     */
+    public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void;
 }

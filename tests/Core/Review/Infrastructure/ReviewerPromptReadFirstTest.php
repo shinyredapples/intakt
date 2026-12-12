@@ -52,6 +52,21 @@ final class ReviewerPromptReadFirstTest extends TestCase
         self::assertNotContains(ReviewerPrompt::READ_BEFORE_APPROVING, $texts);
     }
 
+    public function testARetryAfterAnUncitedApprovalEndsWithTheNoticeToCiteAChangedLine(): void
+    {
+        $texts = $this->userTexts(new ReviewerConversation('Look at it.', new UuidV7())->askedAgainAs(new UuidV7())->toldToCite());
+
+        self::assertSame(ReviewerPrompt::CITE_BEFORE_APPROVING, array_last($texts));
+        self::assertNotContains(ReviewerPrompt::READ_BEFORE_APPROVING, $texts);
+    }
+
+    public function testAFirstTryCarriesNoNoticeToCite(): void
+    {
+        $texts = $this->userTexts(new ReviewerConversation('Look at it.', new UuidV7()));
+
+        self::assertNotContains(ReviewerPrompt::CITE_BEFORE_APPROVING, $texts);
+    }
+
     /**
      * @return list<?string>
      */

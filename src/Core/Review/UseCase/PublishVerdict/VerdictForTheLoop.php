@@ -9,15 +9,12 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
-use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
-use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Severity;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
-use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
@@ -28,12 +25,15 @@ use Intakt\Plugin\Forge\Contract\ReviewToken;
 // Decided like intakt:review decides, from the quorum and the stored verdicts alone, so the loop gets the outcome the panel's policy gives.
 final readonly class VerdictForTheLoop
 {
+    private RoundDecision $decision;
+
     public function __construct(
-        private StoredVerdicts $verdicts,
+        StoredVerdicts $verdicts,
         private StoredFindings $findings,
         private RoundLedgerReading $ledger,
-        private ChangeDecision $decision,
+        ChangeDecision $decision,
     ) {
+        $this->decision = new RoundDecision($verdicts, $ledger, $decision);
     }
 
     public function of(ReviewRound $round): PublishedVerdict
@@ -53,9 +53,8 @@ final readonly class VerdictForTheLoop
             return $this->unreviewed($round);
         }
 
-        $counted = $this->ledger->votesOf($round->id()->toRfc4122());
-        $votes = array_map(fn (RoundReviewer $reviewer): PanelVerdict => $this->voteOf($reviewer, $counted), $round->reviewers());
-        $decision = $this->decisionOf($round, $votes);
+        $votes = $this->decision->votesOf($round);
+        $decision = $this->decision->of($round, $votes);
         if (Decision::Blocked === $decision) {
             return $this->unreviewed($round);
         }
@@ -84,28 +83,6 @@ final readonly class VerdictForTheLoop
     private function unreviewed(ReviewRound $round): PublishedVerdict
     {
         return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not review this head.', null, $this->tokenOf($round));
-    }
-
-    // A reviewer without a verdict votes as blocked, so a failed review can never help a quorum; a verdict counts as the judge step recorded it, and as it was given when that step recorded no vote for it (a round judged before votes were counted).
-    /**
-     * @param array<string, Decision> $counted
-     */
-    private function voteOf(RoundReviewer $reviewer, array $counted): PanelVerdict
-    {
-        $given = $this->verdicts->ofReviewer($reviewer)?->verdict;
-        $vote = $given instanceof Decision ? $counted[$reviewer->id()->toRfc4122()] ?? $given : Decision::Blocked;
-
-        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []), ReviewLane::ofRole($reviewer->roleName()));
-    }
-
-    /**
-     * @param list<PanelVerdict> $votes
-     */
-    private function decisionOf(ReviewRound $round, array $votes): Decision
-    {
-        $quorum = $this->ledger->quorumOf($round->id()->toRfc4122());
-
-        return $quorum instanceof QuorumPolicy ? $this->decision->of($quorum, $votes) : Decision::Blocked;
     }
 
     /**

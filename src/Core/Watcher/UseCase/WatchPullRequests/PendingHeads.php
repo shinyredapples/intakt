@@ -6,8 +6,11 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
@@ -82,6 +85,27 @@ final readonly class PendingHeads
         $this->entities->getConnection()->transactional(function () use ($project, $decision, $until, $record): void {
             if ($this->waitUntil($project, $decision->change, $until)) {
                 $record();
+            }
+        });
+    }
+
+    // In one transaction that locks the row first, because a listing that closes the pull request deletes this row in the transaction that forgets the change's review lane entries: it waits for this one and then forgets what the work wrote, or it went first and the work does not run. Also not run once the row holds a newer head.
+    /**
+     * @param Closure(): void $work
+     */
+    public function whileStillPending(string $project, OpenChange $head, Closure $work): void
+    {
+        $this->entities->getConnection()->transactional(function (Connection $connection) use ($project, $head, $work): void {
+            SqliteWriteLock::takeFirst($connection, 'watcher_pending_head', 'head');
+            $row = $connection->createQueryBuilder()
+                ->select('head')
+                ->from('watcher_pending_head')
+                ->where('project = :project AND change_ref = :change AND head = :head')
+                ->setParameters(['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
+
+            // SQLite has no FOR UPDATE and needs none, because the empty write above took its write lock.
+            if (false !== ($connection->getDatabasePlatform() instanceof SQLitePlatform ? $row : $row->forUpdate())->fetchOne()) {
+                $work();
             }
         });
     }

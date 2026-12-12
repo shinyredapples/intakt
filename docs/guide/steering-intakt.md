@@ -43,7 +43,7 @@ Every issue or pull request has one driver: Intakt or you. Two labels switch it 
 
 Until `take-over` is built, outside work is handled this way ([contributor guide](../../CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled)):
 - An issue from someone without write access is not built as it stands. A maintainer opens a task of their own from it, with the issue's text copied between `<!-- external -->` and `<!-- /external -->`.
-- A pull request from someone without write access, in a repository Intakt watches, is reviewed once CI on its head is green, with no label needed. When that repository's CI skips its jobs on a fork's pull request, as Intakt's own CI does, the skipped jobs count as green, so the review follows the approved run. The review only reads it (its code is never started), and a maintainer merges it by hand.
+- A pull request from someone without write access, in a repository Intakt watches, is reviewed once CI on its head is green and the review lane admits it, with no label. When that repository's CI skips its jobs on a fork's pull request, the skipped jobs count as green, so the review follows the approved run. The review only reads it (its code is never started), and a maintainer merges it by hand.
 
 The Technical writer has its own trigger, the label `review:technical_writer` on a pull request: with it, the writer also reads changed reference and technical pages, not only the user guide, these guides and the README. A change with no changed page under `docs/` and no README still gets no writer, label or not, and `review:full` does not add it.
 
@@ -51,13 +51,13 @@ Until a dashboard button exists, the labels are the control.
 
 ## Checking which reviewers a change would get
 
-You can ask Intakt which reviewers a change would get, before any review runs and without spending anything on a model. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from the rules in your configuration file. For now you type the size, paths and labels in yourself: Intakt does not yet read them from a pull request.
+Ask which reviewers a change would get, without model cost. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now you type the size, paths and labels: Intakt does not yet read them from a pull request.
 
 ## Checking which model tier a build would get
 
 Ask which tier (strong, standard or light) a build would start on, without model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints tier and reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label.
 
-After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1, even with other findings. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
+After the same P1 on a third head of `--change`, it prints an error until a judged review of a head first seen after that round lacks that P1. After the review budget handed the task to the Maintainer, it does until a review starts on a newer head. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
 First builds and reworks use the labels' tier; no setback or escalation raises it yet.
 

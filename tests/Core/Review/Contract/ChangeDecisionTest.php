@@ -7,16 +7,20 @@ namespace Intakt\Tests\Core\Review\Contract;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ChangeDecision::class)]
+#[UsesClass(Finding::class)]
 #[UsesClass(ReviewLane::class)]
 #[UsesClass(QuorumPolicy::class)]
 #[UsesClass(PanelVerdict::class)]
@@ -81,6 +85,26 @@ final class ChangeDecisionTest extends TestCase
     public function testATechnicalWriterApprovalOnTopOfAMetQuorumApproves(): void
     {
         self::assertSame(Decision::Approve, new ChangeDecision()->of(QuorumPolicy::All, [$this->vote(Decision::Approve), $this->docsVote(Decision::Approve)]));
+    }
+
+    public function testAnApprovalWhoseActListHoldsAP1IsPublishedAsChanges(): void
+    {
+        self::assertSame(Decision::Changes, new ChangeDecision()->published(Decision::Approve, [$this->finding(Severity::P1)]));
+    }
+
+    public function testAnApprovalWhoseActListHoldsOnlyAP2IsPublishedAsAnApproval(): void
+    {
+        self::assertSame(Decision::Approve, new ChangeDecision()->published(Decision::Approve, [$this->finding(Severity::P2)]));
+    }
+
+    public function testABlockedDecisionWithAP1IsPublishedAsBlocked(): void
+    {
+        self::assertSame(Decision::Blocked, new ChangeDecision()->published(Decision::Blocked, [$this->finding(Severity::P1)]));
+    }
+
+    private function finding(Severity $severity): Finding
+    {
+        return new Finding('F1', $severity, 'src/A.php', 1, null, 'Broken.', FixableBy::Developer, false, 'A requirement of the task.', null);
     }
 
     private function docsVote(Decision $decision): PanelVerdict

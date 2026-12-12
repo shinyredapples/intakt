@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\PathGlob;
+use Intakt\Core\Review\Contract\TaskHandedOverAtReviewBudget;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -36,6 +37,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(PathGlob::class)]
 #[UsesClass(EscalationStillPending::class)]
 #[UsesClass(TaskHandedOverOnRecurringP1::class)]
+#[UsesClass(TaskHandedOverAtReviewBudget::class)]
 final class ShowBuildTierCommandTest extends TestCase
 {
     public function testItPrintsTheDefaultTierForAnOrdinaryBuild(): void
@@ -106,6 +108,15 @@ final class ShowBuildTierCommandTest extends TestCase
         self::assertStringNotContainsString('tier standard', $tester->getDisplay());
     }
 
+    public function testItChoosesNoTierForAChangeHandedOverAtTheReviewBudget(): void
+    {
+        $tester = $this->execute(['project' => 'alpha', '--change' => 'feat/budget']);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('used its reviewed heads', $tester->getDisplay());
+        self::assertStringNotContainsString('tier ', $tester->getDisplay());
+    }
+
     public function testItRefusesAnUnknownSetback(): void
     {
         $tester = $this->execute(['project' => 'alpha', '--setback' => 'oops']);
@@ -133,6 +144,7 @@ final class ShowBuildTierCommandTest extends TestCase
         $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => match ($change) {
             'feat/pending' => throw EscalationStillPending::of($change),
             'feat/handed-over' => throw TaskHandedOverOnRecurringP1::of($change),
+            'feat/budget' => throw TaskHandedOverAtReviewBudget::of($change),
             default => EscalationOutcome::tryFrom(substr($change, strlen('feat/'))),
         });
         $application->addCommand(new ShowBuildTierCommand($routing, $escalations));

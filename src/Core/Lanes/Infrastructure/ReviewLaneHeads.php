@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
@@ -39,6 +40,8 @@ final readonly class ReviewLaneHeads
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
     private const string DUE_ORDER = 'look_again_at, id';
+    // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
+    private const int BATCH = 500;
     private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look';
 
     public function __construct(
@@ -53,6 +56,32 @@ final readonly class ReviewLaneHeads
         while (!$this->tryToQueue($pushed, $at, $attempt)) {
             ++$attempt;
         }
+    }
+
+    // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry. An entry of the same commit that is not due (a send-back parks it until a push) is made due, because the caller read that commit finished; one handed over stays handed over.
+    public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
+    {
+        $entry = new StartingEntry($pushed, $at);
+        [$expressions, $params, $types] = $entry->expressions();
+
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND look_again_at > ? AND handed_over_at IS NULL',
+            [$at, $pushed->project, $pushed->change->value, $pushed->head->hash, $at],
+            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING, self::UTC_INSTANT],
+        );
+        $this->connection()->executeStatement(
+            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+            [...$params, $pushed->project, $pushed->change->value],
+            [...$types, Types::STRING, Types::STRING],
+        );
+    }
+
+    public function isHandedOver(PushedHead $pushed): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NOT NULL',
+            [$pushed->project, $pushed->change->value, $pushed->head->hash],
+        );
     }
 
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
@@ -80,19 +109,28 @@ final readonly class ReviewLaneHeads
         return array_map($this->headOf(...), $rows);
     }
 
-    // Narrowed in the query, before any look, so a project's admission reads no other project's CI.
+    // Narrowed in the query, before any look, so a project's admission reads no other project's CI and no head of a change the caller does not hold.
     /**
+     * @param list<ChangeId> $changes
+     *
      * @return list<ReviewLaneHead>
      */
-    public function dueIn(string $project, DateTimeImmutable $now): array
+    public function dueIn(string $project, array $changes, DateTimeImmutable $now): array
     {
-        $rows = $this->connection()->fetchAllAssociative(
-            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
-            [$project, $now],
-            [Types::STRING, self::UTC_INSTANT],
-        );
+        $rows = array_merge(...array_map(
+            fn (array $batch): array => $this->connection()->fetchAllAssociative(
+                'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE,
+                [$project, $batch, $now],
+                [Types::STRING, ArrayParameterType::STRING, self::UTC_INSTANT],
+            ),
+            array_chunk(array_map(static fn (ChangeId $change): string => $change->value, $changes), self::BATCH),
+        ));
+        $due = array_map($this->headOf(...), $rows);
 
-        return array_map($this->headOf(...), $rows);
+        // Sorted here because each batch is ordered only within itself, and due() promises DUE_ORDER; version 7 ids sort by their bytes as the column does.
+        usort($due, static fn (ReviewLaneHead $one, ReviewLaneHead $other): int => [$one->lookAgainAt, $one->id->toBinary()] <=> [$other->lookAgainAt, $other->id->toBinary()]);
+
+        return $due;
     }
 
     // pending_since is written only while empty, so a later turn, whatever its read found, never moves the first pending read; the look's number moves on every time, so a missed-start guard sees each pending look.
@@ -288,11 +326,13 @@ final readonly class ReviewLaneHeads
     // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
     public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
-            [$lookAgainAt, $sentBack->project, $sentBack->change->value, $sentBack->head->hash],
-            [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
-        );
+        $this->clearMark($sentBack, 'look_again_at = ?', [$lookAgainAt]);
+    }
+
+    // Like clearFinishedMark(), but a due entry keeps its time and one parked later (a failed boot's send-back of this commit) is due by then, because only the lane's own look sends a red head back with its failed-job count.
+    public function clearFinishedMarkDueBy(PushedHead $red, DateTimeImmutable $by): void
+    {
+        $this->clearMark($red, 'look_again_at = CASE WHEN look_again_at > ? THEN ? ELSE look_again_at END', [$by, $by]);
     }
 
     // Postpones only while no look has marked the entry's CI since it was read and nothing moved its due time, so an older pending look never hides a head a newer look found finished or red, nor one a turn chose after this one read it.
@@ -412,6 +452,18 @@ final readonly class ReviewLaneHeads
         ];
     }
 
+    /**
+     * @param list<DateTimeImmutable> $dueTimes
+     */
+    private function clearMark(PushedHead $head, string $dueTime, array $dueTimes): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, '.$dueTime.' WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            [...$dueTimes, $head->project, $head->change->value, $head->head->hash],
+            [...array_fill(0, count($dueTimes), self::UTC_INSTANT), Types::STRING, Types::STRING, Types::STRING],
+        );
+    }
+
     private function markUnchanged(ReviewLaneHead $read): string
     {
         return null === $read->ciMarkLook ? 'ci_mark_look IS NULL' : 'ci_mark_look = ?';
@@ -452,10 +504,15 @@ final readonly class ReviewLaneHeads
     // A new id marks the replacement as a new entry; the same head queued again matches no row here and is held already, so it keeps its times: nothing about its CI changed.
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
+        $entry = new StartingEntry($pushed, $at);
+        $identity = ['project', 'change_id'];
+        [$expressions, $params, $types] = $entry->expressions($identity);
+        $assignments = array_map(static fn (string $column, string $expression): string => $column.' = '.$expression, $entry->columns($identity), $expressions);
+
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = 0 WHERE project = ? AND change_id = ? AND head <> ?',
-            [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
-            [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET '.implode(', ', $assignments).' WHERE project = ? AND change_id = ? AND head <> ?',
+            [...$params, $pushed->project, $pushed->change->value, $pushed->head->hash],
+            [...$types, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
@@ -469,11 +526,8 @@ final readonly class ReviewLaneHeads
 
     private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        $this->connection()->insert(
-            'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER],
-        );
+        $entry = new StartingEntry($pushed, $at);
+        $this->connection()->insert('review_lane_head', $entry->values, $entry->types());
     }
 
     private function connection(): Connection
