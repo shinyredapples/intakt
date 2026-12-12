@@ -123,8 +123,8 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             return [];
         }
 
-        /* @var list<array{position: int|string, until: DateTimeImmutable}> */
-        return $this->entities->createQuery(
+        /** @var list<array{position: int|string, until: DateTimeImmutable}> $rows */
+        $rows = $this->entities->createQuery(
             'SELECT h.position, h.until FROM '.SharedHoldRecord::class.' h'
             .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
         )
@@ -132,6 +132,28 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->setParameter('positions', $positions)
             ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
             ->getArrayResult();
+
+        return $rows;
+    }
+
+    // Only a back-off still running at the placement, so one that already ended keeps its own end.
+    /**
+     * @param list<int> $positions
+     */
+    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): void
+    {
+        if ([] === $positions) {
+            return;
+        }
+
+        $this->entities->createQuery(
+            'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
+            .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
+        )
+            ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
+            ->setParameter('hold', SharedHold::BudgetBackOff)
+            ->setParameter('positions', $positions)
+            ->execute();
     }
 
     // Only a row still ended at the placement gets its end back, so an end another writer set since is kept.
@@ -153,25 +175,5 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
                     ->execute();
             }
         });
-    }
-
-    // Only a back-off still running at the placement, so one that already ended keeps its own end.
-    /**
-     * @param list<int> $positions
-     */
-    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): void
-    {
-        if ([] === $positions) {
-            return;
-        }
-
-        $this->entities->createQuery(
-            'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
-            .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
-        )
-            ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
-            ->setParameter('hold', SharedHold::BudgetBackOff)
-            ->setParameter('positions', $positions)
-            ->execute();
     }
 }

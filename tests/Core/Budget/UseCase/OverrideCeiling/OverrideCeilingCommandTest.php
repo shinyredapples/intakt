@@ -410,7 +410,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         ]);
     }
 
-    // The overrides on a connection of their own, as in the owner's process, with a step the middleware stalls at on every database.
+    // A connection of its own, because the owner's command runs in a process of its own and the middleware must stall it on every database CI runs, not only SQLite.
     private function overrideCommandWith(BeforeADatabaseStep $step): CommandTester
     {
         $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([$step]));
