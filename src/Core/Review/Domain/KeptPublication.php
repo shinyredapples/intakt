@@ -30,7 +30,7 @@ final class KeptPublication
 
     public static function taken(DateTimeImmutable $at, HeadStatus $status): self
     {
-        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at);
+        return new self(new DateTimeImmutable(self::MARK), $status, $at);
     }
 
     public function at(): ?DateTimeImmutable
@@ -42,12 +42,6 @@ final class KeptPublication
     public function status(): ?HeadStatus
     {
         return $this->isKept() ? $this->status : null;
-    }
-
-    // Only a withdrawal, because a marked round publishes only failure (VerdictForTheLoop), so any other kept status predates the mark.
-    public function statusOfAMarkedRound(): ?HeadStatus
-    {
-        return HeadStatus::Failure === $this->status() ? HeadStatus::Failure : null;
     }
 
     // Compared as written, without a time zone, because the column holds the text the writer formatted.

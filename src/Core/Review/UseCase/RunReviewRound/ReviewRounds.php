@@ -167,8 +167,8 @@ final readonly class ReviewRounds
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.verdictsStale AS verdictsStale', $project, $change)->getArrayResult();
+        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
         return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
@@ -252,14 +252,13 @@ final readonly class ReviewRounds
         return $this->findings->openFor($round);
     }
 
+    // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
     /**
-     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, verdictsStale: bool} $row
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable} $row
      */
     private function keptStatusOf(array $row): ?HeadStatus
     {
-        $publication = new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt']);
-
-        return $row['verdictsStale'] ? $publication->statusOfAMarkedRound() : $publication->status();
+        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'])->status();
     }
 
     // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.

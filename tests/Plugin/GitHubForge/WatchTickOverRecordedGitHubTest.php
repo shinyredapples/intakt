@@ -314,6 +314,44 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
 
+    // Seen again by the release before (after a rollback), which records the seen row without the reopening line, so the next tick of this release finds the pull request already seen (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhoseReopeningTheReleaseBeforeListedLeavesDoneOnTheNextTick(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+        $find = new FindChangedPullRequests($this->reads(new MockClock('2026-11-02T10:00:00+00:00')), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), new RecordingLogger());
+        $find->recordListing('alpha', $find->fetchListing('alpha'));
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    public function testAPullRequestReopenedOnceGetsNoSecondReopeningLineOnTheNextTick(): void
+    {
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
     public function testAPullRequestListedForTheFirstTimeGetsNoReopeningLine(): void
     {
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));

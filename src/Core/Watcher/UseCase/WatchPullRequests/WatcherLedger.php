@@ -91,9 +91,28 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadReopened, ['project' => $project, 'change' => $reopened->id->value, 'head' => $reopened->head->hash], $this->subjectOf($project, $reopened->id->value));
     }
 
-    public function wasForgotten(string $project, OpenChange $change): bool
+    // Those whose last close or reopening line is a close, read in one query in append order, because the two kinds' newest lines fetched one after another carry no order between them; narrowed to the open pull requests' own lines, so the read does not grow with every pull request the project ever closed.
+    /**
+     * @param list<OpenChange> $open
+     *
+     * @return list<OpenChange>
+     */
+    public function stillForgottenAmong(string $project, array $open): array
     {
-        return $this->ledger->newestOfKindAbout(LedgerEventKind::HeadForgotten, $this->subjectOf($project, $change->id->value)) instanceof RecordedEvent;
+        if ([] === $open) {
+            return [];
+        }
+
+        $mentions = new Mentions(...array_map(static fn (OpenChange $change): string => '"change":'.json_encode($change->id->value, JSON_THROW_ON_ERROR), $open));
+        $forgotten = [];
+
+        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened) as $line) {
+            if ($line->event->subject === $this->subjectOf($project, (string) PayloadFields::of($line)->text('change'))) {
+                $forgotten[$line->event->subject] = LedgerEventKind::HeadForgotten === $line->event->kind;
+            }
+        }
+
+        return array_values(array_filter($open, fn (OpenChange $change): bool => $forgotten[$this->subjectOf($project, $change->id->value)] ?? false));
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void

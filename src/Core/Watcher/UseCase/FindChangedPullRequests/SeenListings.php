@@ -75,17 +75,6 @@ final readonly class SeenListings
         return $changed;
     }
 
-    // Those without a seen row, because forgetClosed() removes the row of a closed pull request, so a reopened one is listed as if new.
-    /**
-     * @param list<OpenChange> $open
-     *
-     * @return list<OpenChange>
-     */
-    public function unseenAmong(string $project, array $open): array
-    {
-        return array_values(array_filter($open, fn (OpenChange $change): bool => null === $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change->id->value])));
-    }
-
     /**
      * @return list<OpenChange>
      */

@@ -89,14 +89,23 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testAnApprovalWhoseWithdrawalTheReleaseBeforePublishedInTheSameSecondIsReadLikeAnUnpublishedRound(): void
+    public function testAPublishedOwnerAskStaysWaitingOnYouAfterTheStaleMarkUntilItsWithdrawalIsPublished(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Pending);
+
+        // Marked by another worker, as the watcher marks a refused head, before the forge took the withdrawal.
+        $this->fixture->anotherWorkersRounds()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedApprovalStaysApprovedAfterTheStaleMarkUntilItsWithdrawalIsPublished(): void
     {
         $roundId = $this->publishedRound(HeadStatus::Success);
 
-        // Only the mark, as the release before leaves the round before its withdrawal is stored, because a kept approval predates the mark.
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
-        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testAnApprovalTheReleaseBeforePublishedOverInTheSameSecondIsReadLikeAnUnpublishedRound(): void

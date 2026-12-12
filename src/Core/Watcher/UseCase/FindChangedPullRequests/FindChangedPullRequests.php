@@ -98,11 +98,10 @@ final readonly class FindChangedPullRequests
         }
 
         $changed = $this->seen->changedAmong($project, $listing->changes());
-        $listed = $this->seen->unseenAmong($project, $listing->changes());
         // Recorded only after the list is complete, so a failure before this leaves the old validator and the next listing is a full one.
         $closed = $this->seen->record($project, $listing->changes(), $listing->validator);
         $this->logger->info('Listed the open pull requests.', ['project' => $project, 'status' => 200, 'open' => count($listing->changes()), 'changed' => count($changed)]);
 
-        return new RecordedListing($changed, $closed, $listed);
+        return new RecordedListing($changed, $closed);
     }
 }

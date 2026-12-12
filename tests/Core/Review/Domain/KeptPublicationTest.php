@@ -69,25 +69,8 @@ final class KeptPublicationTest extends TestCase
         self::assertNull(new KeptPublication()->status());
     }
 
-    public function testAMarkedRoundKeepsItsWithdrawal(): void
+    public function testATakenPublicationKeepsItsOwnerAsk(): void
     {
-        self::assertSame(HeadStatus::Failure, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Failure)->statusOfAMarkedRound());
-    }
-
-    public function testAnApprovalKeptBeforeTheMarkDoesNotCountOnAMarkedRound(): void
-    {
-        self::assertNull(KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->statusOfAMarkedRound());
-    }
-
-    public function testAnOwnerAskKeptBeforeTheMarkDoesNotCountOnAMarkedRound(): void
-    {
-        self::assertNull(KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Pending)->statusOfAMarkedRound());
-    }
-
-    public function testAWithdrawalAnOlderReleasePublishedOverDoesNotCountOnAMarkedRound(): void
-    {
-        $at = new DateTimeImmutable('2026-12-12 10:00:00');
-
-        self::assertNull(new KeptPublication($at, HeadStatus::Failure, $at)->statusOfAMarkedRound());
+        self::assertSame(HeadStatus::Pending, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Pending)->status());
     }
 }
