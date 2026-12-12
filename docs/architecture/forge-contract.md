@@ -293,11 +293,7 @@ A cancelled linked suite is replaced the same way by a linked suite created in a
 
 Then a failed run decides, else a remaining (unreplaced) cancelled run, both also while others still run, because both are final; else a queued, then an unfinished, then a succeeded run; no run left decides nothing (`null`).
 
-There is no grace period. For a same-origin cancel-in-progress the replacing run is created before the cancel it causes, and a push moves the pull request to a new head. Known limits, where the head still turns red and the behavior stays as is:
-
-- a fork run pair created in the same second with no pull request on the runs, which no tie orders;
-- a concurrency group shared across origins or workflows, because only a newer run of the same origin replaces;
-- a "Re-run jobs" of the cancelled run after a watcher tick, because it keeps the run id; the head turns red first, and since a red or cancelled head is read again every interval (#4780), the rerun's result decides it on a later read.
+There is no grace period; [Merge](../design/05-architecture/08-merge.md#waiting-for-ci) gives the reason and the known limits.
 
 A push after a head was listed or queued cancels its run out of the CI read's sight, so the watcher (`AdmitHeads`) and the review lane's look at a queued head (`LookAtQueuedHead`) both read the pull request again after the CI read (`ChangeHeads::isHeadOf()`, one pull request, no listing slot, so the budget reserve never holds it back), and a cancelled head counts only while that read still names it ([Lanes](lanes.md)).
 
