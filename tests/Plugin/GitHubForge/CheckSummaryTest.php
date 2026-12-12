@@ -88,9 +88,39 @@ final class CheckSummaryTest extends TestCase
         ], self::CHECK_END));
     }
 
-    public function testAnErrorStampedInTheSecondTheGateStepCompletedIsCountedAsTheGateSteps(): void
+    public function testACleanupStepFailingInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepFailingAt('09:03:10', '##[error]Process completed with exit code 2.')], self::CHECK_END));
+    }
+
+    public function testACleanupStepPrintingAnotherSummaryInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->gateStep(),
+            self::SUMMARY,
+            self::CHECK_FAILED,
+            ...$this->cleanupStepFailingAt('09:03:10', '{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.'),
+        ], self::CHECK_END));
+    }
+
+    public function testTheNextStepsHeaderInTheCompletionSecondEndsAGateStepWhoseExitWasStampedTheSecondBefore(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->gateStep(),
+            '2026-12-11T09:03:09.9000000Z {"result":"fail","failed":["audit"]}',
+            '2026-12-11T09:03:09.9990000Z ##[error]Process completed with exit code 1.',
+            ...$this->cleanupStepFailingAt('09:03:10', '{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.'),
+        ], self::CHECK_END));
+    }
+
+    public function testAnErrorRightAfterTheExitWithoutTheNextStepsHeaderIsCountedAsTheGateSteps(): void
     {
         self::assertSame([], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, '2026-12-11T09:03:10.9000000Z ##[error]Process completed with exit code 2.'], self::CHECK_END));
+    }
+
+    public function testAForgedExitFollowedByATimeoutInTheCompletionSecondNamesNoGate(): void
+    {
+        self::assertSame([], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, "2026-12-11T09:03:10.9000000Z ##[error]The action 'Run the gates' has timed out after 15 minutes."], self::CHECK_END));
     }
 
     public function testASummaryWithABytePastValidUtf8FailsTheReadAsNotJson(): void
@@ -160,6 +190,22 @@ final class CheckSummaryTest extends TestCase
             '2026-12-11T09:00:41.1020000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"',
             '2026-12-11T09:00:41.1030000Z ##[endgroup]',
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function cleanupStepFailingAt(string $second, string ...$output): array
+    {
+        $lines = [
+            sprintf('2026-12-11T%s.6000000Z ##[group]Run cid="$(cat "$RUNNER_TEMP/gates.cid" 2> /dev/null)" || exit 0', $second),
+            sprintf('2026-12-11T%s.6010000Z ##[endgroup]', $second),
+        ];
+        foreach ($output as $index => $text) {
+            $lines[] = sprintf('2026-12-11T%s.%d000000Z %s', $second, 7 + $index, $text);
+        }
+
+        return $lines;
     }
 
     /**

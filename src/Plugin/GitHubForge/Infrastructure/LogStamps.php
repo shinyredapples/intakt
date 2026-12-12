@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use SensitiveParameter;
 
 // Shared by every read that bounds a job's log by its steps' moments, so a log line and a step are measured alike.
 final readonly class LogStamps
@@ -14,14 +15,25 @@ final readonly class LogStamps
     // GitHub writes whole-second step moments with this fraction, so it says no more than a moment without one.
     private const string WHOLE_SECOND_FRACTION = '000';
     private const string ZERO_OFFSET = '/^[+-]00:00\z/';
+    private const string BOM = "\u{FEFF}";
 
     public function __construct(private GitHubMoments $moments)
     {
     }
 
-    public function isMoment(string $text): bool
+    /**
+     * @return array{?LogMoment, string}
+     *
+     * @throws ForgeReadFailed
+     */
+    public function lineOf(#[SensitiveParameter] string $raw): array
     {
-        return 1 === preg_match(self::MOMENT, $text);
+        $line = rtrim($raw, "\r\n");
+        // GitHub opens a job's log with a byte order mark, which would hide the stamp of its first line.
+        $line = str_starts_with($line, self::BOM) ? substr($line, strlen(self::BOM)) : $line;
+        [$stamp, $text] = explode(' ', $line, 2) + [1 => ''];
+
+        return 1 === preg_match(self::MOMENT, $stamp) ? [$this->momentOf($stamp), $text] : [null, $line];
     }
 
     /**

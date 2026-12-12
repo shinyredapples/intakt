@@ -11,7 +11,6 @@ use stdClass;
 // Only a summary the runner's own lines vouch for counts, because the change under test writes to the same log (config/gates/src/CheckCommand.php prints it).
 final readonly class CheckSummary
 {
-    private const string BOM = "\u{FEFF}";
     private const string STEP_START = '##[group]Run ';
     private const string HEADER_END = '##[endgroup]';
     private const string GATE_COMMAND = 'bin/check';
@@ -38,12 +37,12 @@ final readonly class CheckSummary
      */
     public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepEnd): array
     {
-        // In the step header, in the gate step, the pending summary, the vouched one: a tuple, because the step's lines are read once as they stream in.
-        $state = [false, false, null, null];
+        // In the step header, in the gate step, the pending summary, the vouched one, right after the exit: a tuple, because the step's lines are read once as they stream in.
+        $state = [false, false, null, null, false];
         foreach ($log as $line) {
-            [$moment, $text] = $this->stamped($line);
+            [$moment, $text] = $this->stamps->lineOf($line);
             // Stops at the first line GitHub stamped after the gate step completed, because a later step's error or output is not the check's; the code under test cannot set a line's stamp.
-            if (true === $moment?->isPast($gateStepEnd)) {
+            if (true === $moment?->isPast($gateStepEnd) || $this->opensTheNextStep($state, $moment, $text, $gateStepEnd)) {
                 break;
             }
             $state = $this->after($state, $text);
@@ -53,33 +52,30 @@ final readonly class CheckSummary
     }
 
     /**
-     * @return array{?LogMoment, string}
+     * GitHub gives a step's completion in whole seconds, so in that second only the runner's exit right before the next step's header shows where the gate step ended.
+     * The next step always opens with one: every step .github/workflows/ci.yml runs after a failed gate step is a `run` or `uses` step, which the runner opens with `##[group]Run `.
      *
-     * @throws ForgeReadFailed
+     * @param array{bool, bool, ?string, ?string, bool} $state
      */
-    private function stamped(#[SensitiveParameter] string $line): array
+    private function opensTheNextStep(#[SensitiveParameter] array $state, ?LogMoment $moment, #[SensitiveParameter] string $text, LogMoment $gateStepEnd): bool
     {
-        $line = rtrim($line, "\r\n");
-        $line = str_starts_with($line, self::BOM) ? substr($line, strlen(self::BOM)) : $line;
-        [$stamp, $text] = explode(' ', $line, 2) + [1 => ''];
-
-        return $this->stamps->isMoment($stamp) ? [$this->stamps->momentOf($stamp), $text] : [null, $line];
+        return $state[4] && str_starts_with($text, self::STEP_START) && $moment instanceof LogMoment && !$moment->isBeforeTheSecondOf($gateStepEnd);
     }
 
     /**
-     * @param array{bool, bool, ?string, ?string} $state
+     * @param array{bool, bool, ?string, ?string, bool} $state
      *
-     * @return array{bool, bool, ?string, ?string}
+     * @return array{bool, bool, ?string, ?string, bool}
      */
     private function after(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
     {
         [$inHeader, $inGateStep, $pending, $vouched] = $state;
 
-        // A step header never ends the gate step, because the code under test can print one of its own; only the step's completion moment does.
+        // Before the completion second a step header never ends the gate step, because the code under test can print one of its own.
         return match (true) {
-            $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched],
-            $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched)],
-            str_starts_with($text, self::STEP_START) => [true, false, null, null],
+            $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched, false],
+            $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched), self::CHECK_FAILED === $text],
+            str_starts_with($text, self::STEP_START) => [true, false, null, null, false],
             default => $state,
         };
     }
