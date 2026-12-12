@@ -33,26 +33,34 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->detach($override);
     }
 
-    // The bound a later recordEndingBudgetBackOff() ends up to, read before the owner's decision; 0 when no budget back-off was ever placed, which ends none, since positions start at 1.
-    public function budgetBackOffPosition(): int
+    // The exact positions of the budget back-offs in effect at $at that the owner's decision sees, read before it; a later recordEndingBudgetBackOff() ends only these. Not a maximum, because a database can hand out a lower position to a back-off that commits after a higher one.
+    /**
+     * @return list<int>
+     */
+    public function budgetBackOffPositions(DateTimeImmutable $at): array
     {
-        $position = $this->entities->createQuery(
-            'SELECT MAX(h.position) FROM '.SharedHoldRecord::class.' h WHERE h.hold = :hold',
+        /** @var list<array{position: int|string}> $rows */
+        $rows = $this->entities->createQuery(
+            'SELECT h.position FROM '.SharedHoldRecord::class.' h WHERE h.hold = :hold AND h.until > :at',
         )
             ->setParameter('hold', SharedHold::BudgetBackOff)
-            ->getSingleScalarResult();
+            ->setParameter('at', $at, 'utc_datetime_immutable')
+            ->getArrayResult();
 
-        return is_numeric($position) ? (int) $position : 0;
+        return array_map(static fn (array $row): int => (int) $row['position'], $rows);
     }
 
-    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off placed after the bound was read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is.
-    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, int $upToPosition): void
+    /**
+     * @param list<int> $positions
+     */
+    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is.
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): void
     {
         try {
-            $this->entities->getConnection()->transactional(function () use ($override, $upToPosition): void {
+            $this->entities->getConnection()->transactional(function () use ($override, $positions): void {
                 $this->entities->persist($override);
                 $this->entities->flush();
-                $this->endBudgetBackOffsUpTo($upToPosition, $override->placedAt);
+                $this->endBudgetBackOffs($positions, $override->placedAt);
             });
             // Boundary: detaches the rolled-back override on any failure and rethrows it, because the database may give its position to the next override, which the entity manager then refuses as a second object of one identity.
         } catch (Throwable $failure) {
@@ -84,15 +92,22 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     }
 
     // Only a back-off still running at the placement, so one that already ended keeps its own end.
-    private function endBudgetBackOffsUpTo(int $upToPosition, DateTimeImmutable $placedAt): void
+    /**
+     * @param list<int> $positions
+     */
+    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): void
     {
+        if ([] === $positions) {
+            return;
+        }
+
         $this->entities->createQuery(
             'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
-            .' WHERE h.hold = :hold AND h.position <= :upTo AND h.until > :placedAt',
+            .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
         )
             ->setParameter('placedAt', $placedAt, 'utc_datetime_immutable')
             ->setParameter('hold', SharedHold::BudgetBackOff)
-            ->setParameter('upTo', $upToPosition)
+            ->setParameter('positions', $positions)
             ->execute();
     }
 }

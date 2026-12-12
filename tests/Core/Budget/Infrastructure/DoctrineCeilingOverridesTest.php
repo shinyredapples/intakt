@@ -186,7 +186,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     public function testAnOverrideAndTheEndOfTheBudgetBackOffReadBeforeItAreBothVisibleAfterTheCommit(): void
     {
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
-        $readBefore = $this->overrides->budgetBackOffPosition();
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
         $this->clock->sleep(60);
 
         $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
@@ -200,7 +200,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     {
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
         $failing = $this->onItsOwnConnection(new Configuration()->setMiddlewares([new FirstBudgetBackOffEndFails()]));
-        $readBefore = $failing->budgetBackOffPosition();
+        $readBefore = $failing->budgetBackOffPositions($this->clock->now());
 
         try {
             $failing->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
@@ -218,7 +218,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     {
         $this->holds()->hold(SharedHold::FailureBackOff, $this->at('+15 minutes'));
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
-        $readBefore = $this->overrides->budgetBackOffPosition();
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
 
         $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
 
@@ -230,7 +230,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     public function testABudgetBackOffPlacedAfterThePositionWasReadStaysInEffect(): void
     {
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 hour'));
-        $readBefore = $this->overrides->budgetBackOffPosition();
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
         $otherWorker = new DoctrineHolds($this->ownEntityManager(new Configuration()), $this->clock);
         $otherWorker->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
 
@@ -240,10 +240,25 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
     }
 
+    // A database hands out a position at insert, not at commit: the back-off with the lower position commits after the owner's read, so a maximum would have ended it.
+    public function testABudgetBackOffWithALowerPositionThatCommitsAfterTheReadStaysInEffect(): void
+    {
+        $connection = $this->entities->getConnection();
+        $insert = 'INSERT INTO budget_shared_hold (position, hold, until, placed_at) VALUES (?, ?, ?, ?)';
+        $connection->executeStatement($insert, [11, 'budget-back-off', '2026-12-08 11:00:00', '2026-12-08 10:00:00']);
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
+        $connection->executeStatement($insert, [10, 'budget-back-off', '2026-12-08 12:00:00', '2026-12-08 10:00:00']);
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame([11], $readBefore);
+        self::assertSame([['budget-back-off', '2026-12-08 12:00:00'], ['budget-back-off', '2026-12-08 10:00:00']], $this->storedHolds());
+    }
+
     public function testABudgetBackOffThatEndsBeforeThePlacementKeepsItsOwnEnd(): void
     {
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 minute'));
-        $readBefore = $this->overrides->budgetBackOffPosition();
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
         $this->clock->sleep(120);
 
         $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
@@ -253,12 +268,12 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
 
     public function testWithoutABudgetBackOffThePositionIsZeroAndTheOverrideIsStillRecorded(): void
     {
-        $readBefore = $this->overrides->budgetBackOffPosition();
+        $readBefore = $this->overrides->budgetBackOffPositions($this->clock->now());
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 hour'));
 
         $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::Weekly, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
 
-        self::assertSame(0, $readBefore);
+        self::assertSame([], $readBefore);
         self::assertSame(['weekly' => 95.0], $this->activeFor($this->claude('main'), self::NOW));
         self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
     }
