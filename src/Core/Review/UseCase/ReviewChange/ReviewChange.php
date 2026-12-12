@@ -17,14 +17,11 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\IgnoredProgress;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
-use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewerOutcome;
-use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewProgress;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundTierNotMapped;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
@@ -46,12 +43,14 @@ final readonly class ReviewChange implements ChangeReviews
 {
     private const int POLL_SECONDS = 1;
 
+    private RoundDecision $roundDecision;
+
     public function __construct(
         private MessageBusInterface $commands,
         private ReviewRounds $rounds,
         private StoredFindings $findings,
         private RoundLedgerReading $ledger,
-        private ChangeDecision $decision,
+        ChangeDecision $decision,
         private StoredVerdicts $verdicts,
         private ClockInterface $clock,
         private FailureInWords $failures,
@@ -60,6 +59,7 @@ final readonly class ReviewChange implements ChangeReviews
         private UpperWait $upperWait = new UpperWait(),
         private RoundEndReasons $reasons = new RoundEndReasons(),
     ) {
+        $this->roundDecision = new RoundDecision($verdicts, $ledger, $decision);
     }
 
     public function review(ChangeReviewRequest $request, ReviewProgress $progress = new IgnoredProgress()): ChangeReview
@@ -164,33 +164,14 @@ final readonly class ReviewChange implements ChangeReviews
         );
     }
 
-    // A replay plays a recorded review back, so its verdicts were never given on this change and help no quorum.
     private function decisionOf(ChangeReviewRequest $request, ReviewRound $round): Decision
     {
-        if (ReplayMark::Replay === $round->replayMark()) {
-            return Decision::Blocked;
-        }
-
-        $counted = $this->ledger->votesOf($round->id()->toRfc4122());
-
-        return $this->decision->of($request->panel->quorum, array_map(fn (RoundReviewer $reviewer): PanelVerdict => $this->voteOf($reviewer, $counted), $round->reviewers()));
+        return $this->roundDecision->of($round, $this->roundDecision->votesOf($round), $request->panel->quorum);
     }
 
     private function unfinished(ChangeReview $review, int $seconds): ChangeReview
     {
         return $review->blockedFor(RoundEnds::NoOutcomeInTime, $this->reasons->noOutcomeInTime($seconds));
-    }
-
-    // A reviewer without a verdict votes as blocked, so a failed review can never help a quorum; a verdict counts as the judge step recorded it, and as it was given when that step recorded no vote for it (a round judged before votes were counted).
-    /**
-     * @param array<string, Decision> $counted
-     */
-    private function voteOf(RoundReviewer $reviewer, array $counted): PanelVerdict
-    {
-        $given = $this->verdicts->ofReviewer($reviewer)?->verdict;
-        $vote = $given instanceof Decision ? $counted[$reviewer->id()->toRfc4122()] ?? $given : Decision::Blocked;
-
-        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []), ReviewLane::ofRole($reviewer->roleName()));
     }
 
     /**

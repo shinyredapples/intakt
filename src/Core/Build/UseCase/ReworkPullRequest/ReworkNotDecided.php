@@ -19,6 +19,11 @@ final class ReworkNotDecided extends RuntimeException implements ReportableFailu
         return new self(sprintf('Pull request %d of project "%s" closed or moved to another head while it was checked; run the command again.', $request->number, $request->project));
     }
 
+    public static function budgetUnread(ReworkRequest $request): self
+    {
+        return new self(sprintf('The review budget of pull request %d of project "%s" cannot be read, so it may have handed the task over; the rework waits until its review rounds read again.', $request->number, $request->project));
+    }
+
     public static function notRecorded(ReworkRequest $request, string $reason): self
     {
         return new self(sprintf('The ledger did not record the rework decision of pull request %d of project "%s": %s', $request->number, $request->project, $reason));

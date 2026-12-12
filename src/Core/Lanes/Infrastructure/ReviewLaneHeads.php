@@ -55,6 +55,19 @@ final readonly class ReviewLaneHeads
         }
     }
 
+    // A queued entry of any commit must survive a re-queue, so the insert is conditional on the change having no entry.
+    public function queueUnlessQueued(PushedHead $pushed, DateTimeImmutable $at): void
+    {
+        $entry = new StartingEntry($pushed, $at);
+        [$expressions, $params, $types] = $entry->expressions();
+
+        $this->connection()->executeStatement(
+            'INSERT INTO review_lane_head ('.implode(', ', $entry->columns()).') SELECT '.implode(', ', $expressions).' FROM (SELECT 1 AS one) AS fresh WHERE NOT EXISTS (SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ?)',
+            [...$params, $pushed->project, $pushed->change->value],
+            [...$types, Types::STRING, Types::STRING],
+        );
+    }
+
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(
@@ -452,10 +465,15 @@ final readonly class ReviewLaneHeads
     // A new id marks the replacement as a new entry; the same head queued again matches no row here and is held already, so it keeps its times: nothing about its CI changed.
     private function replace(PushedHead $pushed, DateTimeImmutable $at): bool
     {
+        $entry = new StartingEntry($pushed, $at);
+        $identity = ['project', 'change_id'];
+        [$expressions, $params, $types] = $entry->expressions($identity);
+        $assignments = array_map(static fn (string $column, string $expression): string => $column.' = '.$expression, $entry->columns($identity), $expressions);
+
         return 0 < $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET id = ?, head = ?, look_again_at = ?, pending_since = NULL, ci_finished_at = NULL, looks = 0, ci_mark_look = NULL, no_runs_since = NULL, ci_read_at = NULL, ci_nudged_at = NULL, handed_over_at = NULL, run_seen_look = 0 WHERE project = ? AND change_id = ? AND head <> ?',
-            [Uuid::v7(), $pushed->head->hash, $at, $pushed->project, $pushed->change->value, $pushed->head->hash],
-            [UuidType::NAME, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
+            'UPDATE review_lane_head SET '.implode(', ', $assignments).' WHERE project = ? AND change_id = ? AND head <> ?',
+            [...$params, $pushed->project, $pushed->change->value, $pushed->head->hash],
+            [...$types, Types::STRING, Types::STRING, Types::STRING],
         );
     }
 
@@ -469,11 +487,8 @@ final readonly class ReviewLaneHeads
 
     private function insert(PushedHead $pushed, DateTimeImmutable $at): void
     {
-        $this->connection()->insert(
-            'review_lane_head',
-            ['id' => Uuid::v7(), 'project' => $pushed->project, 'change_id' => $pushed->change->value, 'head' => $pushed->head->hash, 'look_again_at' => $at, 'pending_since' => null, 'ci_finished_at' => null, 'looks' => 0, 'ci_mark_look' => null, 'no_runs_since' => null, 'ci_read_at' => null, 'ci_nudged_at' => null, 'handed_over_at' => null, 'run_seen_look' => 0],
-            ['id' => UuidType::NAME, 'project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'look_again_at' => self::UTC_INSTANT, 'pending_since' => self::UTC_INSTANT, 'ci_finished_at' => self::UTC_INSTANT, 'looks' => Types::INTEGER, 'ci_mark_look' => Types::INTEGER, 'no_runs_since' => self::UTC_INSTANT, 'ci_read_at' => self::UTC_INSTANT, 'ci_nudged_at' => self::UTC_INSTANT, 'handed_over_at' => self::UTC_INSTANT, 'run_seen_look' => Types::INTEGER],
-        );
+        $entry = new StartingEntry($pushed, $at);
+        $this->connection()->insert('review_lane_head', $entry->values, $entry->types());
     }
 
     private function connection(): Connection

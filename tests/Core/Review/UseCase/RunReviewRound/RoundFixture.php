@@ -25,6 +25,7 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Memory\Contract\MemoryIndex;
 use Intakt\Core\Outage\Contract\OutageStatus;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
@@ -67,6 +68,7 @@ use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
 use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
@@ -225,6 +227,14 @@ final readonly class RoundFixture
         return $this->startWith($this->commandAt($change, $head, 2), $this->bus);
     }
 
+    // As startAtHead(), with three reviewers under the quorum the test names, so two approvals can carry a round a third rejects.
+    public function startAtHeadUnder(string $change, string $head, QuorumPolicy $quorum): string
+    {
+        $panel = new Panel($this->panelOf(3)->reviewers, $quorum);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel, $head)), $panel, new RequestedRound($change)), $this->bus);
+    }
+
     // As startAtHead(), on a diff the test writes, so a test can make the change longer than a prompt holds.
     public function startWithDiffAtHead(string $change, string $head, string $diff): string
     {
@@ -349,7 +359,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]))), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings
@@ -582,7 +592,7 @@ final readonly class RoundFixture
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange
     {
-        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()));
+        return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()), new BudgetHandOvers($this->ledgerPayloads()));
     }
 
     private function subject(): ReviewSubject
