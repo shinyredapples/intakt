@@ -1784,7 +1784,9 @@ Each job's container, proxy and network carry this install's id, made at its fir
 
 Jobs from before the id existed carry no id, so no automatic cleanup touches them: during an update another install on the same engine may still be running such a job. Once every install on the engine runs this version, remove them once with `php bin/console intakt:job:sweep --legacy`, which takes them as well, still only while no running job holds them.
 
-An older install, from before the id existed, does not know about it: its cleanup removes every job container, proxy and network on the engine whose job its own process does not hold, so it can remove a running job of an updated install. On a shared Docker Engine, stop the workers of every older install (or let them finish their jobs and stop) before an updated install starts jobs there. The same holds when you roll back to a version without the id: stop the workers of every install of this version on that engine (or let them finish and stop) before the older version starts, since it cleans up as it starts.
+An older install, from before the id existed, does not know about it: its cleanup removes every job container, proxy and network on the engine whose job its own process does not hold, so it can remove a running job of an updated install.
+
+On a shared Docker Engine, stop the workers of every older install (or let them finish their jobs and stop) before an updated install starts jobs there. The same holds when you roll back to a version without the id: stop the workers of every install of this version on that engine (or let them finish and stop) before the older version starts, since it cleans up as it starts.
 
 When two installs run a job of the same name at once, Docker refuses the second one. Keep the file: when it is damaged, the sweep at start and every job stop with a message naming it.
 
