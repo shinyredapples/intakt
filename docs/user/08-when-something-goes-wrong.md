@@ -65,6 +65,12 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
   Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
+## A worker stopped while it held a message
+
+- **What you see:** a restart or a crash cut a worker off in the middle of a task, and the task has not started again.
+- **Why:** each worker now marks the queue messages it holds, so a later Intakt release can tell a live task from an abandoned one. This release only records the marks: a task a stopped worker held still waits for the queue's redelivery timeout (90 minutes) before another worker takes it. A worker that finds a task another worker still holds leaves it alone and goes on.
+- **What to do:** wait. Nothing needs restarting by hand.
+
 ## The cost reads "unknown"
 
 - **What you see:** "Cost: unknown, no price for" and a model name.

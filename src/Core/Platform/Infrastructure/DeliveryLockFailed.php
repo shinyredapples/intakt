@@ -9,9 +9,15 @@ use RuntimeException;
 // A delivery whose lock cannot be taken or read is never handed out or judged, because an unreadable lock must not pass for an abandoned delivery.
 final class DeliveryLockFailed extends RuntimeException
 {
+    // Not a fault: the row is a live delivery of another consumer, which a fetch skips.
+    public bool $liveElsewhere = false;
+
     public static function heldElsewhere(string $deliveryId): self
     {
-        return new self(sprintf('The queue delivery %s is already held by another consumer.', $deliveryId));
+        $failure = new self(sprintf('The queue delivery %s is already held by another consumer.', $deliveryId));
+        $failure->liveElsewhere = true;
+
+        return $failure;
     }
 
     public static function unreachable(string $path): self

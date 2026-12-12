@@ -13,6 +13,7 @@ use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +31,7 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Process\Process;
 
 // Every receiver and lock set is built anew on the same queue file and lock directory, as two containers on one volume would build theirs, because flock tells apart open files, not processes.
+#[Group('persistence')]
 #[RequiresPhpExtension('pcntl')]
 #[RequiresPhpExtension('posix')]
 #[CoversClass(TrackedAsyncReceiver::class)]
@@ -105,7 +107,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testALockFailureDuringAFetchHandsOutNothingAndGivesBackTheLocksAndTheClaim(): void
     {
         $first = $this->queued();
-        $blocked = $this->locks()->hold($this->queued());
+        mkdir($this->folder.'/locks/'.$this->queued().'.lock', 0o700, true);
         $failure = null;
 
         try {
@@ -117,7 +119,21 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertInstanceOf(DeliveryLockFailed::class, $failure);
         self::assertNotNull($this->locks()->lockedAt($first));
         self::assertTrue($this->claimTakenExclusively());
-        $blocked->release();
+    }
+
+    public function testARowRedeliveredWhileItsFirstConsumerStillHoldsItIsSkippedWithItsLockLeftAlone(): void
+    {
+        $live = $this->queued();
+        [$liveEnvelope] = $this->receiver()->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $live]);
+        $fresh = $this->queued();
+
+        $fetched = $this->receiver()->get(2);
+
+        self::assertCount(1, $fetched);
+        self::assertSame($fresh, (string) $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
+        self::assertNull($this->locks()->lockedAt($live));
+        self::assertInstanceOf(HeldDelivery::class, $liveEnvelope->last(HeldDelivery::class));
     }
 
     public function testKeepaliveMovesTheRowsDeliveryAndItsMarkerForward(): void

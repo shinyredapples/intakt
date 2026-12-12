@@ -95,7 +95,11 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
 
         try {
             foreach ($envelopes as $envelope) {
-                $held[] = $envelope->with($this->locks->hold($this->deliveryIdOf($envelope)));
+                $delivery = $this->holdOrSkip($envelope);
+
+                if (null !== $delivery) {
+                    $held[] = $envelope->with($delivery);
+                }
             }
         } catch (DeliveryLockFailed $failure) {
             array_map($this->release(...), $held);
@@ -104,6 +108,16 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
 
         return $held;
+    }
+
+    // A row another consumer still holds was redelivered after the timeout while its handler lives: it is skipped with that lock untouched, so the worker goes on with the rest of the fetch.
+    private function holdOrSkip(Envelope $envelope): ?HeldDelivery
+    {
+        try {
+            return $this->locks->hold($this->deliveryIdOf($envelope));
+        } catch (DeliveryLockFailed $failure) {
+            return $failure->liveElsewhere ? null : throw $failure;
+        }
     }
 
     private function deliveryIdOf(Envelope $envelope): string
