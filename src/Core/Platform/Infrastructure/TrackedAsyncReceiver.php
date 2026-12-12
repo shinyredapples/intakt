@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Platform\Infrastructure;
+
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
+
+// What messenger:consume async reads from: each delivery is held by a file lock for as long as its consumer works on it, so startup recovery tells a live delivery from one whose consumer died.
+final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageCountAwareInterface, KeepaliveReceiverInterface, SetupableTransportInterface
+{
+    public function __construct(private DoctrineTransport $transport, private AsyncDeliveryLocks $locks)
+    {
+    }
+
+    // Doctrine only, because recovery reads the Doctrine queue table; any other transport (the tests' in-memory one) is consumed as it is.
+    public static function around(ReceiverInterface $transport, AsyncDeliveryLocks $locks): ReceiverInterface
+    {
+        return $transport instanceof DoctrineTransport ? new self($transport, $locks) : $transport;
+    }
+
+    /**
+     * @return list<Envelope>
+     */
+    public function get(/* int $fetchSize = 1 */): iterable
+    {
+        $fetchSize = func_num_args() > 0 ? func_get_arg(0) : 1;
+        $claim = $this->locks->claim();
+
+        try {
+            return array_map($this->held(...), [...$this->transport->get($fetchSize)]);
+        } finally {
+            $claim->release();
+        }
+    }
+
+    public function ack(Envelope $envelope): void
+    {
+        try {
+            $this->transport->ack($envelope);
+        } finally {
+            $this->release($envelope);
+        }
+    }
+
+    public function reject(Envelope $envelope): void
+    {
+        try {
+            $this->transport->reject($envelope);
+        } finally {
+            $this->release($envelope);
+        }
+    }
+
+    public function keepalive(Envelope $envelope, ?int $seconds = null): void
+    {
+        $this->transport->keepalive($envelope, $seconds);
+    }
+
+    public function getMessageCount(): int
+    {
+        return $this->transport->getMessageCount();
+    }
+
+    public function setup(): void
+    {
+        $this->transport->setup();
+    }
+
+    // Left untracked when another consumer holds the same row, which Doctrine hands out again only after redeliver_timeout; that consumer's lock still marks the row live.
+    private function held(Envelope $envelope): Envelope
+    {
+        $delivery = $this->locks->hold((string) $envelope->last(TransportMessageIdStamp::class)?->getId());
+
+        return null === $delivery ? $envelope : $envelope->with($delivery);
+    }
+
+    private function release(Envelope $envelope): void
+    {
+        $delivery = $envelope->last(HeldDelivery::class);
+
+        if ($delivery instanceof HeldDelivery) {
+            $delivery->release();
+        }
+    }
+}

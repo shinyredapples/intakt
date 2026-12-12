@@ -201,7 +201,7 @@ final class EntrypointProcessesTest extends TestCase
         $waitsForTheSweep = false;
 
         while (hrtime(true) < $deadline && !file_exists($this->directory.'/validate-starts') && !$waitsForTheSweep) {
-            $waitsForTheSweep = $this->sleepsWithTheSweepAsItsOnlyChild();
+            $waitsForTheSweep = $this->sleepsWithItsOnlyChildRunning('intakt:job:sweep');
             usleep(10_000);
         }
 
@@ -256,6 +256,54 @@ final class EntrypointProcessesTest extends TestCase
         self::assertSame(1, $this->entrypoint->getExitCode());
         self::assertStringContainsString('The Docker Engine is not reachable', $this->entrypoint->getErrorOutput());
         self::assertStringContainsString('could not sweep the resources of ended jobs', $this->entrypoint->getErrorOutput());
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+    }
+
+    public function testTheQueueRecoveryRunsAfterTheDockerSweepAndEndsBeforeAnyConsumerStarts(): void
+    {
+        // Held until the test releases it, as the sweep above, so a consumer started beside the recovery would note it.
+        $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'HOLD_RECOVERY' => '1']);
+        $this->waitForFile($this->directory.'/recovery');
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+        $waitsForTheRecovery = false;
+
+        while (hrtime(true) < $deadline && !file_exists($this->directory.'/consumer-starts') && !$waitsForTheRecovery) {
+            $waitsForTheRecovery = $this->sleepsWithItsOnlyChildRunning('intakt:messenger:recover');
+            usleep(10_000);
+        }
+
+        self::assertTrue($waitsForTheRecovery, 'The entrypoint never waited for the held recovery.');
+        self::assertSame(['after'], $this->linesOf('recovery-after-the-sweep'));
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+
+        new Filesystem()->touch($this->directory.'/release-recovery');
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        $this->waitForLines('consumer-starts-after-recovery', ['after', 'after', 'after', 'after']);
+        self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
+    }
+
+    public function testAnInstallWithoutTheDockerEngineRecoversTheQueueBeforeItsConsumersStart(): void
+    {
+        $this->startEntrypoint();
+
+        $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1, 'scheduler_resume' => 1]);
+
+        $this->waitForLines('consumer-starts-after-recovery', ['after', 'after', 'after', 'after']);
+        self::assertSame(['none'], $this->linesOf('recovery-after-the-sweep'));
+        self::assertSame(['started', 'ended'], $this->linesOf('recovery'));
+    }
+
+    public function testAFailedRecoveryStopsTheStartWithItsReasonBeforeAnyConsumerStarts(): void
+    {
+        $this->startEntrypoint(environment: ['RECOVERY_FAILURE' => 'SQLSTATE[HY000]: unable to open database file']);
+        $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT);
+
+        $this->entrypoint->wait();
+
+        self::assertSame(1, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('unable to open database file', $this->entrypoint->getErrorOutput());
+        self::assertStringContainsString('could not give back the queue messages', $this->entrypoint->getErrorOutput());
         self::assertFileDoesNotExist($this->directory.'/consumer-starts');
     }
 
@@ -358,7 +406,7 @@ final class EntrypointProcessesTest extends TestCase
         $filesystem = new Filesystem();
         $loop = "while :; do sleep 1; done\n";
 
-        // The sweep notes its start and end, waits while HOLD_SWEEP is set until the test releases it, and fails with SWEEP_FAILURE; each consumer notes whether the sweep had ended when it started, so a consumer started beside the held sweep shows.
+        // The sweep notes its start and end, waits while HOLD_SWEEP is set until the test releases it, and fails with SWEEP_FAILURE; the recovery does the same with HOLD_RECOVERY and RECOVERY_FAILURE and notes whether a sweep ran and had ended; each consumer notes whether the sweep and the recovery had ended when it started, so a consumer started beside either shows.
         $script = implode("\n", [
             '#!/bin/bash',
             'folder=$'.self::STAND_IN_FOLDER,
@@ -374,11 +422,23 @@ final class EntrypointProcessesTest extends TestCase
             '    [[ -z ${SWEEP_FAILURE:-} ]] || { echo "$SWEEP_FAILURE" >&2; exit 1; }',
             '    echo ended >> "$folder/sweep"',
             '    exit 0;;',
+            '*intakt:messenger:recover*)',
+            '    echo started >> "$folder/recovery"',
+            '    if [[ ! -e $folder/sweep ]]; then echo none; elif grep -q ended "$folder/sweep"; then echo after; else echo before; fi >> "$folder/recovery-after-the-sweep"',
+            '    [[ -z ${HOLD_RECOVERY:-} ]] || for _ in {1..600}; do [[ -e $folder/release-recovery ]] && break; sleep 0.1; done',
+            '    [[ -z ${RECOVERY_FAILURE:-} ]] || { echo "$RECOVERY_FAILURE" >&2; exit 1; }',
+            '    echo ended >> "$folder/recovery"',
+            '    exit 0;;',
             '*messenger:consume*)',
             '    if [[ -e $folder/sweep ]] && grep -q ended "$folder/sweep"; then',
             '        echo after >> "$folder/consumer-starts"',
             '    else',
             '        echo before >> "$folder/consumer-starts"',
+            '    fi',
+            '    if [[ -e $folder/recovery ]] && grep -q ended "$folder/recovery"; then',
+            '        echo after >> "$folder/consumer-starts-after-recovery"',
+            '    else',
+            '        echo before >> "$folder/consumer-starts-after-recovery"',
             '    fi;;',
             'esac',
             '',
@@ -414,7 +474,7 @@ final class EntrypointProcessesTest extends TestCase
     {
         $programs = $this->directory.'/rejecting-stubs';
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*|*intakt:messenger:recover*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) echo '".self::CADDYFILE_REJECTED."' >&2; exit 1;; esac\necho \"started: frankenphp \$*\" >&2\nexec sleep 300\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp'], 0755);
 
@@ -433,14 +493,28 @@ final class EntrypointProcessesTest extends TestCase
     }
 
     // Compared as one list, because the stat line and the children list are read once each and a separate check per part would only add branches.
-    private function sleepsWithTheSweepAsItsOnlyChild(): bool
+    private function sleepsWithItsOnlyChildRunning(string $command): bool
     {
         $pid = (int) $this->entrypoint->getPid();
         $status = (string) @file_get_contents('/proc/'.$pid.'/stat');
         $children = array_values(array_filter(explode(' ', trim((string) @file_get_contents(sprintf('/proc/%d/task/%d/children', $pid, $pid)))), static fn (string $part): bool => '' !== $part));
         $arguments = (string) @file_get_contents('/proc/'.($children[0] ?? '0').'/cmdline');
 
-        return [self::SLEEPING, 1, true] === [substr($status, (int) strrpos($status, ')') + 2, 1), count($children), str_contains($arguments, 'intakt:job:sweep')];
+        return [self::SLEEPING, 1, true] === [substr($status, (int) strrpos($status, ')') + 2, 1), count($children), str_contains($arguments, $command)];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    private function waitForLines(string $file, array $expected): void
+    {
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && count($expected) > count($this->linesOf($file))) {
+            usleep(10_000);
+        }
+
+        self::assertSame($expected, $this->linesOf($file), $this->entrypoint->getErrorOutput());
     }
 
     /**

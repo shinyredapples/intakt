@@ -1,0 +1,327 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Platform;
+
+use Doctrine\DBAL\Connection;
+use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
+use Intakt\Core\Platform\Contract\PlatformServices;
+use Intakt\Core\Platform\Infrastructure\AbandonedAsyncDeliveries;
+use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
+use Intakt\Core\Platform\Infrastructure\AsyncQueue;
+use Intakt\Core\Platform\Infrastructure\HeldDelivery;
+use Intakt\Core\Platform\Infrastructure\TrackAsyncReceiverPass;
+use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
+use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\RecoverAsyncDeliveriesCommand;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\SecondProcess;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+
+// On the application's Doctrine transport and its queue table, with each consumer in a process of its own, because only a process that ends releases its file locks the way a killed consumer does.
+#[Group('persistence')]
+#[CoversClass(AbandonedAsyncDeliveries::class)]
+#[CoversClass(TrackedAsyncReceiver::class)]
+#[CoversClass(TrackAsyncReceiverPass::class)]
+#[CoversClass(RecoverAsyncDeliveriesCommand::class)]
+#[UsesClass(AsyncDeliveryLocks::class)]
+#[UsesClass(AsyncQueue::class)]
+#[UsesClass(HeldDelivery::class)]
+final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
+{
+    private const string TRANSPORT_DSN = 'MESSENGER_TRANSPORT_DSN';
+
+    private const string RECEIVED = 'received';
+
+    private const string FINISH = 'finish';
+
+    private const string NEVER = 'never';
+
+    private string $configuredDsn;
+
+    private DoctrineTransport $queue;
+
+    private Connection $database;
+
+    /** @var list<SecondProcess> */
+    private array $consumers = [];
+
+    public function testRecoveryGivesBackTheMessageOfAKilledConsumerBeforeItsTimeout(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $this->killedAfterReceiving(1);
+
+        $given = $this->recover();
+        $again = $this->queue->get();
+
+        self::assertStringContainsString('1 abandoned deliveries given back', $given);
+        self::assertSame([$sent], array_map($this->idOf(...), [...$again]));
+    }
+
+    public function testRecoveryLeavesALiveDeliveryAloneAlsoWhenItRunsAgain(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $consumer = $this->liveAfterReceiving();
+        $delivered = $this->deliveredAt($sent);
+
+        $first = $this->recover();
+        $second = $this->recover();
+
+        self::assertStringContainsString('0 abandoned deliveries given back', $first);
+        self::assertStringContainsString('0 abandoned deliveries given back', $second);
+        self::assertSame($delivered, $this->deliveredAt($sent));
+        self::assertSame([], [...$this->queue->get()]);
+        $consumer->mark(self::FINISH);
+        self::assertSame('acknowledged', $consumer->outcome());
+    }
+
+    public function testAnAcknowledgedDeliveryLeavesNoLockFileBehind(): void
+    {
+        $this->sent(new Envelope(new PublishWaitingPage()));
+        $consumer = $this->liveAfterReceiving();
+
+        $consumer->mark(self::FINISH);
+        $consumer->outcome();
+
+        self::assertSame([], glob($this->lockDirectory().'/*'));
+        self::assertSame(0, $this->queue->getMessageCount());
+    }
+
+    public function testRecoveryLeavesAReviewerDeliveryAndTheReviewersHoldsAlone(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->emptyQueue();
+        $fixture->startOn($this->commandBus(), 1);
+        $this->database->executeStatement("UPDATE round_reviewer SET started_at = '2026-12-12 10:00:00'");
+        $holds = $this->database->fetchAllAssociative('SELECT * FROM round_reviewer ORDER BY id');
+        $this->killedAfterReceiving(2);
+        $reviewer = $this->deliveredRowsOf(ReviewWithReviewer::class);
+
+        $first = $this->recover();
+        $second = $this->recover();
+
+        self::assertStringContainsString('1 abandoned deliveries given back', $first);
+        self::assertStringContainsString('0 abandoned deliveries given back', $second);
+        self::assertCount(1, $reviewer);
+        self::assertSame($reviewer, $this->deliveredRowsOf(ReviewWithReviewer::class));
+        self::assertSame($holds, $this->database->fetchAllAssociative('SELECT * FROM round_reviewer ORDER BY id'));
+    }
+
+    public function testRecoveryLeavesDelayedAndFailedMessagesAlone(): void
+    {
+        $this->sent(new Envelope(new PublishWaitingPage(), [new DelayStamp(60_000)]));
+        $this->failedTransport()->send(new Envelope(new PublishWaitingPage()));
+        $rows = $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id');
+        $consumer = SecondProcess::forked(function (SecondProcess $self): string {
+            $this->database->close();
+            $received = count([...$this->failedTransport()->get()]);
+            $self->mark(self::RECEIVED);
+            $self->waitFor(self::NEVER);
+
+            return (string) $received;
+        });
+        $this->consumers[] = $consumer;
+        $consumer->waitFor(self::RECEIVED);
+        $consumer->abandon();
+        $afterTheFailedOne = $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id');
+
+        $given = $this->recover();
+
+        self::assertNotSame($rows, $afterTheFailedOne, 'the failed message was never delivered');
+        self::assertStringContainsString('0 abandoned deliveries given back', $given);
+        self::assertSame($afterTheFailedOne, $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id'));
+    }
+
+    // The consumer stops between Doctrine's receipt and its delivery lock, the order in which recovery without the claim saw a live delivery as abandoned; recovery is given a second to run past it before the consumer goes on.
+    public function testRecoveryWaitsForAConsumerBetweenItsReceiptAndItsDeliveryLock(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $consumer = SecondProcess::forked(function (SecondProcess $self) use ($sent): string {
+            $this->database->close();
+            $locks = $this->locks();
+            $claim = $locks->claim();
+            [...$this->queue->get()];
+            $self->mark(self::RECEIVED);
+            $self->waitFor('go');
+            $held = $locks->hold($sent);
+            $claim->release();
+            $self->waitFor(self::FINISH);
+            $held?->release();
+
+            return 'held';
+        });
+        $this->consumers[] = $consumer;
+        $consumer->waitFor(self::RECEIVED);
+        $delivered = $this->deliveredAt($sent);
+        $recovery = SecondProcess::forked(function (SecondProcess $self): string {
+            $this->database->close();
+            $given = self::getContainer()->get(AbandonedAsyncDeliveries::class)->giveBack();
+            $self->mark('recovered');
+
+            return (string) $given;
+        });
+        $this->consumers[] = $recovery;
+        $recovery->waitForItsEndAtMost(1.0);
+
+        $consumer->mark('go');
+        $given = $recovery->outcome();
+
+        self::assertSame('0', $given);
+        self::assertSame($delivered, $this->deliveredAt($sent));
+        $consumer->mark(self::FINISH);
+        self::assertSame('held', $consumer->outcome());
+    }
+
+    protected function setUp(): void
+    {
+        $configured = $_ENV[self::TRANSPORT_DSN] ?? '';
+        $this->configuredDsn = is_string($configured) ? $configured : '';
+        $_ENV[self::TRANSPORT_DSN] = 'doctrine://default';
+
+        $container = self::getContainer();
+        $queue = $container->get('messenger.transport.async');
+        assert($queue instanceof DoctrineTransport);
+        $this->queue = $queue;
+        $database = $container->get('doctrine.dbal.default_connection');
+        assert($database instanceof Connection);
+        $this->database = $database;
+        $this->emptyQueue();
+        new Filesystem()->remove($this->lockDirectory());
+    }
+
+    protected function tearDown(): void
+    {
+        array_map(static fn (SecondProcess $consumer) => $consumer->abandon(), $this->consumers);
+        new Filesystem()->remove($this->lockDirectory());
+        $_ENV[self::TRANSPORT_DSN] = $this->configuredDsn;
+
+        parent::tearDown();
+    }
+
+    private function emptyQueue(): void
+    {
+        $this->queue->setup();
+        $this->database->executeStatement('DELETE FROM messenger_messages');
+    }
+
+    private function sent(Envelope $envelope): string
+    {
+        return $this->idOf($this->queue->send($envelope));
+    }
+
+    private function idOf(Envelope $envelope): string
+    {
+        return (string) $envelope->last(TransportMessageIdStamp::class)?->getId();
+    }
+
+    // Through the receiver messenger:consume async reads from, which then dies without acknowledging anything.
+    private function killedAfterReceiving(int $messages): void
+    {
+        $consumer = SecondProcess::forked(function (SecondProcess $self) use ($messages): string {
+            $this->database->close();
+            $receiver = $this->receiver();
+            $received = [];
+
+            for ($i = 0; $i < $messages; ++$i) {
+                $received = [...$received, ...$receiver->get()];
+            }
+
+            $self->mark(self::RECEIVED);
+            $self->waitFor(self::NEVER);
+
+            return (string) count($received);
+        });
+        $this->consumers[] = $consumer;
+        $consumer->waitFor(self::RECEIVED);
+        $consumer->abandon();
+    }
+
+    private function liveAfterReceiving(): SecondProcess
+    {
+        $consumer = SecondProcess::forked(function (SecondProcess $self): string {
+            $this->database->close();
+            $receiver = $this->receiver();
+            $received = [...$receiver->get()];
+            $self->mark(self::RECEIVED);
+            $self->waitFor(self::FINISH);
+            array_map($receiver->ack(...), $received);
+
+            return 1 === count($received) ? 'acknowledged' : 'received '.count($received);
+        });
+        $this->consumers[] = $consumer;
+        $consumer->waitFor(self::RECEIVED);
+
+        return $consumer;
+    }
+
+    private function receiver(): ReceiverInterface
+    {
+        $receivers = self::getContainer()->get('messenger.receiver_locator');
+
+        return $receivers->get('async');
+    }
+
+    private function recover(): string
+    {
+        $tester = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find('intakt:messenger:recover'));
+        $tester->execute([]);
+        $tester->assertCommandIsSuccessful();
+
+        return $tester->getDisplay();
+    }
+
+    private function deliveredAt(string $id): mixed
+    {
+        return $this->database->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function deliveredRowsOf(string $class): array
+    {
+        $rows = $this->database->fetchAllAssociative('SELECT * FROM messenger_messages WHERE delivered_at IS NOT NULL ORDER BY id');
+
+        // The body is the serialized envelope with its slashes escaped, so the class name appears escaped the same way.
+        return array_values(array_filter($rows, static fn (array $row): bool => str_contains((string) $row['body'], addslashes($class))));
+    }
+
+    private function commandBus(): MessageBusInterface
+    {
+        return self::getContainer()->get('command.bus');
+    }
+
+    private function failedTransport(): DoctrineTransport
+    {
+        $failed = self::getContainer()->get('messenger.transport.failed');
+        assert($failed instanceof DoctrineTransport);
+
+        return $failed;
+    }
+
+    private function locks(): AsyncDeliveryLocks
+    {
+        return self::getContainer()->get(AsyncDeliveryLocks::class);
+    }
+
+    private function lockDirectory(): string
+    {
+        $directory = self::getContainer()->getParameter(PlatformServices::ASYNC_DELIVERY_LOCKS);
+        assert(is_string($directory));
+
+        return $directory;
+    }
+}

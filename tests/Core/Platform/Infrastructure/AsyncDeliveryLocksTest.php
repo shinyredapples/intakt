@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Platform\Infrastructure;
+
+use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
+use Intakt\Core\Platform\Infrastructure\HeldDelivery;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
+
+// A file lock is held per open file, so a second hold in this process stands in for another consumer's.
+#[CoversClass(AsyncDeliveryLocks::class)]
+#[CoversClass(HeldDelivery::class)]
+final class AsyncDeliveryLocksTest extends TestCase
+{
+    private string $directory;
+
+    public function testADeliveryHeldByOneConsumerCannotBeHeldByAnother(): void
+    {
+        $locks = $this->locks();
+        $held = $locks->hold('7');
+
+        self::assertInstanceOf(HeldDelivery::class, $held);
+        self::assertNull($locks->hold('7'));
+    }
+
+    public function testAReleasedDeliveryLeavesNoFileAndCanBeHeldAgain(): void
+    {
+        $locks = $this->locks();
+        $locks->hold('7')?->release();
+
+        self::assertFileDoesNotExist($this->directory.'/deliveries/7.lock');
+        self::assertInstanceOf(HeldDelivery::class, $locks->hold('7'));
+    }
+
+    public function testReleasingADeliveryTwiceIsHarmless(): void
+    {
+        $held = $this->locks()->hold('7');
+        self::assertInstanceOf(HeldDelivery::class, $held);
+
+        $held->release();
+        $held->release();
+
+        self::assertFileDoesNotExist($this->directory.'/deliveries/7.lock');
+    }
+
+    #[DataProvider('idsThatAreNoRowIds')]
+    public function testAnIdThatIsNoRowIdIsNeverHeld(string $id): void
+    {
+        self::assertNull($this->locks()->hold($id));
+        self::assertSame([], glob($this->directory.'/deliveries/*') ?: []);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function idsThatAreNoRowIds(): iterable
+    {
+        yield 'no id' => [''];
+        yield 'a path' => ['../7'];
+        yield 'a negative number' => ['-7'];
+        yield 'a uuid' => ['0f8fad5b-d9cb-469f-a165-70867728950e'];
+    }
+
+    public function testRemovingIdleLocksRemovesTheFilesOfEndedConsumersAndKeepsTheHeldOnes(): void
+    {
+        $locks = $this->locks();
+        $held = $locks->hold('8');
+        new Filesystem()->dumpFile($this->directory.'/deliveries/9.lock', '');
+
+        $locks->removeIdle();
+
+        self::assertInstanceOf(HeldDelivery::class, $held);
+        self::assertFileExists($this->directory.'/deliveries/8.lock');
+        self::assertFileDoesNotExist($this->directory.'/deliveries/9.lock');
+    }
+
+    public function testTheClaimIsHeldUntilItIsReleased(): void
+    {
+        $locks = $this->locks();
+        $claim = $locks->claim();
+        $other = new LockFactory(new FlockStore($this->directory))->createLock('intakt-async-claim', ttl: null);
+
+        self::assertFalse($other->acquire());
+        $claim->release();
+        self::assertTrue($other->acquire());
+        $other->release();
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-delivery-locks-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
+    }
+
+    private function locks(): AsyncDeliveryLocks
+    {
+        return new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/deliveries');
+    }
+}
