@@ -205,6 +205,8 @@ It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too fe
 
 For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, with a bare environment, makes the test's scripted tool calls, writes every answer to `mcp.json` in the test's record folder, and prints its calls as `mcp_tool_call` events, then a scripted agent message and `turn.completed`. It takes the record folder, the calls as JSON (`[[tool, arguments], ...]`) and then the CLI's own arguments.
 
+`tests/Core/Review/DiffReaderScriptTest.php` drives the reader alone over its standard input: `arguments` absent or `{}` is served, while `null`, a path or `[]` is refused with -32602, and a diff file replaced by a named pipe (`mkfifo`) after the start is refused without blocking, under a 5-second process time limit. Like the rest of these tests, it skips without `node` (and that one case without `mkfifo`).
+
 It covers the whole file read through `read_diff`, the four settings with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
 
 The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `codex` diff file before the reader starts, and the reader does not start on a link. These tests skip without `node`, which the tests gate fails.
