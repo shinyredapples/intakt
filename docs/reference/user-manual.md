@@ -1830,7 +1830,7 @@ It prints one line per container it removed and a count, for example `1 orphaned
 
 A restart, an update or a host reboot can stop a queue worker in the middle of a message. The Docker image gives such messages back to the queue at every start, after the job sweep, where that sweep runs, and before its workers start, so another worker takes them at once instead of 90 minutes later. When this fails, the start prints the reason and stops.
 
-A reviewer's message is not given back yet: it still waits the 90 minutes. Messages workers are still working on stay with them. To give messages back by hand, also while workers run, use:
+A reviewer's message is not given back yet: it still waits the 90 minutes. So does a message a worker of a release before this one took, for example during the update onto this release, because such a worker leaves no sign that it has ended. Messages workers are still working on stay with them. To give messages back by hand, also while workers run, use:
 
 ```
 php bin/console intakt:messenger:recover
