@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
@@ -46,6 +47,11 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         EmptyDatabase::rowsIn($container);
         $entities = $container->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        if (!$entities->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite takes one write lock for the whole database.');
+        }
+
         $file = $entities->getConnection()->fetchAssociative('PRAGMA database_list')['file'] ?? null;
         self::assertIsString($file);
         self::assertNotSame('', $file);
