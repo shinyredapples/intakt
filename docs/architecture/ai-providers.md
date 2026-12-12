@@ -170,15 +170,17 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Ranking at each call (issue #4028, T81).** `MeasuredRoomRanking::rank(list<Account>)` returns `RankedAccounts`: `inOrder` (accounts a call may start on) and `leftOut` (a `LeftOutAccount` with its `LeftOutCause`: `short-window-ceiling`, `weekly-ceiling` or `cooling-down` through `Budget\Contract\Holds::coolingDownUntil()`, and `resetsAt`).
 
-The `resetsAt` is the first instant at which no window holds the account under the ceilings in force at that instant (`CeilingStartGuard::holdOf()`): the reset of the window at the ceiling, for an account at both ceilings on fresh readings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling.
+The `resetsAt` is the first whole second at which `decide()` admits a start with no call running, so `decide()` still refuses one second before it (`CeilingStartGuard::holdOf()`). A trusted reading decides whether the account is held; once one does, every reading still short of its reset sets the release, an older one at a ceiling included, because `decide()` refuses on it too.
+
+The release is the reset of the window at the ceiling, for an account at both ceilings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling.
 
 A reset before that override expires still sets `resetsAt`, and a hold ending before the override keeps its own release. An expiry that brings back a configured ceiling the use is at is no release, and then that window is the cause.
 
 A five-hour window held only by the weekly pace stops holding the account at the earliest of its own reset, the weekly reset (the pace ends with the weekly reading) and the first second the pace, rising with the elapsed week on the same readings, lifts the five-hour ceiling above its use (`CeilingStartGuard::paceRelease()`, between two resets or override expiries).
 
-For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and resets later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
+For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and its release (above) comes later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
 
-`CeilingStartGuard::roomOf()` reads each account's own `MeasuredUse` readings, so a window read within `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800 seconds, the probe interval) and at its ceiling (the same ceilings, owner's overrides included, and weekly pacing as the start guard) leaves the account out, and a reading that has reset counts as none.
+`CeilingStartGuard::roomOf()` reads each account's own `MeasuredUse` readings, so a window read within `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800 seconds, the probe interval, ending at the reading's `takenAt` second plus 1800, inclusive) and at its ceiling (the same ceilings, owner's overrides included, and weekly pacing as the start guard) leaves the account out, and a reading that has reset counts as none.
 
 An older reading counts as unknown, even one at a ceiling, so it never leaves an account out (unlike the start guard's `decide()`, which keeps refusing on it until the reset).
 
