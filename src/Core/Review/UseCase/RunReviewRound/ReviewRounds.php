@@ -265,7 +265,7 @@ final readonly class ReviewRounds
     /**
      * @template T
      *
-     * @param list<T>             $rounds
+     * @param list<T>            $rounds
      * @param Closure(T): string $changeOf
      *
      * @return list<T>

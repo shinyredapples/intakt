@@ -138,7 +138,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $rounds = $fixture->transactions();
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $verdictsForTheLoop->of($round)->status);    }
+        $rounds->recordPublication($round, $verdictsForTheLoop->of($round)->status);
+    }
 
     private function queries(): DebugDataHolder
     {
