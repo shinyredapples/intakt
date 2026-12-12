@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -12,6 +13,7 @@ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
 use Throwable;
+use UnexpectedValueException;
 
 // What messenger:consume async reads from: each delivery is held by a file lock for as long as its consumer works on it, so startup recovery tells a live delivery from one whose consumer died.
 final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageCountAwareInterface, KeepaliveReceiverInterface, SetupableTransportInterface
@@ -28,6 +30,9 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
 
     /**
      * @return list<Envelope>
+     *
+     * @throws UnexpectedValueException
+     * @throws IOException
      */
     public function get(): iterable
     {
@@ -42,6 +47,7 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
             }
 
             return $held;
+            // Boundary: rethrown, because the locks of a fetch no worker gets must be let go first.
         } catch (Throwable $failure) {
             array_map($this->release(...), $held);
 

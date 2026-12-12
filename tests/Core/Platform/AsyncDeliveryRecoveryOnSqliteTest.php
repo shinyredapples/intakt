@@ -382,11 +382,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         return $failed;
     }
 
-    private function queueDecodingWith(SerializerInterface $serializer): DoctrineTransport
-    {
-        return new DoctrineTransportFactory(self::getContainer()->get('doctrine'))->createTransport('doctrine://default', ['auto_setup' => false], $serializer);
-    }
-
     private function pausingSerializer(SecondProcess $self): SerializerInterface
     {
         return new readonly class($self, new PhpSerializer(), self::RECEIVED, self::DECODE) implements SerializerInterface {
@@ -407,6 +402,21 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
                 return $this->serializer->encode($envelope);
             }
         };
+    }
+
+    private function queueDecodingWith(SerializerInterface $serializer): DoctrineTransport
+    {
+        return new DoctrineTransportFactory(self::getContainer()->get('doctrine'))->createTransport('doctrine://default', ['auto_setup' => false], $serializer);
+    }
+
+    private function locks(): AsyncDeliveryLocks
+    {
+        return self::getContainer()->get(AsyncDeliveryLocks::class);
+    }
+
+    private function lockDirectory(): string
+    {
+        return self::getContainer()->getParameter(PlatformServices::ASYNC_DELIVERY_LOCKS);
     }
 
     // Sleeps only when the claim was taken, so its mark proves recovery tried to take it.
@@ -433,15 +443,5 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
                 return $this;
             }
         };
-    }
-
-    private function locks(): AsyncDeliveryLocks
-    {
-        return self::getContainer()->get(AsyncDeliveryLocks::class);
-    }
-
-    private function lockDirectory(): string
-    {
-        return self::getContainer()->getParameter(PlatformServices::ASYNC_DELIVERY_LOCKS);
     }
 }
