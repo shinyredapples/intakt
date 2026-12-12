@@ -128,7 +128,7 @@ final class ReviewRound implements HasPlace
 
     public function publishedAt(): ?DateTimeImmutable
     {
-        return $this->publication->at;
+        return $this->publication->at();
     }
 
     public function markAsReplay(): void

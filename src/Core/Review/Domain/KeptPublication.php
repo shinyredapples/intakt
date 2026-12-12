@@ -8,14 +8,14 @@ use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 
-// All nullable, because a round is unpublished until the forge took its verdict, and a round published before migration Version20261212110000 kept only the time.
+// All nullable, because a round is unpublished until the forge took its verdict, and a round published before migration Version20261212110000 kept only the time. Not readonly, because a refreshed round (ReviewRounds::ofEverySpelling()) sets the columns again with what another worker published since.
 #[ORM\Embeddable]
-final readonly class KeptPublication
+final class KeptPublication
 {
     public function __construct(
         // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
         #[ORM\Column(name: 'published_at', nullable: true)]
-        public ?DateTimeImmutable $at = null,
+        private ?DateTimeImmutable $at = null,
         // Kept with the publication, because the label and the board place a published round by the status the forge took, and deciding it again from the ledger would read the whole ledger for every card.
         #[ORM\Column(name: 'published_status', length: 16, nullable: true, enumType: HeadStatus::class)]
         private ?HeadStatus $status = null,
@@ -23,6 +23,11 @@ final readonly class KeptPublication
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
     ) {
+    }
+
+    public function at(): ?DateTimeImmutable
+    {
+        return $this->at;
     }
 
     // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
