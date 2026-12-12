@@ -39,6 +39,8 @@ lines.on('line', (line) => {
     }
     answer(message);
 });
+// The CLI that started the server is gone, so a call still waiting for its answer has no one to give it to.
+lines.on('close', () => process.exit(0));
 
 async function answer(message) {
     if (message === null || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {

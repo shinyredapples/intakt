@@ -41,6 +41,10 @@ final class ReviewScriptTest extends TestCase
 
     private const string SCRIPTED_CODEX = __DIR__.'/fixtures/scripted-codex.mjs';
 
+    private const string PROBE_TOOL = __DIR__.'/../../../docker/job/run-review-probe.mjs';
+
+    private const string PROBE = "<?php\necho 'total: ', 3 - 1, \"\\n\";\n";
+
     private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
 
     /** @var list<string> */
@@ -821,6 +825,125 @@ final class ReviewScriptTest extends TestCase
         self::assertSame([], array_column($calls, 'result'));
     }
 
+    public function testAClaudeCodeReviewWithAProbeFolderGetsTheProbeToolAsItsOnlyMcpServerAndAllowsOnlyItsTool(): void
+    {
+        $this->givenTheCli('claude', 'printf "%s\n" "$@" > "$RECORD/arguments"; printf "%s" "$MCP_TOOL_TIMEOUT" > "$RECORD/timeout"; echo "{\"type\":\"result\"}"');
+        $folder = $this->probeFolder();
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('claude_code', $folder);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        $arguments = $this->recordedLines('arguments');
+        $config = json_decode($this->valuesOf('--mcp-config', $arguments)[0] ?? '', true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['mcpServers' => ['intakt_probe' => ['type' => 'stdio', 'command' => $this->pathOf('node'), 'args' => [$folder.'/run-review-probe.mjs', $folder, $this->output]]]], $config);
+        self::assertSame(['Read(/'.$this->checkout.'/**)', 'mcp__intakt_probe__run_probe'], $this->valuesOf('--allowedTools', $arguments));
+        self::assertSame(['Read,Grep,Glob'], $this->valuesOf('--tools', $arguments));
+        self::assertContains('--strict-mcp-config', $arguments);
+        self::assertSame('1800000', $this->recorded('timeout'));
+    }
+
+    public function testACodexReviewHandsItsProbeToIntaktAndGetsIntaktsAnswerThroughTheRealProbeTool(): void
+    {
+        $this->givenACodexThatCalls([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]]);
+        $folder = $this->probeFolder();
+        file_put_contents($folder.'/answer-1.json', json_encode(['text' => 'The probe CartProbe.php ran and exited with 0.'], JSON_THROW_ON_ERROR));
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $folder);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame(['name' => 'CartProbe.php', 'content' => self::PROBE], json_decode($this->outputFile('probe-1.json'), true, flags: JSON_THROW_ON_ERROR));
+        $session = $this->mcpSession('intakt_probe');
+        self::assertSame(['run_probe'], array_column($session['listed']['result']['tools'], 'name'));
+        self::assertSame([['type' => 'text', 'text' => 'The probe CartProbe.php ran and exited with 0.']], $session['calls'][0]['result']['content'] ?? null);
+        self::assertSame(
+            ['intakt_probe' => ['command' => $this->pathOf('node'), 'args' => [$folder.'/run-review-probe.mjs', $folder, $this->output], 'enabled_tools' => ['run_probe'], 'required' => true, 'tool_timeout_sec' => 1800]],
+            $this->mcpServers(),
+        );
+        self::assertSame($this->disabledCodexFeatures(), $this->valuesOf('--disable', $this->recordedLines('arguments')));
+    }
+
+    // Each is a way a steered model could try to hand Intakt something else than one probe: a path as its name, a missing or extra field, a probe over the limit, another tool.
+    public function testTheProbeToolRefusesEveryCallThatIsNotOneProbeWithinItsLimitAndHandsNothingOver(): void
+    {
+        $this->givenACodexThatCalls([
+            ['run_probe', ['name' => '../src/Code.php', 'content' => self::PROBE]],
+            ['run_probe', ['name' => 'Cart.php']],
+            ['run_probe', ['name' => 'Cart.php', 'content' => self::PROBE, 'path' => 'src/Code.php']],
+            ['run_probe', ['name' => 'Cart.php', 'content' => str_repeat('a', 65537)]],
+            ['read_diff', new stdClass()],
+        ]);
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $this->probeFolder());
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame([-32602, -32602, -32602, -32602, -32602], array_column(array_column($this->mcpSession('intakt_probe')['calls'], 'error'), 'code'));
+        self::assertSame(['answer', 'review.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
+    }
+
+    public function testTheProbeToolHandsOverAProbeOfExactlyItsLimit(): void
+    {
+        $this->givenACodexThatCalls([['run_probe', ['name' => 'Exact.php', 'content' => str_repeat('a', 65536)]]]);
+        $folder = $this->probeFolder();
+        file_put_contents($folder.'/answer-1.json', '{"text":"ran"}');
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $folder);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame([['type' => 'text', 'text' => 'ran']], $this->mcpSession('intakt_probe')['calls'][0]['result']['content'] ?? null);
+        self::assertSame(65536, strlen((string) json_decode($this->outputFile('probe-1.json'), true, flags: JSON_THROW_ON_ERROR)['content']));
+    }
+
+    public function testAClaudeCodeReviewWithADiffFileAndAProbeFolderGetsBoth(): void
+    {
+        $this->givenTheCli('claude', 'printf "%s\n" "$@" > "$RECORD/arguments"; echo "{\"type\":\"result\"}"');
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('claude_code', $this->probeFolder(), ['', self::DIFF_FILE, '']);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertCount(1, $this->valuesOf('--mcp-config', $this->recordedLines('arguments')));
+    }
+
+    public function testAProbeFolderWithoutTheToolIsRefused(): void
+    {
+        new Filesystem()->mkdir($this->folder.'/probes');
+
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('claude_code', $this->folder.'/probes'), 'the probe tool cannot be read');
+    }
+
+    public function testAProbeFolderThatIsALinkIsRefused(): void
+    {
+        new Filesystem()->symlink($this->probeFolder(), $this->folder.'/linked');
+
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('claude_code', $this->folder.'/linked'), 'the probe tool cannot be read');
+    }
+
+    public function testAProbeToolThatIsALinkIsRefused(): void
+    {
+        new Filesystem()->mkdir($this->folder.'/probes');
+        new Filesystem()->symlink(Path::canonicalize(self::PROBE_TOOL), $this->folder.'/probes/run-review-probe.mjs');
+
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('codex', $this->folder.'/probes'), 'the probe tool cannot be read');
+    }
+
+    public function testAMissingOrEmptyProbeFolderIsRefused(): void
+    {
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('claude_code', $this->folder.'/missing'), 'the probe tool cannot be read');
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('claude_code', ''), 'the probe tool cannot be read');
+    }
+
+    public function testADiffReaderWithoutADiffFileBesideAProbeFolderIsRefused(): void
+    {
+        $this->assertRefused($this->whenTheReviewRunsWithTheProbeFolder('codex', $this->probeFolder(), ['', '', $this->reader()]), 'a diff reader needs a diff file');
+    }
+
+    public function testAProbeFolderInAnImageWithoutNodeIsRefusedBeforeTheCli(): void
+    {
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', '', '', $this->probeFolder()], ['PATH' => $this->bin.':'.$this->thePathWithoutAnyCli()]);
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the image has no node');
+    }
+
     public function testACodexReviewWithoutADiffFileStartsNoMcpServer(): void
     {
         $this->givenACodexThatCalls([]);
@@ -1597,12 +1720,29 @@ final class ReviewScriptTest extends TestCase
     /**
      * @return array{listed: array{result: array{tools: list<array<string, mixed>>}}, calls: list<array{result?: array{content: list<array<string, string>>}, error?: array{code: int}}>}
      */
-    private function mcpSession(): array
+    private function mcpSession(string $server = 'intakt_diff'): array
     {
-        /** @var array{sessions: array{intakt_diff: array{listed: array{result: array{tools: list<array<string, mixed>>}}, calls: list<array{result?: array{content: list<array<string, string>>}, error?: array{code: int}}>}}} $recorded */
+        /** @var array{sessions: array<string, array{listed: array{result: array{tools: list<array<string, mixed>>}}, calls: list<array{result?: array{content: list<array<string, string>>}, error?: array{code: int}}>}>} $recorded */
         $recorded = json_decode($this->recorded('mcp.json'), true, flags: JSON_THROW_ON_ERROR);
 
-        return $recorded['sessions']['intakt_diff'];
+        return $recorded['sessions'][$server];
+    }
+
+    // A copy of the real tool in a folder of its own, as ReviewJob mounts it.
+    private function probeFolder(): string
+    {
+        $folder = $this->folder.'/probes';
+        new Filesystem()->copy(self::PROBE_TOOL, $folder.'/run-review-probe.mjs');
+
+        return $folder;
+    }
+
+    /**
+     * @param list<string> $before the login, diff file name and diff reader slots
+     */
+    private function whenTheReviewRunsWithTheProbeFolder(string $provider, string $folder, array $before = ['', '', '']): Process
+    {
+        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'claude_code' === $provider ? 'claude-opus-5-5' : 'gpt-5.5', ...$before, $folder], []);
     }
 
     /**
