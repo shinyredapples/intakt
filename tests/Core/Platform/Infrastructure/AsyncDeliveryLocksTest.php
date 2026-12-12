@@ -123,7 +123,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         }
     }
 
-    // A parent without search permission makes is_dir() of the lock directory false, as for a directory that does not exist yet, while a consumer still holds its lock inside.
+    // Separate from the unreadable case, because a parent without search permission makes is_dir() false, as for a directory that does not exist yet, while a consumer still holds its lock inside.
     public function testALockDirectoryBehindAnUnsearchableParentStopsRecoveryInsteadOfShowingNoConsumer(): void
     {
         $parent = $this->directory.'/install';
