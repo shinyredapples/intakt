@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\StartRefused;
@@ -21,9 +22,10 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 
 final readonly class RoundStarts
 {
-    // Not a constructor argument, because the container would try to autowire the lane's admission as a service.
-    private ?AdmittedReviewHead $admitted;
-
+    // A closure and no admission object, as in StartedRounds, because the container would try to autowire an admission as a service.
+    /**
+     * @param (Closure(): bool)|null $take
+     */
     public function __construct(
         private MessageBusInterface $commands,
         private StartedRounds $rounds,
@@ -32,14 +34,16 @@ final readonly class RoundStarts
         private StartGuard $guard,
         private ReviewLaneAdmission $lane,
         private ReviewLaneQueue $reviewLane,
+        private ?Closure $take = null,
     ) {
-        $this->admitted = null;
     }
 
     // A copy for one head, so the shared service never holds one head's admission for the next; null when the lane did not admit that head on finished CI.
     public function admittedAs(?AdmittedReviewHead $admitted): self
     {
-        return clone($this, ['admitted' => $admitted]);
+        $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
+
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $take);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -89,7 +93,7 @@ final readonly class RoundStarts
     // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round or that the lane has not admitted, because that start queues nothing and a failed read would back off a head that only has to settle.
     private function readTaskBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): void
     {
-        if ($this->admitted instanceof AdmittedReviewHead && !$this->rounds->hasStartedAt($project->name, $decision->change)) {
+        if ($this->take instanceof Closure && !$this->rounds->hasStartedAt($project->name, $decision->change)) {
             new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
         }
     }
@@ -97,7 +101,7 @@ final readonly class RoundStarts
     // Inside the start's transaction, so the lane's queue entry leaves only with a round that commits; a push, a hand-over or a newer look since the admission rolls the round back.
     private function take(WatchedProject $project, OpenChange $change): void
     {
-        if (!$this->admitted instanceof AdmittedReviewHead || !$this->lane->takeAdmitted($this->admitted)) {
+        if (!$this->take instanceof Closure || !($this->take)()) {
             throw StaleReviewAdmission::for($project->name, $change);
         }
     }
@@ -105,7 +109,7 @@ final readonly class RoundStarts
     // Refused before any round is queued, so a head with a round already started is still suppressed by the start's own read, while a head the lane has not admitted queues nothing.
     private function queueAdmitted(WatchedProject $project, OpenChange $change, WatchedTask $task): QueuedRound
     {
-        if (!$this->admitted instanceof AdmittedReviewHead) {
+        if (!$this->take instanceof Closure) {
             throw StaleReviewAdmission::for($project->name, $change);
         }
 
