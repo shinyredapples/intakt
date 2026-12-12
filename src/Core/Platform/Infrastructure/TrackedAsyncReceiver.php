@@ -102,6 +102,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
                     $held[] = $envelope->with($delivery);
                 }
             }
+            // Boundary: any failure in the middle of a fetch gives back the locks it already took before it is rethrown.
         } catch (Throwable $failure) {
             array_map($this->release(...), $held);
 
@@ -125,11 +126,23 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         return $this->stillQueued($deliveryId, $held);
     }
 
+    private function deliveryIdOf(Envelope $envelope): string
+    {
+        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+
+        return match (true) {
+            is_string($id) => $id,
+            is_int($id) => (string) $id,
+            default => throw DeliveryLockFailed::unnamed(get_debug_type($id)),
+        };
+    }
+
     // The fetch does not keep a consumer from settling the row: one that held it may ack it while this fetch decodes it, and its release is what lets this lock through, so a row gone by now is skipped instead of run twice.
     private function stillQueued(string $deliveryId, HeldDelivery $held): ?HeldDelivery
     {
         try {
             $queued = $this->receiver->find($deliveryId) instanceof Envelope;
+            // Boundary: a transport failure must not leave this delivery's lock held by a worker that is about to stop.
         } catch (Throwable $failure) {
             $held->release();
 
@@ -143,17 +156,6 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
 
         return $held;
-    }
-
-    private function deliveryIdOf(Envelope $envelope): string
-    {
-        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
-
-        return match (true) {
-            is_string($id) => $id,
-            is_int($id) => (string) $id,
-            default => throw DeliveryLockFailed::unnamed(get_debug_type($id)),
-        };
     }
 
     private function release(Envelope $envelope): void
