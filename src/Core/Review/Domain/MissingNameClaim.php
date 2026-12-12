@@ -66,33 +66,18 @@ final readonly class MissingNameClaim
         }
 
         foreach (self::absencePatterns($full, $last) as $pattern => $lead) {
-            $match = self::claimingMatch($pattern, $lead, $own, $value);
+            if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
 
-            if (null !== $match) {
+            [$before, $after] = self::aroundMatch($own, $match[0]);
+
+            if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
                 return new self($target, self::kindWordOf($match));
             }
         }
 
         return null;
-    }
-
-    private static function saysItExists(string $own, string $full, string $last): bool
-    {
-        return 1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own);
-    }
-
-    /**
-     * @return ?array<int|string, array{string, int}>
-     */
-    private static function claimingMatch(string $pattern, ?string $lead, string $own, string $value): ?array
-    {
-        if (1 !== preg_match($pattern, $own, $match, PREG_OFFSET_CAPTURE)) {
-            return null;
-        }
-
-        [$before, $after] = self::aroundMatch($own, $match[0]);
-
-        return self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0]) ? $match : null;
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
@@ -105,6 +90,11 @@ final readonly class MissingNameClaim
     private static function withoutQuotedText(string $text): string
     {
         return preg_replace('/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)/u', '"0"', $text) ?? '';
+    }
+
+    private static function saysItExists(string $own, string $full, string $last): bool
+    {
+        return 1 === preg_match('/(?:'.$full.'|'.$last.')\s+(?:exists|does exist|is (?:declared|defined|present))\b/i', $own);
     }
 
     // The same absence words also describe what a test simulates, a check looks for or a release lacks, so only a listed clause opener makes them the reviewer's claim about the head.
