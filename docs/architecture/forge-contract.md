@@ -91,7 +91,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 ### The failed step of a CI job
 
-`Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped) or null when no step has the conclusion `failure`.
+`Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped), or null when no step has the conclusion `failure` or when the selected lines start inside a private key block (below), so only the failed-job count can go back.
 
 Nothing calls it yet: the log transport is built ([Reading a CI job's log](#reading-a-ci-jobs-log)), but redaction, the cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt. The workflow gate that decides whether an excerpt may go back at all is `CiExcerptEligibility` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)).
 
@@ -109,9 +109,14 @@ Nothing calls it yet: the log transport is built ([Reading a CI job's log](#read
 - **A failure line:** a line names a failure when it starts with `##[error]`, or, unless it is another `##[` marker, holds one of the words error, errors, fail, failed, failure, failures, fatal, expected or exception, or `AssertionError`, once counts of none (`0 errors`, `no failures`, `Failures: 0`, but not a code such as `Error: 0x80004005`) are set aside.
 - **Colour codes:** whether a line names a failure, is a `##[group]Run ` echo or ends one is decided on the line with its ANSI escape sequences (`ESC [` up to its ECMA-48 final byte, `@` to `~`) taken out. A sequence never runs past the next `ESC`, so a line of `ESC [` openings without a letter is read in linear time. A line whose sequences cannot be taken out is `ForgeReadFailed`. The excerpt keeps its lines as the log holds them.
 - **What never replaces it:** apart from a line that starts with `##[error]`, the command echo GitHub groups under `##[group]Run ` up to `##[endgroup]` never names a failure. Only the runner writes `##[error]`, so it still counts in a group the workflow itself titled `Run ...`; other lines of such a group are read as an echo.
+- **Private key blocks:** `PrivateKeyBlock` follows every line from the first line of the log, lines before the step and of earlier steps included, with colour codes taken out. Key tracking stops when line selection stops, which can come before the step completes: at the step's completion, or at the line that fills the excerpt.
+- **Block edges:** a begin line opens a block and its end line closes it, in the shapes `Redaction::PRIVATE_KEY_BEGIN` and `PRIVATE_KEY_END`, which redaction's own key block shape is built from. Edges are found even when an end line and a begin line share one run of dashes.
+- **One line with both edges:** a begin line stays open unless an end line starts after it ended, as redaction reads it: an end line that shares the begin line's last dashes leaves it open, and so does a line that ends one block and opens the next.
+- **Withheld inside a block:** when a block is open before the first line of the final selection (the first failure line, or the first of the last 20 lines), `of()` returns null: redaction finds a block by its begin line, and such a selection leaves that line out. A selection that starts at the begin line itself, or after the block ended, goes out as before.
+- **A failed scan:** a line the scan fails on counts as inside a block, itself included, so a selection that starts at it, or after it and before the next end line, is withheld.
 - **The first failure stays first:** an assertion such as `Expected 2, got 1` is kept first, and a `##[error]Cleanup failed` later in the same whole last second follows it instead of replacing it.
 
-Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
+Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and logs in `tests/Plugin/GitHubForge/Fixtures/ci_failed_job*.json` and `.log`, and over logs put together in the test at run time for the private key block cases, since the secret gate refuses a key's begin line in a committed file. They are written in the format of GitHub's job API answer and job log, and their names, numbers and moments are made up.
 
 ### Reading a CI job's log
 
@@ -380,7 +385,7 @@ Tests: `tests/Core/Review/UseCase/ReviewChange/` (a real round with scripted rev
 
 A review in which any reviewer failed with `Review/Contract/DemoProviderBusy::REASON` (a rate-limited demo reviewer) also exits 1: the demo command prints only its fixed `DemoReviewCommand::PROVIDER_BUSY` error, with no report, address or MCP line; a reviewer failed for another reason keeps `ReviewExit`'s code. Tests: `DemoReviewCommandTest.php` (the busy message and exit 1, nothing else printed, another failure keeps the code) and `DemoRateLimitedReviewTest.php` beside it.
 
-**Probes in the output.** Both commands print `ReviewReport::asLines()` with a `probes:` line after the reviewers, and the JSON of `intakt:review` carries `probes`, the install's `ProbeAvailability` held by `ReviewOutput` (`unavailable` or `not_yet_built`). [Review flow](review-flow.md#where-a-reviewer-runs) says how it is read. Tests: `tests/Plugin/LocalGitForge/ProbesInReviewOutputTest.php`.
+**Probes in the output.** Both commands print `ReviewReport::asLines()` with a `probes:` line after the reviewers, and the JSON of `intakt:review` carries `probes`, the `ProbeAvailability` held by `ReviewOutput`: `available` when Intakt's canary passed at the reviewed head, `canary_failed` when it failed, `unavailable` without a container engine. [Review flow](review-flow.md#where-a-reviewer-runs) says how it is read. Tests: `tests/Plugin/LocalGitForge/ProbesInReviewOutputTest.php`.
 
 The tests (`tests/Plugin/LocalGitForge/`) build a temporary repository under `$TMPDIR` and remove it afterwards.
 

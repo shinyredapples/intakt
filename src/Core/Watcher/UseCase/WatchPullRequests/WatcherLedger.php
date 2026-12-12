@@ -141,6 +141,47 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadBootSkipped, $this->headOf($project, $green) + ['cause' => BootGate::UNTRUSTED_AUTHOR]);
     }
 
+    // The head's canary did not pass, so its reviewers run with probes marked unavailable instead of reading a broken tool as findings against the head.
+    public function probesUnavailable(string $project, HeadDecision $green, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbesUnavailable, $this->headOf($project, $green) + ['reason' => $reason]);
+    }
+
+    // An infrastructure alert, because then the probe path is broken for every head; keyed like main's boot result, so a head compares with it.
+    public function probePathBrokenAtMain(BootKey $key, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbePathBroken, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'reason' => $reason]);
+    }
+
+    // Keyed like main's boot result and its alert, so a head tells a canary of main that passed from one that never ran.
+    public function mainCanaryPassed(BootKey $key): void
+    {
+        $this->append(LedgerEventKind::MainCanaryPassed, ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint]);
+    }
+
+    // Read from main's own lines, because a head compares with the canary main ran after its stored pass; null when none is stored yet.
+    public function mainCanaryFailed(BootKey $key): ?bool
+    {
+        $lines = $this->ledger->readOfKindsMentioning(new Mentions('"main":'.json_encode($key->main->hash, JSON_THROW_ON_ERROR)), LedgerEventKind::ProbePathBroken, LedgerEventKind::MainCanaryPassed);
+        $failed = null;
+
+        foreach ($lines as $line) {
+            $fields = PayloadFields::of($line);
+
+            if ($fields->lacks('change') && $key->project === $fields->text('project') && $key->main->hash === $fields->text('main') && $key->toolFingerprint === $fields->text('tool_fingerprint')) {
+                $failed = true === $failed || LedgerEventKind::ProbePathBroken === $line->event->kind;
+            }
+        }
+
+        return $failed;
+    }
+
+    // Only when main's stored canary failed or the install failed on main's lock file, because otherwise the head may have broken its own path.
+    public function probePathBrokenAtHead(string $project, HeadDecision $green, string $reason): void
+    {
+        $this->append(LedgerEventKind::ProbePathBroken, $this->headOf($project, $green) + ['reason' => $reason]);
+    }
+
     // Only the newest row of each outage kind, because every interruption writes a began row and the resume poll asks every five seconds (maintainer decision 4 of #4362); open unless the newest ended row names the newest began row, so a began row committed after the poll's last read stays open whatever the order of the rows. The ended row is read first, so an end and a newer began committed between the two reads leave the newer outage open instead of pairing the old began with its end.
     public function openOutage(): ?Uuid
     {

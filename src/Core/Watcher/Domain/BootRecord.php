@@ -21,6 +21,10 @@ final readonly class BootRecord
     // Short, because a crash is the boot step's fault and not main's: it holds off a repeated `composer install` for a few minutes and then main boots again.
     public const string CRASH_BACK_OFF = 'PT5M';
 
+    public const string CANARY_CLAIMED_AT = 'canary_claimed_at';
+
+    public const string DATE_TYPE = 'utc_datetime_immutable';
+
     #[ORM\Id]
     #[ORM\Column(length: 255)]
     private string $project;
@@ -43,6 +47,10 @@ final readonly class BootRecord
     #[ORM\Column(name: 'alert_pending', options: ['default' => false])]
     private bool $alertPending;
 
+    // Set on a booted row's insert, because only one worker wins that insert, so main's canary runs once (MainCanaryClaims).
+    #[ORM\Column(name: self::CANARY_CLAIMED_AT, type: self::DATE_TYPE, nullable: true)]
+    private ?DateTimeImmutable $canaryClaimedAt;
+
     public function __construct(
         BootKey $key,
         BootOutcome $outcome,
@@ -55,22 +63,23 @@ final readonly class BootRecord
         $this->state = $outcome->state;
         $this->reason = $outcome->reason;
         $this->alertPending = BootState::Failed === $outcome->state;
+        $this->canaryClaimedAt = BootState::Booted === $outcome->state ? $recordedAt : null;
     }
 
     /**
-     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, recorded_at: DateTimeImmutable}
+     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, recorded_at: DateTimeImmutable, canary_claimed_at: ?DateTimeImmutable}
      */
     public function row(): array
     {
-        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, 'recorded_at' => $this->recordedAt];
+        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, 'recorded_at' => $this->recordedAt, self::CANARY_CLAIMED_AT => $this->canaryClaimedAt];
     }
 
     /**
-     * @return array{alert_pending: string, recorded_at: string}
+     * @return array{alert_pending: string, recorded_at: string, canary_claimed_at: string}
      */
     public static function rowTypes(): array
     {
-        return ['alert_pending' => 'boolean', 'recorded_at' => 'utc_datetime_immutable'];
+        return ['alert_pending' => 'boolean', 'recorded_at' => self::DATE_TYPE, self::CANARY_CLAIMED_AT => self::DATE_TYPE];
     }
 
     /**
