@@ -397,7 +397,9 @@ The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate
 
 A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists. Invalid values are dropped before the limits apply, so they take no valid value's place. No log line, message, file content, URL or other free text reaches either file.
 
-Metadata without a positive integer `id` and `run_attempt` and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result. Called with four arguments, it removes the `check-result.json` and `summary.md` of an earlier run in the output folder before the metadata and gate list checks, so a run stopped by one of them never leaves one behind. Called with another number of arguments, it stops before it knows the output folder and touches no file.
+Metadata without a positive integer `id` and `run_attempt` and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
+
+Called with four arguments, it removes the `check-result.json` and `summary.md` of an earlier run in the output folder before the metadata and gate list checks, so a run stopped by one of them never leaves one behind. Called with another number of arguments, it stops before it knows the output folder and touches no file.
 
 Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the gate order. `tests/Gates/CheckResultScriptTest.php` runs the script on the fixtures in `tests/Gates/Fixtures/check-result/` and on reports built from them:
 
