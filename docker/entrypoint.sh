@@ -270,10 +270,17 @@ as_job() {
 
 # Asked from the poll below instead of waited for before it, so ended children still start again while the server comes up.
 # Printed only once intakt:server:health passes (the hub, a ready worker thread and the admin endpoints), which never renders the board: a board that takes seconds to render must not be requested by the start, because the server renders every abandoned request to the end. Printed last, because the server's start output buried it.
-# The probe is one background job per attempt, collected on a later pass of the poll, so a slow probe never holds the restart of an ended consumer; it is limited to PROBE_SECONDS, and the stop ends it with the other jobs.
+# The probe is one background job per attempt, collected on a later pass of the poll, so a slow probe never holds the restart of an ended consumer; it is limited to PROBE_SECONDS (then killed after as long again if it ignores TERM), and the stop ends it with the other jobs.
 # Attempts are spaced by a gap that doubles up to PROBE_MAX_GAP passes and there are PROBE_ATTEMPTS of them, so a server that never gets ready is not asked for days; after the last one the probe stops for this start and says so.
 # The three limits can be set in the environment so a test reaches the last attempt in seconds.
-readonly PROBE_SECONDS=${INTAKT_PROBE_SECONDS:-10} PROBE_ATTEMPTS=${INTAKT_PROBE_ATTEMPTS:-10} PROBE_MAX_GAP=${INTAKT_PROBE_MAX_GAP:-30}
+PROBE_SECONDS=${INTAKT_PROBE_SECONDS:-10}
+PROBE_ATTEMPTS=${INTAKT_PROBE_ATTEMPTS:-10}
+PROBE_MAX_GAP=${INTAKT_PROBE_MAX_GAP:-30}
+# A value that is not a number would end the script under set -u and take the consumer restarts with it, so it falls back to the default.
+[[ $PROBE_SECONDS =~ ^[0-9]+(\.[0-9]+)?$ ]] || PROBE_SECONDS=10
+[[ $PROBE_ATTEMPTS =~ ^[0-9]+$ ]] || PROBE_ATTEMPTS=10
+[[ $PROBE_MAX_GAP =~ ^[0-9]+$ ]] || PROBE_MAX_GAP=30
+readonly PROBE_SECONDS PROBE_ATTEMPTS PROBE_MAX_GAP
 address_shown=
 probe_pid=
 probe_attempts=0
@@ -310,7 +317,7 @@ show_dashboard_address_once() {
 
     (( pass >= probe_next )) || return 0
     probe_attempts=$((probe_attempts + 1))
-    FRANKENPHP_ADMIN_URL="http://${CADDY_ADMIN:-localhost:2019}" timeout "$PROBE_SECONDS" php bin/console intakt:server:health --no-ansi >/dev/null 2>&1 &
+    FRANKENPHP_ADMIN_URL="http://${CADDY_ADMIN:-localhost:2019}" timeout --kill-after="$PROBE_SECONDS" "$PROBE_SECONDS" php bin/console intakt:server:health --no-ansi >/dev/null 2>&1 &
     probe_pid=$!
 }
 
