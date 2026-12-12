@@ -1,0 +1,331 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\ProcessResult;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+#[CoversNothing]
+final class CheckResultScriptTest extends SandboxTestCase
+{
+    private const string SCRIPT = __DIR__.'/../../bin/check-result';
+    private const string GATE_NAMES = __DIR__.'/../../config/gates/gate-names.txt';
+    private const int REPORT_LIMIT = 65536;
+    private const string KEPT_TEST = 'Intakt\Tests\Gates\SampleTest::testOne';
+    private const array RUN = [
+        'schema' => 1,
+        'run_id' => 4242,
+        'run_attempt' => 2,
+        'head_sha' => '0123456789abcdef0123456789abcdef01234567',
+        'head_tree' => '89abcdef0123456789abcdef0123456789abcdef',
+    ];
+
+    public function testAWellFormedReportKeepsEveryGateAndTestWithTheRunIdentityFromTheMetadata(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $run = $this->parse($sandbox);
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+        self::assertSame([...self::RUN, 'failed_gates' => ['phpstan', 'tests'], 'failed_tests' => [
+            'Intakt\Tests\Core\Review\ReviewTest::testAReviewEndsWithAVerdict',
+            'Intakt\Tests\Gates\SampleTest::testReportsAnAssertionFailure',
+        ], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testTheSummaryIsATableOfTheResultFieldsAlone(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $this->parse($sandbox);
+
+        self::assertSame(<<<'MD'
+            | Field | Value |
+            | --- | --- |
+            | schema | 1 |
+            | run_id | 4242 |
+            | run_attempt | 2 |
+            | head_sha | `0123456789abcdef0123456789abcdef01234567` |
+            | head_tree | `89abcdef0123456789abcdef0123456789abcdef` |
+            | failed_gates | `phpstan`, `tests` |
+            | failed_tests | `Intakt\Tests\Core\Review\ReviewTest::testAReviewEndsWithAVerdict`, `Intakt\Tests\Gates\SampleTest::testReportsAnAssertionFailure` |
+            | truncated | false |
+            | unparsed | false |
+
+            MD, file_get_contents($sandbox->root.'/out/summary.md'));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function reportsWithAValueToDrop(): iterable
+    {
+        $credential = 'ghp_'.str_repeat('Xq7k', 9);
+
+        yield 'a log line among the test ids' => [self::report(['tests'], [self::KEPT_TEST, 'PHP Fatal error:  Allowed memory size exhausted in src/Kernel.php on line 12']), 'Allowed memory'];
+        yield 'a log line among the gates' => [self::report(['tests', '[2026-12-12T10:00:00Z] gate tests failed'], [self::KEPT_TEST]), 'gate tests failed'];
+        yield 'a credential-shaped string among the test ids' => [self::report(['tests'], [self::KEPT_TEST, $credential]), $credential];
+        yield 'a credential-shaped string among the gates' => [self::report(['tests', $credential], [self::KEPT_TEST]), $credential];
+        yield 'an unknown gate' => [self::report(['tests', 'deploy'], [self::KEPT_TEST]), 'deploy'];
+        yield 'a test id of 161 characters' => [self::report(['tests'], [self::KEPT_TEST, 'A::'.str_repeat('b', 158)]), str_repeat('b', 158)];
+        yield 'a test id without a method' => [self::report(['tests'], [self::KEPT_TEST, 'Intakt\Tests\Gates\OtherTest']), 'OtherTest'];
+        yield 'a test id with a space' => [self::report(['tests'], [self::KEPT_TEST, 'Intakt\Tests\OtherTest::testOne with data set #0']), 'data set'];
+        yield 'a test id followed by a second line' => [self::report(['tests'], [self::KEPT_TEST, "A::b\nC::d"]), 'C::d'];
+        yield 'a number among the gates' => [self::report(['tests', 99999], [self::KEPT_TEST]), '99999'];
+        yield 'a key beside the two lists' => [[...self::report(['tests'], [self::KEPT_TEST]), 'head_tree' => 'fedcba9876543210fedcba9876543210fedcba98'], 'fedcba98'];
+    }
+
+    /**
+     * @param array<string, mixed> $report
+     */
+    #[DataProvider('reportsWithAValueToDrop')]
+    public function testAValueOutsideTheAllowlistIsDroppedAndMarksTheReportUnparsed(array $report, string $dropped): void
+    {
+        $sandbox = $this->sandboxWithReport(self::json($report));
+
+        $run = $this->parse($sandbox);
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [self::KEPT_TEST], 'truncated' => false, 'unparsed' => true], $this->resultIn($sandbox));
+        self::assertStringNotContainsString($dropped, (string) file_get_contents($sandbox->root.'/out/summary.md'));
+    }
+
+    public function testATestIdOf160CharactersIsKept(): void
+    {
+        $id = 'Intakt\Tests\Gates\SampleTest::test'.str_repeat('a', 125);
+        $sandbox = $this->sandboxWithReport(self::json(self::report(['tests'], [$id])));
+
+        $this->parse($sandbox);
+
+        self::assertSame(160, strlen($id));
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [$id], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testSixGatesAndTwentyOneTestIdsKeepTheFirstFiveAndTwentyAndMarkTheResultTruncated(): void
+    {
+        $gates = $this->gateNames(6);
+        $tests = $this->testIds(21);
+        $sandbox = $this->sandboxWithReport(self::json(self::report($gates, $tests)));
+
+        $this->parse($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => array_slice($gates, 0, 5), 'failed_tests' => array_slice($tests, 0, 20), 'truncated' => true, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testFiveGatesAndTwentyTestIdsAreAllKeptUntruncated(): void
+    {
+        $gates = $this->gateNames(5);
+        $tests = $this->testIds(20);
+        $sandbox = $this->sandboxWithReport(self::json(self::report($gates, $tests)));
+
+        $this->parse($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => $gates, 'failed_tests' => $tests, 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testInvalidValuesDoNotTakeTheSlotsOfValidOnes(): void
+    {
+        $gates = $this->gateNames(5);
+        $sandbox = $this->sandboxWithReport(self::json(self::report(['deploy', ...$gates], ['not an id', ...$this->testIds(20)])));
+
+        $this->parse($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => $gates, 'failed_tests' => $this->testIds(20), 'truncated' => false, 'unparsed' => true], $this->resultIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function reportsThatAreNoReport(): iterable
+    {
+        yield 'a log line instead of JSON' => ["PHP Warning:  Undefined variable \$failed in config/gates/src/CheckCommand.php on line 9\n"];
+        yield 'JSON with text after it' => ['{"failed":["tests"],"tests":[]} trailing'];
+        yield 'an empty file' => [''];
+        yield 'JSON null' => ['null'];
+        yield 'a list instead of an object' => ['["tests"]'];
+        yield 'gates that are not a list' => ['{"failed":"tests","tests":[]}'];
+        yield 'no test ids' => ['{"failed":["tests"]}'];
+    }
+
+    #[DataProvider('reportsThatAreNoReport')]
+    public function testAReportThatIsNotTheRawReportGivesNoGatesAndNoTests(string $contents): void
+    {
+        $sandbox = $this->sandboxWithReport($contents);
+
+        $run = $this->parse($sandbox);
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+        self::assertSame($this->unparsed(), $this->resultIn($sandbox));
+    }
+
+    public function testAMissingReportGivesNoGatesAndNoTests(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $this->parse($sandbox, 'missing.json');
+
+        self::assertSame($this->unparsed(), $this->resultIn($sandbox));
+    }
+
+    public function testAFolderInPlaceOfTheReportGivesNoGatesAndNoTests(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        mkdir($sandbox->root.'/folder.json');
+
+        $this->parse($sandbox, 'folder.json');
+
+        self::assertSame($this->unparsed(), $this->resultIn($sandbox));
+    }
+
+    public function testAnUnreadableReportGivesNoGatesAndNoTests(): void
+    {
+        $this->skipWhenPermissionsAreIgnored();
+        $sandbox = $this->sandboxWith('check-result');
+        chmod($sandbox->root.'/report.json', 0o000);
+
+        $this->parse($sandbox);
+
+        self::assertSame($this->unparsed(), $this->resultIn($sandbox));
+    }
+
+    public function testAReportOf64KibIsRead(): void
+    {
+        $sandbox = $this->sandboxWithReport(str_pad('{"failed":["tests"],"tests":[]}', self::REPORT_LIMIT));
+
+        $this->parse($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testAReportOneByteOver64KibGivesNoGatesAndNoTests(): void
+    {
+        $sandbox = $this->sandboxWithReport(str_pad('{"failed":["tests"],"tests":[]}', self::REPORT_LIMIT + 1));
+
+        $this->parse($sandbox);
+
+        self::assertSame($this->unparsed(), $this->resultIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function runsThatAreNoRun(): iterable
+    {
+        yield 'no tree' => ['{"id":4242,"run_attempt":2,"head_sha":"0123456789abcdef0123456789abcdef01234567"}', '0123456789abcdef'];
+        yield 'a head that is no commit id' => ['{"id":4242,"run_attempt":2,"head_sha":"main; rm -rf /","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', 'rm -rf'];
+        yield 'a run id that is text' => ['{"id":"4242 attempt","run_attempt":2,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '4242 attempt'];
+        yield 'a run attempt of zero' => ['{"id":4242,"run_attempt":0,"head_sha":"0123456789abcdef0123456789abcdef01234567","head_commit":{"tree_id":"89abcdef0123456789abcdef0123456789abcdef"}}', '89abcdef'];
+        yield 'an error page instead of JSON' => ['<html>Bad gateway from the proxy</html>', 'Bad gateway'];
+    }
+
+    #[DataProvider('runsThatAreNoRun')]
+    public function testRunMetadataThatNamesNoRunStopsWithoutAResult(string $metadata, string $quoted): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        $sandbox->write('run.json', $metadata);
+
+        $run = $this->parse($sandbox);
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString('the run metadata names no run', $run->errors);
+        self::assertStringNotContainsString($quoted, $run->errors.$run->output);
+        self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
+        self::assertFileDoesNotExist($sandbox->root.'/out/summary.md');
+    }
+
+    public function testAMissingGateListStopsWithoutAResult(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out');
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString('the gate list cannot be read', $run->errors);
+        self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
+    }
+
+    public function testTheScriptTakesExactlyFourArguments(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+
+        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES);
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString('usage: bin/check-result', $run->errors);
+    }
+
+    /**
+     * @param list<mixed> $failed
+     * @param list<mixed> $tests
+     *
+     * @return array<string, mixed>
+     */
+    private static function report(array $failed, array $tests): array
+    {
+        return ['failed' => $failed, 'tests' => $tests];
+    }
+
+    /**
+     * @param array<string, mixed> $value
+     */
+    private static function json(array $value): string
+    {
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+
+    private function sandboxWithReport(string $contents): Sandbox
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        $sandbox->write('report.json', $contents);
+
+        return $sandbox;
+    }
+
+    private function parse(Sandbox $sandbox, string $report = 'report.json'): ProcessResult
+    {
+        return $sandbox->run(self::SCRIPT, $sandbox->root.'/'.$report, $sandbox->root.'/run.json', self::GATE_NAMES, $sandbox->root.'/out');
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function resultIn(Sandbox $sandbox): array
+    {
+        $file = $sandbox->root.'/out/check-result.json';
+        self::assertFileExists($file);
+        $result = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($result);
+
+        return $result;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function unparsed(): array
+    {
+        return [...self::RUN, 'failed_gates' => [], 'failed_tests' => [], 'truncated' => false, 'unparsed' => true];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function gateNames(int $count): array
+    {
+        $names = file(self::GATE_NAMES, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        self::assertIsArray($names);
+
+        return array_slice($names, 0, $count);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function testIds(int $count): array
+    {
+        return array_map(static fn (int $number): string => 'Intakt\Tests\Gates\SampleTest::testNumber'.$number, range(1, $count));
+    }
+}

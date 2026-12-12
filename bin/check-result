@@ -1,0 +1,86 @@
+#!/bin/sh
+# Turns the raw report of `bin/check` into check-result.json and summary.md.
+# The report comes from a run of untrusted code, so only allowlisted values survive, and jq reads every downloaded value as data: nothing here evaluates it.
+set -eu
+
+limit=65536
+
+fail() {
+    printf 'bin/check-result: %s\n' "$1" >&2
+    exit 2
+}
+
+if [ "$#" -ne 4 ]; then
+    fail 'usage: bin/check-result <raw report> <run metadata> <gate list> <output folder>'
+fi
+
+report=$1
+run=$2
+gates=$3
+out=$4
+
+if ! [ -f "$gates" ] || ! [ -r "$gates" ]; then
+    fail 'the gate list cannot be read'
+fi
+
+if ! [ -f "$run" ] || ! [ -r "$run" ]; then
+    fail 'the run metadata names no run: it cannot be read'
+fi
+
+if ! mkdir -p -- "$out"; then
+    fail 'the output folder cannot be made'
+fi
+
+result=$out/check-result.json
+summary=$out/summary.md
+# Because a stopped run must not leave an earlier result behind that reads as this one's.
+rm -f -- "$result" "$summary"
+
+readable=false
+if [ -f "$report" ] && [ -r "$report" ] && size=$(wc -c < "$report" | tr -d ' ') && [ "$size" -le "$limit" ]; then
+    readable=true
+fi
+
+if [ "$readable" = true ]; then
+    set -- --rawfile raw "$report"
+else
+    set -- --arg raw ''
+fi
+
+# Because jq names the offending input in its own errors, they stay out of the log; the message below names the fault alone.
+if ! jq -n -c --argjson limit "$limit" --argjson readable "$readable" --rawfile names "$gates" --rawfile meta "$run" "$@" '
+    def commit_id: type == "string" and test("\\A[0-9a-f]{40}([0-9a-f]{24})?\\z");
+    def count: type == "number" and . >= 1 and . == floor;
+    def test_id: type == "string" and length <= 160 and test("\\A[A-Za-z0-9_\\\\./-]+::[A-Za-z0-9_\\\\./-]+\\z");
+    def run_identity:
+        (try ($meta | fromjson) catch null) as $run
+        | if ($run | type) == "object" and ($run.id | count) and ($run.run_attempt | count)
+            and ($run.head_sha | commit_id) and ($run.head_commit | type) == "object" and ($run.head_commit.tree_id | commit_id)
+          then {run_id: $run.id, run_attempt: $run.run_attempt, head_sha: $run.head_sha, head_tree: $run.head_commit.tree_id}
+          else error("no run") end;
+    def raw_report:
+        if $readable and ($raw | utf8bytelength) <= $limit then (try ($raw | fromjson) catch null) else null end;
+    def failures($allowed):
+        if type == "object" and (.failed | type) == "array" and (.tests | type) == "array" then
+            ([.failed[] | select(type == "string" and IN($allowed[]))]) as $gates
+            | ([.tests[] | select(test_id)]) as $tests
+            | {
+                failed_gates: $gates[:5],
+                failed_tests: $tests[:20],
+                truncated: (($gates | length) > 5 or ($tests | length) > 20),
+                unparsed: (($gates | length) < (.failed | length) or ($tests | length) < (.tests | length) or keys != ["failed", "tests"])
+              }
+        else {failed_gates: [], failed_tests: [], truncated: false, unparsed: true} end;
+
+    ($names | split("\n") | map(select(length > 0))) as $allowed
+    | run_identity as $identity
+    | {schema: 1} + $identity + (raw_report | failures($allowed))
+' > "$result" 2>/dev/null; then
+    rm -f -- "$result"
+    fail 'the run metadata names no run: it needs a numeric id and run_attempt, a head_sha and a head_commit.tree_id'
+fi
+
+jq -r '
+    def cell: if type == "array" then map("`" + . + "`") | join(", ") elif type == "string" then "`" + . + "`" else tostring end;
+    "| Field | Value |", "| --- | --- |", (to_entries[] | "| \(.key) | \(.value | cell) |")
+' "$result" > "$summary"

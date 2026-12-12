@@ -1,0 +1,1 @@
+{"failed":["phpstan","tests"],"tests":["Intakt\\Tests\\Core\\Review\\ReviewTest::testAReviewEndsWithAVerdict","Intakt\\Tests\\Gates\\SampleTest::testReportsAnAssertionFailure"]}
