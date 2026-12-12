@@ -6,11 +6,12 @@ namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
+// The closed pull requests travel with the changed ones, because each is at the head last seen and the caller records its close in the listing's transaction.
 final readonly class RecordedListing
 {
     /**
-     * @param list<OpenChange> $changed the pull requests whose head is new to the record
-     * @param list<OpenChange> $closed  the pull requests the listing no longer names, each at the head last seen
+     * @param list<OpenChange> $changed
+     * @param list<OpenChange> $closed
      */
     public function __construct(
         public array $changed,

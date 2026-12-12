@@ -295,7 +295,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public static function publishedWaits(): iterable
     {
         yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null)], [], [])], null, BoardColumn::InReview];
-        // Pending, the owner ask on an approved protected head, then merged.
+        // Pending, because only an owner ask on an approved protected head publishes it.
         yield 'owner ask, then merged' => [[], HeadStatus::Pending, BoardColumn::WaitingOnYou];
     }
 
@@ -481,6 +481,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), self::createStub(ReviewLaneQueue::class), self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $online);
     }
 
+    // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status): void
+    {
+        $vendor = new VerdictPerRole($verdicts);
+        $roundId = $fixture->startFor(self::GREEN_PULL, $fixture->bus, 2);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+        $rounds = $fixture->transactions();
+        $round = $rounds->stored($roundId);
+        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+    }
+
+    private function pages(): LedgerReviewPages
+    {
+        $pages = self::getContainer()->get(LedgerReviewPages::class);
+        self::assertInstanceOf(LedgerReviewPages::class, $pages);
+
+        return $pages;
+    }
+
     private function recordedEvents(): string
     {
         $tester = new CommandTester(new Application(self::bootKernel())->find('intakt:ledger:events'));
@@ -574,34 +602,6 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         foreach ($fixture->judgings() as $judging) {
             $fixture->judge($vendor)($judging);
         }
-    }
-
-    // Recorded with the status the publication would send, or the one given, as an owner ask sends pending.
-    /**
-     * @param array<string, Verdict> $verdicts
-     */
-    private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status): void
-    {
-        $vendor = new VerdictPerRole($verdicts);
-        $roundId = $fixture->startFor(self::GREEN_PULL, $fixture->bus, 2);
-        foreach ($fixture->bus->messages as $message) {
-            $fixture->deliver($message, $vendor);
-        }
-        foreach ($fixture->judgings() as $judging) {
-            $fixture->judge($vendor)($judging);
-        }
-        $rounds = $fixture->transactions();
-        $round = $rounds->stored($roundId);
-        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
-    }
-
-    private function pages(): LedgerReviewPages
-    {
-        $pages = self::getContainer()->get(LedgerReviewPages::class);
-        self::assertInstanceOf(LedgerReviewPages::class, $pages);
-
-        return $pages;
     }
 
     private function publicationHandler(RoundFixture $fixture): PublishVerdictHandler
