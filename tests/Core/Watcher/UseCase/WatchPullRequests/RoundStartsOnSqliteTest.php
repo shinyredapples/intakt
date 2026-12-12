@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\AdmittedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedTask;
@@ -87,7 +88,7 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
 
-        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class))
+        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new AdmittedRounds())
             ->admittedAs(self::createStub(AdmittedReviewHead::class))
             ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 
