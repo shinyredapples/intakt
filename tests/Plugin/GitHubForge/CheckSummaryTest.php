@@ -6,6 +6,8 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckSummary;
+use Intakt\Plugin\GitHubForge\Infrastructure\GateStepPlace;
+use Intakt\Plugin\GitHubForge\Infrastructure\GateStepReading;
 use Intakt\Plugin\GitHubForge\Infrastructure\GateStepWindow;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
@@ -19,6 +21,8 @@ use SensitiveParameter;
 #[CoversClass(CheckSummary::class)]
 #[CoversClass(LogStamps::class)]
 #[CoversClass(GateStepWindow::class)]
+#[CoversClass(GateStepReading::class)]
+#[CoversClass(GateStepPlace::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(LogMoment::class)]
 final class CheckSummaryTest extends TestCase
@@ -146,6 +150,37 @@ final class CheckSummaryTest extends TestCase
             '2026-12-11T09:03:09.5000000Z {"result":"fail","failed":["tests"]}',
             '2026-12-11T09:03:09.6000000Z ##[error]Process completed with exit code 1.',
             ...$this->shortGateStep(),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testAnUnstampedSummaryAndExitAfterAnEarlierStepsLastStampedLineLeaveAShortGateStepsOwnSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:09'),
+            '{"result":"fail","failed":["tests"]}',
+            '##[error]Process completed with exit code 1.',
+            ...$this->shortGateStep(),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testASummaryAndExitBeforeTheLogsFirstStampedLineCountAsBeforeTheGateStepStarted(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            'test -x bin/check',
+            '{"result":"fail","failed":["tests"]}',
+            '##[error]Process completed with exit code 1.',
+            ...$this->shortGateStep(),
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testAnEarlierStepsSummaryAndExitInTheSecondOfAShortGateStepLeaveTheGateStepsOwnSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->earlierStepOnTheCheckAt('09:03:10'),
+            '2026-12-11T09:03:10.0000300Z {"result":"fail","failed":["tests"]}',
+            '2026-12-11T09:03:10.0000400Z ##[error]Process completed with exit code 1.',
+            ...$this->shortGateStep(),
+            ...$this->cleanupStepAt('09:03:10', ['Stopped']),
         ], self::CHECK_END, self::CHECK_END));
     }
 

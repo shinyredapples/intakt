@@ -14,6 +14,8 @@ use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckSummary;
+use Intakt\Plugin\GitHubForge\Infrastructure\GateStepPlace;
+use Intakt\Plugin\GitHubForge\Infrastructure\GateStepReading;
 use Intakt\Plugin\GitHubForge\Infrastructure\GateStepWindow;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
@@ -46,6 +48,8 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(GateStepWindow::class)]
+#[UsesClass(GateStepReading::class)]
+#[UsesClass(GateStepPlace::class)]
 #[UsesClass(LogMoment::class)]
 #[UsesClass(LogStamps::class)]
 #[UsesClass(PullRequestAddress::class)]

@@ -19,9 +19,10 @@ final readonly class GateStepWindow
         return true === $moment?->isPast($this->end);
     }
 
+    // No moment yet means a line before the log's first stamped line, which no step after the job's start prints.
     public function hasNotStartedBy(?LogMoment $moment): bool
     {
-        return true === $moment?->isBeforeTheSecondOf($this->start);
+        return !$moment instanceof LogMoment || $moment->isBeforeTheSecondOf($this->start);
     }
 
     public function isNotPastTheStartSecond(?LogMoment $moment): bool
