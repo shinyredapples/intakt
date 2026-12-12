@@ -574,9 +574,8 @@ team, history, settings, setup) follow after the hackathon.
 [#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
 The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
-`docs/journey/usage.jsonl` to 2026-12-11. `docs/journey/usage.jsonl` holds tokens per day, vendor, account and lane,
-nothing about limits; Claude and GPT are counted the same way (input and
-output in full, cached input at a tenth). A step that was killed (out of memory, a host restart) reports no usage and
+`docs/journey/usage.jsonl` to 2026-12-11. That file holds tokens per day, vendor, account and lane, nothing about
+limits; Claude and GPT are counted alike (input and output in full, cached input at a tenth). A step that was killed (out of memory, a restart) reports no usage and
 counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
 
 The file keeps them in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
