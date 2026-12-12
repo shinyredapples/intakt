@@ -163,7 +163,6 @@
       "05cce17ec8177dda": 560,
       "0906de84d9ada164": 258,
       "5197a04a9d7b3ee6": 162,
-      "583905fd7bdad50d": 589,
       "710eee2e5ac5f4ef": 181,
       "a470092f51fd21d2": 228,
       "b02365574027ca2c": 495,
@@ -398,9 +397,7 @@
       "87af362195936942": 123,
       "9822e053c020d672": 93,
       "9c813a4cc3bdc37b": 221,
-      "a9f65d125b5e59d3": 168,
       "ab1ac75b2b7cbde0": 112,
-      "d51e8dfa0e90f69e": 106,
       "e2fb8efbdc80f3d4": 168,
       "fb8c09f56112a466": 146
     },
@@ -596,7 +593,6 @@
       "751b30690acf1b4f": 537,
       "8649a1c4ca4e8fd8": 239,
       "afce08a60e472c31": 1154,
-      "d09d3d0c0abeeda8": 219,
       "d75a6b9ec872e272": 277
     },
     "docs/architecture/review-job.md": {
@@ -1316,8 +1312,7 @@
     },
     "docs/guide/containers-and-services.md": {
       "3205ec80580f3a4d": 107,
-      "382879aa8e70feca": 113,
-      "4f99ed009080f06e": 98
+      "382879aa8e70feca": 113
     },
     "docs/guide/demo-walkthrough.md": {
       "0b2e38a15d59f619": 205,
@@ -1363,7 +1358,6 @@
       "13fb0e8e10e4be6a": 87,
       "291c0eb100dbc8a2": 112,
       "60c1b9f6f6b77f37": 266,
-      "784436b3bb2450f7": 84,
       "cc7066cd3e879ede": 92,
       "ec0adc1229ce7b94": 133
     },
@@ -1696,7 +1690,6 @@
       "524d6e6b56a16d0e": 106,
       "53b06af023549146": 172,
       "53d2237a608ed47b": 184,
-      "53dcaba88f02b068": 219,
       "54653d7897498e90": 81,
       "5677cc33e9325563": 130,
       "57659527d6f731e9": 145,
@@ -1912,13 +1905,13 @@
     "docs/guide/steering-intakt.md": 2369,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6125,
-    "docs/guide/the-journey-of-a-task.md": 5347,
+    "docs/guide/the-journey-of-a-task.md": 5346,
     "docs/guide/why-isnt-anything-happening.md": 2933,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1655,
-    "docs/user/08-when-something-goes-wrong.md": 2657,
+    "docs/user/08-when-something-goes-wrong.md": 2654,
     "docs/user/README.md": 2454
   }
 }

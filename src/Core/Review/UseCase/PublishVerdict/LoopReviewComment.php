@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use UnexpectedValueException;
 
@@ -35,12 +35,10 @@ final readonly class LoopReviewComment
     ) {
     }
 
-    // The loop reads an open P1 as changes whatever the JSON says, so an approval that lists one is published as changes and the status can follow this verdict.
+    // Through ChangeDecision::published(), so the status follows the verdict the round budget counted.
     public function verdict(): Decision
     {
-        $openP1 = array_any($this->findings, static fn (Finding $finding): bool => Severity::P1 === $finding->severity);
-
-        return Decision::Approve === $this->decision && $openP1 ? Decision::Changes : $this->decision;
+        return new ChangeDecision()->published($this->decision, $this->findings);
     }
 
     public function text(): string

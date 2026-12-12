@@ -26,6 +26,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Tests\Core\Watcher\RecordedTitle;
+use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -135,6 +137,7 @@ final class OfflineStartOrderTest extends KernelTestCase
     private function watcherLooks(): void
     {
         $green = new HeadDecision(RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'), HeadAdmission::Green);
-        $this->starts->startFor(new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.'), $green);
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
+        $this->starts->startFor($project, $green, $project->taskAt($green->change));
     }
 }
