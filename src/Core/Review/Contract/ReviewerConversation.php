@@ -27,13 +27,20 @@ final readonly class ReviewerConversation
         public ReviewLane $lane = ReviewLane::Code,
         // Set on the retry after an approval Intakt refused as unread, because the reviewer judged the change from the prompt alone and would again.
         public bool $askedToReadFirst = false,
+        // Set on the retry after a Codex job's approval Intakt refused as uncited, because that job has no tool that reads a file and a cited changed line is its only proof.
+        public bool $askedToCite = false,
     ) {
     }
 
     // The retry's conversation under a new id, because the store refuses a second start under the first one; what the first try was told is not carried over.
     public function askedAgainAs(AbstractUid&TimeBasedUidInterface $id): self
     {
-        return clone($this, ['id' => $id, 'askedAgain' => true, 'askedToNameFindings' => false, 'askedToReadFirst' => false]);
+        return clone($this, ['id' => $id, 'askedAgain' => true, 'askedToNameFindings' => false, 'askedToReadFirst' => false, 'askedToCite' => false]);
+    }
+
+    public function toldToCite(): self
+    {
+        return clone($this, ['askedToCite' => true]);
     }
 
     public function toldToNameFindings(): self

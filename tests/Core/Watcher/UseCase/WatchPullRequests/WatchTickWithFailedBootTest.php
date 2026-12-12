@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\JobImages;
@@ -27,6 +28,7 @@ use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
@@ -37,6 +39,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -47,6 +50,7 @@ use Symfony\Component\Filesystem\Filesystem;
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
 #[CoversClass(BootGate::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
+#[CoversClass(WatchedProject::class)]
 #[UsesClass(BootResults::class)]
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
@@ -79,6 +83,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     /** @var list<bool> */
     private array $carriedBreakage = [];
+
+    private bool $headBoots = false;
 
     public function testATrustedGreenHeadThatFailsToBootWhileMainBootsGoesBackAsAFailedBootInTheTick(): void
     {
@@ -119,6 +125,39 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
+    // Over the recorded forge, plain SQL, so only what reached the database counts: an author without write access gives the round no title (AGENTS.md, steering rule).
+    public function testATickStoresOnlyTheConfiguredInstructionAsTheTaskOfAnUntrustedAuthorsRound(): void
+    {
+        $this->recordPullRequest(trusted: false);
+
+        $this->tick();
+
+        self::assertSame(['Review the change against its title.'], $this->storedTasks());
+    }
+
+    // Over the recorded forge, plain SQL, so the stored round itself shows the title of an author with write access before the configured instruction.
+    public function testATickStoresTheTitleThenTheConfiguredInstructionAsTheTaskOfATrustedAuthorsBootedRound(): void
+    {
+        $this->headBoots = true;
+
+        $this->tick();
+
+        self::assertSame(["fix: keep the kernel booting\n\nReview the change against its title."], $this->storedTasks());
+    }
+
+    public function testATickStartsTheRoundOfAnUntrustedAuthorsPullRequestWithoutReadingItsTitle(): void
+    {
+        $this->recordPullRequest(
+            trusted: false,
+            title: null,
+        );
+
+        $this->tick();
+
+        self::assertSame(['Review the change against its title.'], $this->storedTasks());
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::HeadFailed));
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -132,7 +171,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->jobs = new RecordingBootJobs(function (JobSpec $spec): JobResult {
             $this->carriedBreakage[] = is_file($spec->inputs[0]->hostPath.'/'.self::BREAKAGE);
 
-            return end($this->carriedBreakage)
+            return end($this->carriedBreakage) && !$this->headBoots
             ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => self::HEAD_FAILURE], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
         });
@@ -154,7 +193,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private function scriptTheEngine(): void
     {
         $container = self::getContainer();
-        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'none']]));
+        $recorded = $container->get(RecordedPullRequests::class);
+        self::assertInstanceOf(RecordedPullRequests::class, $recorded);
+        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review the change against its title.']], $recorded, $recorded));
         $container->set(JobRunner::class, $this->jobs);
         $images = self::createStub(JobImages::class);
         $images->method('idOf')->willReturn(self::IMAGE);
@@ -166,13 +207,25 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $container->set(StatusLabels::class, $this->labels);
     }
 
-    private function recordPullRequest(bool $trusted): void
+    private function recordPullRequest(bool $trusted, ?string $title = 'fix: keep the kernel booting'): void
     {
         $at = '2026-11-01T00:00:00+00:00';
+        $pull = ['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted];
         new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [['number' => 12, 'head' => ['sha' => $this->head], 'updated_at' => $at, 'author_trusted' => $trusted]],
+            'pulls' => [null === $title ? $pull : ['title' => $title, ...$pull]],
             'workflow_runs' => [['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => $at, 'status' => 'completed', 'conclusion' => 'success']],
         ], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function storedTasks(): array
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round');
     }
 
     private function tick(): void
