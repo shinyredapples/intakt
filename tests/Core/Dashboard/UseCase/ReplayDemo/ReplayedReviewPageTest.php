@@ -8,12 +8,12 @@ use DOMNode;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\MercureRoundUpdates;
-use Intakt\Core\Dashboard\Infrastructure\ReplayedJudgedState;
+use Intakt\Core\Dashboard\Infrastructure\ReplayedCheckedState;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\UseCase\CreateDemoProject\CreateDemoProjectCommand;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\Recording;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\RecordingFormat;
-use Intakt\Core\Dashboard\UseCase\ReplayDemo\JudgedRoundEnds;
+use Intakt\Core\Dashboard\UseCase\ReplayDemo\CheckedRoundEnds;
 use Intakt\Core\Dashboard\UseCase\ReplayDemo\ReplaysRecording;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\SessionSummaries;
@@ -33,8 +33,8 @@ use Twig\Environment;
 
 // The keyless demo is what a juror without a key plays, so the review page open while the shipped recording plays must end in the main view a reload shows (#3470).
 #[CoversClass(ReplaysRecording::class)]
-#[CoversClass(ReplayedJudgedState::class)]
-#[CoversClass(JudgedRoundEnds::class)]
+#[CoversClass(ReplayedCheckedState::class)]
+#[CoversClass(CheckedRoundEnds::class)]
 #[UsesClass(MercureRoundUpdates::class)]
 #[UsesClass(RecordingFormat::class)]
 #[UsesClass(Recording::class)]
@@ -150,7 +150,7 @@ final class ReplayedReviewPageTest extends DashboardPageTestCase
         $rounds = new MercureRoundUpdates($this->updates, $twig, $summaries, $pages, new LockFactory(new InMemoryStore()), new NullLogger());
         $marks = new ReplayMarks(new MarkAnsweringQueries(ReplayMark::Replay));
 
-        return new ReplaysRecording($this->ledger, $this->updates, new MockClock('2026-11-22T09:00:00+00:00'), new LockFactory(new InMemoryStore()), $marks, TourCaptionsOn::captions($this->updates, TourCaptionsOn::tour($this->ledger, $marks, '')), new ReplayedJudgedState($pages, $rounds), TourCaptionsOn::trends($this->ledger, $marks));
+        return new ReplaysRecording($this->ledger, $this->updates, new MockClock('2026-11-22T09:00:00+00:00'), new LockFactory(new InMemoryStore()), $marks, TourCaptionsOn::captions($this->updates, TourCaptionsOn::tour($this->ledger, $marks, '')), new ReplayedCheckedState($pages, $rounds), TourCaptionsOn::trends($this->ledger, $marks));
     }
 
     // The main view and the Full record as one document, because a listener holds both and each stream targets the parts of one of them.

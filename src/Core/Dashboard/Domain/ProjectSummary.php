@@ -9,7 +9,7 @@ final readonly class ProjectSummary
     public function __construct(
         public string $name,
         public int $rounds,
-        public int $judgedRounds,
+        public int $checkedRounds,
     ) {
     }
 
@@ -21,11 +21,11 @@ final readonly class ProjectSummary
     public static function fromReviews(array $reviews): array
     {
         $rounds = [];
-        $judged = [];
+        $checked = [];
 
         foreach ($reviews as $review) {
             $rounds[$review->project] = ($rounds[$review->project] ?? 0) + 1;
-            $judged[$review->project] = ($judged[$review->project] ?? 0) + (ReviewState::Judged === $review->state ? 1 : 0);
+            $checked[$review->project] = ($checked[$review->project] ?? 0) + (ReviewState::Checked === $review->state ? 1 : 0);
         }
 
         ksort($rounds, SORT_STRING);
@@ -34,7 +34,7 @@ final readonly class ProjectSummary
 
         foreach ($rounds as $name => $count) {
             // A numeric project name became an integer key, and the name is a string again here because PHP turns such keys into integers.
-            $projects[] = new self(strval($name), $count, $judged[$name]);
+            $projects[] = new self(strval($name), $count, $checked[$name]);
         }
 
         return $projects;

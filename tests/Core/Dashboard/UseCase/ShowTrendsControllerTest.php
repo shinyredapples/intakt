@@ -13,7 +13,7 @@ use Intakt\Core\Dashboard\Domain\BenchHeadline;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\ChartBar;
 use Intakt\Core\Dashboard\Domain\ChartScale;
-use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
+use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
 use Intakt\Core\Dashboard\Domain\QueuedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerCatch;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
@@ -52,7 +52,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(BenchHeadline::class)]
 #[UsesClass(ReviewerCatches::class)]
 #[UsesClass(ReviewerCatch::class)]
-#[UsesClass(JudgeOutcomes::class)]
+#[UsesClass(FindingDispositionCounts::class)]
 #[UsesClass(ReviewsPerDay::class)]
 #[UsesClass(ChartBar::class)]
 #[UsesClass(ChartScale::class)]

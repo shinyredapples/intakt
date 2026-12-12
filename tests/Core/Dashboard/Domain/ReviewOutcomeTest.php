@@ -127,7 +127,7 @@ final class ReviewOutcomeTest extends TestCase
 
     private function judged(): ReviewedRound
     {
-        return $this->round()->judgedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        return $this->round()->checkedWith([], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
     }
 
     private function reviewer(string $id): ReviewerOutcome

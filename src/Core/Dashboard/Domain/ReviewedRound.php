@@ -38,12 +38,12 @@ final readonly class ReviewedRound
     public bool $everyFindingRecorded;
 
     // True when the judge left a finding without its mark (the fallback for an answer that cannot be read), null for a row written before that was recorded, so a count of the judge's own calls can leave both out.
-    public ?bool $judgeFellBack;
+    public ?bool $verdictStepFellBack;
     public ReviewState $state;
     public TokenFigures $tokens;
     public Cost $cost;
     public ?Decision $outcome;
-    public ?DateTimeImmutable $judgedAt;
+    public ?DateTimeImmutable $checkedAt;
     public ?ReplayMark $mark;
 
     // Null for a round completed before the ledger recorded who reported what, because such a round must read as unknown, never as a round whose reviewers reported nothing.
@@ -74,12 +74,12 @@ final readonly class ReviewedRound
         $this->dropped = [];
         $this->findingTextRecorded = true;
         $this->everyFindingRecorded = true;
-        $this->judgeFellBack = null;
+        $this->verdictStepFellBack = null;
         $this->state = ReviewState::InProgress;
         $this->tokens = TokenFigures::none();
         $this->cost = Cost::none();
         $this->outcome = null;
-        $this->judgedAt = null;
+        $this->checkedAt = null;
         $this->mark = null;
         $this->findingsByReviewer = null;
         $this->severitiesByReviewer = null;
@@ -103,9 +103,9 @@ final readonly class ReviewedRound
         return $this->mark ?? throw new LogicException(sprintf('Round %s was read without its replay mark.', $this->round));
     }
 
-    public function isJudged(): bool
+    public function isChecked(): bool
     {
-        return $this->state->isJudged();
+        return $this->state->isChecked();
     }
 
     // Ended without the judge's call, as blocked, so the page and the tool name the same end.
@@ -119,7 +119,7 @@ final readonly class ReviewedRound
      */
     public function actFindings(): array
     {
-        return [...array_filter($this->findings, static fn (RoundFinding $finding): bool => JudgeCall::Act === $finding->call)];
+        return [...array_filter($this->findings, static fn (RoundFinding $finding): bool => FindingDisposition::Act === $finding->call)];
     }
 
     public function finding(string $id): ?RoundFinding
@@ -229,18 +229,18 @@ final readonly class ReviewedRound
     /**
      * @param list<RoundFinding> $findings
      */
-    public function judgedWith(array $findings, DateTimeImmutable $judgedAt): self
+    public function checkedWith(array $findings, DateTimeImmutable $checkedAt): self
     {
-        return clone ($this, ['findings' => $findings, 'state' => ReviewState::Judged, 'judgedAt' => $judgedAt]);
+        return clone ($this, ['findings' => $findings, 'state' => ReviewState::Checked, 'checkedAt' => $checkedAt]);
     }
 
     /**
      * @param list<RoundFinding> $marked
      */
     // Rounds judged before the Review module recorded the findings themselves keep only the ids the judge marked.
-    public function judgedFromMarksOnly(array $marked, DateTimeImmutable $judgedAt): self
+    public function checkedFromMarksOnly(array $marked, DateTimeImmutable $checkedAt): self
     {
-        return clone ($this->judgedWith($marked, $judgedAt), ['findingTextRecorded' => false]);
+        return clone ($this->checkedWith($marked, $checkedAt),['findingTextRecorded' => false]);
     }
 
     /**
@@ -256,14 +256,14 @@ final readonly class ReviewedRound
         return clone ($this, ['everyFindingRecorded' => false]);
     }
 
-    public function judgedByFallback(): self
+    public function checkedByFallback(): self
     {
-        return clone ($this, ['judgeFellBack' => true]);
+        return clone ($this, ['verdictStepFellBack' => true]);
     }
 
-    public function judgedOnItsOwnMarks(): self
+    public function checkedOnItsOwnMarks(): self
     {
-        return clone ($this, ['judgeFellBack' => false]);
+        return clone ($this, ['verdictStepFellBack' => false]);
     }
 
     public function withTokens(TokenFigures $tokens): self

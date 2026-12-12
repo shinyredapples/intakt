@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -430,7 +430,7 @@ final class LedgerRoundsTest extends TestCase
             $this->row(LedgerEventKind::JudgeDone, new VerdictStepDone('r1', new FindingIds('F1'), new FindingIds('F2'), [new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.'), new VerdictStepDoneFinding('F2', Severity::P3, 'Later.')])),
         );
 
-        self::assertEquals([new RoundFinding('F1', 'P1', 'Broken.')->calledBy(JudgeCall::Act), new RoundFinding('F2', 'P3', 'Later.')->calledBy(JudgeCall::FollowUp)], $review?->rounds[0]->findings);
+        self::assertEquals([new RoundFinding('F1', 'P1', 'Broken.')->calledBy(FindingDisposition::Act), new RoundFinding('F2', 'P3', 'Later.')->calledBy(FindingDisposition::FollowUp)], $review?->rounds[0]->findings);
     }
 
     public function testAJudgedRoundReadsBackTheFindingsDroppedBeforeTheJudgeWithTheirReasons(): void
@@ -465,7 +465,7 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":[],"follow_ups":[],"findings":[],"dropped":[{"id":"F1"},{"id":"F2","severity":"P2","text":"T.","file":null,"line":null,"reason":"why"}]}'),
         );
 
-        self::assertTrue($review?->rounds[0]->isJudged());
+        self::assertTrue($review?->rounds[0]->isChecked());
         self::assertSame(['F2'], array_map(static fn (RoundFinding $finding): string => $finding->id, $review->rounds[0]->dropped));
     }
 
@@ -539,7 +539,7 @@ final class LedgerRoundsTest extends TestCase
             $this->row(LedgerEventKind::JudgeDone, new VerdictStepDone('r1', new FindingIds('F1', 'F2'), new FindingIds(), [new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.', new FindingIds('F2')), new VerdictStepDoneFinding('F2', Severity::P1, 'Also broken.')])),
         );
 
-        self::assertEquals([new RoundFinding('F1', 'P1', 'Broken.', ['F2'])->calledBy(JudgeCall::Act)], $review?->rounds[0]->findings);
+        self::assertEquals([new RoundFinding('F1', 'P1', 'Broken.', ['F2'])->calledBy(FindingDisposition::Act)], $review?->rounds[0]->findings);
         self::assertSame(['F1', 'F2'], $review?->rounds[0]->findings[0]->ids());
     }
 
@@ -573,7 +573,7 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":["F2"],"follow_ups":[],"findings":[{"id":"F1","severity":"P1"},{"id":"F2","severity":"P1","text":"Kept."}]}'),
         );
 
-        self::assertEquals([new RoundFinding('F2', 'P1', 'Kept.')->calledBy(JudgeCall::Act)], $review?->rounds[0]->findings);
+        self::assertEquals([new RoundFinding('F2', 'P1', 'Kept.')->calledBy(FindingDisposition::Act)], $review?->rounds[0]->findings);
     }
 
     public function testAJudgeRowWithAnUnreadableFindingStillMarksItsRoundJudged(): void
@@ -584,7 +584,7 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":["F1"],"follow_ups":[],"findings":[{"id":"F1","severity":"P9","text":"Odd."}]}'),
         );
 
-        self::assertSame(ReviewState::Judged, $review?->rounds[0]->state);
+        self::assertSame(ReviewState::Checked, $review?->rounds[0]->state);
     }
 
     public function testAJudgedFindingWhoseTextOverflowsIsSkippedAndTheOthersKeepTheirCall(): void
@@ -595,7 +595,7 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":["F2"],"follow_ups":[],"findings":[{"id":"F1","severity":"P1","text":1e400},{"id":"F2","severity":"P1","text":"Kept."}]}'),
         );
 
-        self::assertEquals([ReviewState::Judged, [new RoundFinding('F2', 'P1', 'Kept.')->calledBy(JudgeCall::Act)]], [$review?->rounds[0]->state, $review?->rounds[0]->findings]);
+        self::assertEquals([ReviewState::Checked, [new RoundFinding('F2', 'P1', 'Kept.')->calledBy(FindingDisposition::Act)]], [$review?->rounds[0]->state, $review?->rounds[0]->findings]);
     }
 
     public function testAJudgeRowWhoseMarksDoNotDeserializeIsSkipped(): void
@@ -617,7 +617,7 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":["F1"],"follow_ups":[],"findings":[{"id":"F1","severity":"P1"}]}'),
         );
 
-        self::assertEquals([new RoundFinding('F1', null, null)->calledBy(JudgeCall::Act)], $review?->rounds[0]->findings);
+        self::assertEquals([new RoundFinding('F1', null, null)->calledBy(FindingDisposition::Act)], $review?->rounds[0]->findings);
     }
 
     public function testAJudgeDoneWithoutFindingsLeavesTheFindingTextUnrecorded(): void
@@ -652,14 +652,14 @@ final class LedgerRoundsTest extends TestCase
             $this->event(LedgerEventKind::ReviewerStarted, '{"round":"r1","reviewer":"r1-b","role":"security","tier":"standard"}', new DateTimeImmutable('2026-10-28T12:50:00+00:00')),
         );
 
-        self::assertEquals(new DateTimeImmutable('2026-10-28T12:41:00+00:00'), $review?->rounds[0]->judgedAt);
+        self::assertEquals(new DateTimeImmutable('2026-10-28T12:41:00+00:00'), $review?->rounds[0]->checkedAt);
     }
 
     public function testARoundTheJudgeHasNotJudgedHasNoJudgedTime(): void
     {
         $review = $this->reviewOf('r1', $this->event(LedgerEventKind::ReviewStarted, self::START));
 
-        self::assertNull($review?->rounds[0]->judgedAt);
+        self::assertNull($review?->rounds[0]->checkedAt);
     }
 
     public function testASecondJudgeDoneOfARoundChangesNothing(): void

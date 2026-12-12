@@ -7,8 +7,8 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\ChartScale;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
-use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
+use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerCatch;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(RoundFinding::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(TokenFigures::class)]
-#[UsesClass(JudgeOutcomes::class)]
+#[UsesClass(FindingDispositionCounts::class)]
 #[UsesClass(ReviewerCatches::class)]
 #[UsesClass(ReviewerCatch::class)]
 #[UsesClass(ReviewerOutcome::class)]
@@ -57,7 +57,7 @@ final class ReviewTrendsTest extends TestCase
 
     public function testOnlyP1AndP2FindingsOnActListsAreCounted(): void
     {
-        $judged = $this->judgedWith([$this->act('F1', 'P1'), $this->act('F2', 'P2'), $this->act('F3', 'P3'), new RoundFinding('F4', 'P1', 'Deferred.')->calledBy(JudgeCall::FollowUp)]);
+        $judged = $this->judgedWith([$this->act('F1', 'P1'), $this->act('F2', 'P2'), $this->act('F3', 'P3'), new RoundFinding('F4', 'P1', 'Deferred.')->calledBy(FindingDisposition::FollowUp)]);
 
         self::assertSame(2, ReviewTrends::counting([$judged])->seriousActFindings());
     }
@@ -74,14 +74,14 @@ final class ReviewTrendsTest extends TestCase
 
     public function testAnActEntryKeptOnlyAsTheJudgesMarkGivesNoDataOnSeriousFindings(): void
     {
-        $judged = $this->judgedWith([new RoundFinding('F1', null, null)->calledBy(JudgeCall::Act)]);
+        $judged = $this->judgedWith([new RoundFinding('F1', null, null)->calledBy(FindingDisposition::Act)]);
 
         self::assertNull(ReviewTrends::counting([$judged])->seriousActFindings());
     }
 
     public function testARoundJudgedFromMarksOnlyGivesNoDataOnSeriousFindings(): void
     {
-        $judged = $this->round('r-1', 'alpha')->judgedFromMarksOnly([new RoundFinding('F1', null, null)->calledBy(JudgeCall::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $judged = $this->round('r-1', 'alpha')->checkedFromMarksOnly([new RoundFinding('F1', null, null)->calledBy(FindingDisposition::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
 
         self::assertNull(ReviewTrends::counting([$judged])->seriousActFindings());
     }
@@ -89,14 +89,14 @@ final class ReviewTrendsTest extends TestCase
     public function testARoundWithAnUnknownSeverityOnItsActListIsLeftOutOfTheSeriousCount(): void
     {
         $known = $this->judgedWith([$this->act('F1', 'P1'), $this->act('F2', 'P2', ['F5'])]);
-        $partly = $this->round('r-2', 'alpha')->judgedWith([$this->act('F3', 'P1'), new RoundFinding('F4', null, null)->calledBy(JudgeCall::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $partly = $this->round('r-2', 'alpha')->checkedWith([$this->act('F3', 'P1'), new RoundFinding('F4', null, null)->calledBy(FindingDisposition::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
 
         self::assertSame(2, ReviewTrends::counting([$known, $partly])->seriousActFindings());
     }
 
     public function testAnActListMadeOnlyOfMarksGivesNoDataOnSeriousFindingsBesideACountedRound(): void
     {
-        $marks = $this->round('r-2', 'alpha')->judgedWith([new RoundFinding('F2', null, null)->calledBy(JudgeCall::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $marks = $this->round('r-2', 'alpha')->checkedWith([new RoundFinding('F2', null, null)->calledBy(FindingDisposition::Act)], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
 
         self::assertSame(1, ReviewTrends::counting([$this->judgedWith([$this->act('F1', 'P2')]), $marks])->seriousActFindings());
     }
@@ -132,7 +132,7 @@ final class ReviewTrendsTest extends TestCase
     public function testRoundsWithoutARecordOfWhoReportedWhatAreLeftOutOfTheOneReviewerShare(): void
     {
         $recorded = $this->judgedWith([$this->act('F1', 'P2')])->withFindingsByReviewer(['x' => ['F1'], 'y' => []]);
-        $unrecorded = $this->round('r-2', 'alpha')->judgedWith([$this->act('F1', 'P2', ['F2'])], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $unrecorded = $this->round('r-2', 'alpha')->checkedWith([$this->act('F1', 'P2', ['F2'])], new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
 
         self::assertSame(100, ReviewTrends::counting([$recorded, $unrecorded])->caughtByOneReviewerOnlyPercent());
     }
@@ -147,14 +147,14 @@ final class ReviewTrendsTest extends TestCase
 
     public function testTheOneReviewerShareHasNoDataWhenTheRecordedRoundsHaveNoActEntry(): void
     {
-        $round = $this->judgedWith([new RoundFinding('F1', 'P3', 'Deferred.')->calledBy(JudgeCall::FollowUp)])->withFindingsByReviewer(['x' => ['F1']]);
+        $round = $this->judgedWith([new RoundFinding('F1', 'P3', 'Deferred.')->calledBy(FindingDisposition::FollowUp)])->withFindingsByReviewer(['x' => ['F1']]);
 
         self::assertNull(ReviewTrends::counting([$round])->caughtByOneReviewerOnlyPercent());
     }
 
     public function testAnActEntryNoRecordedReviewerReportedIsLeftOutOfTheOneReviewerShare(): void
     {
-        $round = $this->judgedWith([$this->act('F1', 'P2'), new RoundFinding('F9', null, null)->calledBy(JudgeCall::Act)])->withFindingsByReviewer(['x' => ['F1']]);
+        $round = $this->judgedWith([$this->act('F1', 'P2'), new RoundFinding('F9', null, null)->calledBy(FindingDisposition::Act)])->withFindingsByReviewer(['x' => ['F1']]);
 
         self::assertSame(100, ReviewTrends::counting([$round])->caughtByOneReviewerOnlyPercent());
     }
@@ -221,16 +221,16 @@ final class ReviewTrendsTest extends TestCase
     public function testLeavingOutTheDemoTakesItsRoundsOutOfBothCharts(): void
     {
         $replayed = $this->replayed('r-2')->withOutcomes([new ReviewerOutcome('r-2-security', 'security', 'standard', new DateTimeImmutable('2026-10-28T11:00:00+00:00'))])
-            ->judgedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
-            ->judgedOnItsOwnMarks()
+            ->checkedWith([$this->act('F1', 'P1')], new DateTimeImmutable('2026-10-28T11:10:00+00:00'))
+            ->checkedOnItsOwnMarks()
             ->withSeveritiesByReviewer(['r-2-security' => ['F1' => 'P1']])
             ->withFindingsByReviewer(['r-2-security' => ['F1']]);
 
         $counted = ReviewTrends::counting([$replayed]);
         $leftOut = ReviewTrends::leavingOutTheDemo([$replayed]);
 
-        self::assertSame([1, 1], [$counted->judgeOutcomes()?->kept, $counted->reviewerCatches()?->reviewers[0]->found(Severity::P1)]);
-        self::assertSame([null, null], [$leftOut->judgeOutcomes(), $leftOut->reviewerCatches()]);
+        self::assertSame([1, 1], [$counted->findingDispositionCounts()?->kept, $counted->reviewerCatches()?->reviewers[0]->found(Severity::P1)]);
+        self::assertSame([null, null], [$leftOut->findingDispositionCounts(), $leftOut->reviewerCatches()]);
     }
 
     public function testLeavingOutAnOnlyDemoReviewStillCountsAsAReviewHavingRun(): void
@@ -253,7 +253,7 @@ final class ReviewTrendsTest extends TestCase
 
     private function judgedAfter(string $round, int $seconds): ReviewedRound
     {
-        return $this->round($round, 'alpha')->judgedWith([], new DateTimeImmutable('2026-10-28T11:00:00+00:00')->modify(sprintf('+%d seconds', $seconds)));
+        return $this->round($round, 'alpha')->checkedWith([], new DateTimeImmutable('2026-10-28T11:00:00+00:00')->modify(sprintf('+%d seconds', $seconds)));
     }
 
     private function costing(string $round, Cost $cost): ReviewedRound
@@ -266,7 +266,7 @@ final class ReviewTrendsTest extends TestCase
      */
     private function act(string $id, string $severity, array $merged = []): RoundFinding
     {
-        return new RoundFinding($id, $severity, 'Text of '.$id.'.', $merged)->calledBy(JudgeCall::Act);
+        return new RoundFinding($id, $severity, 'Text of '.$id.'.', $merged)->calledBy(FindingDisposition::Act);
     }
 
     /**
@@ -274,6 +274,6 @@ final class ReviewTrendsTest extends TestCase
      */
     private function judgedWith(array $findings): ReviewedRound
     {
-        return $this->round('r-1', 'alpha')->judgedWith($findings, new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        return $this->round('r-1', 'alpha')->checkedWith($findings, new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
     }
 }

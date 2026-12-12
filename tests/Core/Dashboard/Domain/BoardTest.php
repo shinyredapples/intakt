@@ -10,8 +10,8 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Character;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Headline;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
 use Intakt\Core\Dashboard\Domain\Lane;
 use Intakt\Core\Dashboard\Domain\MascotPose;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -70,7 +70,7 @@ final class BoardTest extends TestCase
 
     public function testABoardWithCardsInReviewAndDoneStillFoldsTheSameColumns(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())])]);
 
         self::assertSame([[BoardColumn::WaitingOnYou, BoardColumn::InReview, BoardColumn::Done], 6], [$board->shownColumns(), count($board->comingNext())]);
     }
@@ -84,21 +84,21 @@ final class BoardTest extends TestCase
 
     public function testAReviewWhoseLatestRoundIsJudgedIsACardInDone(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertSame(['r1'], $this->roundsIn($board, BoardColumn::Done));
     }
 
     public function testAReviewWithAJudgedRoundAndANewRunningOneIsInInReviewOnly(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning()), $this->round('r2', 'feat/a', 2)])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning()), $this->round('r2', 'feat/a', 2)])]);
 
         self::assertSame([['r2'], []], [$this->roundsIn($board, BoardColumn::InReview), $this->roundsIn($board, BoardColumn::Done)]);
     }
 
     public function testEveryColumnWithoutATaskSourceHoldsNothing(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())])]);
 
         $others = array_filter(BoardColumn::cases(), static fn (BoardColumn $column): bool => !in_array($column, [BoardColumn::InReview, BoardColumn::Done], true));
 
@@ -151,28 +151,28 @@ final class BoardTest extends TestCase
 
     public function testDoneStartsOpenWhenEveryOtherColumnIsEmpty(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertFalse($board->startsCollapsed(BoardColumn::Done));
     }
 
     public function testDoneStartsCollapsedWhileAnotherColumnHoldsACard(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())])]);
 
         self::assertTrue($board->startsCollapsed(BoardColumn::Done));
     }
 
     public function testABoardWhoseOnlyCardsAreDoneStartsScrolledToDone(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertTrue($board->startsScrolledToDone());
     }
 
     public function testABoardWithACardOutsideDoneStartsAtItsFirstColumn(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)]), new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())])]);
 
         self::assertFalse($board->startsScrolledToDone());
     }
@@ -199,7 +199,7 @@ final class BoardTest extends TestCase
 
     public function testBacklogStillStartsCollapsedWhenEveryOtherColumnIsEmpty(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertTrue($board->startsCollapsed(BoardColumn::Backlog));
     }
@@ -219,7 +219,7 @@ final class BoardTest extends TestCase
     public function testTheBoardsHeadlineTellsOfItsRunningReviews(): void
     {
         $running = $this->round('r1', 'feat/a', 1)->withOutcomes([new ReviewerOutcome('r1-a', 'correctness', 'standard', $this->morning())]);
-        $board = new Board($this->now(), [new Review([$running]), new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$running]), new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())])]);
 
         $headline = $board->headline();
 
@@ -257,7 +257,7 @@ final class BoardTest extends TestCase
 
     public function testWhoIsWorkingKeepsItsLineWhenNobodyRunsOnceAReviewHasRun(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertSame('No reviewer is working right now: reviewers appear here while they review a change', $board->nobodyWorkingLine());
     }
@@ -280,7 +280,7 @@ final class BoardTest extends TestCase
     public function testWorkingNowShowsTheBuildsTasksInFlightBeforeTheReviewsInProgress(): void
     {
         $inReview = new Review([$this->round('r1', 'feat/a', 1)]);
-        $done = new Review([$this->round('r2', 'feat/b', 1)->judgedWith([], $this->morning())]);
+        $done = new Review([$this->round('r2', 'feat/b', 1)->checkedWith([], $this->morning())]);
 
         $cards = new Board($this->now(), [$inReview, $done], [$this->inFlight('alpha'), $this->failed('beta')])->workingNow();
 
@@ -292,8 +292,8 @@ final class BoardTest extends TestCase
 
     public function testAnOldJudgedChangeWithAFindingToFixIsNoWorkingCard(): void
     {
-        $toFix = [new RoundFinding('F1', null, null)->calledBy(JudgeCall::Act)];
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/old', 1)->judgedWith($toFix, $this->morning())])]);
+        $toFix = [new RoundFinding('F1', null, null)->calledBy(FindingDisposition::Act)];
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/old', 1)->checkedWith($toFix, $this->morning())])]);
 
         self::assertSame([], $board->workingNow());
         self::assertNotNull($board->nobodyWorkingNowLine());
@@ -358,7 +358,7 @@ final class BoardTest extends TestCase
 
     public function testABoardWhoseEveryCardIsDoneShowsTheAsleepOctopus(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])]);
 
         self::assertSame(MascotPose::Asleep, $board->mascot());
     }
@@ -370,7 +370,7 @@ final class BoardTest extends TestCase
 
     public function testABuildInFlightShowsNoOctopus(): void
     {
-        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->judgedWith([], $this->morning())])], [$this->inFlight('alpha')]);
+        $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)->checkedWith([], $this->morning())])], [$this->inFlight('alpha')]);
 
         self::assertNull($board->mascot());
     }
@@ -398,7 +398,7 @@ final class BoardTest extends TestCase
     public function testIdleProjectsAreThoseWhoseEveryCardIsDone(): void
     {
         $board = new Board($this->now(), [
-            new Review([$this->started(new RoundStart('r1', 'alpha', 2), new RoundPlace('feat/a', 1), $this->morning())->judgedWith([], $this->morning())]),
+            new Review([$this->started(new RoundStart('r1', 'alpha', 2), new RoundPlace('feat/a', 1), $this->morning())->checkedWith([], $this->morning())]),
             new Review([$this->started(new RoundStart('r2', 'beta', 2), new RoundPlace('feat/b', 1), $this->morning())]),
         ]);
 
@@ -409,8 +409,8 @@ final class BoardTest extends TestCase
     {
         $board = new Board($this->now(),
             [
-                new Review([$this->started(new RoundStart('r1', 'alpha', 2), new RoundPlace('feat/a', 1), $this->morning())->judgedWith([], $this->morning())]),
-                new Review([$this->started(new RoundStart('r2', 'beta', 2), new RoundPlace('feat/b', 1), $this->morning())->judgedWith([], $this->morning())]),
+                new Review([$this->started(new RoundStart('r1', 'alpha', 2), new RoundPlace('feat/a', 1), $this->morning())->checkedWith([], $this->morning())]),
+                new Review([$this->started(new RoundStart('r2', 'beta', 2), new RoundPlace('feat/b', 1), $this->morning())->checkedWith([], $this->morning())]),
             ],
             [$this->inFlight('beta'), $this->failed('beta')],
         );

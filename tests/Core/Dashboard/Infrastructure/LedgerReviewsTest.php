@@ -157,7 +157,7 @@ final class LedgerReviewsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":[],"follow_ups":[]}'),
         );
 
-        self::assertSame(['r2' => ReviewState::InProgress, 'r1' => ReviewState::Judged], array_column(array_map(static fn (ReviewSummary $review): array => [$review->round, $review->state], $reviews), 1, 0));
+        self::assertSame(['r2' => ReviewState::InProgress, 'r1' => ReviewState::Checked], array_column(array_map(static fn (ReviewSummary $review): array => [$review->round, $review->state], $reviews), 1, 0));
     }
 
     public function testAStartAndAJudgeRowInTodaysFormatListAJudgedRound(): void
@@ -167,7 +167,7 @@ final class LedgerReviewsTest extends TestCase
             $this->row(LedgerEventKind::JudgeDone, new VerdictStepDone('r1', new FindingIds('F1'), new FindingIds(), [new VerdictStepDoneFinding('F1', Severity::P1, 'Broken.')])),
         );
 
-        self::assertSame([['r1', 'alpha', 3, ReviewState::Judged]], array_map(static fn (ReviewSummary $review): array => [$review->round, $review->project, $review->reviewers, $review->state], $reviews));
+        self::assertSame([['r1', 'alpha', 3, ReviewState::Checked]], array_map(static fn (ReviewSummary $review): array => [$review->round, $review->project, $review->reviewers, $review->state], $reviews));
     }
 
     public function testAJudgeRowWithAnUnreadableFindingListsItsRoundJudged(): void
@@ -177,7 +177,7 @@ final class LedgerReviewsTest extends TestCase
             $this->event(LedgerEventKind::JudgeDone, '{"round":"r1","act":["F1"],"follow_ups":[],"findings":[{"id":"F1","severity":"P1"}]}'),
         );
 
-        self::assertSame(ReviewState::Judged, $reviews[0]->state);
+        self::assertSame(ReviewState::Checked, $reviews[0]->state);
     }
 
     public function testAJudgeRowThatDoesNotDeserializeLeavesItsRoundInProgress(): void
@@ -235,7 +235,7 @@ final class LedgerReviewsTest extends TestCase
         $ledger->startRoundOf('sample-change', 'r1', 1);
         $ledger->judgeRound('r1');
 
-        self::assertSame([ReviewState::Judged, null], [$this->listOf($ledger)[0]->state, $this->listOf($ledger)[0]->outcome]);
+        self::assertSame([ReviewState::Checked, null], [$this->listOf($ledger)[0]->state, $this->listOf($ledger)[0]->outcome]);
     }
 
     public function testAJudgedRoundIsListedWithTheCountOfItsJudgedFindings(): void

@@ -12,7 +12,7 @@ use Intakt\Core\Review\Contract\RoundUpdates;
 use Symfony\Component\Uid\Uuid;
 
 // The judged state a live round pushes, rendered from the replayed rows with today's templates, because a recording keeps the page updates of the templates it was made with (#3470).
-final readonly class ReplayedJudgedState
+final readonly class ReplayedCheckedState
 {
     public function __construct(
         private LedgerReviewPages $pages,
@@ -39,7 +39,7 @@ final readonly class ReplayedJudgedState
 
         $reviewed = array_find($this->pages->reviewOf($round)->rounds ?? [], static fn (ReviewedRound $candidate): bool => $candidate->round === $round);
 
-        if (!$reviewed instanceof ReviewedRound || !$reviewed->isJudged()) {
+        if (!$reviewed instanceof ReviewedRound || !$reviewed->isChecked()) {
             return;
         }
 

@@ -8,7 +8,7 @@ use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Budget\Contract\Prices;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\AiLab;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -377,7 +377,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         self::assertSame(
-            [['P2', 'F1 Text of F1.', 'File and line not recorded', JudgeCall::Act->inWords()], ['P2', 'F2 Text of F2.', 'File and line not recorded', JudgeCall::FollowUp->inWords()], ['P2', 'F3 Text of F3.', 'File and line not recorded', JudgeCall::NotActedOn->inWords()]],
+            [['P2', 'F1 Text of F1.', 'File and line not recorded', FindingDisposition::Act->inWords()], ['P2', 'F2 Text of F2.', 'File and line not recorded', FindingDisposition::FollowUp->inWords()], ['P2', 'F3 Text of F3.', 'File and line not recorded', FindingDisposition::NotActedOn->inWords()]],
             $this->cardsOf($crawler->filter('#round-round-1 .finding-card')),
         );
     }
@@ -399,7 +399,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         self::assertSame(
-            [['Severity not recorded', 'F1 Text not recorded.', 'File and line not recorded', JudgeCall::Act->inWords()], ['Severity not recorded', 'F2 Text not recorded.', 'File and line not recorded', JudgeCall::FollowUp->inWords()]],
+            [['Severity not recorded', 'F1 Text not recorded.', 'File and line not recorded', FindingDisposition::Act->inWords()], ['Severity not recorded', 'F2 Text not recorded.', 'File and line not recorded', FindingDisposition::FollowUp->inWords()]],
             $this->cardsOf($crawler->filter('#round-round-1 .finding-card')),
         );
         self::assertStringNotContainsString('reported no findings', $crawler->filter('#round-round-1')->text());

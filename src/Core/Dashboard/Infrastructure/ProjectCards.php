@@ -50,7 +50,7 @@ final readonly class ProjectCards
     public function now(): array
     {
         $events = $this->ledger->readInOrder();
-        $reviews = $this->judgedLastFirst($this->reviewsOf($this->reviewPages->boardOf($events)), $events);
+        $reviews = $this->checkedLastFirst($this->reviewsOf($this->reviewPages->boardOf($events)), $events);
         $failing = $this->failingHeads->in($events);
 
         return array_map(fn (string $name): ProjectCard => $this->cardOf(
@@ -79,22 +79,22 @@ final readonly class ProjectCards
      *
      * @return array<int, Review>
      */
-    private function judgedLastFirst(array $reviews, RecordedEvents $events): array
+    private function checkedLastFirst(array $reviews, RecordedEvents $events): array
     {
         $order = [];
         $place = 0;
 
         foreach ($events as $recorded) {
-            $judge = LedgerEventKind::JudgeDone === $recorded->event->kind ? $this->payloads->judgeOf($recorded) : null;
+            $verdict = LedgerEventKind::JudgeDone === $recorded->event->kind ? $this->payloads->verdictStepOf($recorded) : null;
 
-            if ($judge instanceof VerdictStepDone) {
-                $order[$judge->round] ??= $place;
+            if ($verdict instanceof VerdictStepDone) {
+                $order[$verdict->round] ??= $place;
             }
 
             ++$place;
         }
 
-        uasort($reviews, static fn (Review $one, Review $other): int => ($order[$other->lastJudgedRound()->round ?? ''] ?? -1) <=> ($order[$one->lastJudgedRound()->round ?? ''] ?? -1));
+        uasort($reviews, static fn (Review $one, Review $other): int => ($order[$other->lastCheckedRound()->round ?? ''] ?? -1) <=> ($order[$one->lastCheckedRound()->round ?? ''] ?? -1));
 
         return $reviews;
     }
@@ -145,8 +145,8 @@ final readonly class ProjectCards
      */
     private function recentOutcomes(array $reviews): array
     {
-        $ended = array_filter(array_map(static fn (Review $review): ?ReviewedRound => $review->lastJudgedRound(), $reviews));
-        usort($ended, static fn (ReviewedRound $one, ReviewedRound $other): int => ($other->judgedAt ?? $other->startedAt) <=> ($one->judgedAt ?? $one->startedAt));
+        $ended = array_filter(array_map(static fn (Review $review): ?ReviewedRound => $review->lastCheckedRound(), $reviews));
+        usort($ended, static fn (ReviewedRound $one, ReviewedRound $other): int => ($other->checkedAt ?? $other->startedAt) <=> ($one->checkedAt ?? $one->startedAt));
 
         return array_map(
             static fn (ReviewedRound $round): ProjectOutcome => new ProjectOutcome($round->title(), ReviewOutcome::of($round)?->plainWords() ?? 'Checked', $round->round),

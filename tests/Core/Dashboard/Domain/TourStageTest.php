@@ -15,7 +15,7 @@ final class TourStageTest extends TestCase
 
     public function testTheWeighingStageNamesTheCodeReviewersVerdictStep(): void
     {
-        self::assertSame("The Code reviewers' verdict step checks every finding.", TourStage::JudgeWeighs->sentence());
+        self::assertSame("The Code reviewers' verdict step checks every finding.", TourStage::VerdictStepWeighs->sentence());
     }
 
     public function testNoTourStageSentenceNamesARemovedTeamName(): void

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Dashboard\Domain\JudgeCall;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
@@ -27,7 +27,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(QuotesCounted::class)]
 #[UsesClass(QuoteNearLines::class)]
 #[UsesClass(NearLine::class)]
-final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
+final class CheckedRoundFindingsPageTest extends DashboardPageTestCase
 {
     use RemovedTeamNames;
 
@@ -198,7 +198,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        self::assertSame([JudgeCall::FollowUp->inWords(), JudgeCall::NotActedOn->inWords()], $crawler->filter('#round-round-1 .finding-card .fc-call')->each(static fn (Crawler $call): string => $call->text()));
+        self::assertSame([FindingDisposition::FollowUp->inWords(), FindingDisposition::NotActedOn->inWords()], $crawler->filter('#round-round-1 .finding-card .fc-call')->each(static fn (Crawler $call): string => $call->text()));
     }
 
     public function testAFindingWithoutAFileSaysItsPlaceWasNotRecorded(): void

@@ -6,7 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
-use Intakt\Core\Dashboard\Domain\JudgeCall;
+use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
@@ -55,8 +55,8 @@ final class LedgerRounds
     private array $outcomes = [];
 
     // Only the judge's marks are read on arrival, with the row kept, because a board card needs the call and its time while only a review page reads the findings the row holds.
-    /** @var array<string, array{judge: VerdictStepDone, row: RecordedEvent}> */
-    private array $judged = [];
+    /** @var array<string, array{verdict: VerdictStepDone, row: RecordedEvent}> */
+    private array $checked = [];
 
     /** @var array<string, ReplayMark> */
     private array $roundMarks = [];
@@ -102,7 +102,7 @@ final class LedgerRounds
         }
 
         if (LedgerEventKind::JudgeDone === $kind) {
-            $this->addJudge($recorded);
+            $this->addVerdict($recorded);
 
             return;
         }
@@ -303,12 +303,12 @@ final class LedgerRounds
     }
 
     // The Review module records one judge call per round, so a second one could only be a stray row and the first stays.
-    private function addJudge(RecordedEvent $recorded): void
+    private function addVerdict(RecordedEvent $recorded): void
     {
-        $judge = $this->payloads->judgeOf($recorded);
+        $verdict = $this->payloads->verdictStepOf($recorded);
 
-        if ($judge instanceof VerdictStepDone) {
-            $this->judged += [$judge->round => ['judge' => $judge, 'row' => $recorded]];
+        if ($verdict instanceof VerdictStepDone) {
+            $this->checked += [$verdict->round => ['verdict' => $verdict, 'row' => $recorded]];
         }
     }
 
@@ -392,38 +392,38 @@ final class LedgerRounds
     private function decidedAsOnThePage(ReviewedRound $round): ReviewedRound
     {
         $completed = $this->reporters->onto($this->withOutcomesOf($round));
-        $judged = $this->judged[$round->round] ?? null;
+        $checked = $this->checked[$round->round] ?? null;
 
-        if (null === $judged) {
+        if (null === $checked) {
             return $this->endedOrRunning($completed);
         }
 
-        [$judge, $row] = [$judged['judge'], $judged['row']];
-        $completed = match ($judge->fallback) {
-            true => $completed->judgedByFallback(),
-            false => $completed->judgedOnItsOwnMarks(),
+        [$verdict, $row] = [$checked['verdict'], $checked['row']];
+        $completed = match ($verdict->fallback) {
+            true => $completed->checkedByFallback(),
+            false => $completed->checkedOnItsOwnMarks(),
             null => $completed,
         };
 
-        if (!$this->payloads->isEveryJudgedFindingRecorded($row, $judge)) {
+        if (!$this->payloads->isEveryCheckedFindingRecorded($row, $verdict)) {
             $completed = $completed->withFindingsMissing();
         }
 
-        $findings = $this->payloads->judgedFindingsOf($row);
-        $marked = $this->judgedFindings($judge, $findings ?? []);
-        $completed = null === $findings ? $completed->judgedFromMarksOnly($marked, $row->recordedAt) : $completed->judgedWith($marked, $row->recordedAt);
+        $findings = $this->payloads->checkedFindingsOf($row);
+        $marked = $this->checkedFindings($verdict, $findings ?? []);
+        $completed = null === $findings ? $completed->checkedFromMarksOnly($marked, $row->recordedAt) : $completed->checkedWith($marked, $row->recordedAt);
         $completed = $completed->withDropped($this->droppedFindings($row));
 
-        return $this->decided($completed, $judge->votes);
+        return $this->decided($completed, $verdict->votes);
     }
 
     // Judged, ended or running and decided by the same rules as decidedAsOnThePage(), from the judge's marks alone, so a card sits in the column and shows the outcome its review page shows.
     private function decidedForTheCard(ReviewedRound $round): ReviewedRound
     {
         $completed = $this->withOutcomesOf($round);
-        $judged = $this->judged[$round->round] ?? null;
+        $checked = $this->checked[$round->round] ?? null;
 
-        return null === $judged ? $this->endedOrRunning($completed) : $this->decided($completed->judgedWith([], $judged['row']->recordedAt), $judged['judge']->votes);
+        return null === $checked ? $this->endedOrRunning($completed) : $this->decided($completed->checkedWith([], $checked['row']->recordedAt), $checked['verdict']->votes);
     }
 
     private function withOutcomesOf(ReviewedRound $round): ReviewedRound
@@ -445,7 +445,7 @@ final class LedgerRounds
      * @return list<RoundFinding>
      */
     // A marked id keeps its row without its text, because the judge's call is recorded even where the finding's text is not (rounds judged before it was, or an unreadable entry).
-    private function judgedFindings(VerdictStepDone $judge, array $findings): array
+    private function checkedFindings(VerdictStepDone $verdict, array $findings): array
     {
         $recorded = array_map(static fn (VerdictStepDoneFinding $finding): RoundFinding => new RoundFinding(
             $finding->id,
@@ -459,10 +459,10 @@ final class LedgerRounds
         ), $findings);
 
         return array_map(static fn (RoundFinding $finding): RoundFinding => match (true) {
-            $judge->act->contains($finding->id) => $finding->calledBy(JudgeCall::Act),
-            $judge->followUps->contains($finding->id) => $finding->calledBy(JudgeCall::FollowUp),
+            $verdict->act->contains($finding->id) => $finding->calledBy(FindingDisposition::Act),
+            $verdict->followUps->contains($finding->id) => $finding->calledBy(FindingDisposition::FollowUp),
             default => $finding,
-        }, [...$this->entriesOf($recorded), ...$this->markedOnly($judge, $recorded)]);
+        }, [...$this->entriesOf($recorded), ...$this->markedOnly($verdict, $recorded)]);
     }
 
     /**
@@ -483,11 +483,11 @@ final class LedgerRounds
      *
      * @return list<RoundFinding>
      */
-    private function markedOnly(VerdictStepDone $judge, array $recorded): array
+    private function markedOnly(VerdictStepDone $verdict, array $recorded): array
     {
         $recordedIds = array_map(static fn (RoundFinding $finding): string => $finding->id, $recorded);
 
-        return array_map(static fn (string $id): RoundFinding => new RoundFinding($id, null, null), array_values(array_diff(array_unique([...$judge->act, ...$judge->followUps]), $recordedIds)));
+        return array_map(static fn (string $id): RoundFinding => new RoundFinding($id, null, null), array_values(array_diff(array_unique([...$verdict->act, ...$verdict->followUps]), $recordedIds)));
     }
 
     /**

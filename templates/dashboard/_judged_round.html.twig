@@ -1,5 +1,5 @@
 <div id="round-{{ reviewed.round }}-judged">
-    {% if reviewed.state.name != 'Judged' %}
+    {% if reviewed.state.name != 'Checked' %}
     <p class="muted">The Code reviewers' verdict step has not run for this round yet.</p>
     {% elseif reviewed.findings is empty and reviewed.dropped is empty and reviewed.findingTextRecorded %}
     <p class="muted">The reviewers reported no findings, so the Code reviewers' verdict step had nothing to mark.</p>

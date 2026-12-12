@@ -156,7 +156,7 @@ final class DemoTourTest extends TestCase
         $this->answer('r1', 'correctness', 2);
         $this->answer('r1', 'security', 0);
 
-        self::assertSame(TourStage::JudgeWeighs, $this->caption()->stage);
+        self::assertSame(TourStage::VerdictStepWeighs, $this->caption()->stage);
     }
 
     public function testAJudgedFirstRoundIsTheActListStage(): void
