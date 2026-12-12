@@ -23,14 +23,19 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\ProbeFile;
+use Intakt\Core\Review\Contract\ProbeOutcome;
+use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
@@ -102,6 +107,11 @@ use Throwable;
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(JobReview::class)]
+#[UsesClass(JobProbes::class)]
+#[UsesClass(ProbeRan::class)]
+#[UsesClass(ProbeFile::class)]
+#[UsesClass(ProbeOutcome::class)]
+#[UsesClass(Evidence::class)]
 #[UsesClass(JobVerdict::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(ResolvedModel::class)]
@@ -130,6 +140,8 @@ final class ReviewerInJobTest extends TestCase
     private const string ESCAPED_TOKEN = VerdictInTextTest::ESCAPED_TOKEN;
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
+
+    private const string PROBE = "<?php\necho 'total: ', 1 + 2, \"\\n\";\n";
 
     private const string CODEX_APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"cited":[]}';
 
@@ -160,6 +172,26 @@ final class ReviewerInJobTest extends TestCase
         $verdict = $this->reviewInJob($this->answering("Looks right.\n\n```json\n".self::APPROVE."\n```"));
 
         self::assertSame(Decision::Approve, $verdict->verdict);
+    }
+
+    public function testAFindingWhoseEvidenceNamesAProbeIntaktRanCarriesThatProbeAndTheOutputIntaktRecorded(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('CartProbe.php', 'total: 2')."\n```"), $probes);
+
+        self::assertEquals(new Evidence(self::PROBE, "total: 3\n"), $verdict->findings[0]->evidence);
+    }
+
+    public function testAFindingWhoseEvidenceNamesNoProbeIntaktRanCarriesNoEvidence(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('Broken.php', self::PROBE), ProbeOutcome::pathBroken('install failed')));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('Broken.php', 'made up')."\n```"), $probes);
+
+        self::assertNull($verdict->findings[0]->evidence);
     }
 
     public function testAJobWhoseCliReadAFileOfTheCheckoutReportsTheRead(): void
@@ -942,6 +974,16 @@ final class ReviewerInJobTest extends TestCase
     private function reviewInJob(JobRunner $runner): Verdict
     {
         return $this->jobVerdictOf($runner)->verdict();
+    }
+
+    private function reviewWithProbes(JobRunner $runner, JobProbes $probes): Verdict
+    {
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class), JobReview::LONGEST_SECONDS, $probes), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->verdict();
+    }
+
+    private function findingCiting(string $probe, string $output): string
+    {
+        return json_encode(['verdict' => 'changes', 'findings' => [['id' => 'F1', 'severity' => 'P1', 'file' => null, 'line' => null, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => $probe, 'output' => $output], 'regression' => false, 'title' => 'The total is wrong', 'kind' => 'logic']], 'resolved' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR);
     }
 
     // Shaped as Claude Code's stream-json output shows them, because the job counts only those events as a read.

@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Review\Contract\BootAt;
+use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobReviewer;
+use Intakt\Core\Review\Contract\ProbeBudget;
+use Intakt\Core\Review\Contract\ProbeTarget;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -22,6 +28,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(JobReview::class)]
 #[CoversClass(JobReviews::class)]
 #[UsesClass(CommitId::class)]
+#[UsesClass(JobProbes::class)]
+#[UsesClass(ProbeBudget::class)]
+#[UsesClass(ProbeTarget::class)]
+#[UsesClass(BootAt::class)]
+#[UsesClass(ChangeSource::class)]
 final class ReviewInJobOrInProcessTest extends KernelTestCase
 {
     public function testAnInstallWithoutAContainerEngineReviewsInItsOwnProcess(): void
@@ -41,6 +52,49 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         self::assertCount(1, $vendor->jobs);
         self::assertEquals($reviewer->round()->identity()->commits->head, $vendor->jobs[0]?->head);
         self::assertSame($reviewer->roleName(), $vendor->jobs[0]?->reviewer);
+    }
+
+    public function testAJobReviewOfARoundReadFromARepositoryRunsItsProbesAtTheRoundsHeadWithItsBaseAsTheHarness(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $source = new ChangeSource('/repos/alpha', 'main');
+        $fixture->startFromSource($source);
+        $vendor = new VerdictPerRole();
+
+        $fixture->deliver($fixture->bus->messages[0], $vendor);
+
+        $commits = $fixture->reviewer($fixture->bus->messages[0]->reviewerId)->round()->identity()->commits;
+        $target = $vendor->jobs[0]?->probes->target;
+        self::assertInstanceOf(ProbeTarget::class, $target);
+        self::assertEquals($source, $target->at->source);
+        self::assertEquals([$commits->head, $commits->base], [$target->at->commit, $target->harness]);
+    }
+
+    public function testAJobReviewOfARoundWithoutARecordedRepositoryGetsProbesThatAreRefused(): void
+    {
+        $vendor = $this->reviewedOn(new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker')));
+
+        self::assertNull($vendor->jobs[0]?->probes->target);
+    }
+
+    public function testEachReviewerOfARoundSpendsABudgetOfItsOwn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'));
+        $fixture->start(2);
+        $vendor = new VerdictPerRole();
+
+        $fixture->deliver($fixture->bus->messages[0], $vendor);
+        $fixture->deliver($fixture->bus->messages[1], $vendor);
+
+        self::assertCount(2, $vendor->jobs);
+        self::assertNotSame($vendor->jobs[0]?->probes, $vendor->jobs[1]?->probes);
+    }
+
+    public function testARetryOfAJobReviewWithLessTimeSpendsWhatIsLeftOfTheSameBudget(): void
+    {
+        $job = new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', self::createStub(JobReviewer::class));
+
+        self::assertSame($job->probes, $job->within(60)->probes);
     }
 
     public function testAnEngineIntaktDoesNotKnowRecordsTheReviewerAsFailed(): void
