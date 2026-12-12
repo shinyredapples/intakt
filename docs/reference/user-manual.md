@@ -1622,7 +1622,7 @@ Intakt keeps one status label on each open pull request that has a round. `statu
 
 Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
 
-An `error` status does not count as published. For a round published before Intakt kept the status the forge took, Intakt decides that status again from the round's verdict and from a recorded ask for your approval, as the publication decided it.
+An `error` status does not count as published. A round published before Intakt kept the status the forge took, or published again by an older release after a rollback, has no stored status: it keeps `status:in-review` until its next publication.
 
 The board places the pull request's card from the same status ([The dashboard](#the-dashboard)). The label comes from the round Intakt stores, never from the labels that are on the pull request.
 
