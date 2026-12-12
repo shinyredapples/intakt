@@ -9,8 +9,6 @@ use Symfony\Component\Clock\NativeClock;
 
 final readonly class CheckCommand
 {
-    public const string RESULT_VARIABLE = 'INTAKT_CHECK_RESULT';
-
     public function __construct(private string $home)
     {
     }
@@ -20,7 +18,7 @@ final readonly class CheckCommand
      */
     public function run(array $arguments): int
     {
-        $this->removeEarlierRawResult();
+        RawResult::asked()?->removeEarlier();
 
         // Because CI runs these gates and the rest in two containers, each on its own copy, and takes the split and the order from here.
         if (['--static-gates'] === $arguments) {
@@ -243,7 +241,7 @@ final readonly class CheckCommand
         $toRun = $reused ? array_values(array_filter($selected, static fn (Gate $gate): bool => $gate instanceof ComposerAuditGate)) : $selected;
 
         if ($reused && [] === $toRun) {
-            $this->writeRawResult([], []);
+            RawResult::asked()?->write([], []);
             $this->print(['result' => 'pass', 'failed' => [], 'reused' => true]);
 
             return 0;
@@ -251,9 +249,9 @@ final readonly class CheckCommand
 
         $runningTheChangesCode = array_map(static fn (Gate $gate): string => $gate->name(), array_values(array_filter($toRun, static fn (Gate $gate): bool => $gate instanceof RunsTheChangesCode)));
 
-        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode);
+        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode, testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked);
         $scratch = $children->scratchOutsideTheTree();
-        $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch, null !== $this->variable(self::RESULT_VARIABLE));
+        $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
         // Because without the scratch folder no gate could keep its whole result, a report then would hold only the lines, so none is written.
         $fullReport = $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null;
@@ -301,7 +299,7 @@ final readonly class CheckCommand
         $failed = $this->reportOn($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
         $file = $fullReport?->write();
-        $this->writeRawResult($failed, $reports);
+        RawResult::asked()?->write($failed, $reports);
 
         // Because a pass is recorded only beside the report that holds it, a run that could not keep its report leaves nothing to reuse.
         if ([] === $failed && null !== $file) {
@@ -340,39 +338,5 @@ final readonly class CheckCommand
         }
 
         return $failed;
-    }
-
-    // Because a consumer reads this file for which gates and tests failed and for nothing else, no finding text goes into it, and the full report is never its source.
-    /**
-     * @param list<string>     $failed
-     * @param list<GateReport> $reports
-     */
-    private function writeRawResult(array $failed, array $reports): void
-    {
-        $file = $this->variable(self::RESULT_VARIABLE);
-
-        if (null === $file) {
-            return;
-        }
-
-        $tests = [];
-
-        foreach ($reports as $report) {
-            $tests = [...$tests, ...$report->tests];
-        }
-
-        $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
-
-        @file_put_contents($file, $raw);
-    }
-
-    // Because a run that stops before its gates (a refused option, a missing tool) writes no raw report, a file an earlier run left must not read as this run's result.
-    private function removeEarlierRawResult(): void
-    {
-        $file = $this->variable(self::RESULT_VARIABLE);
-
-        if (null !== $file && (is_file($file) || is_link($file))) {
-            @unlink($file);
-        }
     }
 }

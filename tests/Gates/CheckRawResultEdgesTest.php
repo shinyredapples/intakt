@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\JunitTestIds;
+use Intakt\Gates\RawResult;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\Clock\NativeClock;
 
 #[CoversClass(CheckCommand::class)]
+#[CoversClass(RawResult::class)]
+#[CoversClass(JunitTestIds::class)]
 final class CheckRawResultEdgesTest extends SandboxTestCase
 {
     private const string RAW = '{"failed":["tests"],"tests":["SampleTest::testReportsAnAssertionFailure"]}';

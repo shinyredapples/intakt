@@ -21,9 +21,9 @@ final readonly class GateReport
     }
 
     // Because a child that crashes, times out or prints anything but its own gate's line (and, when asked for them, its test ids on a second line) must fail that gate, never pass it.
-    public static function fromChild(string $gate, ProcessResult $child, bool $withTestIds = false): self
+    public static function fromChild(string $gate, ProcessResult $child, TestIdsLine $testIds = TestIdsLine::NotAsked): self
     {
-        [$output, $tests] = $withTestIds ? self::testIdsSplitFrom($child->output) : [$child->output, []];
+        [$output, $tests] = $testIds->splitFrom($child->output);
         $line = null !== $output && str_ends_with($output, "\n") ? substr($output, 0, -1) : null;
         $passing = null === $line ? null : self::verdictOf($gate, $line);
 
@@ -92,29 +92,6 @@ final readonly class GateReport
         $findings = is_array($shown) ? ($shown['findings'] ?? null) : null;
 
         return ['findings' => is_array($findings) ? $findings : [], 'omitted' => is_array($shown) ? ($shown['omitted'] ?? null) : null];
-    }
-
-    // Because only the exact bytes GateResult::toTestIdsJson() writes may pass, anything else leaves no output, which fails the gate.
-    /**
-     * @return array{?string, list<string>}
-     */
-    private static function testIdsSplitFrom(string $output): array
-    {
-        $cut = str_ends_with($output, "\n") && strlen($output) > 1 ? strrpos($output, "\n", -2) : false;
-
-        if (false === $cut) {
-            return [null, []];
-        }
-
-        $line = substr($output, $cut + 1, -1);
-        $decoded = json_decode($line, true);
-        $tests = is_array($decoded) && ['tests'] === array_keys($decoded) && self::isEncodedAs($decoded, $line) ? $decoded['tests'] : null;
-
-        if (!is_array($tests) || !array_is_list($tests) || !array_all($tests, static fn (mixed $test): bool => is_string($test))) {
-            return [null, []];
-        }
-
-        return [substr($output, 0, $cut + 1), $tests];
     }
 
     // Because only the exact bytes a gate's own GateResult writes may pass: no stray byte, repeated key or object where a list belongs.

@@ -268,6 +268,17 @@ final readonly class TestsGate implements RunsTheChangesCode
     }
 
     /**
+     * @return list<string>
+     */
+    private function testRun(TestWorker $worker): array
+    {
+        return [
+            ...self::FAIL_CLOSED,
+            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
+        ];
+    }
+
+    /**
      * @param array<string, ProcessResult> $results
      *
      * @return list<string>
@@ -325,16 +336,5 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         rmdir($directory);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function testRun(TestWorker $worker): array
-    {
-        return [
-            ...self::FAIL_CLOSED,
-            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
-        ];
     }
 }

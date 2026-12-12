@@ -7,11 +7,13 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\GateReport;
 use Intakt\Gates\GateResult;
 use Intakt\Gates\ProcessResult;
+use Intakt\Gates\TestIdsLine;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GateReport::class)]
+#[CoversClass(TestIdsLine::class)]
 #[UsesClass(GateResult::class)]
 #[UsesClass(ProcessResult::class)]
 final class GateReportTestIdsTest extends TestCase
@@ -20,7 +22,7 @@ final class GateReportTestIdsTest extends TestCase
 
     public function testAChildAskedForTestIdsKeepsItsLineAndTheIds(): void
     {
-        $report = GateReport::fromChild('tests', new ProcessResult(1, self::FAILING."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), true);
+        $report = GateReport::fromChild('tests', new ProcessResult(1, self::FAILING."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), TestIdsLine::Asked);
 
         self::assertSame(self::FAILING, $report->line);
         self::assertSame(['SampleTest::testA'], $report->tests);
@@ -31,7 +33,7 @@ final class GateReportTestIdsTest extends TestCase
     {
         $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
 
-        $report = GateReport::fromChild('cs', new ProcessResult(0, $passing."\n", ''), true);
+        $report = GateReport::fromChild('cs', new ProcessResult(0, $passing."\n", ''), TestIdsLine::Asked);
 
         self::assertFalse($report->isPassing());
         self::assertSame([], $report->tests);
@@ -42,7 +44,7 @@ final class GateReportTestIdsTest extends TestCase
         $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
 
         foreach (['{"tests":[1]}', '{"tests":{"a":"b"}}', '{"tests":[],"note":"x"}', '{"tests": []}'] as $ids) {
-            self::assertFalse(GateReport::fromChild('cs', new ProcessResult(0, $passing."\n".$ids."\n", ''), true)->isPassing(), $ids);
+            self::assertFalse(GateReport::fromChild('cs', new ProcessResult(0, $passing."\n".$ids."\n", ''), TestIdsLine::Asked)->isPassing(), $ids);
         }
     }
 
@@ -57,7 +59,7 @@ final class GateReportTestIdsTest extends TestCase
     {
         $result = GateResult::withFindings('tests', ['sqlite: SampleTest::testA: message']);
 
-        $report = GateReport::fromChild('tests', new ProcessResult(1, $result->toJson()."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), true)->keeping($result->toFullJson());
+        $report = GateReport::fromChild('tests', new ProcessResult(1, $result->toJson()."\n".'{"tests":["SampleTest::testA"]}'."\n", ''), TestIdsLine::Asked)->keeping($result->toFullJson());
 
         self::assertSame($result->toFullJson(), $report->kept);
         self::assertSame(['SampleTest::testA'], $report->tests);

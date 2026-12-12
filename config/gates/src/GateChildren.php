@@ -31,6 +31,7 @@ final readonly class GateChildren
         private ProcessRunner $runner = new ProcessRunner(),
         private Closure $afterEachStart = static function (RunningChild|ProcessResult $child): void {
         },
+        private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
     }
 
@@ -41,12 +42,12 @@ final readonly class GateChildren
      * @return list<GateReport>
      */
     // Because the folder holds every child's whole result, it goes whatever ends the run, also when starting a child throws.
-    public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch, bool $withTestIds = false): array
+    public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
     {
         try {
-            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch, $withTestIds), $scratch);
+            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
 
-            return array_map(static fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate], $withTestIds)), $gates);
+            return array_map(fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate], $this->testIds)), $gates);
         } finally {
             $scratch?->discard();
         }
@@ -73,7 +74,7 @@ final readonly class GateChildren
      *
      * @return array<string, ChildCommand>
      */
-    private function childrenOf(array $gates, array $arguments, ?ScratchDirectory $scratch, bool $withTestIds): array
+    private function childrenOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
     {
         $children = [];
 
@@ -81,8 +82,8 @@ final readonly class GateChildren
             // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder, or ask for test ids this run does not read.
             $handOff = [
                 self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false,
-                self::TEST_IDS_VARIABLE => $withTestIds ? '1' : false,
-                CheckCommand::RESULT_VARIABLE => false,
+                self::TEST_IDS_VARIABLE => TestIdsLine::Asked === $this->testIds ? '1' : false,
+                RawResult::VARIABLE => false,
             ];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
