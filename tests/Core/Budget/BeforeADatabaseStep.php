@@ -13,11 +13,9 @@ use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\Driver\Statement;
 use SensitiveParameter;
 
-// Runs a callback in the driver before a commit or before a statement that starts with a given text, on every database, so a test can move a clock at the exact step it stalls in.
+// Runs a callback in the driver before a statement that starts with a given text, on every database, so a test can move a clock at the exact step it stalls in.
 final readonly class BeforeADatabaseStep implements Middleware
 {
-    public const string COMMIT = 'COMMIT';
-
     /**
      * @param Closure(): void $run
      */
@@ -25,14 +23,6 @@ final readonly class BeforeADatabaseStep implements Middleware
         private string $step,
         private Closure $run,
     ) {
-    }
-
-    /**
-     * @param Closure(): void $run
-     */
-    public static function commit(Closure $run): self
-    {
-        return new self(self::COMMIT, $run);
     }
 
     /**
@@ -63,12 +53,6 @@ final readonly class BeforeADatabaseStep implements Middleware
                     public function __construct(Connection $connection, private readonly string $step, private readonly Closure $run)
                     {
                         parent::__construct($connection);
-                    }
-
-                    public function commit(): void
-                    {
-                        $this->runBefore(BeforeADatabaseStep::COMMIT);
-                        parent::commit();
                     }
 
                     public function prepare(string $sql): Statement

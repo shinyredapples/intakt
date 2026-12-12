@@ -98,7 +98,7 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
-`intakt:budget:override claude_code.main five-hour 95 <until>` sets one account's ceiling for one window until a UTC time. When the new ceiling lets that held account start again, it also ends the budget back-off; a failure back-off, a pause or a drain stays ([details](../reference/user-manual.md#overriding-a-ceiling)).
+`intakt:budget:override claude_code.main five-hour 95 <until>` sets one account's ceiling for one window until a UTC time. When the new ceiling lets that held account start again and lasts at least 5 minutes, it also ends the budget back-off; a failure back-off, a pause or a drain stays ([details](../reference/user-manual.md#overriding-a-ceiling)).
 
 ## What comes next
 

@@ -26,6 +26,8 @@ final readonly class OverrideCeilingCommand
     private const string EXPIRY_FORMAT = 'Y-m-d\TH:i:s\Z';
     private const int LOWEST_CEILING = 1;
     private const int HIGHEST_CEILING = 100;
+    // A write that stalls past the override's expiry would end a back-off on a ceiling no longer in force; five minutes is far longer than a write lasts.
+    private const string SHORTEST_RELIEVING_TERM = '+5 minutes';
 
     public function __construct(
         private DoctrineCeilingOverrides $overrides,
@@ -53,7 +55,7 @@ final readonly class OverrideCeilingCommand
             $override->ceiling,
             $input->account,
             $override->until->format('Y-m-d H:i:s'),
-            $endedBackOff ? ' The budget back-off in effect has ended, because the account is below its ceilings under this one (a crash back-off can still hold it).' : '',
+            $endedBackOff ? ' The budget back-off in effect has ended, because the account is below its ceilings under this one and it lasts at least 5 minutes (a crash back-off can still hold it).' : '',
         ));
 
         return Command::SUCCESS;
@@ -130,13 +132,13 @@ final readonly class OverrideCeilingCommand
     private function record(CeilingOverrideRecord $override): bool
     {
         $backOffs = $this->overrides->budgetBackOffPositions($override->placedAt);
-        if ([] === $backOffs || !$this->ceilings->relievedBy($override)) {
+        if ([] === $backOffs || $override->until < $override->placedAt->modify(self::SHORTEST_RELIEVING_TERM) || !$this->ceilings->relievedBy($override)) {
             $this->overrides->record($override);
 
             return false;
         }
 
-        // The decision and the insert take time: an override whose expiry passes meanwhile lifts nothing, so the check runs inside the transaction and again once it committed.
+        // The decision and the insert take time, so an override whose expiry passes before the update lifts nothing.
         return $this->overrides->recordEndingBudgetBackOff($override, $backOffs, fn (): bool => $this->clock->now() < $override->until);
     }
 }

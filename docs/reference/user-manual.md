@@ -2111,7 +2111,7 @@ From the second it is recorded until its expiry, the override replaces the confi
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
 
-An override can also end the budget back-off. When the account is at a ceiling at the second the override is recorded, and the new ceiling lets it start a first call (judged under your other overrides in force and the weekly pace), the budget back-off in effect ends in the same database write as the override, and the success message says so. Otherwise the back-off stays, and so does one placed while the command decides.
+An override can also end the budget back-off. When the account is at a ceiling at the second the override is recorded, and the new ceiling lets it start a first call (judged under your other overrides in force and the weekly pace), the budget back-off in effect ends in the same database write as the override, and the success message says so. This needs an override that lasts at least 5 minutes from the second it is recorded: a shorter one is stored and counts in start decisions, but the back-off stays. Otherwise the back-off stays too, and so does one placed while the command decides.
 
 Every other hold, a failure back-off, a pause, a drain and a cooldown included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). The override waits while a reading of that account is being recorded, so its decision sees the newest use.
 
