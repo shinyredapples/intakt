@@ -230,7 +230,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A project or change name wider than 32 display columns (`mb_strimwidth`, so a wide character such as CJK counts as two) is cut to fit 31 columns and an ellipsis; lanes and cards show it whole.
 
-  Push (#2107, part 1 of #2105, decision D3 in part): the headline is published on the shell topic after each reviewer start, each round change and each published verdict (`Infrastructure/BoardOnRoundPublished` listens to Review's `RoundPublished`, issue #4919) that leaves the board different from the last one pushed (#3540), as a morphing `update` (`method="morph"`) of the target `board-headline` (see Board headline in [Live updates](live-updates.md)).
+  Push (#2107, part 1 of #2105, decision D3 in part): the headline is published on the shell topic after each reviewer start, each round change and each published verdict (`Infrastructure/BoardOnRoundPublished` listens to Review's `RoundPublished`, issue #4919) and each watch tick that recorded a pull request's state line (`Infrastructure/BoardWatcherUpdates`, once the worker handled the message, because red CI the watcher reads moves a judged card) that leaves the board different from the last one pushed (#3540), as a morphing `update` (`method="morph"`) of the target `board-headline` (see Board headline in [Live updates](live-updates.md)).
 
   The page's `.lead` carries the id `board-headline` (#2108, part 2 of #2105), so on a page with live updates Turbo morphs the words inside the line into the pushed ones and keeps the element, and a line pushed unchanged (an empty board pushed to an empty board) keeps its first-day link as the same node with the keyboard focus it holds, as the setup slot below does.
 
