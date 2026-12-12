@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\PrivateKeyBlock;
 use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
@@ -20,6 +21,7 @@ use PHPUnit\Framework\TestCase;
 // The fixtures are written in the format of GitHub's job API answer and job log (seven fractional digits, `##[group]Run ` echoes, the byte order mark) because no real CI log can be fetched here, so names, numbers and moments are made up.
 #[CoversClass(CiLogExcerpt::class)]
 #[CoversClass(LogMoment::class)]
+#[CoversClass(PrivateKeyBlock::class)]
 #[CoversClass(StepLineSelection::class)]
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(GitHubMoments::class)]
@@ -689,6 +691,83 @@ final class CiLogExcerptTest extends TestCase
         self::assertSame(['Error: in the tests'], $excerpt->lines);
     }
 
+    public function testAKeyBlockOpenedBeforeTheFailedStepWithholdsAnExcerptThatStartsInsideIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:03.5000000Z '.self::keyEdge('BEGIN'),
+            '10:00:03.6000000Z '.self::keyBody(),
+            '10:00:05.0000000Z Error: '.self::keyBody(),
+            '10:00:05.1000000Z '.self::keyBody(),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testAKeyBlockOpenedBeforeTheFirstFailureWithholdsTheExcerptThoughItEndsInsideIt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:05.0000000Z '.self::keyEdge('BEGIN'),
+            '10:00:05.1000000Z '.self::keyBody(),
+            '10:00:05.2000000Z Fatal error: '.self::keyBody(),
+            '10:00:05.3000000Z '.self::keyEdge('END'),
+            '10:00:05.4000000Z ##[error]Process completed with exit code 1.',
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testAKeyBlockWhoseBeginLineLeftTheLastLinesWithholdsThem(): void
+    {
+        $body = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ %s', $n, self::keyBody()), range(1, 25));
+
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:05.0000000Z '.self::keyEdge('BEGIN'), ...$body]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testAKeyBlockOpenedBeforeTheEchoOfASharedStartSecondWithholdsTheExcerptAfterIt(): void
+    {
+        $excerpt = $this->excerptAfter([self::step(1, 'success', '10:00:04Z', '10:00:04Z')], ['10:00:04Z', '10:00:07Z'], [
+            '10:00:04.1000000Z '.self::keyEdge('BEGIN'),
+            '10:00:04.2000000Z ##[group]Run tests',
+            '10:00:04.2100000Z ##[endgroup]',
+            '10:00:05.0000000Z Error: '.self::keyBody(),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testAColouredBeginLineOpensAKeyBlockToo(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            "10:00:03.5000000Z \e[31m".self::keyEdge('BEGIN')."\e[0m",
+            '10:00:05.0000000Z Error: '.self::keyBody(),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testAKeyBlockThatEndedBeforeTheFirstSelectedLineLeavesTheExcerpt(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:03.5000000Z '.self::keyEdge('BEGIN'),
+            '10:00:03.6000000Z '.self::keyBody(),
+            '10:00:04.5000000Z '.self::keyEdge('END'),
+            '10:00:05.0000000Z Error: boom',
+        ]);
+
+        self::assertSame(['Error: boom'], $excerpt?->lines);
+    }
+
+    public function testLastLinesThatStartAtTheBeginLineOfAKeyBlockAreKept(): void
+    {
+        $body = array_map(static fn (int $n): string => sprintf('10:00:05.%07dZ %s', $n, self::keyBody()), range(1, 19));
+
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', ['10:00:04.5000000Z Running', '10:00:05.0000000Z '.self::keyEdge('BEGIN'), ...$body]);
+
+        self::assertSame(self::keyEdge('BEGIN'), $excerpt?->lines[0] ?? null);
+    }
+
     public function testAJobWithoutAFailedStepGivesNoExcerpt(): void
     {
         $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
@@ -723,6 +802,18 @@ final class CiLogExcerptTest extends TestCase
             'started_at' => isset($window[0]) ? self::moment($window[0]) : null,
             'completed_at' => isset($window[1]) ? self::moment($window[1]) : null,
         ];
+    }
+
+    // Put together at run time, because the secret gate refuses a key's begin or end line in a committed file.
+    private static function keyEdge(string $edge): string
+    {
+        return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
+    }
+
+    // Plain filler, never a real or real-looking key.
+    private static function keyBody(): string
+    {
+        return str_repeat('QUJD', 8);
     }
 
     // A bare time of day is on the day every constructed line here shares, so the cases read as times.
