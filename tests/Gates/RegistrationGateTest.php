@@ -442,6 +442,39 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testConfigRoutesWithoutAControllerThatReplaceAnImportOnlyTheBootPrefixesFailTheGateWhenTheReloadRepeatsThem(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesInBoot($sandbox);
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix(\$this->routesLoaded ? '' : 'p_');\n        \$routes->add('p_probe_show_probe', '/probe');\n        \$routes->add('p_probe_show_probe_raw', '/probe/raw');");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(self::LOST, $findings, implode("\n", $findings));
+        self::assertContains(str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::LOST), $findings, implode("\n", $findings));
+    }
+
+    #[DataProvider('importDefaultsThatSetTheCanonicalRoute')]
+    public function testAnImportDefaultThatSetsTheCanonicalRouteCannotHideAReplacement(string $import, string $expected): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe_raw'", "name: 'probe_show_probe_raw', env: 'dev'");
+        $this->importControllerWith($sandbox, $import);
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains($expected, $findings, implode("\n", $findings));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function importDefaultsThatSetTheCanonicalRoute(): iterable
+    {
+        yield 'a prefixed replacement without a controller' => ["\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_')->defaults(['_canonical_route' => 'other_probe_show_probe']);\n        \$routes->add('p_probe_show_probe', '/probe');", self::LOST];
+        yield 'a bare replacement with a vendor controller' => ["\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->defaults(['_canonical_route' => 'other_probe_show_probe']);\n        \$routes->add('probe_show_probe', '/probe')->controller('Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction');", self::LOST];
+    }
+
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
     public function testAConfigRouteThatCopiesAnAttributeNobodyImportsFailsTheGate(string $import, string $file, string $routes): void
     {

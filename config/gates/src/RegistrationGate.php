@@ -35,6 +35,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             $router = $kernel->getContainer()->get('router');
             $loads = null;
             $booted = null;
+            // Because config or an import's defaults may set _canonical_route to any value, the marker the wrapped loads write carries a token of this run, and a value that no longer ends with it was not written by the hook.
+            $token = 'intakt-gate-'.bin2hex(random_bytes(8)).'-';
             // Because a config route under an attribute route's name replaces it whatever it repeats or changes, the attribute loaders are wrapped after the kernel's own untouched boot and record each load.
             if ($router instanceof BaseRouter) {
                 $held = new ReflectionProperty(BaseRouter::class, 'collection');
@@ -45,14 +47,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $shipped = new ReflectionClass(AttributeClassLoader::class)->getFileName();
                 $shipped = false === $shipped ? false : realpath($shipped);
                 $package = false === $shipped ? null : dirname($shipped, 2).DIRECTORY_SEPARATOR;
-                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers, $package): AttributeClassLoader {
+                $wrap = static function (AttributeClassLoader $inner) use ($loads, $wrappers, $package, $token): AttributeClassLoader {
                     $class = new ReflectionClass($inner);
                     $declared = false === $class->getFileName() ? false : realpath($class->getFileName());
                     if (null === $package || false === $declared || !str_starts_with($declared, $package) || $class->isAnonymous()) {
                         return $inner;
                     }
-                    $wrappers[$inner] ??= new class($inner, $loads) extends AttributeClassLoader {
-                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads)
+                    $wrappers[$inner] ??= new class($inner, $loads, $token) extends AttributeClassLoader {
+                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads, private readonly string $token)
                         {
                             parent::__construct();
                         }
@@ -65,7 +67,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                                 $canonical[$name] = $route->getDefault('_canonical_route');
                                 $had[$name] = array_key_exists('_canonical_route', $route->getDefaults());
                                 if (!is_string($canonical[$name])) {
-                                    $route->setDefault('_canonical_route', (string) $name);
+                                    $route->setDefault('_canonical_route', $this->token.$name);
                                 }
                             }
                             $this->loads[] = ['routes' => $routes->all(), 'canonical' => $canonical, 'had' => $had, 'resources' => $routes->getResources()];
@@ -129,9 +131,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             foreach (null === $loads ? [] : $loads->getArrayCopy() as $load) {
                 foreach ($load['routes'] as $name => $route) {
                     [$first, $last] = [$load['canonical'][$name], $route->getDefault('_canonical_route')];
-                    $start = is_string($first) ? $first : (string) $name;
-                    $lastNames[$route] = is_string($last) && str_ends_with($last, $start) ? substr($last, 0, strlen($last) - strlen($start)).$name : null;
-                    if (!is_string($first)) {
+                    // Because only a marker the hook wrote tells the name a route had, a _canonical_route the attribute declared, or one config or import defaults overwrote, leaves that name unknown, and a displaced route of it counts as lost.
+                    $start = $token.$name;
+                    $ours = !is_string($first) && is_string($last) && str_ends_with($last, $start);
+                    $lastNames[$route] = $ours ? substr($last, 0, strlen($last) - strlen($start)).$name : null;
+                    if ($ours) {
                         $defaults = $route->getDefaults();
                         unset($defaults['_canonical_route']);
                         $route->setDefaults($load['had'][$name] ? $defaults + ['_canonical_route' => $first] : $defaults);
@@ -231,6 +235,12 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $renamed = array_any(array_merge([], ...array_map(static fn (string $own): array => $byOwnName[$own], $owns)), static fn (Route $attribute): bool => $valuesOf($route, null) === $valuesOf($attribute, null));
                 if ([] !== $owns && !$renamed) {
                     $lost[$name] = true;
+                }
+            }
+            // Because a boot that served an attribute route under another name than the reload gives it registered different routes than the reload, whose routes under that name may replace it unseen even when the reload repeats them, an attribute route the boot's first load holds no route under its final name for is answered as lost.
+            foreach (null === $booted ? [] : array_keys($attributeNames) as $name) {
+                if (null === $booted->get((string) $name)) {
+                    $lost[(string) $name] = true;
                 }
             }
             $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), ($booted ?? $routes)->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
