@@ -759,6 +759,18 @@ final class CiLogExcerptTest extends TestCase
         self::assertNull($excerpt);
     }
 
+    public function testAnEndLineThatSharesItsDashesWithTheBeginLineAfterItLeavesTheBlockOpen(): void
+    {
+        $sharedDashes = substr($this->keyEdge('BEGIN'), 5);
+
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:03.5000000Z '.$this->keyEdge('END').$sharedDashes,
+            '10:00:05.0000000Z Error: '.self::keyBody(),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
     #[RunInSeparateProcess]
     public function testALineThatTheMarkerScanCannotReadCountsAsInsideAKeyBlock(): void
     {

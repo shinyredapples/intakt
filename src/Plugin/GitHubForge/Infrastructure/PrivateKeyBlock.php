@@ -11,7 +11,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class PrivateKeyBlock
 {
-    private const string EDGE = '/(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|'.Redaction::PRIVATE_KEY_END.'/';
+    // Each edge is matched inside a lookahead, because an end line and a begin line can share one run of dashes and neither may use it up.
+    private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|'.Redaction::PRIVATE_KEY_END.')/';
 
     private bool $open = false;
 
