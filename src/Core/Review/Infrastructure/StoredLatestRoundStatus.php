@@ -32,9 +32,9 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return match ($latest['published']) {
             HeadStatus::Success => ReviewStatus::Approved,
             HeadStatus::Failure => ReviewStatus::WithBuilder,
-            // Pending only for an approved head that waits for the owner's approval: docs/architecture/handed-to-intakt.md
+            // Waiting on you, because only an owner ask publishes pending: an approved protected head that needs the owner's approval (docs/architecture/handed-to-intakt.md).
             HeadStatus::Pending => ReviewStatus::WaitingOnYou,
-            // A round not published yet, or published before the forge's status was kept, stays in review until its next publication.
+            // In review, because a round published before the forge's status was kept cannot tell an approval from a request for changes until its next publication.
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
     }

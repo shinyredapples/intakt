@@ -101,7 +101,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
             static fn (string $sql): bool => str_contains($sql, 'FROM review_round'),
         );
         self::assertCount(1, $reads);
-        self::assertDoesNotMatchRegularExpression('/\.diff\b/', array_first($reads));
+        self::assertDoesNotMatchRegularExpression('/\.diff\b/', implode("\n", $reads));
     }
 
     public function testANewRoundAfterAPublishedVerdictIsInReviewAgain(): void

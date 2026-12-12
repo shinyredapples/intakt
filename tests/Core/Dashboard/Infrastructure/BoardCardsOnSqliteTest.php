@@ -82,33 +82,32 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     // Stands in for the pull requests of 2026-12-11 that wrongly showed waiting on you: none of these asks the owner anything, so the label and the column agree on another status.
     /**
      * @param array<string, Verdict> $verdicts
-     * @param list<string>           $labelsBefore
-     * @param list<string>           $labelsAfter
+     * @param list<string>           $labels
      */
     #[DataProvider('publishedStateClasses')]
-    public function testAPublishedPullRequestUsesTheSharedStatus(array $verdicts, array $labelsBefore, array $labelsAfter, BoardColumn $column): void
+    public function testAPublishedPullRequestKeepsItsInReviewLabelAndLeavesWaitingOnYouEmpty(array $verdicts, array $labels, BoardColumn $column): void
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, $verdicts);
-        $labels = new RecordingStatusLabels($labelsBefore);
+        $recorded = new RecordingStatusLabels($labels);
 
-        new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $labels)->reconcile('alpha', new ChangeId(self::PULL));
+        new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
         $board = $this->pages()->cardBoard();
 
-        self::assertSame([$labelsAfter, 1], [$labels->labels, $board->countOf($column)]);
+        self::assertSame([$labels, 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
     }
 
     /**
-     * @return iterable<string, array{array<string, Verdict>, list<string>, list<string>, BoardColumn}>
+     * @return iterable<string, array{array<string, Verdict>, list<string>, BoardColumn}>
      */
     public static function publishedStateClasses(): iterable
     {
         $p1 = new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
 
-        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])], ['status:in-review'], ['status:in-review'], BoardColumn::InReview];
-        yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], ['status:in-review'], BoardColumn::Done];
-        yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
+        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])], ['status:in-review'], BoardColumn::InReview];
+        yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], BoardColumn::Done];
+        yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
     }
 
     private function twoRoundsOfOneChange(): void

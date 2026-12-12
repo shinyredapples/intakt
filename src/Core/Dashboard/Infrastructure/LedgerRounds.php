@@ -363,17 +363,6 @@ final class LedgerRounds
         return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf($rounds[0], $timeline));
     }
 
-    // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows.
-    private function statusOf(ReviewedRound $round, Timeline $timeline): ?ReviewStatus
-    {
-        return Timeline::Current === $timeline ? $this->statuses?->of($round->project, $round->change) : null;
-    }
-
-    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
-    {
-        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
-    }
-
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
@@ -394,6 +383,17 @@ final class LedgerRounds
         $keptApart = $member->change !== ChangeAddress::canonical($member->change) && count($members) < count($this->sameReviewAs($member));
 
         return $keptApart ? Timeline::HistoryOnly : Timeline::Current;
+    }
+
+    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
+    {
+        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
+    // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows.
+    private function statusOf(ReviewedRound $round, Timeline $timeline): ?ReviewStatus
+    {
+        return Timeline::Current === $timeline ? $this->statuses?->of($round->project, $round->change) : null;
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.

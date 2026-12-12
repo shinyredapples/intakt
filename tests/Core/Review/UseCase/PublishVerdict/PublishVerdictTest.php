@@ -357,6 +357,15 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertEquals(new DateTimeImmutable('2026-10-30 12:00:00', new DateTimeZone('UTC')), $this->fixture->transactions()->stored($roundId)->publishedAt());
     }
 
+    public function testAVerdictTheForgePublishedIsRecordedOnTheRoundWithTheStatusTheForgeTook(): void
+    {
+        $this->handOver('alpha', self::PULL);
+
+        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+
+        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->stored($roundId)->publishedStatus());
+    }
+
     public function testAVerdictTheForgeDidNotPublishLeavesTheRoundUnpublished(): void
     {
         $this->handOver('alpha', self::PULL);

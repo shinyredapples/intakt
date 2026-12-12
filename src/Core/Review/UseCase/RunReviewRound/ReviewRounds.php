@@ -261,7 +261,7 @@ final readonly class ReviewRounds
             ->setParameter('change', null === $number ? ChangeAddress::canonical($change) : '/pull/'.$number);
     }
 
-    // Newest first: the canonical sequence by number, then the rounds migration Version20261122100000 left under another spelling, which predate it and among which the highest number decides, as judgedUnderAnOldSpelling() orders them.
+    // The canonical sequence first, because the rounds migration Version20261122100000 left under another spelling predate it; among those the highest number decides, as judgedUnderAnOldSpelling() orders them.
     /**
      * @template T
      *
