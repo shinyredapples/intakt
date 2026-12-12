@@ -250,6 +250,8 @@
     // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
     const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
     const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
+    // Turbo's cache keeps the option added below without the server's mark, so Back to the page finds it as the page's own.
+    const cachedScope = boardScope !== '' && [...projectFilter.options].some((option) => option.value === boardScope && 'pageOption' in option.dataset);
     if (linkedProject) {
         // Set as well as stored, so the shown and the stored choice are one even if a page marked more than one option.
         projectFilter.value = linkedProject.value;
@@ -262,6 +264,8 @@
         const after = named.findIndex((option) => nameOrder(option.value, boardScope) > 0);
         named.splice(after < 0 ? named.length : after, 0, linkedOption);
         projectFilter.replaceChildren(all, ...named);
+        projectFilter.value = boardScope;
+    } else if (cachedScope) {
         projectFilter.value = boardScope;
     } else if (boardPage(new URL(location.href))) {
         // The page holds every project's later cards, which the stored project would hide; the stored choice stays for the next page.

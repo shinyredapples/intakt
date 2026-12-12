@@ -337,6 +337,16 @@ test('a first page link to a project the picker does not list shows its cards on
     assert.deepEqual(page.shownCards(), ['quiet']);
 });
 
+// Turbo's cache keeps the option the shell added on the first visit, unmarked by the server, so Back to the page must find it as the page's own and not fall back to every project.
+test('back to a later board page of a project the picker does not list chooses it again from the cached picker without storing it', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha', 'beta', 'quiet'], linked: [], pageProjects: ['quiet'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.pagedMarks(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], ['quiet/2', 'quiet'], 'alpha']);
+});
+
 test('a board link to a listed project still chooses its project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
     browser.storage.set('intakt-project', 'alpha');
