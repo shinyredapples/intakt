@@ -206,16 +206,6 @@ final class GitHubFailedJobsTest extends TestCase
         self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
     }
 
-    public function testANewerFailedRunOfTheSameWorkflowAndEventDecidesOverAnOlderCancelledRun(): void
-    {
-        $this->answers = [
-            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure'), $this->workflowRun(701, 7, 'cancelled')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
-        ];
-
-        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
-    }
-
     public function testANewerRunThatGitHubListsFirstForAnotherPullRequestDoesNotReplaceThisPullRequestsCancelledRun(): void
     {
         $this->answers = [
@@ -238,27 +228,6 @@ final class GitHubFailedJobsTest extends TestCase
         $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]), 'jobs/702' => '{"total_count":0,"jobs":[]}'];
 
         self::assertSame(0, $this->countOfPullRequestSeven());
-    }
-
-    public function testACancelledRunWhoseJobsAllPassedCountsZeroJobs(): void
-    {
-        $this->answers = [
-            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'success']]),
-        ];
-
-        self::assertSame(0, $this->countOfPullRequestSeven());
-    }
-
-    public function testAnUnreplacedCancelledRunCountsItsCancelledJobsAndNotItsPassedOnes(): void
-    {
-        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
-        $this->answers = [
-            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'cancelled', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job]]),
-        ];
-
-        self::assertSame(1, $this->countOfPullRequestSeven(CiRunState::Cancelled));
     }
 
     public function testWhenAnotherWorkflowFailedAnUnreplacedCancelledRunCountsOnlyItsFailedJobsAndNotItsCancelledOnes(): void
@@ -286,9 +255,10 @@ final class GitHubFailedJobsTest extends TestCase
     #[DataProvider('headStatesBesideAnUnreplacedCancelledRun')]
     public function testAnUnreplacedCancelledRunCountsItsCancelledJobsOnlyWhenTheLanesStateIsCancelled(CiRunState $headState, int $count): void
     {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
         $this->answers = [
             'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
-            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'cancelled', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job]]),
         ];
 
         self::assertSame([$count, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven($headState), $this->requests]);

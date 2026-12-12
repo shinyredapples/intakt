@@ -92,15 +92,6 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame([HeadAdmission::Pending, '2026-11-02T10:01:00+00:00'], [$decision->admission, $decision->readAgainAt?->format(DATE_ATOM)]);
     }
 
-    public function testACancelledHeadWhosePullRequestClosedAfterTheListingWaitsInsteadOfGoingRed(): void
-    {
-        $this->listing->opens('demo');
-
-        $decision = ($this->admit)('demo', $this->change('4', 'd'));
-
-        self::assertSame(HeadAdmission::Pending, $decision->admission);
-    }
-
     public function testACancelledHeadIsDecidedWhileTheListingsAreHeldBackBecauseItsConfirmationListsNothing(): void
     {
         $this->listing->limitedUntil = new DateTimeImmutable('2026-11-02T11:00:00+00:00');

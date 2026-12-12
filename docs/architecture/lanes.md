@@ -466,9 +466,9 @@ The fold is `CiState::decidingState()`, the rule the watcher's `AdmissionDecisio
 
 A `ForgeReadFailed`, a read the forge's pause refused (`ForgeRateLimited`), or an answer about another head, is `Unread`.
 
-A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, a read of that one pull request after the CI read that takes no listing slot, still names it as its pull request's head, because a push cancels the old head's run.
+A cancelled head is `Failed` only when `ChangeHeads::isHeadOf()`, read after the CI, still names it as its pull request's head ([Merge](../design/05-architecture/08-merge.md#waiting-for-ci)).
 
-A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read. A push after this read still sends the old head back once ([Merge](../design/05-architecture/08-merge.md)).
+A head that moved on, a closed pull request or a failed read is `Unread`, so nothing is sent back and the next listing queues the new head. A failed run needs no such read.
 
 It takes its number with `startLook()` before the read and reads the clock (`ClockInterface`) once after it; a look that got no number writes no mark. `Pending` records `pending_since` (only while empty) and `run_seen_look`. No outcome moves `look_again_at`: when to look again is left to the admission step (below), and the backoff of the design's pending-aware re-checks is not built.
 
@@ -584,7 +584,7 @@ A later look that started during the count read (a rerun found green or running)
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs` and `Rework::$redCiCause`, and `BuilderPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced ([Build rework](build-rework.md)).
 
-For a row with the cause `ci_cancelled` the part reads instead "The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:".
+For a row with the cause `ci_cancelled` the part says instead that the run was cancelled ([Build rework](build-rework.md)).
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
@@ -662,7 +662,7 @@ Tests, on SQLite:
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
 - Those look tests, and the admission and missed-start tests below, read no failed-job count (`UncountedFailedJobs`), so a red head stays queued there as a failed count read leaves it.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (recorded GitHub runs, a controlled clock, the install's ledger and `ChangeRequests`): a red head with a free slot leaves the queue with its count recorded and nothing admitted; with a cycle limit of 1, two red send-backs in a row still let a green head be chosen and the third hands the next green head over; the row records the requests for changes published before it.
-- Also in `RedCiSendBackTest.php`: a head whose only run was cancelled and never replaced is sent back with the cause `ci_cancelled`, the listing read after its CI, and with a count of 0 when the run listed no job, the cause recorded beside the real count; one that a push moved on, or whose pull request closed, is not sent back.
+- Also in `RedCiSendBackTest.php`: a head whose only run was cancelled and never replaced is sent back with the cause `ci_cancelled`, the listing read after its CI; one that a push moved on, or whose pull request cannot be read, is not sent back.
 - Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back.
 - Also in `RedCiSendBackTest.php`, with the real publication lock: a head whose verdict publication holds the lock stays queued with no record, and the next turn sends it back; a publication tried while the step reads the published requests is refused.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.

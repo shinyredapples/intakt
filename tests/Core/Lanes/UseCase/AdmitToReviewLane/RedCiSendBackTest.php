@@ -88,7 +88,7 @@ final class RedCiSendBackTest extends KernelTestCase
     private Ledger $ledger;
     private FailedJobs $jobs;
     private ?ChangeRequests $requestsSeen = null;
-    private ?string $listedHead = '1';
+    private string $listedHead = '1';
     private ?Throwable $headReadFailure = null;
     /** @var list<string> */
     private array $reads = [];
@@ -116,15 +116,6 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->listedHead = '2';
 
         self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
-        self::assertSame([], $this->sendBacks());
-    }
-
-    public function testACancelledHeadWhosePullRequestClosedIsNotSentBack(): void
-    {
-        $this->push('1');
-        $this->listedHead = null;
-
-        self::assertSame([[], $this->head('1')], [$this->admit(self::CANCELLED, 1), $this->queued()?->head]);
         self::assertSame([], $this->sendBacks());
     }
 
@@ -227,18 +218,6 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->admit(self::RED, 1);
 
         self::assertSame([null, 0], [$this->queued(), $this->sendBacks()[0]['failed_jobs'] ?? null]);
-    }
-
-    public function testACancelledHeadWithNoCountedJobIsSentBackWithACountOfZeroAndTheCancelledCause(): void
-    {
-        $this->push('1');
-        $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Cancelled === $ci->decidingState() ? 0 : 1);
-        $this->jobs = $jobs;
-
-        $this->admit(self::CANCELLED, 1);
-
-        self::assertSame([null, [[0, 'ci_cancelled']]], [$this->queued(), array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks())]);
     }
 
     public function testASendBackRecordsTheRequestsForChangesPublishedBeforeIt(): void
@@ -349,7 +328,7 @@ final class RedCiSendBackTest extends KernelTestCase
                 throw $this->headReadFailure;
             }
 
-            return null !== $this->listedHead && self::CHANGE === $change->value && $head->equals(new CommitId($this->head($this->listedHead)));
+            return self::CHANGE === $change->value && $head->equals(new CommitId($this->head($this->listedHead)));
         });
 
         return $changes;

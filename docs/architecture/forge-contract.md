@@ -143,25 +143,21 @@ The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls it for ea
 
 A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
-It groups the kept runs by the watcher's origin, which `GitHubCiRuns::workflowOriginOf()` maps for both (`workflow_id`, `event` and the first listed pull request), so the count and the watcher put the same runs in one group. Within a group the count lets the newest run decide, while the watcher drops only a replaced queued or cancelled run.
-
-The newest by `created_at` decides, and the higher `run_number` breaks a tie within one second.
+It groups the kept runs by the watcher's origin, which `GitHubCiRuns::workflowOriginOf()` maps for both (`workflow_id`, `event` and the first listed pull request), so the count and the watcher put the same runs in one group; the newest by `created_at` decides, and the higher `run_number` breaks a tie within one second.
 
 A deciding failure is then dropped when a newer run of its `workflow_id` and `event` that lists the pull request anywhere is not `cancelled`: a newer passed run listing 7 and 83, in either order, settles an older failure listing only 7. A cancelled run keeps the watcher's origin: a newer run GitHub lists first for 83 (83, then 7) does not replace it.
 
-When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/DecidingWorkflowRun` folds the group's runs with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead, the run that made the head red.
+When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/DecidingWorkflowRun` folds the group's runs with `CiState::decidingState()`, the watcher's rule: if that gives `Failed`, the newest failed run of the group decides instead.
 
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 
-In a cancelled run it counts the jobs with such a conclusion: a run cancelled before any job started lists no jobs (`{"total_count":0,"jobs":[]}`), which is final rather than a read failure, and counts 0.
-
-The count stays the real one, 0 included, because the send-back records the cause `ci_cancelled` beside it. In any other run it counts those and not the jobs `cancelled`, which a failing sibling stopped.
+In a cancelled run it counts the jobs with such a conclusion, 0 when no job started (`{"total_count":0,"jobs":[]}` is final, not a read failure); in any other run it counts those and not the `cancelled` jobs a failing sibling stopped.
 
 A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs.
 
-An unfinished run is not read. A newer passed or unfinished run of the same workflow and event decides the count over an older failure that still makes the watcher's head red, so a count of 0 does not mean the head never failed; only a newer cancelled run hands the count back to the failure.
+An unfinished run is not read. A newer passed or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
 
-These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), an undocumented status, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
+These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
 
@@ -272,7 +268,7 @@ Like the branch listing it takes no `BudgetReserve` slot, so it never competes w
 
 Check suites from every GitHub App count, not only those of GitHub Actions: it reads the check suites without an app filter and there is no ignore list, so a failed suite of any app makes the head red even when every workflow run is green (for example Dependabot's config check, which fails its `dependabot` suite when `.github/dependabot.yml` is invalid). It does not fold the runs: that is `CiState::decidingState()`.
 
-An answer with 100 or more runs or suites for one head, a completed entry without a conclusion, or a moment it cannot read is `ForgeReadFailed`. Tests: `GitHubWatchReadsTest`; `WatchReadsOnTheContainerTest` runs `debug:container` in `dev` and `prod` to prove that both contracts are the GitHub forge. `WatchTickOverRecordedGitHubTest` (group `persistence`) runs watcher ticks over recorded answers and reads the ledger back with `intakt:ledger:events`:
+An answer with 100 or more runs or suites for one head, a completed entry without a conclusion, or a moment it cannot read is `ForgeReadFailed`. Tests: `GitHubWatchReadsTest`; `WatchTickOverRecordedGitHubTest` (group `persistence`) runs watcher ticks over recorded answers and reads the ledger back with `intakt:ledger:events`:
 
 - one tick for two pull requests, one pending and one green;
 - a tick in which the pending head's queued run is next to a newer green run of the same origin, so both heads queue a round;
@@ -280,6 +276,8 @@ An answer with 100 or more runs or suites for one head, a completed entry withou
 - a tick that records the one the App created as `change_handed_to_intakt` and the loop's own, of which Intakt holds no record, as `change_not_handed_to_intakt`;
 - a tick that records the pending head, whose only run is now `completed`/`cancelled` with no newer run, as `head_red` with `cause` `ci_cancelled` and its reason, queuing no round for it;
 - three ticks that show the `status:` labels the status pass leaves (see [The status pass of each watcher tick](#the-status-pass-of-each-watcher-tick)).
+
+`WatchReadsOnTheContainerTest` runs `debug:container` in `dev` and `prod` to prove that both contracts are the GitHub forge.
 
 The watcher's own tests use `RecordedChecks` (`tests/Core/Watcher/UseCase/AdmitHeads/`), which maps recorded GitHub responses (`recorded/*.json`) and keeps the runs of the asked sha; `failed-dependabot-suite.json` holds green Actions runs and suites next to a failed `dependabot` suite, and `AdmitHeadsTest` expects that head to be `Red`.
 
@@ -295,19 +293,17 @@ Then a failed run decides, else a remaining (unreplaced) cancelled run, both als
 
 There is no grace period; [Merge](../design/05-architecture/08-merge.md#waiting-for-ci) gives the reason and the known limits.
 
-A push after a head was listed or queued cancels its run out of the CI read's sight, so the watcher (`AdmitHeads`) and the review lane's look at a queued head (`LookAtQueuedHead`) both read the pull request again after the CI read (`ChangeHeads::isHeadOf()`, one pull request, no listing slot, so the budget reserve never holds it back), and a cancelled head counts only while that read still names it ([Lanes](lanes.md)).
-
-`Core/Watcher/Domain/AdmissionDecision::admissionOf()` maps that state to one `HeadAdmission`: `Red` for a failed run (so red CI is never reviewed), `CiCancelled` for a cancelled one (red CI that the ledger names as cancelled, because a job that hit its time limit or a cancel nobody reran is not a failed test), `Pending` for no run or a queued or unfinished one, `Green` for a succeeded one.
+`Core/Watcher/Domain/AdmissionDecision::admissionOf()` maps that state to one `HeadAdmission`: `Red` for a failed run (so red CI is never reviewed), `CiCancelled` for a cancelled one (red CI the ledger names as cancelled), `Pending` for no run or a queued or unfinished one, `Green` for a succeeded one.
 
 `order()` puts heads with finished CI (green or red) before pending ones with a stable sort, so a running head keeps its place among the running ones.
 
 `UseCase/AdmitHeads/AdmitHeads` takes a project and one changed `OpenChange`, reads the state of its head, refuses an answer for another head (`ForgeReadFailed`), logs one info line (`project`, `change`, `head`, `admission`; this is where red CI is recorded) and returns its `HeadDecision` (the caller orders the decisions of a tick with `order()`).
 
-It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`, read after the CI, no longer names that head for the pull request: a push between the tick's listing and the CI read cancels the run and starts its replacement on the new head. Only a cancelled head pays this read.
+It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`, read after the CI, no longer names that head ([Merge](../design/05-architecture/08-merge.md#waiting-for-ci)).
 
-A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on, or whose pull request closed, after the listing waits; a failed head reads no pull request).
+A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on after the listing waits; a failed head reads no pull request).
 
-`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as `CiState::hasSettled()` holds for the head's other runs (workflow runs and other suites, without the runs a newer one replaced: at least one is left and none of them is `Queued` or `Unfinished`), because a suite that never starts is not CI.
+`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the runs `CiState::withoutReplacedRuns()` drops) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
 
 An outside app that adds its first check run only after that is not waited for. The suite is still read in full first. Such suites alone on a head keep it pending until the 30 minutes pass. Tests: `GitHubWatchReadsTest`.
 
