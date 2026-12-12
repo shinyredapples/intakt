@@ -60,7 +60,7 @@ On some machines (some desktop container setups), a command can't get a limit of
 
 ## When Intakt restarts
 
-This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start throws away boxes and networks a restart or reboot left behind, except those a running Intakt owns. Only boxes from before the install id existed need a [one-time cleanup](../reference/user-manual.md#job-containers).
+This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start throws away boxes and networks a restart or reboot left behind, except those a running Intakt owns. Only boxes from before the install id need a [one-time cleanup](../reference/user-manual.md#job-containers).
 
 ## Services your tests need
 

@@ -175,7 +175,9 @@ A resource without `intakt.install` predates the label. During a rolling upgrade
 
 The reverse is not protected: an install that predates the label sweeps every resource labeled `intakt.job` and checks only its own locks, so while it still runs on a shared engine it can remove a live job container, proxy and network of an upgraded install.
 
-On a shared engine, every older install's workers must stop (or finish their jobs and stop) before an upgraded install starts jobs there, and the older installs stay stopped (no restart, no manual sweep) while upgraded jobs run, since a restarted older install sweeps at start even without workers. A rollback to a version without the label needs the same order the other way: every labeled install's workers on that engine stop before the older version starts, because its sweep runs at start.
+On a shared engine, every older install's workers must stop (or finish their jobs and stop) before an upgraded install starts jobs there.
+
+The older installs stay stopped (no restart, no manual sweep) while upgraded jobs run: a restarted older install sweeps at start even without workers. A rollback to a version without the label needs the same order the other way: every labeled install's workers on that engine stop before the older version starts, because its sweep runs at start.
 
 `intakt:job:sweep --legacy` (`SweepScope::WithUnlabeled` through `removeAll()`, `DockerEngine::jobContainers()` and `jobNetworks()`) adds the unlabeled resources, still only while their lock is free; the owner runs it once after every install on the engine runs this version. An unlabeled leftover that holds the name of a job this install runs makes that create fail with 409, as another install's would.
 
