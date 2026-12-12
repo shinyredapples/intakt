@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
@@ -89,7 +90,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $paused = new SerializerPausedInsideTheFetch(function () use (&$insideTheFetch, $id): void {
             $insideTheFetch = [
                 'row delivered' => null !== $this->deliveredAt($id),
-                'delivery locked' => null === $this->locks()->lockedAt($id),
+                'delivery locked' => !$this->locks()->lockedAt($id) instanceof DateTimeImmutable,
                 'claim taken by another' => $this->claimTakenExclusively(),
             ];
         });
