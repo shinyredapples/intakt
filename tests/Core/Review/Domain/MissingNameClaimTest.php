@@ -79,6 +79,8 @@ final class MissingNameClaimTest extends TestCase
         yield 'a consequence in the same sentence' => ['The class `Thing` is missing from the head, so the call fails.', 'Thing'];
         yield 'another owner after the last part' => ['The handler invokes a missing method `save`, on `OtherCart`.', 'Cart::save()'];
         yield 'an independent allegation before the claim' => ['The handler does not guard the call. `Thing` is not declared.', 'Thing'];
+        yield 'a bare lowercase word without a kind' => ['The order does not exist.', 'order'];
+        yield 'a bare function name after a using verb' => ['The handler calls a missing `helper`.', 'helper'];
         yield 'a call marker the target lacks' => ['`helper()` does not exist.', 'helper'];
         yield 'another owner before the last part' => ['The call to `OtherCart` uses a missing method `save`.', 'Cart::save()'];
         yield 'another owner in plain code before the last part' => ['The call to OtherCart uses a missing method `save`.', 'Cart::save()'];

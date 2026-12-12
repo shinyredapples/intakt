@@ -13,9 +13,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class MissingNameClaim
 {
-    private const string KINDS = 'class|interface|trait|enum|method|function|constant|property|type|case';
-    // Without "case", because "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
     private const string KINDS_AFTER_NAME = 'class|interface|trait|enum|method|function|constant|property|type';
+    // "case" only before the name: "the `Status::Closed` case is missing" usually means a missing `match` or `switch` arm, which the enum's declaration cannot disprove.
+    private const string KINDS = self::KINDS_AFTER_NAME.'|case';
     private const string ABSENT = '(?:does not exist|doesn\'t exist|is not (?:declared|defined)|is undeclared|is undefined|is missing|is absent|is nowhere declared|cannot be found|is not found)';
     // A clause end or a place that means the whole head, because "missing from the authorization path" claims something else is missing, and the diff or the change are only the changed lines.
     private const string END = '(?:\s+(?:in|from)\s+(?:the\s+)?(?:head|checkout|codebase|repository|branch|project))?(?=\s*(?:[.,;!)]|$))';
@@ -73,7 +73,10 @@ final readonly class MissingNameClaim
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
             if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                return new self($target, self::kindWordOf($match));
+                $kind = self::kindWordOf($match);
+
+                // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+                return '' === $kind && 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
             }
         }
 
@@ -112,6 +115,11 @@ final readonly class MissingNameClaim
         ];
     }
 
+    private static function kind(string $group): string
+    {
+        return '(?<'.$group.'>'.(in_array($group, ['after', 'afterLast'], true) ? self::KINDS_AFTER_NAME : self::KINDS).')';
+    }
+
     /**
      * @param array{string, int} $matched
      *
@@ -132,11 +140,6 @@ final readonly class MissingNameClaim
     private static function isLedBy(?string $lead, string $before): bool
     {
         return null === $lead || 1 === preg_match($lead, self::clauseEnding($before));
-    }
-
-    private static function kind(string $group): string
-    {
-        return '(?<'.$group.'>'.(in_array($group, ['after', 'afterLast'], true) ? self::KINDS_AFTER_NAME : self::KINDS).')';
     }
 
     // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical ("if the loader meets a missing class") is not the reviewer saying the name is absent.
