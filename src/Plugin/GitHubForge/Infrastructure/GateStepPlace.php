@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-// Named places instead of flags, because a header in the gate step's completion second decides only at its `##[endgroup]` whether it ends the step.
-enum GateStepPlace: string
+// Named places instead of flags, because a header in the gate step's start or completion second decides only at its `##[endgroup]` whether it ends the step.
+enum GateStepPlace
 {
-    case OutsideTheGateStep = 'outside';
-    case InAStepHeader = 'header';
-    case InTheGateStep = 'gate-step';
-    case PastTheNextStepsHeader = 'past-next-header';
+    case OutsideTheGateStep;
+    case InAStepHeader;
+    case InAHeaderInTheGateStep;
+    case InTheGateStep;
+    case PastTheNextStepsHeader;
 }

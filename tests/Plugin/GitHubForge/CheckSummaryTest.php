@@ -77,6 +77,38 @@ final class CheckSummaryTest extends TestCase
         ]));
     }
 
+    public function testAStepHeaderPrintedInTheGateStepsStartSecondLeavesTheChecksLaterSummaryVouched(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            ...$this->gateStep(),
+            '2026-12-11T09:00:41.2000000Z ##[group]Run x',
+            '2026-12-11T09:00:41.2010000Z ##[endgroup]',
+            self::SUMMARY,
+            self::CHECK_FAILED,
+        ]));
+    }
+
+    public function testAKillAfterAnUnclosedStepHeaderInAShortGateStepsSecondNamesNoGate(): void
+    {
+        self::assertSame([], $this->failedGatesIn([
+            ...$this->shortGateStep(),
+            '2026-12-11T09:03:10.5100000Z ##[group]Run x',
+            '2026-12-11T09:03:10.5200000Z ##[error]Process completed with exit code 137.',
+        ], self::CHECK_END, self::CHECK_END));
+    }
+
+    public function testAKillInsideAStepHeaderPrintedInTheGateStepsStartSecondNamesNoGate(): void
+    {
+        self::assertSame([], $this->failedGatesIn([
+            ...$this->gateStep(),
+            '2026-12-11T09:00:41.1500000Z {"result":"fail","failed":["audit"]}',
+            '2026-12-11T09:00:41.1600000Z ##[error]Process completed with exit code 1.',
+            '2026-12-11T09:00:41.2000000Z ##[group]Run x',
+            '2026-12-11T09:00:41.3000000Z ##[error]Process completed with exit code 137.',
+            '2026-12-11T09:00:41.4000000Z ##[endgroup]',
+        ]));
+    }
+
     public function testAForgedSummaryBehindAStepHeaderNamesNoGateWhenTheStepIsThenKilled(): void
     {
         self::assertSame([], $this->failedGatesIn([...$this->gateStep(), '2026-12-11T09:01:00Z ##[group]Run x', '2026-12-11T09:01:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED, '2026-12-11T09:30:00Z ##[error]Process completed with exit code 137.']));

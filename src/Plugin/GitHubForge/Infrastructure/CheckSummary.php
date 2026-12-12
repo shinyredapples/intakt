@@ -57,7 +57,7 @@ final readonly class CheckSummary
         return null === $reading->vouchedSummary ? [] : $this->failedGatesOf($reading->vouchedSummary);
     }
 
-    // Up to the start's second every step header opens a step, because the gate step's own header may follow an earlier step that mentions `bin/check`. Before the completion second a header inside the gate step is its output, because the code under test can print one of its own.
+    // Up to the start's second every step header is read to its `##[endgroup]`, because the gate step's own header may follow an earlier step that mentions `bin/check`. Before the completion second a header inside the gate step is its output, because the code under test can print one of its own.
     /**
      * @param array{?LogMoment, string} $line
      */
@@ -70,8 +70,10 @@ final readonly class CheckSummary
         return match (true) {
             GateStepPlace::PastTheNextStepsHeader === $place => $this->pastTheNextStepsHeader($reading, $text),
             GateStepPlace::InAStepHeader === $place => $this->inAStepHeader($reading, $text),
+            GateStepPlace::InAHeaderInTheGateStep === $place => $this->inAHeaderInTheGateStep($reading, $text),
             $opensAStep && GateStepPlace::InTheGateStep === $place && $gateStep->isInTheEndSecond($moment) => $this->headerInTheCompletionSecond($reading, $line, $gateStep),
-            $opensAStep && (GateStepPlace::OutsideTheGateStep === $place || $gateStep->isNotPastTheStartSecond($moment)) => new GateStepReading(GateStepPlace::InAStepHeader, str_contains($text, self::GATE_COMMAND)),
+            $opensAStep && GateStepPlace::InTheGateStep === $place && $gateStep->isNotPastTheStartSecond($moment) => new GateStepReading(GateStepPlace::InAHeaderInTheGateStep, str_contains($text, self::GATE_COMMAND), null, $reading->vouchedSummary),
+            $opensAStep && GateStepPlace::OutsideTheGateStep === $place => new GateStepReading(GateStepPlace::InAStepHeader, str_contains($text, self::GATE_COMMAND)),
             GateStepPlace::InTheGateStep === $place => $this->inTheGateStep($reading, $text),
             default => $reading,
         };
@@ -87,10 +89,23 @@ final readonly class CheckSummary
     private function inAStepHeader(GateStepReading $reading, #[SensitiveParameter] string $text): GateStepReading
     {
         return match (true) {
+            // A runner error inside a header ends the step the header sits in, because no real header carries one: after a header the gate step printed, it is the gate step's kill or timeout.
+            str_starts_with($text, self::RUNNER_ERROR) => new GateStepReading(GateStepPlace::InAStepHeader, $reading->headerNamesTheCheck),
             self::HEADER_END !== $text => new GateStepReading(GateStepPlace::InAStepHeader, $reading->headerNamesTheCheck || str_contains($text, self::GATE_COMMAND), null, $reading->vouchedSummary),
             $reading->headerNamesTheCheck => new GateStepReading(GateStepPlace::InTheGateStep),
             null !== $reading->vouchedSummary => new GateStepReading(GateStepPlace::PastTheNextStepsHeader, false, null, $reading->vouchedSummary),
             default => new GateStepReading(),
+        };
+    }
+
+    // Before the completion second no next step can have started, so a header that does not name `bin/check` was printed inside the gate step and the step goes on; one that does is the gate step's own header after an earlier step that mentions it.
+    private function inAHeaderInTheGateStep(GateStepReading $reading, #[SensitiveParameter] string $text): GateStepReading
+    {
+        return match (true) {
+            str_starts_with($text, self::RUNNER_ERROR) => new GateStepReading(GateStepPlace::InAHeaderInTheGateStep, $reading->headerNamesTheCheck),
+            self::HEADER_END !== $text => new GateStepReading(GateStepPlace::InAHeaderInTheGateStep, $reading->headerNamesTheCheck || str_contains($text, self::GATE_COMMAND), null, $reading->vouchedSummary),
+            $reading->headerNamesTheCheck => new GateStepReading(GateStepPlace::InTheGateStep),
+            default => new GateStepReading(GateStepPlace::InTheGateStep, false, null, $reading->vouchedSummary),
         };
     }
 
