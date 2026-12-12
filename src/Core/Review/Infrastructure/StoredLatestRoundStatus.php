@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
@@ -51,7 +52,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     {
         $round = $this->rounds->refreshed($roundId);
 
-        if (null === $round) {
+        if (!$round instanceof ReviewRound) {
             return null;
         }
 
