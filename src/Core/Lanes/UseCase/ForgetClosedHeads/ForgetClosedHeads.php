@@ -21,11 +21,12 @@ final readonly class ForgetClosedHeads implements ClosedChangeCleanup
 
     /**
      * @param list<ChangeId> $open
+     * @param list<ChangeId> $knownClosed
      */
-    public function forgetClosed(string $project, array $open): void
+    public function forgetClosed(string $project, array $open, array $knownClosed): void
     {
         try {
-            $this->closed->forget($project, $open);
+            $this->closed->forget($project, $open, $knownClosed);
         } catch (Exception $failure) {
             $this->logger->error('Could not take the closed pull requests out of the review lane.', ['project' => $project, 'exception' => $failure]);
 

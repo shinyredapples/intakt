@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Infrastructure;
 
 use Doctrine\DBAL\ArrayParameterType;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -21,17 +20,18 @@ final readonly class ClosedChangeHeads
     ) {
     }
 
+    // The read takes no lock, so the listing never locks an open change's entry, which a round start deletes before its pending row while the listing holds that pending row. The deletes name only closed changes, by key, so they lock nothing else; a delete is a current write, so a change the caller knows closed loses an entry its offer committed after this transaction's snapshot (MySQL's repeatable read) too.
     /**
      * @param list<ChangeId> $open
+     * @param list<ChangeId> $knownClosed
      */
-    public function forget(string $project, array $open): void
+    public function forget(string $project, array $open, array $knownClosed): void
     {
         $connection = $this->manager->getConnection();
         $stillOpen = array_flip(array_map(static fn (ChangeId $change): string => $change->value, $open));
-        $read = $connection->createQueryBuilder()->select('change_id')->from('review_lane_head')->where('project = ?')->setParameters([$project]);
-        // A locking read elsewhere, because MySQL's repeatable read would otherwise answer from the listing's older snapshot and miss an entry the watcher's offer committed while the listing waited for its pending row; SQLite has no FOR UPDATE and serializes writers anyway.
-        $queued = ($connection->getDatabasePlatform() instanceof SQLitePlatform ? $read : $read->forUpdate())->fetchFirstColumn();
-        $closed = array_values(array_filter($queued, static fn (mixed $change): bool => is_string($change) && !isset($stillOpen[$change])));
+        $queued = $connection->fetchFirstColumn('SELECT change_id FROM review_lane_head WHERE project = ?', [$project]);
+        $candidates = array_unique([...$queued, ...array_map(static fn (ChangeId $change): string => $change->value, $knownClosed)]);
+        $closed = array_values(array_filter($candidates, static fn (mixed $change): bool => is_string($change) && !isset($stillOpen[$change])));
 
         foreach (array_chunk($closed, self::BATCH) as $batch) {
             $connection->executeStatement('DELETE FROM review_lane_head WHERE project = ? AND change_id IN (?)', [$project, $batch], [Types::STRING, ArrayParameterType::STRING]);
