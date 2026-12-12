@@ -13,8 +13,6 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(KeptPublication::class)]
 final class KeptPublicationTest extends TestCase
 {
-    private const string MARK = '1970-01-01 00:00:00';
-
     public function testAStatusTakenWithTheLatestPublicationCounts(): void
     {
         self::assertSame(HeadStatus::Success, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->status());
@@ -27,7 +25,7 @@ final class KeptPublicationTest extends TestCase
 
     public function testAStatusReadBackFromTheColumnsCounts(): void
     {
-        self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable(self::MARK), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->status());
+        self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->status());
     }
 
     // Equal seconds, because the release before writes only published_at, at its current second, when it publishes the kept round again in the second this release took the status.
@@ -63,7 +61,7 @@ final class KeptPublicationTest extends TestCase
 
     public function testTheMarkerWithoutAStatusTimeHasNoStatus(): void
     {
-        self::assertNull(new KeptPublication(new DateTimeImmutable(self::MARK), HeadStatus::Success)->status());
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success)->status());
     }
 
     public function testAnUnpublishedRoundHasNoStatus(): void

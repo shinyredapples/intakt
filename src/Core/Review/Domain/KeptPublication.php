@@ -30,7 +30,7 @@ final class KeptPublication
 
     public static function taken(DateTimeImmutable $at, HeadStatus $status): self
     {
-        return new self(new DateTimeImmutable(self::MARK), $status, $at);
+        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at);
     }
 
     public function at(): ?DateTimeImmutable
