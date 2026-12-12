@@ -1,0 +1,44 @@
+# Queue recovery at start
+
+Symfony's Doctrine transport marks a row of `messenger_messages` delivered (`delivered_at`) when a consumer takes it, and deletes it when the consumer acknowledges or rejects it. A consumer that a restart, an update or a host reboot ends in the middle leaves its row delivered, and the `async` transport hands it out again only after `redeliver_timeout` (5400 seconds, see [Review rounds](review-rounds.md)).
+
+Issue #4913 (part 1 of #4778) gives such rows back when the container starts, for every message except `ReviewWithReviewer`.
+
+## Delivery locks
+
+A delivery timestamp cannot tell a dead consumer from a slow one, so each consumer holds a file lock for each delivery it works on. A file lock dies with its process, also on SIGKILL or a reboot, so a free lock means no living consumer.
+
+- `Core/Platform/Infrastructure/TrackAsyncReceiverPass` (a compiler pass after `MessengerPass`) points the `async` entries of `messenger.receiver_locator`, which `messenger:consume`, `messenger:setup-transports` and `messenger:stats` read, at `intakt.async_receiver`. Sending, the failure transport and `messenger.transport.async` itself are unchanged.
+- That service is `TrackedAsyncReceiver::around()`: on a `DoctrineTransport` it wraps the transport, on any other (the tests' `in-memory://`) it returns the transport as it is.
+- `TrackedAsyncReceiver::get()` takes the claim (below), lets Doctrine deliver, holds `var/locks/async-deliveries/<row id>.lock` for each envelope (`AsyncDeliveryLocks::hold()`, `flock` without waiting) and only then releases the claim. The held lock rides on the envelope as the `HeldDelivery` stamp, a `NonSendableStampInterface`, so a retried or failed envelope is sent back without it.
+- `ack()` and `reject()` end the delivery in Doctrine first and then release the lock, which removes the file before it unlocks it. Doctrine has deleted the row by then, so a recovery that finds that file free afterwards changes nothing.
+- The claim is the Symfony Lock `intakt-async-claim` on the install's `FlockStore` (`var/locks`). Without it, recovery could read a row Doctrine has just marked delivered before its consumer holds the row's lock, and give a live delivery back.
+
+Symfony's `FlockStore` keeps every file it makes, one per queued message here, so the delivery files are made and removed by `AsyncDeliveryLocks` itself. The directory is the `intakt.async_delivery_locks` parameter.
+
+## The recovery
+
+`php bin/console intakt:messenger:recover` (`Core/Platform/UseCase/RecoverAsyncDeliveries`) calls `AbandonedAsyncDeliveries::giveBack()` and prints `<n> abandoned deliveries given back to the async queue.`
+
+1. It does nothing when the `async` DSN is not `doctrine://`. Otherwise it reads the table, queue name and connection with Symfony's `Connection::buildConfiguration()` from the transport's own DSN and options, which the compiler pass hands over with the transport's serializer.
+2. Holding the claim, it reads every row of that queue with `delivered_at` set. Delayed rows (not delivered) and the `failed` queue are never read.
+3. It decodes each row with the transport's serializer. A row it cannot decode, and a `ReviewWithReviewer` (the `intakt.async_recovery_skips` parameter), stays delivered.
+4. For each other row it tries the row's lock. A held lock is a live delivery and stays. A free one is abandoned: `delivered_at` is set to `NULL` only where it still holds the value read, so the row is handed out at once. `available_at`, the body and its retry stamps stay.
+5. Last, it removes the files of locks no process holds.
+
+A run changes no live delivery, so running it again, also beside working consumers, gives back only rows abandoned since.
+
+## At start
+
+`docker/entrypoint.sh` runs it on every start after the migrations, the container rebuild and the Docker job sweep (when that runs), before any consumer starts, and a failure ends the start ([Container image](container-image.md)). Consumers of the earlier start are gone then, also ones from a version without delivery locks.
+
+## What still waits
+
+- A `ReviewWithReviewer` row waits out `redeliver_timeout`, because its reviewer's hold (`ReviewerLeases`) must end together with it; part 2 of #4778 recovers both.
+- A consumer killed while the container keeps running is given back only at the next start; until then its message waits out `redeliver_timeout`.
+
+## Tests
+
+- `tests/Core/Platform/AsyncDeliveryRecoveryOnSqliteTest.php` (`persistence` group, SQLite) runs each consumer in a forked process through the container's receiver lookup: a killed consumer's message comes back from Doctrine at once after recovery; a live delivery stays delivered over two runs and is acknowledged afterwards, leaving no lock file; a reviewer delivery and the reviewer rows (with a hold) stay over two runs; delayed and failed rows stay. A consumer stopped between Doctrine's receipt and its lock makes recovery wait (forced order; without the claim, recovery gave it back).
+- `tests/Core/Platform/Infrastructure/AsyncDeliveryLocksTest.php` and `TrackedAsyncReceiverTest.php`: a held delivery is refused to a second holder, a released one leaves no file, an id that is not digits is never held, idle files go, the claim excludes, another transport passes through, and a serialized envelope drops `HeldDelivery`.
+- `EntrypointProcessesTest` and `EntrypointSampleSeedTest`: the order at start.

@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger receiver lookup and `NonSendableStampInterface`, with Lock's `FlockStore` | the consumers of `async` read through a receiver that holds a file lock per delivery, carried on the envelope as a stamp that is never sent; at start, recovery gives back to the Doctrine queue every non-reviewer delivery whose lock is free, so a restart costs a message no 90 minute wait | in progress | #4913 (part 1 of #4778), `src/Core/Platform/Infrastructure/TrackAsyncReceiverPass.php`, `src/Core/Platform/Infrastructure/TrackedAsyncReceiver.php`, `src/Core/Platform/Infrastructure/AbandonedAsyncDeliveries.php` |
