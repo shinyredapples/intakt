@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use JsonException;
 
@@ -25,59 +26,33 @@ final readonly class GitHubCiJobs
     ) {
     }
 
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide or lend a failure.
     /**
+     * @return list<array<mixed>>
+     *
      * @throws ChangeNotFound
+     * @throws ForgeReadFailed
      */
-    public function pullRequestNumberIn(RepositoryAddress $repository, ChangeId $change): int
+    public function runsOfChange(RepositoryAddress $repository, ChangeId $change, CommitId $head): array
     {
-        $address = PullRequestAddress::of($change);
+        $number = $this->pullRequestNumberIn($repository, $change);
 
-        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
+        return array_values(array_filter($this->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->pullRequestsOf($run), true)));
     }
 
+    // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
     /**
-     * @param array<string, string> $filter
+     * @param list<string> $events
      *
      * @return list<array<mixed>>
      *
      * @throws ForgeReadFailed
      */
-    public function runsOf(RepositoryAddress $repository, CommitId $head, array $filter): array
+    public function runsOnBranch(RepositoryAddress $repository, ForgeBranch $branch, array $events): array
     {
-        $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, ...$filter, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
+        $listed = $this->runsOf($repository, $branch->head, ['branch' => $branch->name]);
 
-        // A rerun or a newer push leaves other heads in the same answer, and they must not decide for this one.
-        return array_values(array_filter($listed, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash));
-    }
-
-    /**
-     * @param array<mixed> $run
-     *
-     * @return list<int>
-     *
-     * @throws ForgeReadFailed
-     */
-    public function pullRequestsOf(array $run): array
-    {
-        $pulls = $run['pull_requests'] ?? null;
-        if (!is_array($pulls) || !array_is_list($pulls)) {
-            throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
-        }
-
-        return array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls);
-    }
-
-    // Checked on the answer too, because the query's filter is GitHub's to apply and its answer is not trusted to have applied it.
-    /**
-     * @param array<mixed> $run
-     * @param list<string> $events
-     *
-     * @throws ForgeReadFailed
-     */
-    public function ranOn(array $run, string $branch, array $events): bool
-    {
-        return in_array($this->text($run, 'event'), $events, true) && $branch === $this->text($run, 'head_branch');
+        return array_values(array_filter($listed, fn (array $run): bool => in_array($this->text($run, 'event'), $events, true) && $branch->name === $this->text($run, 'head_branch')));
     }
 
     /**
@@ -141,6 +116,49 @@ final readonly class GitHubCiJobs
     public function originOf(array $run, ?ChangeId $change): CiRunOrigin
     {
         return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $change);
+    }
+
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    /**
+     * @throws ChangeNotFound
+     */
+    private function pullRequestNumberIn(RepositoryAddress $repository, ChangeId $change): int
+    {
+        $address = PullRequestAddress::of($change);
+
+        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
+    }
+
+    /**
+     * @param array<string, string> $filter
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function runsOf(RepositoryAddress $repository, CommitId $head, array $filter): array
+    {
+        $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, ...$filter, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
+
+        // A rerun or a newer push leaves other heads in the same answer, and they must not decide for this one.
+        return array_values(array_filter($listed, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash));
+    }
+
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<int>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function pullRequestsOf(array $run): array
+    {
+        $pulls = $run['pull_requests'] ?? null;
+        if (!is_array($pulls) || !array_is_list($pulls)) {
+            throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
+        }
+
+        return array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls);
     }
 
     /**

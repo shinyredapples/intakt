@@ -46,9 +46,50 @@ final class CheckSummaryTest extends TestCase
         self::assertSame([], new CheckSummary()->failedGatesIn(['2026-12-11T09:00:00Z ##[group]Run a different command', '2026-12-11T09:00:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED]));
     }
 
-    public function testASummaryInAStepAfterTheGateStepNamesNoGate(): void
+    public function testAStepHeaderPrintedAfterAForgedSummaryLeavesTheChecksOwnSummaryVouched(): void
     {
-        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), 'cs: pass', '2026-12-11T09:04:00Z ##[group]Run docker stop gates', '2026-12-11T09:04:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED]));
+        self::assertSame(['tests'], new CheckSummary()->failedGatesIn([
+            ...$this->gateStep(),
+            '2026-12-11T09:01:00Z {"result":"fail","failed":["audit"]}',
+            '2026-12-11T09:01:00Z ##[error]Process completed with exit code 1.',
+            '2026-12-11T09:01:00Z ##[group]Run x',
+            '2026-12-11T09:01:00Z ##[endgroup]',
+            '2026-12-11T09:03:10Z {"result":"fail","failed":["tests"]}',
+            self::CHECK_FAILED,
+        ]));
+    }
+
+    public function testAForgedSummaryBehindAStepHeaderNamesNoGateWhenTheStepIsThenKilled(): void
+    {
+        self::assertSame([], new CheckSummary()->failedGatesIn([...$this->gateStep(), '2026-12-11T09:01:00Z ##[group]Run x', '2026-12-11T09:01:00Z ##[endgroup]', self::SUMMARY, self::CHECK_FAILED, '2026-12-11T09:30:00Z ##[error]Process completed with exit code 137.']));
+    }
+
+    public function testAGateNameOfSixtyFourCharactersIsNamed(): void
+    {
+        $gate = 'a'.str_repeat('b', 63);
+
+        self::assertSame([$gate], new CheckSummary()->failedGatesIn([...$this->gateStep(), sprintf('{"result":"fail","failed":["%s"]}', $gate), self::CHECK_FAILED]));
+    }
+
+    public function testAGateNameOfSixtyFiveCharactersFailsTheRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary without a list of gate names.'));
+
+        new CheckSummary()->failedGatesIn([...$this->gateStep(), sprintf('{"result":"fail","failed":["%s"]}', 'a'.str_repeat('b', 64)), self::CHECK_FAILED]);
+    }
+
+    public function testAPassThatListsAGateFailsTheRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary whose result does not match its failed gates.'));
+
+        new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"pass","failed":["audit"]}', self::CHECK_FAILED]);
+    }
+
+    public function testAResultThatIsNeitherPassNorFailFailsTheRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a gate summary whose result does not match its failed gates.'));
+
+        new CheckSummary()->failedGatesIn([...$this->gateStep(), '{"result":"skipped","failed":["audit"]}', self::CHECK_FAILED]);
     }
 
     public function testAFailedListThatIsAJsonObjectFailsTheRead(): void

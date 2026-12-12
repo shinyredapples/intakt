@@ -9,7 +9,7 @@ use NoDiscard;
 // Apart from HeadChecks, because blocker detection needs the gate that failed on an exact head, and a red workflow or job alone names no gate (docs/design/05-architecture/08-merge.md#blockers).
 interface CiGateEvidence
 {
-    // Only push runs of this branch at its pinned head count, because a pull request run on the same commit is that pull request's evidence, not the branch's.
+    // Only the branch's own runs at its pinned head count (a push, the nightly or a manual run), because a pull request run on the same commit is that pull request's evidence, not the branch's.
     /**
      * @return list<FailedCiGate>
      *

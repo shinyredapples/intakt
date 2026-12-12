@@ -57,10 +57,11 @@ final readonly class CheckSummary
     {
         [$inHeader, $inGateStep, $pending, $vouched] = $state;
 
+        // The gate step is never left, because the code under test can print a step header of its own; no later step of the job runs `bin/check`, so the last vouched summary is still the check's.
         return match (true) {
-            str_starts_with($text, self::STEP_START) => [true, false, null, $vouched],
             $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched],
             $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched)],
+            str_starts_with($text, self::STEP_START) => [true, false, null, null],
             default => $state,
         };
     }

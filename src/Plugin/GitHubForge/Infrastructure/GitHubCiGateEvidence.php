@@ -6,7 +6,6 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
-use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -33,23 +32,34 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function failedGatesOnBranch(string $project, ForgeBranch $branch): array
     {
         $repository = $this->repositories->addressOf($project);
-        $listed = $this->ci->runsOf($repository, $branch->head, ['branch' => $branch->name]);
-        $runs = array_values(array_filter($listed, fn (array $run): bool => $this->ci->ranOn($run, $branch->name, self::BRANCH_EVENTS)));
-        $failed = array_map(fn (array $run): array => [$this->ci->originOf($run, null), $this->failedGatesOfRun($repository, $run)], $this->ci->newestFailed($runs));
 
-        return $this->evidenceAt($branch->head, $failed);
+        return $this->failedGatesOfRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS), $branch->head, null);
     }
 
     #[Override]
     public function failedGatesOfChange(string $project, ChangeId $change, CommitId $head): array
     {
         $repository = $this->repositories->addressOf($project);
-        $number = $this->ci->pullRequestNumberIn($repository, $change);
-        // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide or lend a failure.
-        $runs = array_values(array_filter($this->ci->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->ci->pullRequestsOf($run), true)));
-        $failed = array_map(fn (array $run): array => [$this->ci->originOf($run, $change), $this->failedGatesOfRun($repository, $run)], $this->ci->newestFailed($runs));
 
-        return $this->evidenceAt($head, $failed);
+        return $this->failedGatesOfRuns($repository, $this->ci->runsOfChange($repository, $change, $head), $head, $change);
+    }
+
+    /**
+     * @param list<array<mixed>> $runs
+     *
+     * @return list<FailedCiGate>
+     */
+    private function failedGatesOfRuns(RepositoryAddress $repository, array $runs, CommitId $head, ?ChangeId $change): array
+    {
+        $evidence = [];
+        foreach ($this->ci->newestFailed($runs) as $run) {
+            $origin = $this->ci->originOf($run, $change);
+            foreach ($this->failedGatesOfRun($repository, $run) as $gate) {
+                $evidence[] = new FailedCiGate($gate, $head, $origin);
+            }
+        }
+
+        return $evidence;
     }
 
     /**
@@ -83,22 +93,5 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         }
 
         return array_any($steps, static fn (mixed $step): bool => is_array($step) && self::GATE_STEP === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
-    }
-
-    /**
-     * @param list<array{CiRunOrigin, list<string>}> $failed
-     *
-     * @return list<FailedCiGate>
-     */
-    private function evidenceAt(CommitId $head, array $failed): array
-    {
-        $evidence = [];
-        foreach ($failed as [$origin, $gates]) {
-            foreach ($gates as $gate) {
-                $evidence[] = new FailedCiGate($gate, $head, $origin);
-            }
-        }
-
-        return $evidence;
     }
 }

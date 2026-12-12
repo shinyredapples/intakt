@@ -22,10 +22,8 @@ final readonly class GitHubFailedJobs implements FailedJobs
     public function countOf(string $project, ChangeId $change, CommitId $head): int
     {
         $repository = $this->repositories->addressOf($project);
-        $number = $this->ci->pullRequestNumberIn($repository, $change);
-        // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide this one's failure.
-        $runs = array_filter($this->ci->runsOf($repository, $head, []), fn (array $run): bool => in_array($number, $this->ci->pullRequestsOf($run), true));
+        $runs = $this->ci->runsOfChange($repository, $change, $head);
 
-        return array_sum(array_map(fn (array $run): int => count($this->ci->failedJobsOf($repository, $run)), $this->ci->newestFailed(array_values($runs))));
+        return array_sum(array_map(fn (array $run): int => count($this->ci->failedJobsOf($repository, $run)), $this->ci->newestFailed($runs)));
     }
 }
