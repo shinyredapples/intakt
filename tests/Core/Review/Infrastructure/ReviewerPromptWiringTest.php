@@ -80,6 +80,8 @@ final class ReviewerPromptWiringTest extends KernelTestCase
         self::assertInstanceOf(UserMessage::class, $taskMessage);
         self::assertStringContainsString('when the task is a part of a split and its task text names the later part that adds that caller, do not report the missing caller as a finding: put a note in "follow_ups" that names that part', $system);
         self::assertStringContainsString('A whole task, or a split part whose task text names no such part, keeps the rule', $system);
+        self::assertStringContainsString('adds for production use that no production code calls', $system);
+        self::assertStringContainsString('Test classes, test methods and fixtures need no production caller', $system);
         self::assertMatchesRegularExpression('/<<<UNTRUSTED task (fence-\S+)>>>\n.*Part 2 of 2 of #12 adds its caller.*\n<<<END \1>>>/s', (string) $taskMessage->asText());
     }
 }
