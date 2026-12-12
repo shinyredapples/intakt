@@ -87,9 +87,13 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Watched pull request description (#4763): the same round's task holds the pull request's description between the title and the configured `watch.task`, read in the same forge call as the title and under the same write-access rule, so an author without write access adds no description either. It stays under the one task fence with the rest of the task, and no code decides anything on it.
 
-  The reviewer prompt keeps the first 100000 bytes of a task, which would let a long description push the configured instruction out. So when the whole task would pass that ceiling, the watcher (`WatchedTaskText`) puts the part of the description that fits before the instruction and the rest of the description after it: the title, that part and the whole instruction are the first 100000 bytes or fewer, and no byte of the description is dropped. An instruction that fits after the title alone therefore still arrives whole when a description is added.
+  The reviewer prompt keeps the first 100000 bytes of a task, which would let a long description push the configured instruction out. So when the whole task would pass that ceiling, the watcher (`WatchedTaskText`) puts the part of the description that fits before the instruction and the rest of the description after it.
 
-  The cut is then the reviewer prompt's own cut of any task over the ceiling: its notice stays outside the task fence, where a description cannot forge it, and its `cut-approval` refusal applies, so an approval of a round whose description was cut is refused in plain code until the description is shortened. The verdict step reads the whole stored task, the rest of the description after the instruction included, and the verdict identity hashes it, so any edit of the description changes the task revision.
+  The title, that part and the whole instruction are the first 100000 bytes or fewer, and no byte of the description is dropped. An instruction that fits after the title alone therefore still arrives whole when a description is added.
+
+  The cut is then the reviewer prompt's own cut of any task over the ceiling: its notice stays outside the task fence, where a description cannot forge it, and its `cut-approval` refusal applies, so an approval of a round whose description was cut is refused in plain code until the description is shortened.
+
+  The verdict step reads the whole stored task, the rest of the description after the instruction included, and the verdict identity hashes it, so any edit of the description changes the task revision.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
