@@ -26,7 +26,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   - A check suite of no workflow run that is still queued with no check run is also ignored before those 30 minutes, as soon as every other run on the head has finished, because a suite that never starts is not CI; such suites alone on a head keep it waiting until the 30 minutes pass
 - Project mode per project: `live`, the default, or `reviewer-for-loop`; `mode: shadow` is no longer a mode and stops Intakt from starting (see [below](#project-mode))
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's Claude reviewer; its verdicts count, and the only thing it writes to the forge is its verdict on each head, as a commit status `intakt/review`, one pull request comment, the `status:` label of the pull request and, only when someone changed that label, one restoration comment (see [below](#reviewer-for-loop-mode))
-- Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
+- Running a job in a fresh container of its own, with its own memory limit and a check at start that its folders and allowed hosts work, and cleaning up after a crash with `intakt:job:sweep`, which the Docker image also runs at every start with `INTAKT_CONTAINER_ENGINE=docker`; `intakt:check:run` runs the check before a push in one, with `INTAKT_CONTAINER_ENGINE` set so does every review on the `claude_code` provider, and no build runs in one yet (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
@@ -684,6 +684,8 @@ The dashboard still answers `http://localhost:7781` on the machine itself, but w
 
 With `INTAKT_CONTAINER_ENGINE=docker` and the host's Docker socket mounted, the container starts [job containers](#job-containers) (reviews on `claude_code`, boots of a head, the check before a push) on the host's Docker Engine. Intakt hands each job folders of its own as bind mounts, and the engine looks for a bind mount's source on the host, not inside Intakt's container.
 
+Each start first removes what jobs of the last run left behind ([Job containers](#job-containers)), so the start stops with the reason when the socket is missing or the engine does not answer.
+
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
@@ -1138,7 +1140,9 @@ A controller verification finding names the route and its controller class. Remo
 
 A config route under an attribute route's name replaces it, and the finding says `replaces an attribute route of the same name`, whatever the route repeats or changes, a vendor controller or a function included. This finding names only the route and appears only when no other finding names it.
 
-A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own. Where the kernel already loads its routes while it boots, an exact repeat still passes.
+A route a loader of your own (one outside Symfony) returns under an attribute route's name gets it too. Remove the route, or give it a name of its own.
+
+Where the kernel loads its routes while it boots, the gate loads them once more and refuses the same replacements; only a route that the boot's first load alone registers and that repeats the attribute route exactly, its priority too, still passes. A class only that first load imports fails with `were loaded past the attribute loaders the gate watches`.
 
 A class whose attribute routes a loader of your own loaded (also your own `AttributeClassLoader` subclass) fails with `were loaded past the attribute loaders the gate watches`: import it with `type: attribute` through Symfony's own loaders. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
 
@@ -1458,7 +1462,7 @@ To decrypt the secrets, Intakt reads `SYMFONY_DECRYPTION_SECRET` the way Symfony
 Codex has no long-lived token, so Intakt keeps each account's login file itself. Log in with the `codex` command-line tool, then copy its `auth.json` (in `~/.codex/`, or in `CODEX_HOME` when you set it) to `var/codex/logins/<account>/auth.json`, for example `var/codex/logins/default/auth.json`; the account name follows the same rule as above. Keep that file readable by Intakt's user only (`chmod 600`). Pin the model and the reasoning effort every call uses in `config/intakt.yaml`, both required once the section is there:
 
 ```yaml
-codex: { model: gpt-6.2-sol, effort: high }
+codex: { model: gpt-6.3-astra, effort: high }
 ```
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
@@ -1546,6 +1550,12 @@ A project with `mode: reviewer-for-loop` is one whose pull requests a build loop
   Intakt reviews each head once, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Push a new commit to the pull request, an empty one does (`git commit --allow-empty`), to have it reviewed again.
 
 - for a review decision (`success`, or `failure` when the panel asks for changes), first one pull request comment; a withdrawal publishes its `failure` without a comment. The comment is in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, one line `[P1] file:line: text` (or `[P2]`, `[P3]`) per finding on the act list, and a fenced `json` block `{"verdict":"approve"|"changes","head":"<the full head>","summary":"..."}`, followed only by an invisible marker `<!-- intakt-verdict: <round id> -->`, after the `json` block. An owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt) is not part of this comment: each of its parts is a comment of its own. A finding without a line shows only its file, one without a file shows `(no file)`, and line breaks in a finding become spaces. A `<!--` in a finding is written as `&lt;!--`, so it opens no hidden HTML comment that would hide the rest of the comment.
+
+  The `json` block also holds `findings`, one entry per finding line in the same order (`[]` when there are none), for example `"findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]`. `id` is the finding's id on the act list, `severity` is `P1`, `P2` or `P3`, and `fixable_by` is `developer` when a rework can fix it or `owner` when only the owner settles it (for example an approval the dependency policy asks for).
+
+  A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
+
+  The `id` is kept on one line, has secrets redacted and has `<!--` written as `&lt;!--`, as the finding lines do.
 - for an approval on a split vote (see [Reading a verdict](#reading-a-verdict)), a section of the pull request text, before the status: the heading `**Open P2 findings** (head <first 12 characters>)`, one sentence, and one line `- [P2] file:line: text` per open P2, written like the comment's finding lines, between the hidden markers `<!-- intakt-open-findings -->` and `<!-- /intakt-open-findings -->`.
 
   Intakt writes the section only while the pull request is still at the approved head, and keeps the rest of the text as it is. A plain approval, or a split approval whose dissent held only P3s, leaves an earlier section in place, since that section names its own head; only a later split approval with open P2s, or a retry, replaces it. A retry that finds the verdict comment already posted can still write the section.
@@ -1770,7 +1780,25 @@ Build it again after an update that changes `docker/egress-proxy/`. Use Docker E
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
-Containers are removed when their job ends, with the job's proxy and network. If Intakt itself crashed while jobs ran, their containers and networks are removed before the next job starts (`job_container_removed` and `job_network_removed` in the ledger). To clean up at once, run:
+Containers are removed when their job ends, with the job's proxy and network. If Intakt itself crashed while jobs ran, their containers and networks are removed before the next job starts (`job_container_removed` and `job_network_removed` in the ledger).
+
+The Docker image also runs the sweep below at every start with `INTAKT_CONTAINER_ENGINE=docker` (in the environment or `.env.local`), before its workers start, so jobs a restart, an update or a host reboot cut off leave nothing behind. A job another running Intakt process holds is left alone. When the engine cannot be reached, the start prints the reason and stops, and the restart policy tries again. With the variable empty, as on the demo, no sweep runs.
+
+Each job's container, proxy and network carry this install's id, made at its first start and kept in `var/data/install-id`, so two installs of this version on one Docker Engine never remove each other's jobs.
+
+Jobs from before the id existed carry no id, so no automatic cleanup touches them: during an update another install on the same engine may still be running such a job. Once every install on the engine runs this version, remove them once with `php bin/console intakt:job:sweep --legacy`, which takes them as well, still only while no running job holds them.
+
+An older install, from before the id existed, does not know about it: its cleanup removes every job container, proxy and network on the engine whose job its own process does not hold, so it can remove a running job of an updated install.
+
+On a shared Docker Engine, stop the workers of every older install (or let them finish their jobs and stop) before an updated install starts jobs there.
+
+Keep those older installs stopped, with no restart and no manual sweep, while updated jobs run: an older install that starts again sweeps at start even with no workers.
+
+The same holds when you roll back to a version without the id: stop the workers of every install of this version on that engine (or let them finish and stop) before the older version starts, since it cleans up as it starts.
+
+When two installs run a job of the same name at once, Docker refuses the second one. Keep the file: when it is damaged, the sweep at start and every job stop with a message naming it.
+
+To clean up at once, run:
 
 ```
 php bin/console intakt:job:sweep
@@ -1939,9 +1967,13 @@ The first file is the task's text, the second the `pull-request.md` the build wr
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
 
-For the weekly window Intakt also keeps the week's first reading, for a forecast of the week that is planned, not built yet. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
+For the weekly window Intakt also keeps the week's first reading. A reset more than an hour away from the earlier reading's starts a new week, and the earlier week's readings are dropped.
 
 The one-hour comparison is against the earlier reading that would become the week's first. A new reading without a reset time, or an earlier reading whose reset has already passed, also leaves no week's first reading.
+
+From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
+
+A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
@@ -2053,7 +2085,9 @@ php bin/console intakt:undrain
 
 It says whether a drain was lifted; with none in effect it changes nothing and still succeeds. Undrain lifts only your drain: a pause you placed stays, and so does a back-off Intakt placed itself. Resume likewise leaves your drain in place. The drain is stored in the database like the pause.
 
-A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails with `A deploy is running`, and the drain stays. The deploy command that takes this lock is planned (`intakt:drain --wait`).
+A running deploy keeps its drain. Before it lifts anything, undrain takes the deploy lock, `deploy/intakt-deploy.lock` in the install's share directory (`APP_SHARE_DIR`, `var/share` by default, then the environment, so `var/share/prod/deploy/` in production). While another process of the install holds that lock, undrain fails at once with `A deploy is running`, and the drain stays.
+
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
 
 Once that deploy has ended, or you stopped it (also with `kill -9`), the operating system gives the lock up, and undrain works again. A command the deploy started does not keep the lock, even while it still runs. When the lock cannot be checked (its folder is a file or cannot be made, or the file cannot be opened), undrain fails with `cannot be checked` and the reason, and the drain stays: fix the folder and run it again.
 
@@ -2074,6 +2108,8 @@ On success the command prints what it recorded and until when. Each override is 
 From the second it is recorded until its expiry, the override replaces the configured ceiling of that window for that account, in the start decision, the account ranking and `intakt:budget:replay` (a replay step before that second does not see it); a weekly override also sets the weekly pace.
 
 From the expiry second an older override of that window still before its own expiry applies, or else the configured ceiling. A lowered override's expiry can free the account, and a raised one's expiry can hold it back again.
+
+An override changes ceilings only. In the start decision a hold in effect, a budget back-off included, still wins until it ends, because holds are checked before the ceilings ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)). Ending the budget back-off that an override lifts, while a failure back-off stays, is planned for this command.
 
 ## Summarizing a branch
 
@@ -2106,6 +2142,8 @@ Two probes check how Symfony AI behaves when a provider fails, and both still fa
 ## Asking a model for a verdict
 
 Inside Intakt, the vendor asks the model of a project's capability tier to review a change and gets back a verdict: an approve or changes decision with findings. The reviewer is asked for `approve` or `changes` only; a problem that must stop the change is a finding of severity P1, not a verdict of its own. A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings (see [Reviewing a branch](#reviewing-a-branch)); `blocked` stays for the cases where Intakt itself holds a review back. The model is a reviewer agent: it gets a role prompt, the task, the diff of the change (what it adds, edits and deletes) and the rules of how code reads, and it may read the files of the head under review with the tools described below before it answers. Each finding names the rule it breaks. The task text, the diff and everything the tools return are marked as untrusted data in the prompt, so text in a task or in the code under review cannot give the reviewer orders. A fence ends only at a closing marker that repeats its own boundary, so a fake closing marker in a file stays data. A reviewer that keeps asking for tools without answering (30 rounds of requests, however many files one round asks for), that makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist), or that answers with something that is not a verdict (also a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`) gave an answer Intakt cannot read as a verdict. Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit; when the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict". When Intakt can say why in its own words without repeating the model's text (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1), the reason goes on after a colon, for example "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."; text from the model's answer is never shown, because it could hold a key. Such an answer never counts as changes or as approval, and it never reaches the judge. One that answers `changes` or `blocked` without naming a finding is asked once more at once, and fails when it does so again. A reviewer stopped from the dashboard still counts as stopped after a malformed request. Only the reviewer's final answer is read as its verdict: the text it writes before a tool request is not, and a final answer written beside the model's thinking (as Anthropic models answer, streamed or not, also after tool requests) is read like any other. A final answer split into two separate pieces of text cannot be read as a verdict, because which piece is the verdict would be a guess; neither can one with no text at all, unless it was streamed, which fails like an answer cut off. A task, a diff or a tool answer longer than 100000 bytes is cut to that size, with a note from Intakt after it that says how much was left out; when anything in a review was cut, an `approve` from the reviewer, or a `changes` with only P3 findings (which can count as approval), becomes `blocked` with the reason `cut-approval` (any other `changes` stays `changes`), so split a change that big or review it yourself. There is no command for it yet; the review loop will use it.
+
+Code that the change adds but nothing in production calls yet is a finding under the rule No overengineering. The one exception is a part of a split whose task text names the later part that adds the caller: the reviewer then writes a follow-up note naming that part instead of a finding, so the part is not sent back for it. A whole task keeps the rule.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 
@@ -2156,6 +2194,11 @@ The outcome comes from plain code, never from what a reviewer wrote: `approve` w
 Since #4609, a split vote approves from the second reviewed head of a change. A reviewed head is a head on which an earlier judged round got at least one counted Code vote that is not `blocked`, so a second round on the same head does not count.
 
 A split is one Code reviewer's approval beside one Code reviewer's request for changes with only P2 and P3 findings, none tagged `security`, `data loss` or `concurrency` (or of the `security` kind). That request then counts as approving and its P2s stay open; for a loop, they are published in the pull request text (see [Reviewer-for-loop mode](#reviewer-for-loop-mode)). The request must pass the same checks as an approval, or it never counts.
+
+Since #4610, a change has a round budget: 3 reviewed heads, or 5 while a finding still open on the head is tagged (a deferred one too; a P3 the verdict step rejected or left unmarked is not open). When a head at or past the budget ends as `changes` (also an approval that still lists a P1, which is published as `changes`), the judging records one of two outcomes in its `judge_done` ledger row, as `budget`:
+
+- `hand_over` when a P1 to act on is tagged and carries `evidence` (the reviewer's probe file and a non-blank output). `intakt:build:rework` then refuses with `review_budget_reached` and hands the task over to the Maintainer, and `intakt:build:tier` and `intakt:build:model` choose no model for the change while that head is its latest (see [the architecture page](../architecture/review-flow.md#the-round-budget)).
+- `merge` otherwise. Merging such a head with one follow-up task is planned; today the outcome is only recorded and the change is sent back as before.
 
 Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcome at the command's upper wait, with the reason "no outcome in time", and a round whose judging failed for good, with the reason "the judging failed"), `1` wrong input or configuration (a missing `--project` or `--task`, a `--round` below 1, a `--repository` that is not a directory, an empty branch or `--base`, an unknown project, a branch the repository does not have, a repository git cannot read, a `--round` that is not the change's next round, or a project that maps no model to a tier the round needs, such as `Project "intakt" maps no model to the "light" tier, which this round needs: ...`, see [Capability tiers per project](#capability-tiers-per-project)), with the reason printed. Any other error is a bug in Intakt: the command does not print it as a reason, so it reaches the console, which shows it as an error block naming the exception's file and line, adds the trace only with `-v`, and exits with the exception's code, or `1` when that code is 0 or negative; a code above 255 is capped at 255. An exit code of `1` alone therefore does not tell a wrong input from a bug; the printed message does. `--round` is optional: the next round of a change is numbered by Intakt (1, then 2, and so on), and `--round=N` makes the command refuse to start when the next round would not be N, so a script can tell that another round started meanwhile; the number is checked as the round is opened, so a round started by someone else a moment earlier is caught too.
 
@@ -2233,12 +2276,18 @@ budget:
     price_date: '2026-11-13'
     prices:
         claude-opus-5-5: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 }
-        gpt-6.2-sol: { input: 2, output: 10 }
+        gpt-6.3-astra: { input: 8, output: 40, cache_read: 0.4 }
 ```
 
 `budget.price_date` is optional: the day you read the prices, written `YYYY-MM-DD` in quotes (`'2026-11-13'`); when the table's prices were read on different days, write the earliest of them, so no price claims a later day than it was read. The review, on the console and on the dashboard's review page, shows it beside the estimated cost; anything else than such a day stops Intakt from starting, also a date without quotes, because YAML reads an unquoted date as a point in time and moves a day that does not exist, such as `2026-02-30`, into the next month.
 
-`input` and `output` are required; `cache_read` and `cache_write` default to the `input` price. For a subscription account, use the list price: the figure is an equivalent, not a bill. A price must be a number of 0 or more; a missing `input` or `output`, a negative price, text or `.NaN` stops Intakt from starting and names the key. A call is priced as: uncached input tokens at `input`, cache reads at `cache_read`, cache writes at `cache_write`, completion tokens at `output`; the `cached` figure of the token line, the cache tokens the provider does not split into reads and writes (all of them when the provider reports neither reads nor writes, as Claude Code does, or else only the part of a combined figure beyond the reads and writes the provider also reported), counts at the `input` price. Each call is priced by the model its tier names (or its substitute's model when a substitute answered), not by the name the provider's answer gives, so `gpt-6.2-sol` in the config also prices an answer that reports itself under a dated name, and Claude Code calls, whose answers name no model, are priced too. A call recorded before Intakt kept the tier's model counts as the model `(no model)`, which has no price. With no `prices` set, every round's cost is unknown.
+`input` and `output` are required; `cache_read` and `cache_write` default to the `input` price. For a subscription account, use the list price: the figure is an equivalent, not a bill. A price must be a number of 0 or more; a missing `input` or `output`, a negative price, text or `.NaN` stops Intakt from starting and names the key.
+
+A call is priced as: uncached input tokens at `input`, cache reads at `cache_read`, cache writes at `cache_write`, completion tokens at `output`. The `cached` figure of the token line counts at the `input` price: the cache tokens the provider does not split into reads and writes (all of them when it reports neither, as Claude Code does, or else the part of a combined figure beyond the reads and writes it also reported).
+
+Each call is priced by the model its tier names (or its substitute's model when a substitute answered), not by the name the provider's answer gives, so `gpt-6.3-astra` in the config also prices an answer that reports itself under a dated name, and Claude Code calls, whose answers name no model, are priced too.
+
+A call recorded before Intakt kept the tier's model counts as the model `(no model)`, which has no price. With no `prices` set, every round's cost is unknown.
 
 The demo's sample project brings its own prices: the first start writes a `budget.price_date` of 2026-11-13 and a `budget.prices` block into the seeded file, one entry for each model of its panel and judge (the models of the providers you gave keys for), so the first review shows a cost figure. They are list prices, not a bill: the table is dated 2026-11-13, the earliest day any of its prices was read (the Hugging Face router prices of Kimi-K3.1-Pro and DeepSeek-V4-Pro-0813 on DeepInfra were read later, on 2026-11-18), and you can edit them in that file. The demo takes its models, these prices and their date from `config/sample-project.yaml` in the image, so a release that refreshes them changes only that file; a demo already seeded keeps its own file. A model without a price, for example one you add to a tier later, still gives `cost: unknown, no price for <model>`. A demo that was seeded before this change keeps its file, since a seeded file is never rewritten, so add the prices by hand.
 
@@ -2694,7 +2743,7 @@ The review lane's red-CI send-backs of the change count too: two in a row are fr
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
-It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and exits with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached` or `run_limit_reached`, and exits with 1 for a refusal.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
@@ -2718,7 +2767,9 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-Each refusal at the limit then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
+Before the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
+
+Each refusal at the limit or the round budget then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 
 It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request.
 
@@ -2737,6 +2788,8 @@ Only an issue intake would take is sized: it carries the project's eligibility l
 The answer is checked by plain code and recorded as a `task_sized` event with the outcome, the missing items, the size and the estimated lines, except for a task that is split (below), which records `task_split_planned` and `task_split` instead. A task that is not ready is parked with one question that names what is missing, and the same question is posted once as a comment on the issue. Before posting, the command reads the issue's comments: when the comment for this title and body is already there (the forge stored it but answered an earlier run as failed), it posts no second one, and when the comments cannot be read it posts nothing and fails. A task that is ready is recorded, and the readiness question of its latest sizing, if there is one, is removed. An answer that is not a valid verdict parks nothing and records the outcome `invalid`. The call's tokens are recorded against the task. A task whose latest verdict (ready or parked) is on the same title and body is not sized again, and costs no call; when that verdict parked it, the run only makes sure the comment is on the issue, so a run that failed after parking (the comment was not stored, or stored but answered as failed) is finished by running the command again. An edited one is sized again, also when the edit restores a text that was sized before. Two cases differ: a task with a split plan is never sized again, edited or not, and a task recorded as ready with size `split` before splitting existed is sized once more on the same text (both below). A second run while one is running fails at once. The command prints `outcome ready`, `outcome parked`, `outcome invalid`, `outcome split` or `outcome already_sized`; see [Task sizing](../architecture/task-sizing.md).
 
 A ready task of size `split` is split into the two to four parts the answer lists, each one line with a title of at most 256 characters, `done-when`, `verify`, `files` and `depends on`; an answer whose parts are not in that form splits nothing and records `invalid`.
+
+The instructions ask for each part as a vertical slice: every class, method, option, column, dependency or extension point a part adds has its production caller in the same part, and a split that would leave one without a caller moves the caller into that part or merges the two parts. That is an instruction to the model; plain code checks only the line form.
 
 A ready task (not a part) estimated at the project's split tier or more is split too, whatever its size: the command asks the model once more for its parts, and when that answer gives none, the task is recorded as ready and kept whole, never parked.
 

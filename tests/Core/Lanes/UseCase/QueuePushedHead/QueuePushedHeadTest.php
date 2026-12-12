@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\StartingEntry;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -27,6 +32,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(ReviewLaneHead::class)]
 #[UsesClass(PushedHead::class)]
+#[UsesClass(StartingEntry::class)]
 final class QueuePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
@@ -55,6 +61,93 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertSame([self::NEXT, '10:01:30'], [$queued?->head, $queued?->lookAgainAt->format('H:i:s')]);
     }
 
+    public function testAStaleRoundsHeadRequeuedIntoAnEmptyQueueIsDueAtTheClocksNow(): void
+    {
+        new QueuePushedHead($this->heads(), $this->clock, new NullLogger())->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        $queued = $this->heads()->queued('alpha', new ChangeId('7'));
+
+        self::assertSame([self::HEAD, '2026-12-07 10:00:00'], [$queued?->head, $queued?->lookAgainAt->format('Y-m-d H:i:s')]);
+    }
+
+    public function testAStaleRoundsHeadRequeuedWhileTheSameCommitIsQueuedKeepsTheEntryAsItIs(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->heads()->recordPending($before ?? self::fail('queued'), $this->clock->now(), 1);
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertEquals($before, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    public function testAStaleRoundsHeadRequeuedAfterANewerHeadWasQueuedLeavesTheNewerHead(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+        $newer = $this->heads()->queued('alpha', new ChangeId('7'));
+        self::assertSame(self::NEXT, ($newer ?? self::fail('the newer head is queued'))->head);
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertEquals($newer, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    public function testAStaleRoundsHeadRequeuedForTheSameChangeNumberInAnotherProjectInsertsAndLeavesTheFirstProjectsEntry(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $first = $this->heads()->queued('alpha', new ChangeId('7'));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('beta', new ChangeId('7'), new CommitId(self::NEXT));
+
+        $second = $this->heads()->queued('beta', new ChangeId('7'));
+        self::assertSame([self::NEXT, '10:01:30'], [$second?->head, $second?->lookAgainAt->format('H:i:s')]);
+        self::assertEquals($first, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
+    // Forced order on two connections to one SQLite file of its own, on every engine CI runs: the newer head's insert is held open while the stale round's re-queue runs. No busy timeout, so the refusal an install waits out is reported at once: one process cannot wait for itself.
+    public function testAStaleRoundsHeadRequeuedWhileANewerHeadsInsertIsOpenFailsIsLoggedAndItsRetryLeavesTheNewerHead(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'lane');
+        $winner = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
+        $loser = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $file]);
+
+        try {
+            $winner->executeStatement('PRAGMA busy_timeout=0');
+            $loser->executeStatement('PRAGMA busy_timeout=0');
+            $manager = $this->managerOn($winner);
+            new SchemaTool($manager)->createSchema([$manager->getClassMetadata(ReviewLaneHead::class)]);
+            $logger = $this->createMock(LoggerInterface::class);
+            $logger->expects($this->once())->method('error')->with(
+                'Could not queue a stale round\'s head again in the review lane.',
+                self::callback(static fn (array $context): bool => self::HEAD === $context['head'] && $context['exception'] instanceof LockWaitTimeoutException),
+            );
+            $stale = new QueuePushedHead(new ReviewLaneHeads($this->managerOn($loser)), $this->clock, $logger);
+
+            $winner->beginTransaction();
+            new QueuePushedHead(new ReviewLaneHeads($manager), $this->clock, new NullLogger())->queue('alpha', new ChangeId('7'), new CommitId(self::NEXT));
+            $refused = $this->refusalOf($stale);
+            $winner->commit();
+            $newer = new ReviewLaneHeads($manager)->queued('alpha', new ChangeId('7'));
+            $this->clock->sleep(90);
+            $stale->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+            self::assertInstanceOf(LockWaitTimeoutException::class, $refused);
+            self::assertSame([1, self::NEXT], [count($loser->fetchFirstColumn('SELECT id FROM review_lane_head')), $newer?->head]);
+            self::assertEquals($newer, new ReviewLaneHeads($this->managerOn($loser))->queued('alpha', new ChangeId('7')));
+        } finally {
+            $loser->close();
+            $winner->close();
+            array_map(unlink(...), array_filter([$file, $file.'-journal', $file.'-wal', $file.'-shm'], is_file(...)));
+        }
+    }
+
     public function testAHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
     {
         $unwritable = self::createStub(EntityManagerInterface::class);
@@ -70,6 +163,21 @@ final class QueuePushedHeadTest extends KernelTestCase
         new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
     }
 
+    public function testAStaleRoundsHeadTheQueueCannotWriteIsLoggedAsAnErrorAndFailsTheCallerSoItCanTryAgain(): void
+    {
+        $unwritable = self::createStub(EntityManagerInterface::class);
+        $unwritable->method('getConnection')->willReturn(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with(
+            'Could not queue a stale round\'s head again in the review lane.',
+            self::callback(static fn (array $context): bool => 'alpha' === $context['project'] && '7' === $context['change'] && self::HEAD === $context['head'] && $context['exception'] instanceof TableNotFoundException),
+        );
+
+        $this->expectException(TableNotFoundException::class);
+
+        new QueuePushedHead(new ReviewLaneHeads($unwritable), $this->clock, $logger)->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -79,5 +187,24 @@ final class QueuePushedHeadTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+    }
+
+    private function managerOn(Connection $connection): EntityManagerInterface
+    {
+        $shared = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $shared);
+
+        return new EntityManager($connection, $shared->getConfiguration());
+    }
+
+    private function refusalOf(QueuePushedHead $stale): ?LockWaitTimeoutException
+    {
+        try {
+            $stale->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        } catch (LockWaitTimeoutException $failure) {
+            return $failure;
+        }
+
+        return null;
     }
 }

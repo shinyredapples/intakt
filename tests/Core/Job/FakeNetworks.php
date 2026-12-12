@@ -13,6 +13,14 @@ final class FakeNetworks
     /** @var array<string, array<string, mixed>> */
     private array $networks = [];
 
+    /** @var array<string, string> */
+    private array $ids = [];
+
+    /** @var array<string, string> */
+    private array $made = [];
+
+    private int $next = 0;
+
     /**
      * @param Closure(): array<string, FakeContainer> $containers
      */
@@ -20,9 +28,10 @@ final class FakeNetworks
     {
     }
 
-    public function leave(string $job): void
+    // An empty install leaves the install label out, so a test plays a network made before the label existed.
+    public function leave(string $job, string $install): void
     {
-        $this->networks['intakt-job-'.$job] = ['Name' => 'intakt-job-'.$job, 'Internal' => true, 'Labels' => ['intakt.job' => $job]];
+        $this->add(['Name' => 'intakt-job-'.$job, 'Internal' => true, 'Labels' => ['intakt.job' => $job, ...('' === $install ? [] : ['intakt.install' => $install])]]);
     }
 
     /**
@@ -39,6 +48,20 @@ final class FakeNetworks
     public function of(string $name): array
     {
         return $this->networks[$name];
+    }
+
+    // Kept after the network is removed, so a test can still tell which network a job was attached to.
+    public function idOf(string $name): string
+    {
+        return $this->made[$name];
+    }
+
+    // Resolved, because the engine takes either an id or a name wherever a network is named.
+    public function nameOf(string $idOrName): string
+    {
+        $name = array_search($idOrName, $this->ids, true);
+
+        return is_string($name) ? $name : $idOrName;
     }
 
     /**
@@ -59,7 +82,7 @@ final class FakeNetworks
     {
         return match (true) {
             'POST' === $method && 'networks/create' === $path => $this->create($options),
-            'GET' === $method && 'networks' === $path => $this->json(array_values($this->networks)),
+            'GET' === $method && 'networks' === $path => $this->json($this->listing()),
             'DELETE' === $method && 1 === preg_match('#^networks/([\w.-]+)$#', $path, $call) => $this->remove($call[1]),
             default => null,
         };
@@ -77,9 +100,28 @@ final class FakeNetworks
             return $this->json(['message' => sprintf('network with name %s already exists', $network['Name'])], 409);
         }
 
-        $this->networks[$network['Name']] = $network;
+        return $this->json(['Id' => $this->add($network)], 201);
+    }
 
-        return $this->json(['Id' => 'feed'.$network['Name']], 201);
+    /**
+     * @param array<string, mixed> $network
+     */
+    private function add(array $network): string
+    {
+        $name = is_string($network['Name'] ?? null) ? $network['Name'] : '';
+        $this->networks[$name] = $network;
+        $this->ids[$name] = sprintf('feed%06d', ++$this->next);
+        $this->made[$name] = $this->ids[$name];
+
+        return $this->ids[$name];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listing(): array
+    {
+        return array_map(fn (string $name): array => ['Id' => $this->ids[$name], ...$this->networks[$name]], $this->names());
     }
 
     /**
@@ -90,18 +132,20 @@ final class FakeNetworks
         return new MockResponse(json_encode($body, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['content-type' => 'application/json']]);
     }
 
-    // Refused while a container is still on it, because the real engine refuses that too.
-    private function remove(string $name): MockResponse
+    // By id or name, as the engine takes either; refused while a container is still on it, because the real engine refuses that too.
+    private function remove(string $idOrName): MockResponse
     {
+        $name = $this->nameOf($idOrName);
+
         if (!isset($this->networks[$name])) {
-            return $this->json(['message' => sprintf('network %s not found', $name)], 404);
+            return $this->json(['message' => sprintf('network %s not found', $idOrName)], 404);
         }
 
         if ([] !== array_filter(($this->containers)(), static fn (FakeContainer $container): bool => in_array($name, $container->networks, true))) {
             return $this->json(['message' => sprintf('error while removing network: network %s has active endpoints', $name)], 403);
         }
 
-        unset($this->networks[$name]);
+        unset($this->networks[$name], $this->ids[$name]);
 
         return new MockResponse('', ['http_code' => 204]);
     }
