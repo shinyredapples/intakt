@@ -184,7 +184,7 @@ A failed read of the title fails the start like any other forge read: the head b
 
 A head's stale check and round start share one title read, so a title edited during the settling cannot make the stale check judge a task other than the one the new round starts with. A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
 
-`WatchTickWithFailedBootTest` puts a `WatchedProjects` into the test container that reads titles from the `RecordedPullRequests` service.
+In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 
 `RecordedPullRequests` answers a recorded pull request's `title` and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
 
