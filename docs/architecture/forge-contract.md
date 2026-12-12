@@ -272,7 +272,7 @@ Tests: `tests/Core/Review/UseCase/ReviewChange/` (a real round with scripted rev
 
 A review in which any reviewer failed with `Review/Contract/DemoProviderBusy::REASON` (a rate-limited demo reviewer) also exits 1: the demo command prints only its fixed `DemoReviewCommand::PROVIDER_BUSY` error, with no report, address or MCP line; a reviewer failed for another reason keeps `ReviewExit`'s code. Tests: `DemoReviewCommandTest.php` (the busy message and exit 1, nothing else printed, another failure keeps the code) and `DemoRateLimitedReviewTest.php` beside it.
 
-**Probes in the output.** Both commands print `ReviewReport::asLines()` with a `probes:` line after the reviewers, and the JSON of `intakt:review` carries `probes`, the install's `ProbeAvailability` held by `ReviewOutput` (`unavailable` or `not_yet_built`). [Review flow](review-flow.md#where-a-reviewer-runs) says how it is read. Tests: `tests/Plugin/LocalGitForge/ProbesInReviewOutputTest.php`.
+**Probes in the output.** Both commands print `ReviewReport::asLines()` with a `probes:` line after the reviewers, and the JSON of `intakt:review` carries `probes`, the `ProbeAvailability` held by `ReviewOutput`: `available` when Intakt's canary passed at the reviewed head, `canary_failed` when it failed, `unavailable` without a container engine. [Review flow](review-flow.md#where-a-reviewer-runs) says how it is read. Tests: `tests/Plugin/LocalGitForge/ProbesInReviewOutputTest.php`.
 
 The tests (`tests/Plugin/LocalGitForge/`) build a temporary repository under `$TMPDIR` and remove it afterwards.
 
