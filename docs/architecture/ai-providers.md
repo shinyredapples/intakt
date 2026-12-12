@@ -168,7 +168,9 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Ranking at each call (issue #4028, T81).** `MeasuredRoomRanking::rank(list<Account>)` returns `RankedAccounts`: `inOrder` (accounts a call may start on) and `leftOut` (a `LeftOutAccount` with its `LeftOutCause`: `short-window-ceiling`, `weekly-ceiling` or `cooling-down` through `Budget\Contract\Holds::coolingDownUntil()`, and `resetsAt`).
 
-The `resetsAt` is the first whole second at which `decide()` admits a start with no call running, so `decide()` still refuses one second before it (`CeilingStartGuard::holdOf()`). A trusted reading decides whether the account is held; once one does, every reading still short of its reset sets the release, an older one at a ceiling included, because `decide()` refuses on it too. The release is the reset of the window at the ceiling, for an account at both ceilings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling.
+The `resetsAt` is the first whole second at which `decide()` admits a start with no call running, so `decide()` still refuses one second before it (`CeilingStartGuard::holdOf()`). A trusted reading decides whether the account is held; once one does, every reading still short of its reset sets the release, an older one at a ceiling included, because `decide()` refuses on it too.
+
+The release is the reset of the window at the ceiling, for an account at both ceilings the later of the two resets, the reading's inferred reset (its time plus the window's length) when it names none, or the expiry of an owner's override that lowered the ceiling.
 
 A reset before that override expires still sets `resetsAt`, and a hold ending before the override keeps its own release. An expiry that brings back a configured ceiling the use is at is no release, and then that window is the cause.
 

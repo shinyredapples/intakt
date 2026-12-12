@@ -579,7 +579,6 @@ final class CeilingStartGuardTest extends TestCase
         return [$decision, $room->atCeiling, $room->resetsAt, [$deciding->reads, $rooming->reads]];
     }
 
-    // A solo start one second before the reported release and one at it, on the guard's own clock.
     /**
      * @return list<StartDecision>
      */

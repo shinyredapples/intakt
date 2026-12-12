@@ -175,6 +175,16 @@ final readonly class CeilingStartGuard
         return $at->getTimestamp() <= $use->takenAt->getTimestamp() + $seconds;
     }
 
+    /**
+     * @param array<string, WindowUse> $uses
+     */
+    private function holdingAt(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $at): ?UsageWindow
+    {
+        $running = $this->stillRunningAt($uses, $at);
+
+        return $this->windowAtCeiling($running, $this->limitsAt($running, $overrides, $at), 0.0);
+    }
+
     // The release is the first whole second at which a solo start is admitted, since a start is decided at the second the clock shows: no window holds the account under the ceilings in force then, because a reset can coincide with an override expiry that lets another window's configured ceiling hold it; between two resets or expiries only the rising weekly pace can free it, and the window holding the account in the last stretch is the cause. A reading losing its trust changes nothing here, because a solo start ignores trust.
     /**
      * @param array<string, WindowUse> $uses
@@ -225,22 +235,12 @@ final readonly class CeilingStartGuard
         return array_values($changes);
     }
 
-    // A start decided at a whole second sees a change within that second only at the next one.
+    // Rounded up, because a start decided at a whole second sees a change within that second only at the next one.
     private function firstWholeSecondFrom(DateTimeImmutable $change): DateTimeImmutable
     {
         $second = $change->setTimestamp($change->getTimestamp());
 
         return $second < $change ? $second->modify('+1 second') : $second;
-    }
-
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function holdingAt(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $at): ?UsageWindow
-    {
-        $running = $this->stillRunningAt($uses, $at);
-
-        return $this->windowAtCeiling($running, $this->limitsAt($running, $overrides, $at), 0.0);
     }
 
     /**
