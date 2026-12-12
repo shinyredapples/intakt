@@ -1869,7 +1869,9 @@ When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt 
 
 The script allows that one regular file, with exactly that name, for Claude Code, which reads it with its own `Read` tool, and for Codex when it is also given the diff reader. It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
 
-Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node` as its only MCP server. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused. The job is refused before Codex starts when the reader is missing (`a diff file for codex needs the diff reader`), unreadable (`the diff reader cannot be read`) or the image has no `node` (`the image has no node`).
+Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node` as its only MCP server. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
+
+The job is refused before Codex starts when the reader is missing (`a diff file for codex needs the diff reader`), unreadable (`the diff reader cannot be read`) or the image has no `node` (`the image has no node`).
 
 An `approve` of a review whose diff was cut counts only when the job's own record (the Claude Code CLI's result for the `Read` call, never the model's text) shows one whole, uncut read of that file: the result must show the file from its first line through its last, and partial reads never add up. Without that read, for a Codex reviewer, or when the task was cut too, it stays `blocked` with `cut-approval`.
 

@@ -173,7 +173,9 @@ The note and the plain form's instructions say that the whole read is what lets 
 
 The job's Codex has no tool of its own that reads a file, so the script can give it the diff file through `docker/job/read-review-diff.mjs`, a stdio MCP server with no dependency but Node.js. `ReviewerInJob` gives `codex` no diff file yet, so no review starts it today; the script and `ReviewJob` are ready for a request that names one.
 
-1. **Mount.** For a `codex` request with `ReviewJobRequest::$diffFile`, `ReviewJob` copies the reader from beside `review.sh` into `var/prompts/reader-<random>.mjs` (mode 0600, removed after the job and by the same sweep as the prompt), mounts it read-only at `/input/read-review-diff.mjs` (`ReviewJob::DIFF_READER`) and passes that path as the script's eighth argument. A copy, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path. A `claude_code` request never gets it.
+1. **Mount.** For a `codex` request with `ReviewJobRequest::$diffFile`, `ReviewJob` copies the reader from beside `review.sh` into `var/prompts/reader-<random>.mjs` (mode 0600, removed after the job and by the same sweep as the prompt), mounts it read-only at `/input/read-review-diff.mjs` (`ReviewJob::DIFF_READER`) and passes that path as the script's eighth argument.
+
+   A copy, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path. A `claude_code` request never gets it.
 2. **Refusals before the CLI.** Before the checkout checks:
    - a `codex` diff file without the eighth argument is `a diff file for codex needs the diff reader`;
    - an eighth argument for `claude_code` is `a diff reader is given to codex alone`;
