@@ -237,6 +237,52 @@ final class ReviewJobTest extends TestCase
         self::assertCount(2, $this->ran->inputs);
     }
 
+    public function testACodexDiffFileNameIsFollowedByTheDiffReaderOnTheCommand(): void
+    {
+        (void) $this->reviews($this->answered(self::CODEX_ANSWER, 'codex'))->run($this->codexRequestWithTheDiffFile());
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::PROMPT, 'codex', 'gpt-5.5', ReviewJob::LOGIN, 'intakt-diff-0.diff', ReviewJob::DIFF_READER], array_slice([...$this->ran->command], 6));
+    }
+
+    public function testACodexDiffFileMountsACopyOfTheDiffReaderReadOnlyWhileTheJobRunsAndRemovesItAfterwards(): void
+    {
+        $mounted = null;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$mounted): JobResult {
+            $mounted = array_last($spec->inputs);
+            self::assertSame(new Filesystem()->readFile(dirname(self::SCRIPT).'/read-review-diff.mjs'), new Filesystem()->readFile($mounted->hostPath));
+
+            return $this->answered(self::CODEX_ANSWER, 'codex');
+        });
+
+        (void) $this->useCase($runner)->run($this->codexRequestWithTheDiffFile());
+
+        self::assertInstanceOf(JobInput::class, $mounted);
+        self::assertSame(ReviewJob::DIFF_READER, $mounted->containerPath);
+        self::assertStringStartsWith($this->folder.'/prompts/reader-', $mounted->hostPath);
+        self::assertFileDoesNotExist($mounted->hostPath);
+    }
+
+    public function testACodexRequestWithoutADiffFileMountsNoDiffReader(): void
+    {
+        (void) $this->reviews($this->answered(self::CODEX_ANSWER, 'codex'))->run($this->requestWithCodexLogin());
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ReviewJob::LOGIN], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        self::assertSame(ReviewJob::LOGIN, array_last([...$this->ran->command]));
+    }
+
+    public function testAClaudeCodeDiffFileMountsNoDiffReader(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token'), 900, 'intakt-diff-0.diff');
+
+        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ReviewJob::LOGIN], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+    }
+
     public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
     {
         $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', null, 900);
@@ -595,14 +641,14 @@ final class ReviewJobTest extends TestCase
     public function testInputFilesAKilledWorkerLeftBehindAreRemovedAndFreshOnesStay(): void
     {
         $files = new Filesystem();
-        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'other-old' => 1870] as $name => $age) {
+        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'reader-old.mjs' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'reader-fresh.mjs' => 1700, 'other-old' => 1870] as $name => $age) {
             $files->dumpFile($this->folder.'/prompts/'.$name, 'PLANT');
             $files->touch($this->folder.'/prompts/'.$name, new MockClock(self::NOW)->now()->getTimestamp() - $age);
         }
 
         (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
 
-        self::assertSame(['login-fresh', 'other-old', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+        self::assertSame(['login-fresh', 'other-old', 'reader-fresh.mjs', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
     }
 
     // The engine can take longer to start a job than the age a killed worker's file is removed at, so only the lock tells the two apart.
@@ -908,6 +954,11 @@ final class ReviewJobTest extends TestCase
     private function requestWithCodexLogin(): ReviewJobRequest
     {
         return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN));
+    }
+
+    private function codexRequestWithTheDiffFile(): ReviewJobRequest
+    {
+        return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), 900, 'intakt-diff-0.diff');
     }
 
     /**
