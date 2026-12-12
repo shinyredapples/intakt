@@ -40,6 +40,7 @@ use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
@@ -745,7 +746,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     private function lookingThrough(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class));
     }
 
     private function cycles(): ReviewCycles

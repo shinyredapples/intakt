@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Forge\Contract\HeadReview;
@@ -117,6 +118,19 @@ final class BuilderPromptTest extends TestCase
         $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), failedJobs: 3)));
 
         self::assertSame(1, preg_match_all("/The review lane sent this head back for red CI before any review; the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n3\n/", $prompt));
+    }
+
+    public function testAHeadSentBackForACancelledRunGetsTheCancelledLineInsteadOfTheFailedTestLine(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework(
+            [],
+            null,
+            $this->plant(31),
+            failedJobs: 1,
+            redCiCause: RedCiCause::CiCancelled,
+        )));
+
+        self::assertSame([1, false], [preg_match_all("/because its CI run was cancelled and no newer run replaced it \\(a job ran out of time, or someone stopped the run\\), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
     }
 
     public function testAReworkTheLaneDidNotSendBackForRedCiGetsNoFailedJobCount(): void

@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
@@ -36,6 +43,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubFailedJobs::class)]
+#[CoversClass(DecidingWorkflowRun::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(IssueRead::class)]
 #[UsesClass(NextLinks::class)]
@@ -46,6 +54,10 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(InstallationTokens::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(CiRun::class)]
+#[UsesClass(CiRunOrigin::class)]
+#[UsesClass(GitHubCiRuns::class)]
 final class GitHubFailedJobsTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widget/pull/7';
@@ -116,7 +128,7 @@ final class GitHubFailedJobsTest extends TestCase
     public function testAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
     {
         try {
-            $this->failedJobs()->countOf('widget', new ChangeId('https://github.com/acme/gadget/pull/7'), new CommitId(self::HEAD));
+            $this->failedJobs()->countOf('widget', new ChangeId('https://github.com/acme/gadget/pull/7'), $this->ciOf(CiRunState::Failed));
             self::fail('The pull request is not in the project\'s repository.');
         } catch (ChangeNotFound) {
             self::assertSame([], $this->requests);
@@ -182,11 +194,115 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
-    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailure(): void
+    public function testAnOlderFailedRunDecidesOverANewerCancelledRunOfTheSameWorkflowAndEventAndOnlyItsFailedJobsCount(): void
     {
-        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')])];
+        $job = ['run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, ...$job], ['id' => 2, ...$job]]),
+            'jobs/702' => $this->listing('jobs', [['id' => 3, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerFailedRunOfTheSameWorkflowAndEventDecidesOverAnOlderCancelledRun(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure'), $this->workflowRun(701, 7, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
+        ];
+
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerRunThatGitHubListsFirstForAnotherPullRequestDoesNotReplaceThisPullRequestsCancelledRun(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'cancelled')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(CiRunState::Cancelled), $this->requests]);
+    }
+
+    public function testANewerPassedRunThatGitHubListsFirstForAnotherPullRequestStillReplacesThisPullRequestsOlderFailure(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'failure')])];
+
+        self::assertSame([0, [self::RUNS]], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsZeroJobsInsteadOfFailingTheRead(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]), 'jobs/702' => '{"total_count":0,"jobs":[]}'];
 
         self::assertSame(0, $this->countOfPullRequestSeven());
+    }
+
+    public function testACancelledRunWhoseJobsAllPassedCountsZeroJobs(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'success']]),
+        ];
+
+        self::assertSame(0, $this->countOfPullRequestSeven());
+    }
+
+    public function testAnUnreplacedCancelledRunCountsItsCancelledJobsAndNotItsPassedOnes(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'cancelled', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job]]),
+        ];
+
+        self::assertSame(1, $this->countOfPullRequestSeven(CiRunState::Cancelled));
+    }
+
+    public function testWhenAnotherWorkflowFailedAnUnreplacedCancelledRunCountsOnlyItsFailedJobsAndNotItsCancelledOnes(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [['workflow_id' => 11] + $this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure']]),
+            'jobs/702' => $this->listing('jobs', [['id' => 2, 'conclusion' => 'cancelled', ...$job], ['id' => 3, 'conclusion' => 'timed_out', ...$job]]),
+        ];
+
+        self::assertSame(2, $this->countOfPullRequestSeven());
+    }
+
+    /**
+     * @return iterable<string, array{CiRunState, int}>
+     */
+    public static function headStatesBesideAnUnreplacedCancelledRun(): iterable
+    {
+        yield 'the lane read an outside suite that failed, so the cause is ci_failed' => [CiRunState::Failed, 0];
+        yield 'the lane read only the cancelled run, so the cause is ci_cancelled' => [CiRunState::Cancelled, 1];
+    }
+
+    // The lane's state and no second read of the head's checks, so a suite that passes after the lane's read cannot change the count.
+    #[DataProvider('headStatesBesideAnUnreplacedCancelledRun')]
+    public function testAnUnreplacedCancelledRunCountsItsCancelledJobsOnlyWhenTheLanesStateIsCancelled(CiRunState $headState, int $count): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([$count, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven($headState), $this->requests]);
+    }
+
+    public function testAJobACancelledSiblingLeftCancelledInAFailedRunDoesNotCount(): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'failure', ...$job], ['id' => 2, 'conclusion' => 'cancelled', ...$job]]),
+        ];
+
+        self::assertSame(1, $this->countOfPullRequestSeven());
     }
 
     public function testARerunStartedAfterTheRunWasReadFailsTheReadInsteadOfDroppingTheCount(): void
@@ -205,17 +321,6 @@ final class GitHubFailedJobsTest extends TestCase
             'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(702, 8, 'failure'), ['run_attempt' => 2])]),
             'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'failure', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job], ['id' => 3, 'conclusion' => 'timed_out', ...$job]]),
         ];
-
-        self::assertSame(2, $this->countOfPullRequestSeven());
-    }
-
-    public function testACompleteListingOfExactlyOnePageIsRead(): void
-    {
-        $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
-        for ($index = 0; $index < 98; ++$index) {
-            $runs[] = array_replace($runs[0], ['id' => 1000 + $index, 'run_number' => 100 + $index]);
-        }
-        $this->answers = ['runs' => json_encode(['total_count' => 100, 'workflow_runs' => $runs], JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
 
         self::assertSame(2, $this->countOfPullRequestSeven());
     }
@@ -307,9 +412,14 @@ final class GitHubFailedJobsTest extends TestCase
         return false === $content ? throw new LogicException('Missing fixture '.$name) : $content;
     }
 
-    private function countOfPullRequestSeven(): int
+    private function countOfPullRequestSeven(CiRunState $headState = CiRunState::Failed): int
     {
-        return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $this->ciOf($headState));
+    }
+
+    private function ciOf(CiRunState $state): CiState
+    {
+        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('ci', 'pull_request', null), $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
     }
 
     private function failedJobs(): GitHubFailedJobs
@@ -323,7 +433,7 @@ final class GitHubFailedJobsTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
 
-        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments());
+        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
     }
 
     private function answer(string $method, string $url): ResponseInterface

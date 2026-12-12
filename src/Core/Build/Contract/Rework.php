@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\Contract;
 
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Plugin\Forge\Contract\HeadReview;
 
 final readonly class Rework
@@ -22,6 +23,7 @@ final readonly class Rework
         public array $otherReviews = [],
         // Null when the review lane did not send this head back for red CI, because only that send-back carries a failed-job count (docs/plan.md, T57).
         public ?int $failedJobs = null,
+        public RedCiCause $redCiCause = RedCiCause::CiFailed,
     ) {
     }
 }

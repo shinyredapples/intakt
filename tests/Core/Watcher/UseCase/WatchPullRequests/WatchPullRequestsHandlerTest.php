@@ -117,6 +117,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
@@ -1650,6 +1651,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
     }
 
+    public function testARedHeadWhoseRerunIsCancelledWritesOneCancelledLineWhileItIsReadEveryInterval(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->clock->modify('+60 seconds');
+
+        $this->tickEvery('+60 seconds', 3);
+
+        self::assertSame([], $this->commands->started);
+        self::assertCount(4, $this->checks->asked);
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertSame([null, 'ci_cancelled'], array_map(static fn (array $payload): mixed => $payload['cause'] ?? null, $this->ledger->payloads()));
+    }
+
     public function testARedHeadWhoseSettlingFailedWritesItsRedLineAgainOnItsNextRead(): void
     {
         $this->startRoundOnGreenHead();
@@ -2424,7 +2440,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
      */
     private function admitToTheReviewLane(): array
     {
-        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->checks, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class));
 
         $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
 
@@ -2595,7 +2611,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $redactor->method('redact')->willReturnArgument(0);
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
         $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock));

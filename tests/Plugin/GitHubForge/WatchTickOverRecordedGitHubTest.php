@@ -292,6 +292,20 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ round_queued \{[^}]*pull\\\\\/7/', $events));
     }
 
+    public function testATickRecordsAHeadWhoseOnlyRunWasCancelledAndNeverReplacedAsRedWithTheCancelledReason(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+        $commands = new RecordingCommandBus();
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $events = $this->recordedEvents();
+        self::assertSame(0, preg_match_all('/ head_pending /', $events));
+        self::assertSame(1, preg_match_all('/ head_red \{[^}]*pull\\\\\/7[^}]*"cause":"ci_cancelled","reason":"The CI run was cancelled and no newer run replaced it\."/', $events));
+        self::assertCount(1, $commands->started);
+        self::assertSame(self::GREEN, $commands->started[0]->head->hash);
+    }
+
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
     public function testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated(): void
     {
@@ -411,7 +425,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $installWide = new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $clock), $clock, $logger);
         $online = new ScriptedConnectivity();
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $online);
-        $decisions = new HeadDecisions(new AdmitHeads($reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $steering = $this->steering;
         if (!$steering instanceof ChangeLabels) {
             $steering = self::createStub(ChangeLabels::class);
@@ -461,7 +475,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
-            1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture('pull_titled.json')),
+            1 === preg_match('#/pulls/(\d+)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture('pulls_open.json'), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -542,6 +556,18 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
         return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
+    }
+
+    // Taken from the listing's fixture with the recorded title, so the read that confirms a cancelled head sees the same pull request the tick listed and the title read gets its title.
+    private function pullOfTheListing(int $number): MockResponse
+    {
+        $listed = json_decode($this->fixture('pulls_open.json'), true, flags: JSON_THROW_ON_ERROR);
+        $titled = json_decode($this->fixture('pull_titled.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listed);
+        self::assertIsArray($titled);
+        $pull = array_find($listed, static fn (mixed $one): bool => is_array($one) && $number === ($one['number'] ?? null));
+
+        return is_array($pull) ? new MockResponse((string) json_encode($titled + $pull)) : new MockResponse('{}', ['http_code' => 404]);
     }
 
     private function fixture(string $name): string

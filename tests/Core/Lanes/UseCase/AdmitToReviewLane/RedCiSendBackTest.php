@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -26,12 +27,15 @@ use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
@@ -41,12 +45,14 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
+use Throwable;
 
 #[Group('persistence')]
 #[CoversClass(SendBackRedCi::class)]
@@ -74,6 +80,7 @@ final class RedCiSendBackTest extends KernelTestCase
 {
     private const string RED = 'runs_failed.json';
     private const string GREEN = 'runs_green.json';
+    private const string CANCELLED = 'runs_cancelled.json';
     private const string CHANGE = 'https://github.com/acme/widgets/pull/7';
     private const int FAILED_JOBS = 3;
 
@@ -81,13 +88,72 @@ final class RedCiSendBackTest extends KernelTestCase
     private Ledger $ledger;
     private FailedJobs $jobs;
     private ?ChangeRequests $requestsSeen = null;
+    private ?string $listedHead = '1';
+    private ?Throwable $headReadFailure = null;
+    /** @var list<string> */
+    private array $reads = [];
 
     public function testARedHeadWithAFreeReviewSlotIsSentBackWithItsFailedJobCountAndNoReviewerStarts(): void
     {
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0]], $this->sendBacks());
+        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], $this->sendBacks());
+    }
+
+    public function testAHeadWhoseOnlyRunWasCancelledAndNeverReplacedIsSentBackWithTheCancelledCause(): void
+    {
+        $this->push('1');
+
+        self::assertSame([[], null], [$this->admit(self::CANCELLED, 1), $this->queued()]);
+        self::assertSame([[self::FAILED_JOBS, 'ci_cancelled']], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks()));
+        self::assertSame(['ci', 'listing'], $this->reads, 'The listing that confirms the cancelled head is read after its CI.');
+    }
+
+    public function testACancelledHeadThatAPushMovedOnBeforeTheLaneLookedIsNotSentBackAndStaysQueued(): void
+    {
+        $this->push('1');
+        $this->listedHead = '2';
+
+        self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
+        self::assertSame([], $this->sendBacks());
+    }
+
+    public function testACancelledHeadWhosePullRequestClosedIsNotSentBack(): void
+    {
+        $this->push('1');
+        $this->listedHead = null;
+
+        self::assertSame([[], $this->head('1')], [$this->admit(self::CANCELLED, 1), $this->queued()?->head]);
+        self::assertSame([], $this->sendBacks());
+    }
+
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failedConfirmations(): iterable
+    {
+        yield 'read failed' => [new ForgeReadFailed('GitHub answered 502 to a read.')];
+        yield 'rate limited' => [new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'))];
+    }
+
+    #[DataProvider('failedConfirmations')]
+    public function testACancelledHeadWhosePullRequestCannotBeReadIsUnreadStaysQueuedAndIsNotSentBack(Throwable $failure): void
+    {
+        $this->push('1');
+        $this->headReadFailure = $failure;
+
+        self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
+        self::assertSame([[], ['ci', 'listing']], [$this->sendBacks(), $this->reads]);
+    }
+
+    public function testARedHeadThatFailedIsSentBackWithoutAListing(): void
+    {
+        $this->push('1');
+        $this->listedHead = '2';
+
+        self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
+        self::assertSame([['ci'], 1], [$this->reads, count($this->sendBacks())]);
     }
 
     public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void
@@ -155,12 +221,24 @@ final class RedCiSendBackTest extends KernelTestCase
     {
         $this->push('1');
         $jobs = self::createStub(FailedJobs::class);
-        $jobs->method('countOf')->willReturn(0);
+        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Failed === $ci->decidingState() ? 0 : 1);
         $this->jobs = $jobs;
 
         $this->admit(self::RED, 1);
 
         self::assertSame([null, 0], [$this->queued(), $this->sendBacks()[0]['failed_jobs'] ?? null]);
+    }
+
+    public function testACancelledHeadWithNoCountedJobIsSentBackWithACountOfZeroAndTheCancelledCause(): void
+    {
+        $this->push('1');
+        $jobs = self::createStub(FailedJobs::class);
+        $jobs->method('countOf')->willReturnCallback(static fn (string $project, ChangeId $change, CiState $ci): int => CiRunState::Cancelled === $ci->decidingState() ? 0 : 1);
+        $this->jobs = $jobs;
+
+        $this->admit(self::CANCELLED, 1);
+
+        self::assertSame([null, [[0, 'ci_cancelled']]], [$this->queued(), array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks())]);
     }
 
     public function testASendBackRecordsTheRequestsForChangesPublishedBeforeIt(): void
@@ -231,7 +309,7 @@ final class RedCiSendBackTest extends KernelTestCase
      */
     private function admit(string $runs, int $freeSlots): array
     {
-        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger()));
+        $look = new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger()), $this->listing());
         // The install's stored change requests, so the red-CI send-backs count against the cap as the shipped count reads them; a limit of one makes the third send-back's cycle the last.
         $cycles = new ReviewCycles($this->changeRequests(), $this->publications(), $this->heads(), $this->ledger, new NullLogger(), 1);
 
@@ -252,12 +330,29 @@ final class RedCiSendBackTest extends KernelTestCase
     private function recorded(string $runs): HeadChecks
     {
         $forge = self::createStub(HeadChecks::class);
-        $forge->method('ciStateOf')->willReturnCallback(fn (string $project, CommitId $head): CiState => new CiState(
-            $head,
-            new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $this->runsOn($runs, $head), 'check_suites' => $this->fixture('suites_none.json')]),
-        ));
+        $forge->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use ($runs): CiState {
+            $this->reads[] = 'ci';
+
+            return new CiState($head, new GitHubCiRuns(new GitHubMoments(), new MockClock('2026-11-25 10:00:00 UTC'))->ofHead(new RepositoryAddress('acme', 'widgets'), $head, ['workflow_runs' => $this->runsOn($runs, $head), 'check_suites' => $this->fixture('suites_none.json')]));
+        });
 
         return $forge;
+    }
+
+    // Records its read next to the CI read's, so a test can show the confirming read comes after the CI it confirms.
+    private function listing(): ChangeHeads
+    {
+        $changes = self::createStub(ChangeHeads::class);
+        $changes->method('isHeadOf')->willReturnCallback(function (string $project, ChangeId $change, CommitId $head): bool {
+            $this->reads[] = 'listing';
+            if ($this->headReadFailure instanceof Throwable) {
+                throw $this->headReadFailure;
+            }
+
+            return null !== $this->listedHead && self::CHANGE === $change->value && $head->equals(new CommitId($this->head($this->listedHead)));
+        });
+
+        return $changes;
     }
 
     /**

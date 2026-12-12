@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Forge\Contract\HeadReview;
 
@@ -182,6 +183,10 @@ final readonly class BuilderPrompt
     {
         if (null === $rework->failedJobs) {
             return [];
+        }
+
+        if (RedCiCause::CiCancelled === $rework->redCiCause) {
+            return [new PromptPart('The review lane sent this head back before any review because its CI run was cancelled and no newer run replaced it (a job ran out of time, or someone stopped the run), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];
         }
 
         return [new PromptPart('The review lane sent this head back for red CI before any review; the number of CI jobs that failed:', $this->cut->fenced(UntrustedSource::CheckResult, (string) $rework->failedJobs))];

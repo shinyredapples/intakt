@@ -14,8 +14,11 @@ use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -31,10 +34,12 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(CommitId::class)]
 #[UsesClass(OpenChange::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(OpenChangeListing::class)]
 final class AdmitHeadsTest extends TestCase
 {
     private RecordedChecks $forge;
     private RecordingLogger $log;
+    private RecordedForge $listing;
     private AdmitHeads $admit;
 
     public function testANewHeadWithPendingCiStartsNoRoundAndIsReadAgainAfterTheInterval(): void
@@ -71,12 +76,55 @@ final class AdmitHeadsTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
     }
 
-    public function testACancelledRunOnTheHeadIsWaitedOnNotRecordedAsRed(): void
+    public function testACancelledRunNothingReplacedOnTheHeadIsDecidedAsCancelledAndReadAgainLikeARedOne(): void
     {
         $decision = ($this->admit)('demo', $this->change('4', 'd'));
 
+        self::assertSame([HeadAdmission::CiCancelled, '2026-11-02T10:01:00+00:00', 'ci_cancelled'], [$decision->admission, $decision->readAgainAt?->format(DATE_ATOM), $this->log->logged[0][1]['admission']]);
+    }
+
+    public function testACancelledHeadThatAPushMovedOnAfterTheListingWaitsForTheNextListingInsteadOfGoingRed(): void
+    {
+        $this->listing->opens('demo', RecordedForge::change('4', 'a', '2026-11-02T09:59:00Z'));
+
+        $decision = ($this->admit)('demo', $this->change('4', 'd'));
+
+        self::assertSame([HeadAdmission::Pending, '2026-11-02T10:01:00+00:00'], [$decision->admission, $decision->readAgainAt?->format(DATE_ATOM)]);
+    }
+
+    public function testACancelledHeadWhosePullRequestClosedAfterTheListingWaitsInsteadOfGoingRed(): void
+    {
+        $this->listing->opens('demo');
+
+        $decision = ($this->admit)('demo', $this->change('4', 'd'));
+
         self::assertSame(HeadAdmission::Pending, $decision->admission);
-        self::assertEquals(new DateTimeImmutable('2026-11-02T10:01:00+00:00'), $decision->readAgainAt);
+    }
+
+    public function testACancelledHeadIsDecidedWhileTheListingsAreHeldBackBecauseItsConfirmationListsNothing(): void
+    {
+        $this->listing->limitedUntil = new DateTimeImmutable('2026-11-02T11:00:00+00:00');
+
+        $decision = ($this->admit)('demo', $this->change('4', 'd'));
+
+        self::assertSame([HeadAdmission::CiCancelled, ['4']], [$decision->admission, $this->listing->headReads]);
+    }
+
+    // Thrown on, because HeadDecisions runs each admission in HeadBackOff::tryAlone(), which keeps a head whose read was refused for a later tick instead of recording it.
+    public function testACancelledHeadWhoseConfirmationIsRateLimitedIsNotDecided(): void
+    {
+        $this->listing->headReadFailure = new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+
+        $this->expectException(ForgeRateLimited::class);
+
+        ($this->admit)('demo', $this->change('4', 'd'));
+    }
+
+    public function testAFailedHeadIsDecidedWithoutReadingTheListingAgain(): void
+    {
+        ($this->admit)('demo', $this->change('3', 'c'));
+
+        self::assertSame([0, []], [$this->listing->fullReads, $this->listing->headReads]);
     }
 
     public function testACancelledRunReplacedByARerunOnTheSameHeadIsIgnored(): void
@@ -86,11 +134,11 @@ final class AdmitHeadsTest extends TestCase
         self::assertTrue($decision->startsRound());
     }
 
-    public function testACancelledRunNewerThanTheSucceededOneOnTheHeadIsWaitedOn(): void
+    public function testACancelledRunNewerThanTheSucceededOneOnTheHeadIsDecidedAsCancelled(): void
     {
         $decision = ($this->admit)('demo', $this->change('6', 'f'));
 
-        self::assertSame(HeadAdmission::Pending, $decision->admission);
+        self::assertSame(HeadAdmission::CiCancelled, $decision->admission);
         self::assertFalse($decision->startsRound());
     }
 
@@ -118,14 +166,16 @@ final class AdmitHeadsTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new AdmitHeads($forge, new AdmissionDecision(), new MockClock(), $this->log)('demo', $this->change('1', 'a'));
+        new AdmitHeads($forge, $this->listing, new AdmissionDecision(), new MockClock(), $this->log)('demo', $this->change('1', 'a'));
     }
 
     protected function setUp(): void
     {
         $this->forge = new RecordedChecks([str_repeat('a', 40) => 'pending', str_repeat('b', 40) => 'green', str_repeat('c', 40) => 'red', str_repeat('d', 40) => 'cancelled', str_repeat('e', 40) => 'rerun', str_repeat('f', 40) => 'cancelled-after-success', str_repeat('1', 40) => 'failed-dependabot-suite']);
         $this->log = new RecordingLogger();
-        $this->admit = new AdmitHeads($this->forge, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log);
+        $this->listing = new RecordedForge();
+        $this->listing->opens('demo', RecordedForge::change('4', 'd', '2026-11-02T09:00:00Z'), RecordedForge::change('6', 'f', '2026-11-02T09:00:00Z'));
+        $this->admit = new AdmitHeads($this->forge, $this->listing, new AdmissionDecision(), new MockClock('2026-11-02T10:00:00+00:00'), $this->log);
     }
 
     private function change(string $id, string $head): OpenChange

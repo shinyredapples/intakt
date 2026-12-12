@@ -23,6 +23,7 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -88,13 +89,13 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         self::assertSame(HeadLook::Pending, $this->lookWith($this->answering(CiRunState::Queued))($this->queued()));
     }
 
-    public function testAnUnreplacedCancelledRunIsPending(): void
+    public function testAnUnreplacedCancelledRunFailsTheHeadAsTheWatcherMakesItRed(): void
     {
         $this->queue();
 
         $look = $this->lookWith($this->recorded('runs_cancelled.json'))($this->queued());
 
-        self::assertSame([HeadLook::Pending, '10:00:00', '10:00:00'], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince?->format('H:i:s')]);
+        self::assertSame([HeadLook::Failed, null], [$look, $this->queued()->pendingSince]);
     }
 
     public function testAQueuedRunThatANewerGreenRunOfTheSameOriginReplacedHoldsTheHeadNoLonger(): void
@@ -363,7 +364,15 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     private function lookWith(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), $this->listingTheHead());
+    }
+
+    private function listingTheHead(): ChangeHeads
+    {
+        $changes = self::createStub(ChangeHeads::class);
+        $changes->method('isHeadOf')->willReturnCallback(static fn (string $project, ChangeId $change, CommitId $head): bool => '7' === $change->value && $head->equals(new CommitId(self::HEAD)));
+
+        return $changes;
     }
 
     // A second later, so the newer look's finished moment shows which look set the mark; the order itself comes from the looks' numbers.

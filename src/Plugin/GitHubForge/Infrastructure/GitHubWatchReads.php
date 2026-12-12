@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeIdEmpty;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -24,7 +25,7 @@ use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // Apart from GitHubForge's reads of one change, because the watcher reads whole listings and heads, through the same installation-token client.
-final readonly class GitHubWatchReads implements OpenChanges, HeadChecks
+final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, ChangeHeads
 {
     public const int PAGE_SIZE = 100;
     // A listing of more pages than this fails, because reading on has no end a tick could wait for.
@@ -71,6 +72,26 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks
 
         // Mapped together, because a check suite takes the origin of the workflow run it belongs to.
         return new CiState($head, $this->runs->ofHead($repository, $head, ['workflow_runs' => $this->decode($workflowRuns['body']), 'check_suites' => $this->decode($suites['body'])]));
+    }
+
+    // No listing slot, because the tick's own listing took it below the reserve, and a cancelled head left pending until the reserve lifts is the stall this check closes.
+    public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
+    {
+        try {
+            $address = PullRequestAddress::of($change);
+        } catch (ChangeNotFound $invalid) {
+            throw new ForgeReadFailed('The change to confirm is not a pull request this forge reads.', $invalid->getCode(), previous: $invalid);
+        }
+
+        $repository = $this->repositories->addressOf($project);
+        if (!$address->isIn($repository)) {
+            throw new ForgeReadFailed('The change to confirm is not in the project\'s repository.');
+        }
+
+        $pull = $this->decode($this->read($repository->path().'/pulls/'.$address->number, [])['body']);
+
+        // A pull request closed after the listing keeps its head, so only an open one still makes the head its own.
+        return 'open' === ($pull['state'] ?? null) && $this->text($pull, 'head', 'sha') === $head->hash;
     }
 
     /**

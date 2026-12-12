@@ -33,6 +33,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
+    private const string CI_CANCELLED_REASON = 'The CI run was cancelled and no newer run replaced it.';
     // Only the lines that set a pull request's watcher state, because the dashboard shows that state from the latest of them.
     private const array STATE_LINES = [
         LedgerEventKind::HeadPending,
@@ -55,12 +56,12 @@ final readonly class WatcherLedger
     {
         $kind = match ($decision->admission) {
             HeadAdmission::Pending => LedgerEventKind::HeadPending,
-            HeadAdmission::Red, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
+            HeadAdmission::Red, HeadAdmission::CiCancelled, HeadAdmission::FailedBoot => LedgerEventKind::HeadRed,
             HeadAdmission::Green => null,
         };
 
         if (null !== $kind && !$this->stillRed($project, $decision)) {
-            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision), $this->subjectOf($project, $decision->change->id->value));
+            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
         }
     }
 
@@ -214,24 +215,26 @@ final readonly class WatcherLedger
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
 
-    // A red head is read again every interval (#4780), so a line is written only when the pull request's newest state line is already red CI on this head; any other state line after it, a failed read, a failed boot or a new wait, makes the next red answer a new one. Each state line carries the project and change as its subject, so the check reads one row per kind instead of the history; a tie of recording times writes a line.
+    // A red or cancelled head is read again every interval (#4780), so a line is written only when the pull request's newest state line is already red CI on this head; any other state line after it, a failed read, a failed boot or a new wait, makes the next red answer a new one, and so does a different cause. Each state line carries the project and change as its subject, so the check reads one row per kind instead of the history; a tie of recording times writes a line.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
-        if (HeadAdmission::Red !== $decision->admission) {
+        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             return false;
         }
 
         $subject = $this->subjectOf($project, $decision->change->id->value);
         $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
 
-        return $red instanceof RecordedEvent && $this->isRedCiOn($red, $decision->change) && !$this->anyStateLineSince($red, $subject);
+        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
-    private function isRedCiOn(RecordedEvent $line, OpenChange $change): bool
+    // The same cause too, so a cancelled run that a rerun turned red, or the reverse, writes a new line.
+    private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool
     {
         $fields = PayloadFields::of($line);
+        $sameCause = HeadAdmission::CiCancelled === $decision->admission ? HeadAdmission::CiCancelled->value === $fields->text('cause') : $fields->lacks('cause');
 
-        return LedgerEventKind::HeadRed === $line->event->kind && $change->head->hash === $fields->text('head') && $fields->lacks('cause');
+        return LedgerEventKind::HeadRed === $line->event->kind && $decision->change->head->hash === $fields->text('head') && $sameCause;
     }
 
     private function anyStateLineSince(RecordedEvent $red, string $subject): bool
@@ -276,6 +279,14 @@ final readonly class WatcherLedger
     private function bootFailureOf(HeadDecision $decision): array
     {
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
+    }
+
+    /**
+     * @return array{cause?: string, reason?: string}
+     */
+    private function cancellationOf(HeadDecision $decision): array
+    {
+        return HeadAdmission::CiCancelled === $decision->admission ? ['cause' => HeadAdmission::CiCancelled->value, 'reason' => self::CI_CANCELLED_REASON] : [];
     }
 
     // Length-prefixed, so no project name can run into a change id.

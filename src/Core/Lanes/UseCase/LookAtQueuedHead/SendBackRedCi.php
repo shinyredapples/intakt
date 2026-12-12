@@ -12,9 +12,12 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -40,20 +43,22 @@ final readonly class SendBackRedCi
     }
 
     // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back.
-    public function __invoke(ReviewLaneHead $red, int $look): void
+    public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): void
     {
-        $failedJobs = $this->failedJobsOf($red);
+        $cause = CiRunState::Cancelled === $ci->decidingState() ? RedCiCause::CiCancelled : RedCiCause::CiFailed;
+        $failedJobs = $this->failedJobsOf($red, $ci);
         if (null === $failedJobs) {
             return;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($red, $failedJobs, $this->requests->publishedRequests($red->project, $red->change))));
+        $this->withPublicationsHeld($red, fn (): bool => $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $this->requests->publishedRequests($red->project, $red->change), $cause))));
     }
 
-    private function failedJobsOf(ReviewLaneHead $red): ?int
+    // With the CI read the cause came from, so the count cannot disagree with the recorded cause.
+    private function failedJobsOf(ReviewLaneHead $red, CiState $ci): ?int
     {
         try {
-            return $this->jobs->countOf($red->project, new ChangeId($red->change), $red->commitId());
+            return $this->jobs->countOf($red->project, new ChangeId($red->change), $ci);
         } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited $failure) {
             $this->logger->warning('Could not count the failed CI jobs of a red head, so it stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
 
@@ -62,12 +67,12 @@ final readonly class SendBackRedCi
     }
 
     // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
-    private function recorded(ReviewLaneHead $red, int $failedJobs, int $requestsBefore): bool
+    private function recorded(RedCiSentBack $sentBack): bool
     {
-        $payload = $this->serializer->serialize(new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs, $requestsBefore), JsonEncoder::FORMAT);
-        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $red->project));
+        $payload = $this->serializer->serialize($sentBack, JsonEncoder::FORMAT);
+        $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, $sentBack->project));
         if (!$recorded->succeeded()) {
-            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $recorded->failure]);
+            $this->logger->warning('The send-back of a red head was not recorded, so the head stays queued and the next turn sends it back.', ['project' => $sentBack->project, 'change' => $sentBack->change, 'head' => $sentBack->head, 'reason' => $recorded->failure]);
         }
 
         return $recorded->succeeded();

@@ -7,6 +7,7 @@ services:
         autowire: true
     Intakt\Plugin\Forge\Contract\OpenChanges: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
     Intakt\Plugin\Forge\Contract\HeadChecks: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
+    Intakt\Plugin\Forge\Contract\ChangeHeads: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
     Intakt\Plugin\Forge\Contract\AuthorTrust: '@Intakt\Tests\Core\Watcher\RecordedPullRequests'
     # Only the watcher's title reads, because tests/Core/Build/services.yaml aliases ChangeTexts to its own recording for the rework input.
     Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects:

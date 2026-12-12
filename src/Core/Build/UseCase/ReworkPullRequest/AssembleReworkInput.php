@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\HeadActList;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -61,6 +62,7 @@ final readonly class AssembleReworkInput
     private function reworkOf(ReworkRequest $request, OpenChange $change, array $failedChecks): Rework
     {
         $published = $this->texts->publishedOf($request->project, $change->id);
+        $sentBack = $this->sentBackOf($request, $change);
 
         return new Rework(
             $this->actLists->of($request->project, $change->id->value, $change->head),
@@ -68,22 +70,23 @@ final readonly class AssembleReworkInput
             $published->title."\n\n".$published->body,
             $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
-            $this->failedJobsOf($request, $change),
+            $sentBack?->failedJobs,
+            $sentBack->cause ?? RedCiCause::CiFailed,
         );
     }
 
     // The newest send-back of this exact head, because a count recorded for an older head says nothing about the work that is there now.
-    private function failedJobsOf(ReworkRequest $request, OpenChange $change): ?int
+    private function sentBackOf(ReworkRequest $request, OpenChange $change): ?RedCiSentBack
     {
-        $failedJobs = null;
+        $sentBack = null;
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $request->project) as $recorded) {
             $payload = $this->payloads->of($recorded, RedCiSentBack::class);
             if ($payload instanceof RedCiSentBack && $payload->isOfHead($change->id->value, $change->head->hash)) {
-                $failedJobs = $payload->failedJobs;
+                $sentBack = $payload;
             }
         }
 
-        return $failedJobs;
+        return $sentBack;
     }
 
     // Counts only, because the texts are outside text and the ledger rows are read by people and models later.

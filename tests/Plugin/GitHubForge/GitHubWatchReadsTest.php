@@ -101,6 +101,8 @@ final class GitHubWatchReadsTest extends TestCase
     private string $suites = 'suites_none.json';
     private int $failWith = 0;
     private ?int $remaining = null;
+    private string $pullState = 'open';
+    private string $pullHead = self::HEAD;
     private MockClock $clock;
     // Close after the recorded runs' creation, because a queued suite past the ceiling is left out.
     private string $ciNow = '2026-11-02 09:10:00 UTC';
@@ -120,6 +122,41 @@ final class GitHubWatchReadsTest extends TestCase
         }
 
         self::assertCount(1, $this->listingRequests());
+    }
+
+    public function testBelowTheReserveTheHeadOfOnePullRequestIsConfirmedAfterTheTickListingTookTheSlot(): void
+    {
+        $this->remaining = 999;
+        $reads = $this->reads();
+        $reads->ciStateOf('alpha', new CommitId(self::HEAD));
+        $reads->listOpen('alpha', null);
+
+        $still = $reads->isHeadOf('alpha', new ChangeId('https://github.com/acme/widgets/pull/7'), new CommitId(self::HEAD));
+
+        self::assertSame([true, 'GET '.self::API.'/pulls/7'], [$still, array_last($this->requested)]);
+    }
+
+    public function testAPullRequestOnAnotherHeadOrClosedNoLongerHoldsTheHead(): void
+    {
+        $reads = $this->reads();
+        $change = new ChangeId('https://github.com/acme/widgets/pull/7');
+        $this->pullHead = str_repeat('2', 40);
+        $moved = $reads->isHeadOf('alpha', $change, new CommitId(self::HEAD));
+        $this->pullHead = self::HEAD;
+        $this->pullState = 'closed';
+
+        self::assertSame([false, false], [$moved, $reads->isHeadOf('alpha', $change, new CommitId(self::HEAD))]);
+    }
+
+    public function testAPullRequestOfAnotherRepositoryIsNotReadToConfirmAHead(): void
+    {
+        $this->expectException(ForgeReadFailed::class);
+
+        try {
+            $this->reads()->isHeadOf('alpha', new ChangeId('https://github.com/other/widgets/pull/7'), new CommitId(self::HEAD));
+        } finally {
+            self::assertSame([], $this->requested);
+        }
     }
 
     public function testBelowTheReserveTheNextTickListsAgain(): void
@@ -318,11 +355,11 @@ final class GitHubWatchReadsTest extends TestCase
         self::assertTrue($green->isNewerRunOf($queued));
     }
 
-    public function testACancelledAndAGreenPullRequestRunFromTheSameSecondWithoutTheirPullRequestLeaveTheHeadPending(): void
+    public function testACancelledAndAGreenPullRequestRunFromTheSameSecondWithoutTheirPullRequestLeaveTheCancellationDeciding(): void
     {
         $this->runs = 'runs_cancelled_and_green_in_the_same_second_without_their_pull_request.json';
 
-        self::assertSame(HeadAdmission::Pending, new AdmissionDecision()->admissionOf($this->state()));
+        self::assertSame(HeadAdmission::CiCancelled, new AdmissionDecision()->admissionOf($this->state()));
     }
 
     public function testAQueuedPullRequestRunWhosePullRequestGitHubLeftOutIsUnfinished(): void
@@ -632,7 +669,7 @@ final class GitHubWatchReadsTest extends TestCase
     {
         $this->runs = 'runs_none.json';
 
-        self::assertTrue($this->state()->isEmpty());
+        self::assertSame([], $this->state()->runs);
     }
 
     public function testARefusedListingRaisesAReadFailureCausedByRefusedCredentials(): void
@@ -881,6 +918,7 @@ final class GitHubWatchReadsTest extends TestCase
         }
 
         return match (true) {
+            1 === preg_match('#/pulls/(\d+)#', $url, $pull) => new MockResponse((string) json_encode(['number' => (int) $pull[1], 'state' => $this->pullState, 'head' => ['sha' => $this->pullHead]])),
             str_contains($url, '/pulls') => $this->listingPage($url),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->runs), ['response_headers' => $this->budget()]),
             default => new MockResponse($this->fixture($this->suites), ['response_headers' => $this->budget()]),
