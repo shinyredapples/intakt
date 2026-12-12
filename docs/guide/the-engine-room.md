@@ -197,6 +197,8 @@ AI subscriptions come with allowances that refill over time, usually a **five-ho
 
 Today Intakt can keep the latest reading of each window per account and decide from it whether one more job may start on that account: not at a window's ceiling (90% unless you set another), with the five-hour ceiling lowered while the week is used faster than its pace, and a second job at once only on a reading of the last few minutes with room to spare.
 
+When an account is held at a ceiling, the time Intakt gives for it to be free again is the exact second a job may start on it: one second earlier the same decision still says no. An old reading that is still at its ceiling keeps the account waiting until that window refills, even after the reading stopped being recent.
+
 The same decision also knows an account's **cooldown** (after the AI company said its limit is reached, that account waits until the reset the company named; other accounts carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
 
 Intakt starts a failure back-off by itself, for 15 minutes, only when something no single pull request causes goes wrong: GitHub refuses Intakt's credentials, the disk is full, locking or unlocking a pull request fails, two different pull requests fail with the same error within an hour, or a hand-over cannot be recorded; one pull request that keeps failing only waits itself.
