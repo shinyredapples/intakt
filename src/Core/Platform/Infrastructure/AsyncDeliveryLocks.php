@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
-use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -48,23 +47,6 @@ final readonly class AsyncDeliveryLocks
         }
 
         return $held;
-    }
-
-    // A live holder reads as null and never as a time, because recovery may give back only a delivery nobody holds, and a missing marker must read as long free rather than as an error.
-    public function lockedAt(string $deliveryId): ?DateTimeImmutable
-    {
-        $marker = $this->markerOf($deliveryId);
-        $handle = @fopen($marker, 're');
-
-        if (false === $handle) {
-            return $this->neverHeld($marker);
-        }
-
-        try {
-            return $this->freeSince($handle, $marker);
-        } finally {
-            fclose($handle);
-        }
     }
 
     // Before any lock file is opened or read, so an unreachable directory fails instead of reading as a directory nobody holds anything in.
@@ -130,33 +112,5 @@ final readonly class AsyncDeliveryLocks
         $open = fstat($handle);
 
         return false !== $named && false !== $open && $named['ino'] === $open['ino'] && $named['dev'] === $open['dev'];
-    }
-
-    private function neverHeld(string $marker): DateTimeImmutable
-    {
-        clearstatcache(true, $marker);
-
-        if (file_exists($marker)) {
-            throw DeliveryLockFailed::unreachable($marker);
-        }
-
-        return DateTimeImmutable::createFromTimestamp(0);
-    }
-
-    /**
-     * @param resource $handle
-     */
-    private function freeSince(mixed $handle, string $marker): ?DateTimeImmutable
-    {
-        $wouldBlock = 0;
-
-        if (!flock($handle, LOCK_SH | LOCK_NB, $wouldBlock)) {
-            return 1 === $wouldBlock ? null : throw DeliveryLockFailed::unreachable($marker);
-        }
-
-        $stat = fstat($handle);
-        flock($handle, LOCK_UN);
-
-        return false === $stat ? throw DeliveryLockFailed::unreachable($marker) : DateTimeImmutable::createFromTimestamp($stat['mtime']);
     }
 }

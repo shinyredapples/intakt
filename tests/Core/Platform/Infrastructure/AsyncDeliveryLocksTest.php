@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Platform\Infrastructure;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
+use Intakt\Tests\Core\Platform\DeliveryLockProbe;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -24,13 +25,13 @@ final class AsyncDeliveryLocksTest extends TestCase
     private string $folder;
     private MockClock $clock;
 
-    public function testProbingBehindAnUnsearchableParentFailsInsteadOfReadingAsUnheld(): void
+    public function testHoldingBehindAnUnsearchableParentFails(): void
     {
         $locks = $this->locksIn($this->unsearchable().'/async-deliveries');
 
         $this->expectException(DeliveryLockFailed::class);
 
-        $locks->lockedAt('7');
+        $locks->hold('7');
     }
 
     public function testClaimingBehindAnUnsearchableParentFails(): void
@@ -42,14 +43,14 @@ final class AsyncDeliveryLocksTest extends TestCase
         $locks->claimForFetch();
     }
 
-    public function testAMissingLockDirectoryIsMadeBeforeTheFirstProbe(): void
+    public function testAMissingLockDirectoryIsMadeBeforeTheFirstHold(): void
     {
         $directory = $this->folder.'/data/locks/async-deliveries';
 
-        $lockedAt = $this->locksIn($directory)->lockedAt('7');
+        $held = $this->locksIn($directory)->hold('7');
+        $held->release();
 
         self::assertDirectoryExists($directory);
-        self::assertEquals(new MockClock('@0')->now(), $lockedAt);
     }
 
     public function testASecondHoldOfAHeldDeliveryIsRefused(): void
@@ -71,7 +72,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         $this->locks()->hold('../7');
     }
 
-    public function testLockedAtIsNullWhileAnotherProcessHoldsTheDelivery(): void
+    public function testAHoldIsRefusedWhileAnotherProcessHoldsTheDelivery(): void
     {
         $holder = SecondProcess::forked(function (SecondProcess $holder): string {
             $held = $this->locks()->hold('7');
@@ -81,11 +82,18 @@ final class AsyncDeliveryLocksTest extends TestCase
             return $held::class;
         });
         $holder->waitFor('held');
+        $refused = null;
 
-        $lockedAt = $this->locks()->lockedAt('7');
-        $holder->abandon();
+        try {
+            $this->locks()->hold('7');
+        } catch (DeliveryLockFailed $failure) {
+            $refused = $failure;
+        } finally {
+            $holder->abandon();
+        }
 
-        self::assertNull($lockedAt);
+        self::assertInstanceOf(DeliveryLockFailed::class, $refused);
+        self::assertTrue($refused->liveElsewhere);
     }
 
     public function testAHolderThatDiedWithoutReleasingLeavesItsLastTouchAndNoLock(): void
@@ -99,27 +107,32 @@ final class AsyncDeliveryLocksTest extends TestCase
         });
         $holder->waitFor('held');
         $holder->abandon();
+        clearstatcache();
 
-        self::assertEquals($this->clock->now(), $this->locks()->lockedAt('7'));
+        self::assertSame($this->clock->now()->getTimestamp(), filemtime($this->folder.'/locks/7.lock'));
+        self::assertFalse(new DeliveryLockProbe($this->folder.'/locks')->heldElsewhere('7'));
     }
 
-    public function testAReleasedDeliveryLeavesNoMarkerAndReadsAsNeverHeld(): void
+    public function testAReleasedDeliveryLeavesNoMarker(): void
     {
         $this->locks()->hold('7')->release();
 
         self::assertFileDoesNotExist($this->folder.'/locks/7.lock');
-        self::assertEquals(new MockClock('@0')->now(), $this->locks()->lockedAt('7'));
     }
 
-    public function testAMarkerThatCannotBeReadFailsInsteadOfReadingAsUnheld(): void
+    public function testAMarkerThatCannotBeOpenedFailsInsteadOfBeingHeld(): void
     {
-        $this->locks()->lockedAt('7');
+        mkdir($this->folder.'/locks');
         touch($this->folder.'/locks/7.lock');
         chmod($this->folder.'/locks/7.lock', 0o000);
 
+        if (is_writable($this->folder.'/locks/7.lock')) {
+            self::markTestSkipped('This process bypasses file permissions, so the lock file stays writable.');
+        }
+
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->locks()->lockedAt('7');
+        $this->locks()->hold('7');
     }
 
     protected function setUp(): void
@@ -142,6 +155,10 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         mkdir($this->folder.'/closed');
         chmod($this->folder.'/closed', 0o600);
+
+        if (is_executable($this->folder.'/closed')) {
+            self::markTestSkipped('This process bypasses directory permissions, so the parent stays searchable.');
+        }
 
         return $this->folder.'/closed';
     }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
@@ -52,11 +51,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $receiver = $this->receiver();
 
         [$envelope] = $receiver->get();
-        $whileHandled = $this->locks()->lockedAt($id);
+        $whileHandled = $this->heldElsewhere($id);
         $receiver->ack($envelope);
 
-        self::assertNull($whileHandled);
-        self::assertEquals(new MockClock('@0')->now(), $this->locks()->lockedAt($id));
+        self::assertTrue($whileHandled);
+        self::assertFileDoesNotExist($this->folder.'/locks/'.$id.'.lock');
     }
 
     public function testTheReceiverGivesUpTheLockOfARejectedDelivery(): void
@@ -67,7 +66,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         [$envelope] = $receiver->get();
         $receiver->reject($envelope);
 
-        self::assertNotNull($this->locks()->lockedAt($id));
+        self::assertFalse($this->heldElsewhere($id));
         self::assertNull($this->deliveredAt($id));
     }
 
@@ -75,12 +74,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $id = $this->queued();
         [$envelope] = $this->receiver()->get();
-        $other = $this->locks();
 
-        $probes = [$other->lockedAt($id), $other->lockedAt($id)];
+        $probes = [$this->heldElsewhere($id), $this->heldElsewhere($id)];
         $fetchedByTheOther = $this->receiver()->get();
 
-        self::assertSame([null, null], $probes);
+        self::assertSame([true, true], $probes);
         self::assertSame([], $fetchedByTheOther);
         self::assertNotNull($this->deliveredAt($id));
         self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
@@ -93,7 +91,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $paused = new SerializerPausedInsideTheFetch(function () use (&$insideTheFetch, $id): void {
             $insideTheFetch ??= [
                 'row delivered' => null !== $this->deliveredAt($id),
-                'delivery locked' => !$this->locks()->lockedAt($id) instanceof DateTimeImmutable,
+                'delivery locked' => $this->heldElsewhere($id),
                 'claim taken by another' => $this->claimTakenExclusively(),
             ];
         });
@@ -118,7 +116,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         }
 
         self::assertInstanceOf(DeliveryLockFailed::class, $failure);
-        self::assertNotNull($this->locks()->lockedAt($first));
+        self::assertFalse($this->heldElsewhere($first));
         self::assertTrue($this->claimTakenExclusively());
     }
 
@@ -133,7 +131,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertCount(1, $fetched);
         self::assertEquals($fresh, $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
-        self::assertNull($this->locks()->lockedAt($live));
+        self::assertTrue($this->heldElsewhere($live));
         self::assertInstanceOf(HeldDelivery::class, $liveEnvelope->last(HeldDelivery::class));
     }
 
@@ -156,7 +154,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertTrue($acknowledged);
         self::assertSame([], $fetchedBySecond);
         self::assertFalse($this->connection()->fetchOne('SELECT id FROM messenger_messages WHERE id = ?', [$id]));
-        self::assertNotNull($this->locks()->lockedAt($id));
+        self::assertFalse($this->heldElsewhere($id));
     }
 
     public function testKeepaliveMovesTheRowsDeliveryAndItsMarkerForward(): void
@@ -195,13 +193,13 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         try {
             $consumer->abandon();
             $jobAlive = posix_kill($job, 0);
-            $lockedAt = $this->locks()->lockedAt($id);
+            $held = $this->heldElsewhere($id);
         } finally {
             posix_kill($job, SIGKILL);
         }
 
         self::assertTrue($jobAlive);
-        self::assertNotNull($lockedAt);
+        self::assertFalse($held);
     }
 
     protected function setUp(): void
@@ -235,6 +233,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function locks(): AsyncDeliveryLocks
     {
         return new AsyncDeliveryLocks($this->folder.'/locks', $this->clock);
+    }
+
+    private function heldElsewhere(string $id): bool
+    {
+        return new DeliveryLockProbe($this->folder.'/locks')->heldElsewhere($id);
     }
 
     private function deliveredAt(string $id): ?string
