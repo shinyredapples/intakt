@@ -25,20 +25,31 @@ final class KeptPublication
     ) {
     }
 
+    // published_at one second before the status time, because the columns hold whole seconds and the release before writes only the current second: its publication after this one, even in the same second, never leaves the pair one second apart.
+    public static function taken(DateTimeImmutable $at, HeadStatus $status): self
+    {
+        return new self($at->modify('-1 second'), $status, $at);
+    }
+
     public function at(): ?DateTimeImmutable
     {
-        return $this->at;
+        return $this->isKept() ? $this->statusAt : $this->at;
     }
 
     // None unless the status was taken with the latest publication, so a round the release before published again (after a rollback) is read like a round published before the status was kept.
     public function status(): ?HeadStatus
     {
-        return $this->statusAt instanceof DateTimeImmutable && $this->statusAt->getTimestamp() === $this->at?->getTimestamp() ? $this->status : null;
+        return $this->isKept() ? $this->status : null;
     }
 
-    // The times hold whole seconds, so a withdrawal the release before published in the same second leaves them equal; a marked round publishes only failure (VerdictForTheLoop), so any other kept status predates the mark.
+    // Only a withdrawal, because a marked round publishes only failure (VerdictForTheLoop), so any other kept status predates the mark.
     public function statusOfAMarkedRound(): ?HeadStatus
     {
         return HeadStatus::Failure === $this->status() ? HeadStatus::Failure : null;
+    }
+
+    private function isKept(): bool
+    {
+        return $this->at instanceof DateTimeImmutable && $this->statusAt instanceof DateTimeImmutable && $this->at->getTimestamp() === $this->statusAt->getTimestamp() - 1;
     }
 }

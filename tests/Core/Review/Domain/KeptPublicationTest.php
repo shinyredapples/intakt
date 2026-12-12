@@ -15,19 +15,37 @@ final class KeptPublicationTest extends TestCase
 {
     public function testAStatusTakenWithTheLatestPublicationCounts(): void
     {
-        $at = new DateTimeImmutable('2026-12-12 10:00:00');
-
-        self::assertSame(HeadStatus::Success, new KeptPublication($at, HeadStatus::Success, $at)->status());
+        self::assertSame(HeadStatus::Success, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->status());
     }
 
-    public function testAStatusTakenInTheSameSecondCounts(): void
+    public function testAKeptPublicationTellsTheTimeItWasTaken(): void
     {
-        self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:00.900'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00.100'))->status());
+        self::assertEquals(new DateTimeImmutable('2026-12-12 10:00:00'), KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->at());
+    }
+
+    public function testAStatusTakenWithinASecondCounts(): void
+    {
+        self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable('2026-12-12 09:59:59.900'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00.100'))->status());
+    }
+
+    // The columns as the release before leaves them when it publishes the kept round again in the second this release took the status.
+    public function testAStatusAnOlderReleasePublishedOverInTheSameSecondDoesNotCount(): void
+    {
+        $at = new DateTimeImmutable('2026-12-12 10:00:00');
+
+        self::assertNull(new KeptPublication($at, HeadStatus::Success, $at)->status());
     }
 
     public function testAStatusAnOlderReleasePublishedOverInALaterSecondDoesNotCount(): void
     {
         self::assertNull(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->status());
+    }
+
+    public function testAPublicationAnOlderReleaseMadeTellsItsOwnTime(): void
+    {
+        $at = new DateTimeImmutable('2026-12-12 10:00:05');
+
+        self::assertSame($at, new KeptPublication($at, HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->at());
     }
 
     public function testAPublicationWithoutAKeptStatusHasNone(): void
@@ -42,27 +60,23 @@ final class KeptPublicationTest extends TestCase
 
     public function testAMarkedRoundKeepsItsWithdrawal(): void
     {
-        $at = new DateTimeImmutable('2026-12-12 10:00:00');
-
-        self::assertSame(HeadStatus::Failure, new KeptPublication($at, HeadStatus::Failure, $at)->statusOfAMarkedRound());
+        self::assertSame(HeadStatus::Failure, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Failure)->statusOfAMarkedRound());
     }
 
     public function testAnApprovalKeptBeforeTheMarkDoesNotCountOnAMarkedRound(): void
     {
-        $at = new DateTimeImmutable('2026-12-12 10:00:00');
-
-        self::assertNull(new KeptPublication($at, HeadStatus::Success, $at)->statusOfAMarkedRound());
+        self::assertNull(KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->statusOfAMarkedRound());
     }
 
     public function testAnOwnerAskKeptBeforeTheMarkDoesNotCountOnAMarkedRound(): void
     {
-        $at = new DateTimeImmutable('2026-12-12 10:00:00');
-
-        self::assertNull(new KeptPublication($at, HeadStatus::Pending, $at)->statusOfAMarkedRound());
+        self::assertNull(KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Pending)->statusOfAMarkedRound());
     }
 
     public function testAWithdrawalAnOlderReleasePublishedOverDoesNotCountOnAMarkedRound(): void
     {
-        self::assertNull(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:01'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:00'))->statusOfAMarkedRound());
+        $at = new DateTimeImmutable('2026-12-12 10:00:00');
+
+        self::assertNull(new KeptPublication($at, HeadStatus::Failure, $at)->statusOfAMarkedRound());
     }
 }

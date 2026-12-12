@@ -123,7 +123,7 @@ final class ReviewRound implements HasPlace
 
     public function recordPublication(DateTimeImmutable $at, HeadStatus $status): void
     {
-        $this->publication = new KeptPublication($at, $status, $at);
+        $this->publication = KeptPublication::taken($at, $status);
     }
 
     public function publishedAt(): ?DateTimeImmutable

@@ -93,8 +93,18 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $roundId = $this->publishedRound(HeadStatus::Success);
 
-        // The release before marks the round and publishes its withdrawal with the same published_at second, so only the mark tells the write apart.
+        // Only the mark, as the release before leaves the round before its withdrawal is stored, because a kept approval predates the mark.
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnApprovalTheReleaseBeforePublishedOverInTheSameSecondIsReadLikeAnUnpublishedRound(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        // The release before writes only published_at, at its current second, here the second the approval was kept.
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_at = published_status_at');
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
