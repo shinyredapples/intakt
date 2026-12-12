@@ -123,7 +123,7 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI passes, the review lane lets the change in; once the project starts, the **Code reviewers** read the change: a fixed core panel, plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI passes, the review lane admits it and the project starts, the **Code reviewers** read it: a fixed core panel, plus specialists ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD

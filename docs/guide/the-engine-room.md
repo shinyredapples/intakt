@@ -83,7 +83,7 @@ Some loops run on a **tick**: a clock that wakes every lane every few minutes ("
 | Event | What follows |
 |---|---|
 | a Developer finishes | its work is checked and pushed |
-| GitHub reports CI is green | the review lane lets it in, then the review starts |
+| GitHub reports CI is green | the review starts once admitted |
 | a reviewer finishes | the verdicts are judged; merge or back to the Developer |
 | you approve something | it moves on |
 
@@ -107,7 +107,7 @@ The database tests and the slow gate tests that a pull request's own filters lef
 
 The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers only start once CI is green.
 
-Review lane admission decides which work a review starts on: finished CI first, and also CI pending for 30 minutes, runner wait included, though today only work with green CI starts. A chosen head stays queued until its review start is saved.
+Review lane admission picks finished CI first, then CI pending for 30 minutes, runner wait included; only green CI starts reviews yet. A chosen head stays queued until its review start is saved.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 

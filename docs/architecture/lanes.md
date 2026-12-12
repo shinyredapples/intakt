@@ -14,7 +14,9 @@ A project's new tasks wait while its open pull requests reach its in-flight limi
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing. The watcher queues each pushed head.
 
-An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer. Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it, and starts a round for finished CI only on a head it admits ([The review lane's queue](#the-review-lanes-queue)).
+An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer.
+
+Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it, and starts a round for finished CI only on a head it admits ([The review lane's queue](#the-review-lanes-queue)).
 
 A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen.
 
@@ -416,7 +418,7 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 - A look whose forge read overlaps a later look can have its newer observation refused: look 1 takes its number, its read stalls, look 2 reads red and writes it, then look 1 sees green and is refused. The head then stays `ForCi`, outside the cap, until the next look takes a higher number and writes the mark.
 - The store accepts that limit: no order kept only inside the store can tell which forge answer is newer, a number taken after the read fails the same way in the mirror case, and the forge's own run times cannot order the reads. The cost is one head too few in the cap until the next look.
 - `due(now)` gives the queued heads of every project whose `look_again_at` is at or before `now`, earliest first, leaving out heads handed over (`handed_over_at` set).
-- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. Marked or not, it moves `look_again_at` a year ahead, so no lane turn marks the head finished until a push replaces the entry, or the watcher reads that commit green and re-queues it, which makes it due at once. It sets `ci_mark_look` to the look count, so an earlier look cannot write its result back.
+- `clearFinishedMark(project, change, head)` empties `ci_finished_at` of the entry with exactly that project, change and commit, not handed over, in one statement; an entry with another commit keeps its mark. Marked or not, it moves `look_again_at` a year ahead, so no lane turn marks the head finished until a push replaces the entry or a green read by the watcher re-queues it. It sets `ci_mark_look` to the look count, so an earlier look cannot write its result back.
 - `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
@@ -425,9 +427,13 @@ After that transaction commits, still under the listing's lock, `ChangedHeads` h
 
 `UseCase\QueuePushedHead\QueuePushedHead` implements it: it calls `ReviewLaneHeads::queue()` due at the clock's now (`ClockInterface`). A database failure (`Doctrine\DBAL\Exception`, the rethrown unique violation included) is logged as an error with the project, change and head, then rethrown.
 
-Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head the watcher read green, a stale round's head included. `QueuePushedHead` passes it to `ReviewLaneHeads::queueUnlessQueued()`, one `INSERT ... SELECT ... WHERE NOT EXISTS` for the project and change, due at the clock's now: an empty queue gets the head, and an entry of a newer head stays untouched. Before it, one conditional `UPDATE` makes an entry of the same commit due at the clock's now when it is not due yet (a send-back parks it) and not handed over; a due one stays as it is.
+Built in issue #4854 (part 1 of #4752). `ReviewLaneQueue::requeueUnlessSuperseded(project, change, head)` is the re-queue for a head the watcher read green, a stale round's head included.
 
-A re-queue that loses the race to a concurrent insert between the check and the write fails with the unique violation or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since. Failures are logged and rethrown like `queue()`. The watcher calls it for each green head before it asks for the admission ([Admission in the watcher's tick](#admission-in-the-watchers-tick)).
+`QueuePushedHead` passes it to `ReviewLaneHeads::queueUnlessQueued()`, one `INSERT ... SELECT ... WHERE NOT EXISTS` for the project and change, due at the clock's now: an empty queue gets the head, and an entry of a newer head stays untouched. Before it, one conditional `UPDATE` makes an entry of the same commit due at the clock's now when it is not due yet (a send-back parks it) and not handed over; a due one stays as it is.
+
+A re-queue that loses the race to a concurrent insert between the check and the write fails with the unique violation or, depending on the engine, a lock error: either failure is thrown. The next attempt changes nothing while the winner is still queued, and queues the requested head if the queue for the change has emptied since.
+
+Failures are logged and rethrown like `queue()`. The watcher calls it for each green head before it asks for the admission ([Admission in the watcher's tick](#admission-in-the-watchers-tick)).
 
 After each successful queue `SeenListings::markQueued()` writes the head to `queued_head` with one plain statement, only while the row still holds that head. Because a listing empties `queued_head` on a different head, a push back to a head queued before still replaces a newer head the lane took without the watcher recording it.
 
@@ -511,7 +517,9 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project)` once. A tick that holds no head asks nothing, because every admission chooses the project's heads again, which makes the admission of a start still in flight stale.
 
-The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::awaitsRound()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due. So a CI rerun that turns a red head green, or a stale round's head, is admitted in that same tick. A failed write is logged by the lane, and the head stays due.
+The offer (`SettleHeads::offerEach()`, through `RoundStarts::offer()`) calls `requeueUnlessSuperseded()` for each head read green whose round has not started (`StartedRounds::awaitsRound()`, the start's own rule). A stale round's head, whose entry its first round took, and a red head the lane sent back get a new entry; a head the watcher sent back has its parked entry made due.
+
+So a CI rerun that turns a red head green, or a stale round's head, is admitted in that same tick. A failed write is logged by the lane, and the head stays due.
 
 A failed admission is logged as an error and counts as none: red, pending and failed heads are still settled, and every green head stays due for the next tick.
 
