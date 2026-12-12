@@ -37,27 +37,42 @@ final readonly class CheckSummary
      */
     public function failedGatesIn(#[SensitiveParameter] iterable $log, LogMoment $gateStepEnd): array
     {
-        // In the step header, in the gate step, the pending summary, the vouched one, right after the exit: a tuple, because the step's lines are read once as they stream in.
+        // In the step header, in the gate step, the pending summary, the vouched one, past the next step's header: a tuple, because the step's lines are read once as they stream in.
         $state = [false, false, null, null, false];
         foreach ($log as $line) {
             [$moment, $text] = $this->stamps->lineOf($line);
             // Stops at the first line GitHub stamped after the gate step completed, because a later step's error or output is not the check's; the code under test cannot set a line's stamp.
-            if (true === $moment?->isPast($gateStepEnd) || (false === $moment?->isBeforeTheSecondOf($gateStepEnd) && $this->opensTheNextStep($state, $text))) {
+            if (true === $moment?->isPast($gateStepEnd)) {
                 break;
             }
-            $state = $this->after($state, $text);
+            $state = match (true) {
+                $state[4] => $this->pastTheNextStepsHeader($state, $text),
+                false === $moment?->isBeforeTheSecondOf($gateStepEnd) && $this->opensTheNextStep($state, $text) => [false, false, null, $state[3], true],
+                default => $this->after($state, $text),
+            };
         }
 
         return null === $state[3] ? [] : $this->failedGatesOf($state[3]);
     }
 
-    // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run ` right after the runner's exit.
+    // Asked only in the completion's second, because GitHub gives it in whole seconds and every step .github/workflows/ci.yml runs after a failed gate step opens with `##[group]Run `.
     /**
      * @param array{bool, bool, ?string, ?string, bool} $state
      */
     private function opensTheNextStep(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): bool
     {
-        return $state[4] && str_starts_with($text, self::STEP_START);
+        return $state[1] && !$state[0] && str_starts_with($text, self::STEP_START);
+    }
+
+    // A runner error after that header is the next step's own failure when the header is real, and the gate step's real end after a forged one, so it names no gate.
+    /**
+     * @param array{bool, bool, ?string, ?string, bool} $state
+     *
+     * @return array{bool, bool, ?string, ?string, bool}
+     */
+    private function pastTheNextStepsHeader(#[SensitiveParameter] array $state, #[SensitiveParameter] string $text): array
+    {
+        return str_starts_with($text, self::RUNNER_ERROR) ? [false, false, null, null, true] : $state;
     }
 
     /**
@@ -72,7 +87,7 @@ final readonly class CheckSummary
         // Before the completion second a step header never ends the gate step, because the code under test can print one of its own.
         return match (true) {
             $inHeader => [self::HEADER_END !== $text, $inGateStep || str_contains($text, self::GATE_COMMAND), $pending, $vouched, false],
-            $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched), self::CHECK_FAILED === $text],
+            $inGateStep => [false, true, ...$this->inGateStep($text, $pending, $vouched), false],
             str_starts_with($text, self::STEP_START) => [true, false, null, null, false],
             default => $state,
         };

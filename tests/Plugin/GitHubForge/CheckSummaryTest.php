@@ -88,19 +88,14 @@ final class CheckSummaryTest extends TestCase
         ], self::CHECK_END));
     }
 
-    public function testACleanupStepFailingInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
+    public function testACleanupStepSucceedingInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
     {
-        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepFailingAt('09:03:10', ['##[error]Process completed with exit code 2.'])], self::CHECK_END));
+        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepAt('09:03:10', ['{"result":"fail","failed":["tests"]}'])], self::CHECK_END));
     }
 
-    public function testACleanupStepPrintingAnotherSummaryInTheSecondTheGateStepCompletedLeavesTheChecksSummaryVouched(): void
+    public function testARunnerLineBetweenTheExitAndTheNextStepsHeaderInTheCompletionSecondLeavesTheChecksSummaryVouched(): void
     {
-        self::assertSame(['audit'], $this->failedGatesIn([
-            ...$this->gateStep(),
-            self::SUMMARY,
-            self::CHECK_FAILED,
-            ...$this->cleanupStepFailingAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
-        ], self::CHECK_END));
+        self::assertSame(['audit'], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, '2026-12-11T09:03:10.5500000Z ##[debug]Finishing', ...$this->cleanupStepAt('09:03:10', ['Stopped'])], self::CHECK_END));
     }
 
     public function testTheNextStepsHeaderInTheCompletionSecondEndsAGateStepWhoseExitWasStampedTheSecondBefore(): void
@@ -109,7 +104,48 @@ final class CheckSummaryTest extends TestCase
             ...$this->gateStep(),
             '2026-12-11T09:03:09.9000000Z {"result":"fail","failed":["audit"]}',
             '2026-12-11T09:03:09.9990000Z ##[error]Process completed with exit code 1.',
-            ...$this->cleanupStepFailingAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
+            ...$this->cleanupStepAt('09:03:10', ['{"result":"fail","failed":["tests"]}']),
+        ], self::CHECK_END));
+    }
+
+    public function testAGateStepThatRanWithinItsCompletionSecondIsNotEndedByItsOwnHeader(): void
+    {
+        self::assertSame(['audit'], $this->failedGatesIn([
+            '2026-12-11T09:03:10.0000000Z ##[group]Run set -eu',
+            '2026-12-11T09:03:10.0001000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"',
+            '2026-12-11T09:03:10.0002000Z ##[endgroup]',
+            self::SUMMARY,
+            self::CHECK_FAILED,
+        ], self::CHECK_END));
+    }
+
+    public function testACleanupStepFailingInTheSecondTheGateStepCompletedNamesNoGateBecauseAKillAfterAForgedHeaderPrintsTheSame(): void
+    {
+        self::assertSame([], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, '2026-12-11T09:03:10.5500000Z ##[debug]Finishing', ...$this->cleanupStepAt('09:03:10', ['##[error]Process completed with exit code 2.'])], self::CHECK_END));
+    }
+
+    public function testACleanupStepPrintingAnotherSummaryInTheSecondTheGateStepCompletedNamesNoGate(): void
+    {
+        self::assertSame([], $this->failedGatesIn([
+            ...$this->gateStep(),
+            self::SUMMARY,
+            self::CHECK_FAILED,
+            ...$this->cleanupStepAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
+        ], self::CHECK_END));
+    }
+
+    public function testAForgedExitAndStepHeaderInTheCompletionSecondNameNoGateWhenTheStepIsThenKilled(): void
+    {
+        self::assertSame([], $this->failedGatesIn([...$this->gateStep(), self::SUMMARY, self::CHECK_FAILED, ...$this->cleanupStepAt('09:03:10', ['##[error]Process completed with exit code 137.'])], self::CHECK_END));
+    }
+
+    public function testAKilledGateStepFollowedByACleanupStepPrintingASummaryAndExitInTheCompletionSecondNamesNoGate(): void
+    {
+        self::assertSame([], $this->failedGatesIn([
+            ...$this->gateStep(),
+            self::SUMMARY,
+            '2026-12-11T09:03:10.5000000Z ##[error]Process completed with exit code 137.',
+            ...$this->cleanupStepAt('09:03:10', ['{"result":"fail","failed":["tests"]}', '##[error]Process completed with exit code 1.']),
         ], self::CHECK_END));
     }
 
@@ -197,7 +233,7 @@ final class CheckSummaryTest extends TestCase
      *
      * @return list<string>
      */
-    private function cleanupStepFailingAt(string $second, array $output): array
+    private function cleanupStepAt(string $second, array $output): array
     {
         $lines = [
             sprintf('2026-12-11T%s.6000000Z ##[group]Run cid="$(cat "$RUNNER_TEMP/gates.cid" 2> /dev/null)" || exit 0', $second),
