@@ -23,7 +23,15 @@ final class PrivateKeyBlock
     // The last edge of a line decides, because one line can end a block and open the next.
     public function read(string $visible): void
     {
-        if (0 < (int) preg_match_all(self::EDGE, $visible, $edges)) {
+        $found = preg_match_all(self::EDGE, $visible, $edges);
+        // A failed scan counts as open, because a line that cannot be read may hold a begin line and the excerpt is withheld then.
+        if (false === $found) {
+            $this->open = true;
+
+            return;
+        }
+
+        if (0 < $found) {
             $this->open = 'BEGIN' === array_last($edges[1]);
         }
     }

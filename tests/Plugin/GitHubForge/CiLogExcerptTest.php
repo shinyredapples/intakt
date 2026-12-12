@@ -15,6 +15,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -743,6 +744,36 @@ final class CiLogExcerptTest extends TestCase
             "10:00:03.5000000Z \e[31m".$this->keyEdge('BEGIN')."\e[0m",
             '10:00:05.0000000Z Error: '.self::keyBody(),
         ]);
+
+        self::assertNull($excerpt);
+    }
+
+    public function testALineThatEndsOneKeyBlockAndOpensAnotherLeavesTheBlockOpen(): void
+    {
+        $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+            '10:00:03.5000000Z '.$this->keyEdge('BEGIN'),
+            '10:00:03.6000000Z '.$this->keyEdge('END').' '.$this->keyEdge('BEGIN'),
+            '10:00:05.0000000Z Error: '.self::keyBody(),
+        ]);
+
+        self::assertNull($excerpt);
+    }
+
+    #[RunInSeparateProcess]
+    public function testALineThatTheMarkerScanCannotReadCountsAsInsideAKeyBlock(): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '100');
+        $jit = ini_set('pcre.jit', '0');
+
+        try {
+            $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+                '10:00:03.5000000Z '.str_repeat('-', 5).'BEGIN '.str_repeat('A', 2000),
+                '10:00:05.0000000Z Error: boom',
+            ]);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+            ini_set('pcre.jit', (string) $jit);
+        }
 
         self::assertNull($excerpt);
     }

@@ -48,9 +48,6 @@ final class StepLineSelection
     /**
      * @throws ForgeReadFailed
      */
-    /**
-     * @throws ForgeReadFailed
-     */
     public function readBeforeTheStep(string $text): void
     {
         $this->keyBlock->read($this->visible($text));
