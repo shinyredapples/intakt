@@ -6,6 +6,9 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
@@ -46,11 +49,31 @@ final class RoundStartsTest extends KernelTestCase
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
         $decision = new HeadDecision($open, HeadAdmission::Green);
 
-        $starts->startFor($project, $decision, $project->taskAt($open));
-        $starts->startFor($project, $decision, $project->taskAt($open));
+        $admitted = $starts->admittedAs(self::createStub(AdmittedReviewHead::class));
+        $admitted->startFor($project, $decision, $project->taskAt($open));
+        $admitted->startFor($project, $decision, $project->taskAt($open));
 
         self::assertSame(1, $reads);
         self::assertCount(1, $bus->started);
+    }
+
+    public function testAHeadTheLaneHasNotAdmittedStartsNoRoundAndReadsNoTitle(): void
+    {
+        $reads = 0;
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturnCallback(static function () use (&$reads): ChangeText {
+            ++$reads;
+
+            return new ChangeText('fix: keep the watched title in the task', '');
+        });
+        $bus = new RecordingCommandBus();
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
+
+        $this->roundStarts($bus)->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertSame(0, $reads);
+        self::assertSame([], $bus->started);
     }
 
     private function roundStarts(RecordingCommandBus $bus): RoundStarts
@@ -64,6 +87,9 @@ final class RoundStartsTest extends KernelTestCase
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard);
+        $lane = self::createStub(ReviewLaneAdmission::class);
+        $lane->method('takeAdmitted')->willReturn(true);
+
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class));
     }
 }

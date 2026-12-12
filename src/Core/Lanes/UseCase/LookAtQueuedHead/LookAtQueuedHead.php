@@ -52,7 +52,8 @@ final readonly class LookAtQueuedHead
     {
         try {
             $ci = $this->forge->ciStateOf($queued->project, $queued->commitId());
-        } catch (ForgeReadFailed $failure) {
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            // A forge pause counts as no read like a failed one, so one head the pause refuses keeps no other head of the turn from being admitted.
             $this->logger->warning('Could not read the CI of a queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
 
             return null;
