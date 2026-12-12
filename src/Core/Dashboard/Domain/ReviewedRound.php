@@ -240,7 +240,7 @@ final readonly class ReviewedRound
     // Rounds judged before the Review module recorded the findings themselves keep only the ids the judge marked.
     public function checkedFromMarksOnly(array $marked, DateTimeImmutable $checkedAt): self
     {
-        return clone ($this->checkedWith($marked, $checkedAt),['findingTextRecorded' => false]);
+        return clone ($this->checkedWith($marked, $checkedAt), ['findingTextRecorded' => false]);
     }
 
     /**
