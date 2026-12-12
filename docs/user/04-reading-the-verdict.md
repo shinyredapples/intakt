@@ -67,6 +67,8 @@ A change over about 100 kilobytes is cut to fit a reviewer's prompt, with a note
 
 An approval counts only when the job's record shows one whole read of that file; otherwise it is `blocked` with `cut-approval`.
 
+A Codex reviewer in a review job gets no such file yet, so its approval of a cut change stays `blocked`. Its job can already take one: it would read it through a small reader that returns that one file and nothing else.
+
 ## The next pass keeps the ids
 
 You fix F1 and F2, commit to the same branch, and press **Start round 2** on the review page. The path grows: Pass 1, Fix, Pass 2.

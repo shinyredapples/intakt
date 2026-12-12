@@ -20,7 +20,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
-`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, so it reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
+`ReviewerInJob` runs a `codex` reviewer (#4488), and `SymfonyAiVendor::ROUTED_TO_JOBS` routes one to it (#3401). The job's Codex has its shell off, and `ReviewerInJob` hands it no diff file, so it starts without the [diff reader](#the-diff-reader-for-codex) and reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`). Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
 For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
 
@@ -54,7 +54,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
    A worker that is killed removes nothing, so before a job stages its files it removes the `login-*` and `review-*` files in `var/prompts/` that are older than the longest time limit a job gets (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`): the worker holds it until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
-5. **Job** (`JobRunner::run()`): the image; two read-only inputs, the checkout at `/input/checkout` and the prompt at `/input/prompt.md`; the command `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name>]` ([The cut diff as a file](#the-cut-diff-as-a-file)); the script's text read from the project folder for each job; the allowlist of step 1; the limits 4 GiB of memory, 2 CPUs and the request's time limit.
+5. **Job** (`JobRunner::run()`): the image; two read-only inputs, the checkout at `/input/checkout` and the prompt at `/input/prompt.md`; the command `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name> [/input/read-review-diff.mjs]]` ([The cut diff as a file](#the-cut-diff-as-a-file), [The diff reader for Codex](#the-diff-reader-for-codex)); the script's text read from the project folder for each job; the allowlist of step 1; the limits 4 GiB of memory, 2 CPUs and the request's time limit.
    - The job id is `review-<first 40 hex digits of the SHA-256 of the length-prefixed project, head, reviewer and provider>`, so a second run of the same reviewer on the same head while one runs is refused as already running.
    - The time limit is at most 1800 seconds (`JobReview::LONGEST_SECONDS`, builder's choice until T60). `SymfonyAiVendor` lowers it to the time left in the reviewer's hold (`ReviewCeiling::SECONDS` since the start of `review()`) minus a setup margin of 300 seconds for the clone and the work around the job, and starts no retry once only the margin is left.
    - The first attempt reads the time left once, before it reserves its usage. A retry checks it before its reservation and reads it again after it: that reading is the job's limit, and at 0 or less no job starts, the reservation is settled with no usage and the first failure stands.
@@ -102,11 +102,11 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 ## In the container
 
-`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name>]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`) runs as the job's command after the [start check](job-containers.md#start-check). It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
+`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader>]]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`, and `node` for a `codex` job given a diff file) runs as the job's command after the [start check](job-containers.md#start-check). It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
 
 Each of the script's lines starts after a line end of its own, because git or the CLI may have left its last error without one.
 
-Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five or six arguments are needed (`refused: usage: ...` otherwise).
+Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five to eight arguments are needed (`refused: usage: ...` otherwise).
 
 When the log cannot be opened or the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
@@ -151,7 +151,7 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
      A read rule covers `Grep` and `Glob` too, and `dontAsk` refuses what no rule allows, a committed link out of the checkout included. The `--disallowedTools` rules are `Read` rules for the login and prompt files, the output folder, `HOME`, `/proc`, `/dev` and `/sys`.
 
      `stream-json` with `--verbose` writes each event as a line, so the answer shows the CLI's `Read` calls and their results, and the usage of its final `result`.
-   - `codex`: `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable <feature>... --model <model> --config web_search="disabled" -`, the same features switched off as for the in-process Codex reviewer (`IsolatedCodexCli`): `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks`.
+   - `codex`: `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable <feature>... --model <model> --config web_search="disabled" -`, the same features switched off as for the in-process Codex reviewer (`IsolatedCodexCli`): `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks`. With a diff file, four `--config` settings before the `-` add the diff reader as its one MCP server ([The diff reader for Codex](#the-diff-reader-for-codex)); without one it has no MCP server.
 
 `HOME` and `TMPDIR` are the job's own tmpfs work area.
 
@@ -163,11 +163,27 @@ That method creates `intakt-diff-<32 random hex digits>.diff` at the clone's roo
 
 The prompt is built after that, through `ReviewerPrompt::withTheDiffIn()`: its diff message goes through `PromptCut::fencedWithCopyIn()`, whose note (`FencedText::cutWithCopyIn()`) follows the closing marker and names the file. The name reaches the script as its seventh argument (`ReviewJobRequest::$diffFile`, `ReviewJob::lastArgumentsOf()`), after the login slot, which is empty when there is no login.
 
-Before the checkout checks, the script refuses a seventh argument for any provider but `claude_code` (`a diff file is given to claude_code alone`) and any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file. A `codex` reviewer and a review whose task alone is cut get no file.
+Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file, for `claude_code` and `codex` alike. `ReviewerInJob` gives a file to a `claude_code` reviewer only: a `codex` reviewer and a review whose task alone is cut get none.
 
 `ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and the file Intakt named is not in `ReviewJobAnswer::$completelyReadFiles` (`readWhole()`). A Codex review has no file, so its cut diff stays refused.
 
 The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies.
+
+## The diff reader for Codex
+
+The job's Codex has no tool of its own that reads a file, so the script can give it the diff file through `docker/job/read-review-diff.mjs`, a stdio MCP server with no dependency but Node.js. `ReviewerInJob` gives `codex` no diff file yet, so no review starts it today; the script and `ReviewJob` are ready for a request that names one.
+
+1. **Mount.** For a `codex` request with `ReviewJobRequest::$diffFile`, `ReviewJob` copies the reader from beside `review.sh` into `var/prompts/reader-<random>.mjs` (mode 0600, removed after the job and by the same sweep as the prompt), mounts it read-only at `/input/read-review-diff.mjs` (`ReviewJob::DIFF_READER`) and passes that path as the script's eighth argument. A copy, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path. A `claude_code` request never gets it.
+2. **Refusals before the CLI.** Before the checkout checks:
+   - a `codex` diff file without the eighth argument is `a diff file for codex needs the diff reader`;
+   - an eighth argument for `claude_code` is `a diff reader is given to codex alone`;
+   - a reader that is a link or no readable regular file is `the diff reader cannot be read`.
+
+   After them, `command -v node` must give an absolute path (`the image has no node`). The paths of node, the reader and `<checkout>/<diff file>` (made absolute) become TOML strings, so a double quote, backslash or control character in one is refused (`the diff reader cannot be given a path with a quote, a backslash or a control character`).
+3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
+4. **The tool.** `read_diff` takes no argument (`inputSchema` with no property and `additionalProperties` false) and returns the whole file as one text block. A call that names another tool, or passes any argument (a path, the prompt, the login), is the JSON-RPC error -32602. The reader opens the file anew for each call with `O_NOFOLLOW` and checks it is a regular file, and it does not start on a missing file or a link.
+
+The file holds what Intakt wrote into it; the reader adds nothing and is no proof of a read: `ReviewJobAnswer` reads no `codex` read yet, and a `codex` approval still counts only by its citation.
 
 ## Open
 
@@ -179,7 +195,15 @@ These are decided by the runner's issue (part 2 of #1650), not here: whether `--
 
 For the diff file it covers the file read by the CLI, also with a login before it and under a head whose `.gitignore` hides `*.diff`.
 
-It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a file for `codex`, a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
+It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
+
+For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, and prints its calls as `mcp_tool_call` events.
+
+It covers the whole file read through `read_diff`, the four settings with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
+
+The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `codex` diff file before the reader starts, and the reader does not start on a link. These tests skip without `node`, which the tests gate fails.
+
+`ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
