@@ -73,23 +73,11 @@ final readonly class MissingNameClaim
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
             if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                $kind = self::kindWordOf($match);
-
-                if ('' === $kind && self::callsTheName($lead, $before)) {
-                    continue;
-                }
-
-                return self::claim($target, $kind);
+                return self::claim($target, self::kindWordOf($match), self::clauseEnding($before));
             }
         }
 
         return null;
-    }
-
-    // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
-    private static function callsTheName(?string $lead, string $before): bool
-    {
-        return self::USING_VERB === $lead && 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:undefined|undeclared|nonexistent|non-existent|missing)\s+)?$/i', self::clauseEnding($before));
     }
 
     // In the target's own letter case, and with a call marker only when the target has one, because a class `helper` cannot disprove a claim about `helper()`.
@@ -189,11 +177,6 @@ final readonly class MissingNameClaim
         return array_any($spans[1], static fn (string $span): bool => $span !== $owner && $span !== $short);
     }
 
-    private static function clauseEnding(string $before): string
-    {
-        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
-    }
-
     // Because finding a declaration disproves only the absence claim, a finding that says anything more must stay for the verdict step: another sentence ("The handler also skips authorization."), the rest of the claim's own sentence (", and the handler skips authorization", ", so the call fails", ", on `OtherCart`") or the source it names (", according to the analyzer").
     private static function isAloneInText(string $before, string $clause, string $after): bool
     {
@@ -215,9 +198,20 @@ final readonly class MissingNameClaim
         return strtolower(array_first($words) ?? '');
     }
 
-    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
-    private static function claim(string $target, string $kind): ?self
+    private static function clauseEnding(string $before): string
     {
-        return '' === $kind && 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
+        return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
+    }
+
+    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+    private static function claim(string $target, string $kind, string $clause): ?self
+    {
+        return '' === $kind && (self::callsTheName($clause) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
+    }
+
+    // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
+    private static function callsTheName(string $clause): bool
+    {
+        return 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:undefined|undeclared|nonexistent|non-existent|missing)\s+)?$/i', $clause);
     }
 }
