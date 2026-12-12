@@ -100,6 +100,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadLocks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadsWithoutRound;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
@@ -2470,7 +2471,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
-        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger));
+        $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts), $starts, $backOff);
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']]);
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -33,6 +34,7 @@ use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\HeadGate;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -65,6 +67,7 @@ use Throwable;
 #[CoversClass(BootGate::class)]
 #[CoversClass(BootResults::class)]
 #[CoversClass(ProbeCanaries::class)]
+#[CoversClass(MainCanaryClaims::class)]
 #[UsesClass(ProbeBudget::class)]
 #[UsesClass(ProbeCanary::class)]
 #[UsesClass(ProbeFile::class)]
@@ -113,6 +116,9 @@ final class BootGateTest extends KernelTestCase
     private ProbeOutcome $mainCanary;
     private ProbeOutcome $headCanary;
     private bool $canaryThrows = false;
+    private MockClock $clock;
+    // Run once while main's canary runs, as another worker would in that window.
+    private ?Closure $duringMainCanary = null;
 
     public function testAHeadThatFailsToBootWhileMainBootsIsSentBackAsAFailedBoot(): void
     {
@@ -376,18 +382,55 @@ final class BootGateTest extends KernelTestCase
         self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
     }
 
-    public function testAFailedHeadCanaryRunsMainsCanaryOnceWhenNoneIsStoredForMainsCachedPass(): void
+    // The ledger is emptied as if the worker that claimed main's canary stopped before it stored an outcome; once the claim is older than its hold, a head takes it over.
+    public function testAFailedHeadCanaryRunsMainsCanaryOnceWhenNoneIsStoredAndMainsClaimIsOlderThanItsHold(): void
     {
         $this->gate()->admit($this->project(), $this->green());
         $this->ledger = new DashboardLedger();
         $this->asked = [];
         $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
         $this->mainCanary = $this->headCanary;
+        $this->clock->modify('+21 minutes');
 
         $this->gate()->admit($this->project(), $this->green());
 
         self::assertCount(1, $this->canariesAt(str_repeat('f', 40)));
         self::assertCount(2, $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    public function testAFailedHeadCanaryRunsNoMainCanaryAndRaisesNoAlertWhileMainsClaimIsWithinItsHold(): void
+    {
+        $this->gate()->admit($this->project(), $this->green());
+        $this->ledger = new DashboardLedger();
+        $this->asked = [];
+        $this->headCanary = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
+        $this->mainCanary = $this->headCanary;
+        $this->clock->modify('+19 minutes');
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([], $this->canariesAt(str_repeat('f', 40)));
+        self::assertCount(1, $this->linesOf(LedgerEventKind::ProbesUnavailable));
+        self::assertSame([], $this->linesOf(LedgerEventKind::ProbePathBroken));
+    }
+
+    // Forced order: the first worker stored main's fresh pass and its main canary is still running when a second worker boots a head on that stored pass and the head's canary fails; main's canary runs once and its alert is raised once, by the first worker.
+    public function testAHeadCanaryThatFailsWhileMainsCanaryRunsInAnotherWorkerRunsMainsCanaryOnceWithOneAlert(): void
+    {
+        $failing = ProbeOutcome::ran(1, "the instance did not answer\nexit code: 1\n", 1.0);
+        $this->mainCanary = $failing;
+        $this->duringMainCanary = function () use ($failing): void {
+            $this->headCanary = $failing;
+            $this->gate()->admit($this->project(), $this->green());
+        };
+
+        $this->gate()->admit($this->project(), $this->green());
+
+        self::assertNull($this->duringMainCanary);
+        self::assertCount(1, $this->canariesAt(str_repeat('f', 40)));
+        self::assertCount(2, $this->canariesAt(str_repeat('b', 40)));
+        self::assertCount(1, array_filter($this->linesOf(LedgerEventKind::ProbePathBroken), static fn (array $line): bool => !array_key_exists('change', $line)));
+        self::assertCount(2, $this->linesOf(LedgerEventKind::ProbesUnavailable));
     }
 
     public function testMainsCanaryThatPassedIsStoredWithItsBootKey(): void
@@ -525,6 +568,7 @@ final class BootGateTest extends KernelTestCase
         $this->main = BootOutcome::booted();
         $this->head = BootOutcome::booted();
         $this->mainCommit = new CommitId(str_repeat('f', 40));
+        $this->clock = new MockClock('2026-11-13T10:00:00+00:00');
         $this->mainCanary = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\nexit code: 0\n", 1.0);
         $this->headCanary = $this->mainCanary;
     }
@@ -543,9 +587,9 @@ final class BootGateTest extends KernelTestCase
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
         $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No log records.'));
-        $results = new BootResults($bus, $this->entities, new MockClock('2026-11-13T10:00:00+00:00'), new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
+        $results = new BootResults($bus, $this->entities, $this->clock, new WatcherLedger(new DashboardLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore()));
 
-        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), new ProbeCanaries($bus, new WatcherLedger($this->ledger), $redactor, $logger), $this->images, 'intakt-boot');
+        return new BootGate($bus, $this->authors(), $results, new WatcherLedger($this->ledger), $logger, $this->jobImages(), new ProbeCanaries($bus, new WatcherLedger($this->ledger), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)), $this->images, 'intakt-boot');
     }
 
     /**
@@ -583,7 +627,18 @@ final class BootGateTest extends KernelTestCase
             throw new RuntimeException('The probe step is down.');
         }
 
-        return $query->at->commit->hash === $query->harness->hash ? $this->mainCanary : $this->headCanary;
+        if ($query->at->commit->hash !== $query->harness->hash) {
+            return $this->headCanary;
+        }
+
+        $during = $this->duringMainCanary;
+        $this->duringMainCanary = null;
+
+        if ($during instanceof Closure) {
+            $during();
+        }
+
+        return $this->mainCanary;
     }
 
     /**

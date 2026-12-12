@@ -30,6 +30,7 @@ final readonly class ProbeCanaries
         private WatcherLedger $ledger,
         private Redactor $redactor,
         private LoggerInterface $logger,
+        private MainCanaryClaims $claims,
     ) {
     }
 
@@ -37,7 +38,9 @@ final readonly class ProbeCanaries
     public function afterMainBoot(BootKey $key, BootAt $main): void
     {
         $this->guarded(function () use ($key, $main): void {
-            $this->mainCanaryFails($key, $main);
+            if ($this->claims->claim($key)) {
+                $this->mainCanaryFails($key, $main);
+            }
         });
     }
 
@@ -109,13 +112,13 @@ final readonly class ProbeCanaries
         }
     }
 
-    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools; main's canary runs again only when none is stored for that main and tool fingerprint, as for a pass stored by a worker that stopped before its canary.
+    // Compared with the canary main ran after its stored boot pass, because a head can break its own probe path (its test bootstrap, its own lock file), which marks its probes unavailable but is no fault of the tools. Main's canary runs here only when none is stored for that main and tool fingerprint and this worker wins its claim, as for a pass stored by a worker that stopped before its canary; while another worker's main canary runs, the head raises no alert and leaves main's to that run.
     private function pathBroken(BootAt $head, BootKey $main, ProbeOutcome $outcome): bool
     {
         return match ($outcome->state) {
             ProbeState::MainLockFailed => true,
             ProbeState::HeadLockFailed => false,
-            default => $this->ledger->mainCanaryFailed($main) ?? $this->mainCanaryFails($main, new BootAt($head->project, $head->source, $main->main, $head->image)),
+            default => $this->ledger->mainCanaryFailed($main) ?? ($this->claims->claim($main) && $this->mainCanaryFails($main, new BootAt($head->project, $head->source, $main->main, $head->image))),
         };
     }
 }

@@ -21,6 +21,10 @@ final readonly class BootRecord
     // Short, because a crash is the boot step's fault and not main's: it holds off a repeated `composer install` for a few minutes and then main boots again.
     public const string CRASH_BACK_OFF = 'PT5M';
 
+    public const string CANARY_CLAIMED_AT = 'canary_claimed_at';
+
+    public const string DATE_TYPE = 'utc_datetime_immutable';
+
     #[ORM\Id]
     #[ORM\Column(length: 255)]
     private string $project;
@@ -43,6 +47,10 @@ final readonly class BootRecord
     #[ORM\Column(name: 'alert_pending', options: ['default' => false])]
     private bool $alertPending;
 
+    // When a worker claimed main's canary for this pass (MainCanaryClaims), so main's canary runs once per main and tool fingerprint; null until claimed, and only written by that conditional update.
+    #[ORM\Column(name: self::CANARY_CLAIMED_AT, type: self::DATE_TYPE, nullable: true)]
+    private ?DateTimeImmutable $canaryClaimedAt;
+
     public function __construct(
         BootKey $key,
         BootOutcome $outcome,
@@ -55,6 +63,7 @@ final readonly class BootRecord
         $this->state = $outcome->state;
         $this->reason = $outcome->reason;
         $this->alertPending = BootState::Failed === $outcome->state;
+        $this->canaryClaimedAt = null;
     }
 
     /**
