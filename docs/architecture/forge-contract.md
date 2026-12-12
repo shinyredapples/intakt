@@ -173,7 +173,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
 The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read. Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
@@ -201,7 +201,7 @@ In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjec
 
 `RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
 
-Tests: `WatchedTaskTextTest` (the title, description and instruction in order, an empty or whitespace-only description, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
+Tests: `WatchedTaskTextTest` (the title, description and instruction in order, an empty or whitespace-only description, one of only Unicode whitespace (also over the ceiling), Unicode whitespace around text and a description that is not valid UTF-8 kept, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 

@@ -1547,7 +1547,7 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
-A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
+A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`, so shorten the description to get one.
 

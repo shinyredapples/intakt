@@ -11,13 +11,16 @@ final readonly class WatchedTaskText
 {
     private const string GAP = "\n\n";
 
+    // trim() knows only ASCII whitespace, so a description of non-breaking or ideographic spaces would count as text; a description that is not valid UTF-8 fails the match and is kept.
+    private const string ONLY_WHITESPACE = '/\A[\s\p{Z}\x{85}]*\z/u';
+
     public function __construct(private string $instruction)
     {
     }
 
     public function of(string $title, string $description): string
     {
-        if ('' === trim($description)) {
+        if (1 === preg_match(self::ONLY_WHITESPACE, $description)) {
             return $title.self::GAP.$this->instruction;
         }
 

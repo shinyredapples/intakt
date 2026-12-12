@@ -39,6 +39,32 @@ final class WatchedTaskTextTest extends TestCase
         self::assertSame("fix: stop the leak\n\nReview the change against its pull request.", new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, " \r\n\t\n"));
     }
 
+    public function testADescriptionOfOnlyUnicodeWhitespaceCountsAsEmpty(): void
+    {
+        self::assertSame("fix: stop the leak\n\nReview the change against its pull request.", new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, "\u{00A0}\u{3000}\u{2028}\u{2029}\u{0085}\u{2003} \n"));
+    }
+
+    public function testALongDescriptionOfOnlyNonBreakingSpacesCountsAsEmptyInsteadOfPassingTheCeiling(): void
+    {
+        $description = str_repeat("\u{00A0}", PromptCut::CEILING_BYTES);
+
+        self::assertSame("fix: stop the leak\n\nReview the change against its pull request.", new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, $description));
+    }
+
+    public function testADescriptionWithTextAmongUnicodeWhitespaceIsKept(): void
+    {
+        $description = "\u{3000}Now it keeps a hundred.\u{00A0}";
+
+        self::assertSame(self::TITLE."\n\n".$description."\n\n".self::INSTRUCTION, new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, $description));
+    }
+
+    public function testADescriptionThatIsNotValidUtf8IsKeptRatherThanCountedAsEmpty(): void
+    {
+        $description = "\xC3\x28 ";
+
+        self::assertSame(self::TITLE."\n\n".$description."\n\n".self::INSTRUCTION, new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, $description));
+    }
+
     public function testADescriptionThatFillsTheCeilingExactlyKeepsTheInstructionLast(): void
     {
         $description = str_repeat('a', $this->room());
