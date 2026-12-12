@@ -117,17 +117,17 @@ final readonly class ReviewLaneHeads
      */
     public function dueIn(string $project, array $changes, DateTimeImmutable $now): array
     {
-        $due = [];
-        foreach (array_chunk(array_map(static fn (ChangeId $change): string => $change->value, $changes), self::BATCH) as $batch) {
-            $rows = $this->connection()->fetchAllAssociative(
+        $rows = array_merge(...array_map(
+            fn (array $batch): array => $this->connection()->fetchAllAssociative(
                 'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE,
                 [$project, $batch, $now],
                 [Types::STRING, ArrayParameterType::STRING, self::UTC_INSTANT],
-            );
-            $due = [...$due, ...array_map($this->headOf(...), $rows)];
-        }
+            ),
+            array_chunk(array_map(static fn (ChangeId $change): string => $change->value, $changes), self::BATCH),
+        ));
+        $due = array_map($this->headOf(...), $rows);
 
-        // The DUE_ORDER of due(), kept across the batches; version 7 ids sort by their bytes as the column does.
+        // Sorted here because each batch is ordered only within itself, and due() promises DUE_ORDER; version 7 ids sort by their bytes as the column does.
         usort($due, static fn (ReviewLaneHead $one, ReviewLaneHead $other): int => [$one->lookAgainAt, $one->id->toBinary()] <=> [$other->lookAgainAt, $other->id->toBinary()]);
 
         return $due;
