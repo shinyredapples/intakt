@@ -11,22 +11,29 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
+use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
+use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineCeilingOverrides::class)]
 #[CoversClass(CeilingOverrideRecord::class)]
 #[CoversClass(CeilingOverrideAccountTooLong::class)]
+#[UsesClass(DoctrineHolds::class)]
+#[UsesClass(SharedHoldRecord::class)]
+#[UsesClass(SharedHold::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(UsageWindow::class)]
@@ -176,6 +183,86 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame(['five-hour' => 50.0, 'weekly' => 50.0], $this->activeFor($this->claude('main'), self::NOW));
     }
 
+    public function testAnOverrideAndTheEndOfTheBudgetBackOffReadBeforeItAreBothVisibleAfterTheCommit(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $readBefore = $this->overrides->budgetBackOffPosition();
+        $this->clock->sleep(60);
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame(['five-hour' => 95.0], $this->activeFor($this->claude('main'), self::NOW));
+        self::assertSame([['budget-back-off', '2026-12-08 10:01:00']], $this->storedHolds());
+        self::assertSame([], $this->holds()->sharedInEffect());
+    }
+
+    public function testAFailedEndOfTheBudgetBackOffRollsTheOverrideBackAndLeavesTheBackOffInEffect(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $failing = $this->onItsOwnConnection(new Configuration()->setMiddlewares([new FirstBudgetBackOffEndFails()]));
+        $readBefore = $failing->budgetBackOffPosition();
+
+        try {
+            $failing->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+            self::fail('The override was recorded.');
+        } catch (RuntimeException $failure) {
+            self::assertSame(FirstBudgetBackOffEndFails::FAILURE, $failure->getMessage());
+        }
+
+        self::assertSame(0, $this->entities->getRepository(CeilingOverrideRecord::class)->count());
+        self::assertSame([['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+        self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
+    }
+
+    public function testAnOverrideKeepsACrashBackOffInEffectWhileItEndsTheBudgetBackOff(): void
+    {
+        $this->holds()->hold(SharedHold::FailureBackOff, $this->at('+15 minutes'));
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $readBefore = $this->overrides->budgetBackOffPosition();
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame([['failure-back-off', '2026-12-08 10:15:00'], ['budget-back-off', '2026-12-08 10:00:00']], $this->storedHolds());
+        self::assertSame([SharedHold::FailureBackOff], $this->holds()->sharedInEffect());
+    }
+
+    // Another worker commits a budget back-off in the same second once the owner's position was read; it rests on a reading the owner's decision never saw, so it stays.
+    public function testABudgetBackOffPlacedAfterThePositionWasReadStaysInEffect(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 hour'));
+        $readBefore = $this->overrides->budgetBackOffPosition();
+        $otherWorker = new DoctrineHolds($this->ownEntityManager(new Configuration()), $this->clock);
+        $otherWorker->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame([['budget-back-off', '2026-12-08 10:00:00'], ['budget-back-off', '2026-12-08 12:00:00']], $this->storedHolds());
+        self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
+    }
+
+    public function testABudgetBackOffThatEndsBeforeThePlacementKeepsItsOwnEnd(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 minute'));
+        $readBefore = $this->overrides->budgetBackOffPosition();
+        $this->clock->sleep(120);
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame([['budget-back-off', '2026-12-08 10:01:00']], $this->storedHolds());
+    }
+
+    public function testWithoutABudgetBackOffThePositionIsZeroAndTheOverrideIsStillRecorded(): void
+    {
+        $readBefore = $this->overrides->budgetBackOffPosition();
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+1 hour'));
+
+        $this->overrides->recordEndingBudgetBackOff($this->main(UsageWindow::Weekly, 95.0, [self::NOW, self::FOR_A_DAY]), $readBefore);
+
+        self::assertSame(0, $readBefore);
+        self::assertSame(['weekly' => 95.0], $this->activeFor($this->claude('main'), self::NOW));
+        self::assertSame([SharedHold::BudgetBackOff], $this->holds()->sharedInEffect());
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -233,8 +320,27 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
     // Its own connection and entity manager, because the owner's command runs in a process of its own.
     private function onItsOwnConnection(Configuration $configuration): DoctrineCeilingOverrides
     {
+        return new DoctrineCeilingOverrides($this->ownEntityManager($configuration));
+    }
+
+    private function ownEntityManager(Configuration $configuration): EntityManager
+    {
         $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), $configuration);
 
-        return new DoctrineCeilingOverrides(new EntityManager($connection, $this->entities->getConfiguration()));
+        return new EntityManager($connection, $this->entities->getConfiguration());
+    }
+
+    private function holds(): DoctrineHolds
+    {
+        return new DoctrineHolds($this->entities, $this->clock);
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
+    private function storedHolds(): array
+    {
+        /** @var list<array{string, string}> */
+        return $this->entities->getConnection()->fetchAllNumeric('SELECT hold, until FROM budget_shared_hold ORDER BY position');
     }
 }
