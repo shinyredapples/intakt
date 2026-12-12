@@ -800,7 +800,9 @@ The record sets the round's `published_status` column to the `HeadStatus` the fo
 
 A later write for the same round, such as a stale mark's withdrawal, sets all three again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one; nothing rebuilds it.
 
-The three columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before this migration updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are. That release reads `published_at` only as set or not, so the marker keeps its rounds published.
+The three columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before this migration updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
+
+That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
 For a round whose `verdicts_stale` is set, `ReviewRounds::latestPublicationOf()` asks `KeptPublication::statusOfAMarkedRound()`, which counts only `failure`: a marked round publishes only `failure` (`VerdictForTheLoop`), so any other stored status predates the mark (test `KeptPublicationTest`).
 
