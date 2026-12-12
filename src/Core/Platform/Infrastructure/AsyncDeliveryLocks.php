@@ -52,10 +52,13 @@ final readonly class AsyncDeliveryLocks
      */
     public function holdWhenNoConsumerIsAlive(string $delivery): ?array
     {
-        $files = ctype_digit($delivery) ? glob($this->directory.'/'.$delivery.'-*'.self::SUFFIX) : [];
+        $prefix = $delivery.'-';
+        $files = ctype_digit($delivery)
+            ? array_filter($this->lockFiles(), static fn (string $file): bool => str_starts_with(basename($file), $prefix))
+            : [];
         $held = [];
 
-        foreach (false === $files ? [] : $files as $file) {
+        foreach ($files as $file) {
             $lock = $this->lockedAt($file);
 
             if (!$lock instanceof HeldDelivery) {
@@ -73,11 +76,27 @@ final readonly class AsyncDeliveryLocks
     // Under the claim only, because a consumer makes a delivery's file only while it holds the claim, so a file whose lock is free here is left by a consumer that ended.
     public function removeIdle(): void
     {
-        $files = glob($this->directory.'/*'.self::SUFFIX);
-
-        foreach (false === $files ? [] : $files as $file) {
+        foreach ($this->lockFiles() as $file) {
             $this->lockedAt($file)?->release();
         }
+    }
+
+    // Listed by name inside the literal directory, because glob() reads brackets and braces in an install path as pattern syntax.
+    /**
+     * @return list<string>
+     */
+    private function lockFiles(): array
+    {
+        $names = is_dir($this->directory) ? scandir($this->directory) : [];
+        $files = [];
+
+        foreach (false === $names ? [] : $names as $name) {
+            if (str_ends_with($name, self::SUFFIX)) {
+                $files[] = $this->directory.'/'.$name;
+            }
+        }
+
+        return $files;
     }
 
     private function makeDirectory(): void

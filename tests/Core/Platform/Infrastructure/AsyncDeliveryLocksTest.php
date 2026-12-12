@@ -87,6 +87,19 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertFileDoesNotExist($this->directory.'/deliveries/9-a.lock');
     }
 
+    public function testABracketedInstallDirectoryStillShowsALiveConsumer(): void
+    {
+        $locks = new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/in[stall]{a,b}/deliveries');
+        $held = $locks->hold('7');
+
+        self::assertInstanceOf(HeldDelivery::class, $held);
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
+        $locks->removeIdle();
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'a held lock survives the idle cleanup');
+        $held->release();
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+    }
+
     public function testTheClaimIsHeldUntilItIsReleased(): void
     {
         $locks = $this->locks();
