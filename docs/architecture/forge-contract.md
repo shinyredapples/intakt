@@ -207,6 +207,8 @@ It also covers the ceiling: the title, description and instruction in order, a d
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 
+Also `GitHubAuthorTrustTest` (a pull request a foreign GitHub App opened fails `GitHubAuthorTrust`, so its watched task is the instruction alone, with no title and no description).
+
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
