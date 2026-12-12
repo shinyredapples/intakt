@@ -11,7 +11,7 @@ use UnexpectedValueException;
 final readonly class TreeFingerprint
 {
     // Because a new shell sets these anew without changing what any gate sees.
-    private const array VOLATILE_VARIABLES = ['_', 'OLDPWD', 'SHLVL'];
+    private const array VOLATILE_VARIABLES = ['_', 'OLDPWD', 'SHLVL', CheckCommand::RESULT_VARIABLE];
 
     // Because the check writes these while its gates run; they are left out only where the gates' own file listing does not name them.
     private const array WRITTEN_BY_THE_CHECK = ['var', '.phpunit.cache', 'config/reference.php', 'config/schema.json'];

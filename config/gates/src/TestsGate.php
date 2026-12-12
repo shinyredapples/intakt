@@ -122,7 +122,9 @@ final readonly class TestsGate implements RunsTheChangesCode
      */
     private function resultOf(Workspace $workspace, TestWorkers $workers, array $passes): GateResult
     {
-        $result = GateResult::withFindings($this->name(), $this->findings($workspace, $workers, $passes))
+        [$findings, $tests] = $this->findings($workspace, $workers, $passes);
+        $result = GateResult::withFindings($this->name(), $findings)
+            ->withTests($tests)
             ->withSlowest($this->recordedDurations($workspace, $workers));
 
         return isset($passes['gates']) ? $result : $result->noted(self::SKIPPED_GATES_PASS);
@@ -131,7 +133,7 @@ final readonly class TestsGate implements RunsTheChangesCode
     /**
      * @param array<string, string> $passes
      *
-     * @return list<string>
+     * @return array{list<string>, list<string>} the findings, then the ids of the failed tests
      */
     private function findings(Workspace $workspace, TestWorkers $workers, array $passes): array
     {
@@ -147,7 +149,7 @@ final readonly class TestsGate implements RunsTheChangesCode
 
         foreach ([...$prepared, ...$alone] as $worker) {
             if (!$worker->prepared()) {
-                return [$worker->run.': cannot create the scratch directory of the run in '.$workers->scratch];
+                return [[$worker->run.': cannot create the scratch directory of the run in '.$workers->scratch], []];
             }
         }
 
@@ -155,17 +157,17 @@ final readonly class TestsGate implements RunsTheChangesCode
         $unlisted = $this->unlisted([...$numbered, ...$alone], $listings);
 
         if ([] !== $unlisted) {
-            return $unlisted;
+            return [$unlisted, []];
         }
 
         [$concurrent, $serial] = $this->withTests($numbered, $alone, $listings);
-        $findings = $this->findingsOf($this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings)));
+        $results = $this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings));
 
         foreach ($serial as $worker) {
-            $findings = [...$findings, ...$this->findingsOf($this->concurrently($workspace, [$worker], $this->testRun(...)))];
+            $results += $this->concurrently($workspace, [$worker], $this->testRun(...));
         }
 
-        return $findings;
+        return [$this->findingsOf($results), $this->testIdsOf($results)];
     }
 
     /**
@@ -269,6 +271,22 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         return $findings;
+    }
+
+    /**
+     * @param array<string, ProcessResult> $results
+     *
+     * @return list<string>
+     */
+    private function testIdsOf(array $results): array
+    {
+        $ids = [];
+
+        foreach ($results as $result) {
+            $ids = [...$ids, ...PhpunitReport::testIds($result)];
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**

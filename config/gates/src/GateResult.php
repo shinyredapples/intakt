@@ -12,7 +12,7 @@ final readonly class GateResult
 
     /**
      * @param list<string>                                         $findings
-     * @param array{note?: string, slowest?: array<string, float>} $extras
+     * @param array{note?: string, slowest?: array<string, float>, tests?: list<string>} $extras
      */
     private function __construct(
         public string $gate,
@@ -57,6 +57,14 @@ final readonly class GateResult
         return new self($this->gate, $this->findings, ['slowest' => $slowest] + $this->extras);
     }
 
+    /**
+     * @param list<string> $tests
+     */
+    public function withTests(array $tests): self
+    {
+        return new self($this->gate, $this->findings, ['tests' => array_map(self::scrubbed(...), $tests)] + $this->extras);
+    }
+
     public function isPassing(): bool
     {
         return [] === $this->findings;
@@ -72,7 +80,10 @@ final readonly class GateResult
     // Because the line keeps at most ten findings of at most 300 columns, the child also keeps every finding whole for the parent to collect.
     public function toFullJson(): string
     {
-        return json_encode($this->reportOf(array_map(self::scrubbed(...), $this->findings), 0), self::JSON_FLAGS);
+        $report = $this->reportOf(array_map(self::scrubbed(...), $this->findings), 0);
+
+        // Because the test ids ride only in the whole result, the line and its checks stay as they were.
+        return json_encode($report + ([] === ($this->extras['tests'] ?? []) ? [] : ['tests' => $this->extras['tests']]), self::JSON_FLAGS);
     }
 
     // Because the line cannot tell a finding it shortened from one that was just as long, a finding that long counts as cut either way.

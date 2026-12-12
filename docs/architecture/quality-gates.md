@@ -33,7 +33,7 @@ Before any gate starts, `CheckCommand` takes the fingerprint of every run but on
 - the SHA-256 of `git ls-files --stage -z`, because `--fast` takes its files from the index;
 - every file and folder under the checked folder, ignored or not, with its path, `lstat()` mode, size, times and inode, and the SHA-256 of a file's bytes (`TreeWalk`); a link counts with its target text and with what is behind it;
 - when the home of `bin/check` is another folder, the same for its `bin/check`, `config/gates/`, `composer.lock`, `vendor/`, `ratchet/` (the phpstan configuration includes a list there), `src/`, `migrations/` and `tests/` (its autoloader finds classes there);
-- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD` and `SHLVL`.
+- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD`, `SHLVL` and `INTAKT_CHECK_RESULT`.
 
 #### What the walk leaves out
 
@@ -60,6 +60,10 @@ Only a run whose gates all passed and whose full report was written records one 
 A `--reuse` run stands on a record that holds exactly its own fingerprint and today's UTC day (the `reproductions` gate judges dates against today), both still true once the record is read. It starts only the `audit` gate, when selected, since a new advisory can hit an unchanged lock file, records nothing, and adds `"reused":true` to its result line.
 
 A gate child (`CheckCommand::runGate()`) never reads or writes the record.
+
+#### The raw report
+
+When the environment variable `INTAKT_CHECK_RESULT` names a file, `bin/check` writes `{"failed":[<gate names>],"tests":[<test ids>]}` there, as the last step of the summary, and nothing else (`CheckCommand::writeRawResult()`; no trailing newline). Unset or empty, nothing is written and nothing else changes. `failed` is the list the summary line prints. `tests` holds the `Class::method` header PHPUnit prints for each failed test (`PhpunitReport::testIds()`, the first capture of the same pattern `PhpunitReport::findings()` uses), without the message after it, each id once, in gate order. The `tests` gate carries the ids on its result (`GateResult::withTests()`) and its child keeps them in the whole result under `tests` (`GateResult::toFullJson()`, only when there are any); the parent reads them from a whole result it accepted (`GateReport::$tests`, a list of strings, else none) and the gate line stays as it was. The raw report is never cut from `var/check/report-*.json`, which holds the assertion messages. The parent takes the variable out of every child's environment (`GateChildren`), so only the parent writes the file. A failed write is silent and changes neither the verdict nor the exit code. Test: `tests/Gates/CheckRawResultTest.php` (a failing run writes exactly the failed gates and the test id and no message; with the variable empty nothing is written and the message stays in the output and the full report; a passing run writes empty lists).
 
 #### Tests
 

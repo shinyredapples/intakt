@@ -9,6 +9,8 @@ use Symfony\Component\Clock\NativeClock;
 
 final readonly class CheckCommand
 {
+    public const string RESULT_VARIABLE = 'INTAKT_CHECK_RESULT';
+
     public function __construct(private string $home)
     {
     }
@@ -288,6 +290,7 @@ final readonly class CheckCommand
         $failed = $this->reportOn($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
         $file = $fullReport?->write();
+        $this->writeRawResult($failed, $reports);
 
         // Because a pass is recorded only beside the report that holds it, a run that could not keep its report leaves nothing to reuse.
         if ([] === $failed && null !== $file) {
@@ -295,6 +298,30 @@ final readonly class CheckCommand
         }
 
         return null === $file ? $summary : [...$summary, 'report' => $file];
+    }
+
+    // Because a consumer reads this file for which gates and tests failed and for nothing else, no finding text goes into it, and the full report is never its source.
+    /**
+     * @param list<string>     $failed
+     * @param list<GateReport> $reports
+     */
+    private function writeRawResult(array $failed, array $reports): void
+    {
+        $file = $this->variable(self::RESULT_VARIABLE);
+
+        if (null === $file) {
+            return;
+        }
+
+        $tests = [];
+
+        foreach ($reports as $report) {
+            $tests = [...$tests, ...$report->tests];
+        }
+
+        $raw = json_encode(['failed' => $failed, 'tests' => array_values(array_unique($tests))], GateResult::JSON_FLAGS | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        @file_put_contents($file, $raw);
     }
 
     /**

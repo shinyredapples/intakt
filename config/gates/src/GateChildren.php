@@ -77,7 +77,7 @@ final readonly class GateChildren
 
         foreach ($gates as $gate) {
             // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder.
-            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false];
+            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false, CheckCommand::RESULT_VARIABLE => false];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
 

@@ -15,6 +15,8 @@ final readonly class GateReport
         public string $line,
         private GateLine $origin,
         public ?string $kept = null,
+        /** @var list<string> */
+        public array $tests = [],
     ) {
     }
 
@@ -58,7 +60,19 @@ final readonly class GateReport
         $recut = $this->shownOf(GateResult::withFindings($this->gate, $strings)->toJson());
         $shown = $this->shownOf($this->line);
 
-        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept) : $this;
+        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, self::testsOf($whole)) : $this;
+    }
+
+    /**
+     * @param array<array-key, mixed> $whole
+     *
+     * @return list<string>
+     */
+    private static function testsOf(array $whole): array
+    {
+        $tests = $whole['tests'] ?? [];
+
+        return is_array($tests) && array_is_list($tests) && array_all($tests, static fn (mixed $test): bool => is_string($test)) ? $tests : [];
     }
 
     public function lineIsCut(): bool

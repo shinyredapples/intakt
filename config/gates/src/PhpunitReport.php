@@ -6,6 +6,8 @@ namespace Intakt\Gates;
 
 final class PhpunitReport
 {
+    private const string ENTRY = '/^\d+\) (.+)\R((?:.+(?:\R|\z))*)/m';
+
     /**
      * @return list<string>
      */
@@ -15,13 +17,28 @@ final class PhpunitReport
             return [];
         }
 
-        preg_match_all('/^\d+\) (.+)\R((?:.+(?:\R|\z))*)/m', $result->output, $entries, PREG_SET_ORDER);
+        preg_match_all(self::ENTRY, $result->output, $entries, PREG_SET_ORDER);
 
         if ([] === $entries) {
             return [$run.': phpunit exited with code '.$result->exitCode.': '.self::reason($result)];
         }
 
         return array_map(static fn (array $entry): string => self::finding($run, $entry[1], trim($entry[2])), $entries);
+    }
+
+    // Because the raw report names tests and never what they said, the ids come from the header capture alone.
+    /**
+     * @return list<string>
+     */
+    public static function testIds(ProcessResult $result): array
+    {
+        if ($result->succeeded()) {
+            return [];
+        }
+
+        preg_match_all(self::ENTRY, $result->output, $entries, PREG_SET_ORDER);
+
+        return array_map(static fn (array $entry): string => $entry[1], $entries);
     }
 
     /**
