@@ -509,6 +509,62 @@ final class CeilingStartGuardTest extends TestCase
         self::assertTrue($this->guard()->relievedBy($this->placement(UsageWindow::FiveHour, 95.0)));
     }
 
+    public function testAReadingExactlyAtItsTrustLimitStillCountsWhenTheClockMovesOnEachRead(): void
+    {
+        $this->read(10.0, 10.0);
+        $this->clock->sleep(CeilingStartGuard::TRUSTED_FOR_SECONDS);
+
+        $atTheLimit = $this->guardOn(new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1))->decide($this->account(), 1);
+        $this->clock->sleep(1);
+
+        self::assertSame([StartDecision::ReadingNotFreshEnough, StartDecision::NoTrustedReading], [$atTheLimit, $this->guardOn(new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1))->decide($this->account(), 1)]);
+    }
+
+    // Fails on head d57ab70f6, because that head searched the release over the trusted readings only and reported the short reset an hour ahead.
+    public function testAStaleWeeklyReadingAtTheCeilingSetsTheReleaseOfAnAccountHeldByAFreshShortReading(): void
+    {
+        $weekReset = $this->clock->now()->modify('+2 days');
+        $this->readWindow(UsageWindow::Weekly, 95.0, $weekReset);
+        $this->clock->sleep(40 * 60);
+        $this->readWindow(UsageWindow::FiveHour, 95.0, $this->clock->now()->modify('+1 hour'));
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertEquals([UsageWindow::Weekly, $weekReset, false], [$room->atCeiling, $room->resetsAt, $room->trusted]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->decidedAroundTheReleaseOf($room));
+    }
+
+    // 3961 s, because the short ceiling paced by 6% of the week reaches 55% only after 3960 s, long after both readings have lost their trust at 1800 s.
+    public function testAPaceHoldOutlastingTheTrustOfItsReadingsStartsExactlyAtTheReportedRelease(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 6.0, $this->clock->now()->modify('+602120 seconds'));
+        $this->readWindow(UsageWindow::FiveHour, 55.0, $this->clock->now()->modify('+3 hours'));
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 3961], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->decidedAroundTheReleaseOf($room));
+    }
+
+    public function testARisingWeeklyPaceIsHeldOneSecondBeforeTheReportedReleaseAndStartsAtIt(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 81.0, $this->clock->now()->modify('+47 hours 10 minutes'));
+        $this->readWindow(UsageWindow::FiveHour, 75.0, $this->clock->now()->modify('+20 minutes'));
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 601], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->decidedAroundTheReleaseOf($room));
+    }
+
+    // Fails on head d57ab70f6, because that head reported the reset itself, half a second into a second at which the reading still holds.
+    public function testAResetWithinASecondIsReportedAtTheNextWholeSecond(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 10.0, $this->weekResets);
+        $this->readWindow(UsageWindow::FiveHour, 95.0, $this->clock->now()->modify('+3600 seconds +500000 microseconds'));
+        $room = $this->guard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 3601], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->decidedAroundTheReleaseOf($room));
+    }
+
     public function testOnlyAStartDecisionAdmits(): void
     {
         $admitting = array_filter(StartDecision::cases(), static fn (StartDecision $decision): bool => $decision->admits());
@@ -581,6 +637,19 @@ final class CeilingStartGuardTest extends TestCase
         $room = $this->guardOn($rooming)->roomOf($this->account());
 
         return [$decision, $room->atCeiling, $room->resetsAt, [$deciding->reads, $rooming->reads]];
+    }
+
+    /**
+     * @return list<StartDecision>
+     */
+    private function decidedAroundTheReleaseOf(AccountRoom $room): array
+    {
+        self::assertInstanceOf(DateTimeImmutable::class, $room->resetsAt);
+        $this->clock->sleep((int) $this->secondsUntil($room->resetsAt) - 1);
+        $before = $this->decide(0);
+        $this->clock->sleep(1);
+
+        return [$before, $this->decide(0)];
     }
 
     private function readWindow(UsageWindow $window, float $percent, ?DateTimeImmutable $resetsAt): void

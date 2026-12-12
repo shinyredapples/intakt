@@ -42,22 +42,24 @@ final readonly class CeilingStartGuard
         return match (true) {
             $this->windowAtCeiling($uses, $limits, 0.0) instanceof UsageWindow => StartDecision::AtCeiling,
             0 === $callsRunning => StartDecision::Start,
-            !$this->everyWindowReadWithin($uses, self::TRUSTED_FOR_SECONDS) => StartDecision::NoTrustedReading,
-            !$this->everyWindowReadWithin($uses, self::PARALLEL_TRUSTED_FOR_SECONDS) => StartDecision::ReadingNotFreshEnough,
+            !$this->everyWindowTrustedAt($uses, $at, self::TRUSTED_FOR_SECONDS) => StartDecision::NoTrustedReading,
+            !$this->everyWindowTrustedAt($uses, $at, self::PARALLEL_TRUSTED_FOR_SECONDS) => StartDecision::ReadingNotFreshEnough,
             $this->windowAtCeiling($uses, $limits, self::PARALLEL_MARGIN) instanceof UsageWindow => StartDecision::NoMarginForParallelStart,
             default => StartDecision::Start,
         };
     }
 
-    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room.
+    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room. Once a trusted reading holds the account, every reading still running sets the release, because decide() refuses a start on any of them, old or not.
     public function roomOf(Account $account): AccountRoom
     {
         $at = $this->clock->now();
         $uses = $this->currentUsesOf($account, $at);
-        $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->ageInSeconds <= self::TRUSTED_FOR_SECONDS);
+        $fresh = array_filter($uses, fn (WindowUse $use): bool => $this->trustedAt($use, $at, self::TRUSTED_FOR_SECONDS));
         $trusted = [] !== $uses && count($fresh) === count($uses);
-        [$holding, $release] = $this->holdOf($fresh, $this->overrides->activeFor($account, $at), $at);
-        if ($holding instanceof UsageWindow) {
+        $overrides = $this->overrides->activeFor($account, $at);
+        if ($this->holdingAt($fresh, $overrides, $at) instanceof UsageWindow) {
+            [$holding, $release] = $this->holdOf($uses, $overrides, $at);
+
             return new AccountRoom($holding, $release, $trusted);
         }
 
@@ -167,11 +169,11 @@ final readonly class CeilingStartGuard
     /**
      * @param array<string, WindowUse> $uses
      */
-    private function everyWindowReadWithin(array $uses, int $seconds): bool
+    private function everyWindowTrustedAt(array $uses, DateTimeImmutable $at, int $seconds): bool
     {
         foreach (UsageWindow::cases() as $window) {
             $use = $uses[$window->value] ?? null;
-            if (null === $use || $use->ageInSeconds > $seconds) {
+            if (null === $use || !$this->trustedAt($use, $at, $seconds)) {
                 return false;
             }
         }
@@ -179,7 +181,23 @@ final readonly class CeilingStartGuard
         return true;
     }
 
-    // The release is the first instant at which no window holds the account under the ceilings in force at that instant, because a reset can coincide with an override expiry that lets another window's configured ceiling hold it; between two resets or expiries only the rising weekly pace can free it, and the window holding the account in the last stretch is the cause.
+    // The trust ends a whole number of seconds after the reading was taken, never the clock minus an age, so admission and the release search draw the line at the same second and a reading exactly at the limit still counts.
+    private function trustedAt(WindowUse $use, DateTimeImmutable $at, int $seconds): bool
+    {
+        return $at->getTimestamp() <= $use->takenAt->getTimestamp() + $seconds;
+    }
+
+    /**
+     * @param array<string, WindowUse> $uses
+     */
+    private function holdingAt(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $at): ?UsageWindow
+    {
+        $running = $this->stillRunningAt($uses, $at);
+
+        return $this->windowAtCeiling($running, $this->limitsAt($running, $overrides, $at), 0.0);
+    }
+
+    // The release is the first whole second at which a solo start is admitted, since a start is decided at the second the clock shows: no window holds the account under the ceilings in force then, because a reset can coincide with an override expiry that lets another window's configured ceiling hold it; between two resets or expiries only the rising weekly pace can free it, and the window holding the account in the last stretch is the cause. A reading losing its trust changes nothing here, because a solo start ignores trust.
     /**
      * @param array<string, WindowUse> $uses
      *
@@ -188,7 +206,7 @@ final readonly class CeilingStartGuard
     private function holdOf(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $at): array
     {
         $cause = null;
-        $from = $at;
+        $from = $at->setTimestamp($at->getTimestamp());
         foreach ($this->changesAfter($uses, $overrides, $at) as $change) {
             $holding = $this->holdingAt($uses, $overrides, $from);
             if (!$holding instanceof UsageWindow) {
@@ -207,7 +225,7 @@ final readonly class CeilingStartGuard
         return [$cause, $from];
     }
 
-    // Every reset and override expiry after the instant, once each and in order, since the readings and ceilings change only there.
+    // Every reset and override expiry after the instant, once each per second and in order, since the readings and ceilings change only there.
     /**
      * @param array<string, WindowUse> $uses
      *
@@ -219,23 +237,22 @@ final readonly class CeilingStartGuard
         $resets = array_map(fn (WindowUse $use, string $window): DateTimeImmutable => $this->resetOf($use, UsageWindow::from($window)), $uses, array_keys($uses));
         foreach ([...$resets, ...$overrides->expiries()] as $change) {
             if ($change > $at) {
-                $changes[$change->format('U.u')] = $change;
+                $second = $this->firstWholeSecondFrom($change);
+                $changes[$second->getTimestamp()] = $second;
             }
         }
 
-        usort($changes, static fn (DateTimeImmutable $one, DateTimeImmutable $other): int => $one <=> $other);
+        ksort($changes);
 
-        return $changes;
+        return array_values($changes);
     }
 
-    /**
-     * @param array<string, WindowUse> $uses
-     */
-    private function holdingAt(array $uses, ActiveCeilingOverrides $overrides, DateTimeImmutable $at): ?UsageWindow
+    // Rounded up, because a start decided at a whole second sees a change within that second only at the next one.
+    private function firstWholeSecondFrom(DateTimeImmutable $change): DateTimeImmutable
     {
-        $running = $this->stillRunningAt($uses, $at);
+        $second = $change->setTimestamp($change->getTimestamp());
 
-        return $this->windowAtCeiling($running, $this->limitsAt($running, $overrides, $at), 0.0);
+        return $second < $change ? $second->modify('+1 second') : $second;
     }
 
     /**
