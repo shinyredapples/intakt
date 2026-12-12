@@ -236,6 +236,21 @@ test('a board page link without a project shows every project over the stored on
     assert.equal(browser.storage.get('intakt-project'), 'alpha');
 });
 
+test('another page whose address names a column and a page keeps the stored project', () => {
+    const browser = new Browser('light', { address: 'http://localhost/reviews?column=done&page=2' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'alpha');
+});
+
+test('choosing a project on another page whose address names a column and a page keeps both in the address', () => {
+    const browser = new Browser('light', { address: 'http://localhost/reviews?column=done&page=2' });
+
+    browser.open().chooseProject('beta');
+
+    assert.equal(browser.address, 'http://localhost/reviews?column=done&page=2');
+});
+
 // Show the newest 12 names its column and the first page, so going back over every project does not bring the stored project back.
 test('the link back to the first board page without a project shows every project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=1#col-done' });

@@ -282,7 +282,8 @@ export class Browser {
         }
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
         const upNext = new FakeWorkingNow(page, [], 'up-next');
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []), '.board[data-scope]': board };
+        // Only the board's own page, the root, holds the board.
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []), '.board[data-scope]': address.pathname === '/' ? board : null };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {

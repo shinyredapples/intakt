@@ -245,8 +245,8 @@
     // A project link (the option the server marked selected) is a choice and is kept like one. A stored project the install no longer lists falls back to All projects, so the select never hides rows under another name.
     const linkedProject = [...projectFilter.options].find((option) => option.defaultSelected && option.value !== '');
     const storedProject = read('intakt-project');
-    // A board Show more link names its column and page, and a project only when it pages that project's cards.
-    const boardPage = (address) => address.searchParams.has('column') && address.searchParams.has('page');
+    // A board Show more link names its column and page, and a project only when it pages that project's cards. Another page may take the same names for its own, so only a page holding the board counts.
+    const boardPage = (address) => document.querySelector('.board[data-scope]') !== null && address.searchParams.has('column') && address.searchParams.has('page');
     // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
     const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
     const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
