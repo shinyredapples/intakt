@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployRoundGate;
+use Intakt\Core\Budget\Infrastructure\RoundOpening;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
@@ -37,6 +39,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(MarkedProcesses::class)]
 #[CoversClass(DeployRun::class)]
 #[CoversClass(DeployStop::class)]
+#[CoversClass(DeployRoundGate::class)]
+#[CoversClass(RoundOpening::class)]
 final class DeployDrainTest extends TestCase
 {
     private const int SECONDS_TO_WAIT = 60;
@@ -275,7 +279,7 @@ final class DeployDrainTest extends TestCase
 
         self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
         self::assertStringContainsString('["$HOME","a b","*","--wait"] drains=1', $deploy->getOutput());
-        self::assertStringContainsString('the drain is lifted', $this->oneLine($deploy->getOutput()));
+        self::assertStringContainsString('The deploy\'s drain is lifted.', $this->oneLine($deploy->getOutput()));
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
@@ -396,15 +400,19 @@ final class DeployDrainTest extends TestCase
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
-    public function testADeployWaitsForAnAdmittedBuildAndRunsOnceThatBuildFinished(): void
+    public function testADeployWaitsForARunningBuildAndRunsOnceThatBuildEnded(): void
     {
         $this->migrateTheInstall();
         $this->fixture('--hold-a-build');
+        $word = new InputStream();
+        $build = $this->start(['--run-the-builds', '--until-told'], '/^building\n/m', $word);
         $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'echo', 'deployed'], '/Waiting for 1 build\(s\) and 0 review round\(s\)/');
         self::assertStringNotContainsString('deployed', $deploy->getOutput());
         self::assertSame(1, $this->drainsInTheDatabase());
 
-        $this->fixture('--finish-the-builds');
+        $word->write("done\n");
+        $word->close();
+        $build->wait();
         $deploy->wait();
 
         self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
@@ -412,17 +420,97 @@ final class DeployDrainTest extends TestCase
         self::assertSame(0, $this->drainsInTheDatabase());
     }
 
-    public function testABuildThatFinishedWhileItsSlotStaysHeldLeavesTheInstallIdle(): void
+    // Claimed by the fixture without a build, because a parked rework (which queues none) or a build still in the queue leaves its slot held that way.
+    public function testAHeldClaimWithoutARunningBuildLeavesTheInstallIdle(): void
     {
         $this->migrateTheInstall();
         $this->fixture('--hold-a-build');
-        $this->fixture('--finish-the-builds');
 
         $deploy = $this->console(['intakt:drain', '--wait', '--', 'echo', 'deployed']);
 
         self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
         self::assertStringNotContainsString('Waiting for', $deploy->getOutput());
         self::assertStringContainsString("deployed\n", $deploy->getOutput());
+    }
+
+    // The deploy command itself starts the held claim's build as a worker would, so the start falls inside the command for certain.
+    public function testABuildOfAHeldClaimCannotStartWhileTheDeployCommandRunsAndStartsOnceTheDeployEnded(): void
+    {
+        $this->migrateTheInstall();
+        $this->fixture('--hold-a-build');
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', $this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--run-the-builds']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("build start refused\n", $deploy->getOutput());
+        $this->fixture('--run-the-builds');
+    }
+
+    public function testADrainPlacedBeforeTheDeployKeepsItsLaterEndThroughTheDeployAndStaysAfterIt(): void
+    {
+        $this->migrateTheInstall();
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        $placed = $this->drainEnd();
+
+        $this->startARunningDeploy();
+        self::assertSame($placed, $this->drainEnd());
+        self::assertNotNull($this->owner);
+        $this->owner->signal(self::SIGTERM);
+        $this->owner->wait();
+
+        self::assertSame(128 + self::SIGTERM, $this->owner->getExitCode(), $this->owner->getOutput());
+        self::assertStringContainsString('the drain placed before it stays until', $this->oneLine($this->owner->getOutput()));
+        self::assertSame(1, $this->drainsInTheDatabase());
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    public function testADrainPlacedBeforeTheDeployThatEndsSoonerIsPutBackWithItsOwnEndAfterTheDeploy(): void
+    {
+        $this->migrateTheInstall();
+        $drain = $this->console(['intakt:drain', '+1 hour']);
+        self::assertSame(0, $drain->getExitCode(), $drain->getOutput());
+        $placed = $this->drainEnd();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', 'echo', 'deployed']);
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("deployed\n", $deploy->getOutput());
+        self::assertSame($placed, $this->drainEnd());
+    }
+
+    // The round holds its admission until the test's word, so the deploy finds the install idle while the round is still being recorded: the order a round admitted just before the count would take.
+    public function testARoundAdmittedBeforeTheDeployClosedRoundStartsIsWaitedForBeforeTheCommandRuns(): void
+    {
+        $this->migrateTheInstall();
+        $word = new InputStream();
+        $round = $this->start(['--start-a-round', '--until-told'], '/^admitting\n/m', $word);
+        $deploy = $this->startTheConsole(['intakt:drain', '--wait', '--', 'echo', 'deployed'], '/A review round is opening/');
+
+        $word->write("go\n");
+        $word->close();
+        $round->wait();
+        self::assertSame(0, $round->getExitCode(), $round->getOutput().$round->getErrorOutput());
+        $deploy->waitUntil(static fn (): bool => 1 === preg_match('/Waiting for 0 build\(s\) and 1 review round\(s\)/', $deploy->getOutput()));
+        self::assertStringNotContainsString("deployed\n", $deploy->getOutput());
+
+        $this->fixture('--judge-the-round');
+        $deploy->wait();
+
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("deployed\n", $deploy->getOutput());
+    }
+
+    // The deploy command itself asks for the round, so the start falls after the deploy's last idle count for certain; the same start succeeds once the deploy ended.
+    public function testARoundAskedToStartAfterTheLastIdleCountIsRefusedUntilTheDeployEnded(): void
+    {
+        $this->migrateTheInstall();
+
+        $deploy = $this->console(['intakt:drain', '--wait', '--', $this->php(), __DIR__.'/Fixtures/deploy-owner.php', '--start-a-round']);
+
+        self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
+        self::assertStringContainsString("round refused: draining\n", $deploy->getOutput());
+        $this->fixture('--start-a-round');
     }
 
     public function testADeployWaitsForAReviewRoundInProgressAndRunsOnceItIsJudged(): void

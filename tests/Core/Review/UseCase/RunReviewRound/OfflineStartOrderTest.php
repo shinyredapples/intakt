@@ -129,7 +129,7 @@ final class OfflineStartOrderTest extends KernelTestCase
         $rounds = new StartedRounds($entities, new PendingHeads($entities, $this->fixture->clock), new DiscardedRounds($this->watcherStarts, new NullLogger()));
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard());
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), new AdmittedRounds());
     }
 
     private function watcherLooks(): void

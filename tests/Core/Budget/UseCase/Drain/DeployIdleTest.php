@@ -11,7 +11,8 @@ use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DeployStop;
 use Intakt\Core\Budget\UseCase\Drain\Outstanding;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\Contract\FinishedBuildClaims;
+use Intakt\Core\Build\Contract\BuildStarts;
+use Intakt\Core\Build\Contract\ClosedBuildStarts;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Review\Contract\RoundsInProgress;
@@ -28,6 +29,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[CoversClass(DeployStop::class)]
 #[UsesClass(SlotClaim::class)]
 #[UsesClass(BuildClaimedTask::class)]
+#[UsesClass(ClosedBuildStarts::class)]
 final class DeployIdleTest extends TestCase
 {
     private MockClock $clock;
@@ -36,30 +38,47 @@ final class DeployIdleTest extends TestCase
 
     private BufferedOutput $output;
 
-    public function testAHeldClaimWhoseBuildHasNotFinishedIsOutstanding(): void
-    {
-        $idle = $this->idle([$this->claim()], [false], 0);
-
-        self::assertEquals(new Outstanding(1, 0), $idle->outstanding());
-    }
-
-    public function testAHeldClaimWhoseBuildFinishedLeavesTheInstallIdle(): void
+    public function testAHeldClaimWhoseBuildRunsIsOutstanding(): void
     {
         $idle = $this->idle([$this->claim()], [true], 0);
 
-        self::assertTrue($idle->outstanding()->isIdle());
+        self::assertEquals(new Outstanding(1, 0), $idle->countBy($this->clock->now()->modify('+1 hour')));
+    }
+
+    public function testAHeldClaimWithoutARunningBuildLeavesTheInstallIdle(): void
+    {
+        $idle = $this->idle([$this->claim()], [false], 0);
+
+        self::assertEquals(new Outstanding(0, 0), $idle->countBy($this->clock->now()->modify('+1 hour')));
     }
 
     public function testAReviewRoundInProgressIsOutstanding(): void
     {
-        $idle = $this->idle([], [], 1);
+        $idle = $this->idle([], [false], 1);
 
-        self::assertEquals(new Outstanding(0, 1), $idle->outstanding());
+        self::assertEquals(new Outstanding(0, 1), $idle->countBy($this->clock->now()->modify('+1 hour')));
+    }
+
+    public function testTheBuildStartsOfTheHeldClaimsAreClosed(): void
+    {
+        $asked = [];
+        $starts = self::createStub(BuildStarts::class);
+        $starts->method('closeIdle')->willReturnCallback(static function (array $claims) use (&$asked): ClosedBuildStarts {
+            $asked = $claims;
+
+            return new ClosedBuildStarts(0, []);
+        });
+        $current = self::createStub(CurrentBuildClaims::class);
+        $current->method('held')->willReturn([$this->claim()]);
+
+        new DeployIdle($current, $starts, self::createStub(RoundsInProgress::class), $this->clock, $this->stop)->closeBuildStarts();
+
+        self::assertEquals([new BuildClaimedTask('alpha', 7, 1, new DateTimeImmutable('2026-12-12 07:00:00.123456'))], $asked);
     }
 
     public function testTheWaitEndsOnceTheLastBuildHasFinished(): void
     {
-        $idle = $this->idle([$this->claim()], [false, false, true], 0);
+        $idle = $this->idle([$this->claim()], [true, true, false], 0);
 
         self::assertNull($idle->waitUntil($this->clock->now()->modify('+1 hour'), $this->io()));
         self::assertSame("Waiting for 1 build(s) and 0 review round(s) to end.\n", $this->output->fetch());
@@ -68,11 +87,62 @@ final class DeployIdleTest extends TestCase
 
     public function testTheWaitRunsOutOfTimeAtItsDeadlineAndNotBefore(): void
     {
-        $idle = $this->idle([$this->claim()], array_fill(0, 10, false), 0);
+        $idle = $this->idle([$this->claim()], array_fill(0, 10, true), 0);
         $deadline = $this->clock->now()->modify('+5 seconds');
 
         self::assertSame(DeployEnd::OutOfTime, $idle->waitUntil($deadline, $this->io()));
         self::assertEquals($deadline, $this->clock->now());
+    }
+
+    public function testADeadlinePassedWhileTheIdleReadRanEndsTheWaitOutOfTime(): void
+    {
+        $idle = $this->idleReading(function (): int {
+            $this->clock->sleep(2);
+
+            return 0;
+        });
+
+        self::assertSame(DeployEnd::OutOfTime, $idle->waitUntil($this->clock->now()->modify('+1 second'), $this->io()));
+    }
+
+    public function testAStopRequestedWhileTheIdleReadRanEndsTheWaitAsStopped(): void
+    {
+        $idle = $this->idleReading(function (): int {
+            $this->stop->request(15);
+
+            return 0;
+        });
+
+        self::assertSame(DeployEnd::Stopped, $idle->waitUntil($this->clock->now()->modify('+1 hour'), $this->io()));
+    }
+
+    public function testADeadlinePassedWhileTheLastCountRanWinsOverItsIdleAnswer(): void
+    {
+        $idle = $this->idleReading(function (): int {
+            $this->clock->sleep(2);
+
+            return 0;
+        });
+
+        self::assertSame(DeployEnd::OutOfTime, $idle->countBy($this->clock->now()->modify('+1 second')));
+    }
+
+    public function testAStopRequestedWhileTheLastCountRanWinsOverItsIdleAnswer(): void
+    {
+        $idle = $this->idleReading(function (): int {
+            $this->stop->request(15);
+
+            return 0;
+        });
+
+        self::assertSame(DeployEnd::Stopped, $idle->countBy($this->clock->now()->modify('+1 hour')));
+    }
+
+    public function testTheLastCountOfAnIdleInstallBeforeItsDeadlineAndWithoutAStopIsIdle(): void
+    {
+        $idle = $this->idleReading(static fn (): int => 0);
+
+        self::assertEquals(new Outstanding(0, 0), $idle->countBy($this->clock->now()->modify('+1 second')));
     }
 
     public function testAStopRequestedBeforeTheWaitEndsItAsStopped(): void
@@ -83,25 +153,6 @@ final class DeployIdleTest extends TestCase
 
         self::assertSame(DeployEnd::Stopped, $idle->waitUntil($this->clock->now()->modify('+1 hour'), $this->io()));
         self::assertSame(15, $this->stop->signal());
-    }
-
-    public function testTheDeadlineReachedWhileTheIdleReadRanWinsOverTheIdleInstall(): void
-    {
-        $deadline = $this->clock->now()->modify('+5 seconds');
-        $idle = $this->idleAfterTheRead(function () use ($deadline): void {
-            $this->clock->modify($deadline->format('Y-m-d H:i:s'));
-        });
-
-        self::assertSame(DeployEnd::OutOfTime, $idle->waitUntil($deadline, $this->io()));
-    }
-
-    public function testAStopRequestedWhileTheIdleReadRanWinsOverTheIdleInstall(): void
-    {
-        $idle = $this->idleAfterTheRead(function (): void {
-            $this->stop->request(15);
-        });
-
-        self::assertSame(DeployEnd::Stopped, $idle->waitUntil($this->clock->now()->modify('+1 hour'), $this->io()));
     }
 
     public function testAResetForgetsTheStopRequest(): void
@@ -127,35 +178,34 @@ final class DeployIdleTest extends TestCase
 
     /**
      * @param list<SlotClaim> $claims
-     * @param list<bool>      $finished
+     * @param list<bool>      $running
      */
-    private function idle(array $claims, array $finished, int $rounds): DeployIdle
+    private function idle(array $claims, array $running, int $rounds): DeployIdle
     {
         $current = self::createStub(CurrentBuildClaims::class);
         $current->method('held')->willReturn($claims);
-        $marks = self::createStub(FinishedBuildClaims::class);
-        $marks->method('finished')->willReturnOnConsecutiveCalls(...$finished);
+        $starts = self::createStub(BuildStarts::class);
+        $starts->method('closeIdle')->willReturnOnConsecutiveCalls(...array_map(static fn (bool $runs): ClosedBuildStarts => new ClosedBuildStarts($runs ? 1 : 0, []), $running));
         $inProgress = self::createStub(RoundsInProgress::class);
         $inProgress->method('count')->willReturn($rounds);
 
-        return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
+        return new DeployIdle($current, $starts, $inProgress, $this->clock, $this->stop);
     }
 
-    // Run inside the finished-mark read, because that is the moment the database answers while time passes; the read still reports an idle install.
-    private function idleAfterTheRead(Closure $duringTheRead): DeployIdle
+    // An idle install whose round count runs the given read, so the test acts while the database answers.
+    /**
+     * @param Closure(): int $read
+     */
+    private function idleReading(Closure $read): DeployIdle
     {
         $current = self::createStub(CurrentBuildClaims::class);
-        $current->method('held')->willReturn([$this->claim()]);
-        $marks = self::createStub(FinishedBuildClaims::class);
-        $marks->method('finished')->willReturnCallback(static function () use ($duringTheRead): bool {
-            $duringTheRead();
-
-            return true;
-        });
+        $current->method('held')->willReturn([]);
+        $starts = self::createStub(BuildStarts::class);
+        $starts->method('closeIdle')->willReturn(new ClosedBuildStarts(0, []));
         $inProgress = self::createStub(RoundsInProgress::class);
-        $inProgress->method('count')->willReturn(0);
+        $inProgress->method('count')->willReturnCallback($read);
 
-        return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
+        return new DeployIdle($current, $starts, $inProgress, $this->clock, $this->stop);
     }
 
     private function io(): SymfonyStyle

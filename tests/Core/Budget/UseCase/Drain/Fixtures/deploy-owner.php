@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
+use Intakt\Core\Budget\Contract\RoundAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
+use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -24,9 +26,10 @@ use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
-// A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does. Four more roles write the work a drained deploy waits for, then end.
+// A process of the install for DeployDrainTest, in one of three roles: an owner that holds the container's own DeployOwnership (so the test proves the directory the install shares) until it is killed or told to end; a deploy (--deploy=<end>) that claims it and places its drain until <end>; or a lift (--lift) that holds it, waits for the test's word, then lifts the drain as intakt:undrain does. Four more roles write or run the work a drained deploy waits for (or must not wait for).
 require dirname(__DIR__, 6).'/vendor/autoload.php';
 
 new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
@@ -34,33 +37,16 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'hold-a-build', 'finish-the-builds', 'start-a-round', 'judge-the-round']);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'hold-a-build', 'run-the-builds', 'start-a-round', 'judge-the-round']);
 assert(false !== $options);
 
-// Work a drained deploy waits for, written by the install's own services, so the deploy reads it as a running install would: a build claim held in slot 1, its finished mark, a started review round and its judgment.
+// Work a drained deploy waits for (or must not wait for), written by the install's own services, so the deploy reads it as a running install would: a build claim held in slot 1 with no build running (as a parked rework or a queued build leaves it), a started review round and its judgment.
 if (array_key_exists('hold-a-build', $options)) {
     $services->get(LaneTasks::class)->record('alpha', 7);
     $services->get(BuildSlots::class)->open(1);
     $claimed = $services->get(BuildSlots::class)->claim(Branch::of('alpha', 7, BuildClaimedTask::freshBranchOf(7)), new SlotClaim('alpha', 7, 1, new NativeClock('UTC')->now()));
 
     exit($claimed ? 0 : 1);
-}
-
-if (array_key_exists('finish-the-builds', $options)) {
-    foreach ($services->get(CurrentBuildClaims::class)->held() as $claim) {
-        $services->get(FinishedClaims::class)->markFinished(new BuildClaimedTask($claim->project, $claim->task, $claim->slot, $claim->claimedAt));
-    }
-
-    exit(0);
-}
-
-if (array_key_exists('start-a-round', $options) || array_key_exists('judge-the-round', $options)) {
-    [$kind, $payload] = array_key_exists('start-a-round', $options)
-        ? [LedgerEventKind::ReviewStarted, new ReviewStarted('round-1', 'alpha', 2, 'feature', 1, 'A task.')]
-        : [LedgerEventKind::JudgeDone, new VerdictStepDone('round-1', new FindingIds(), new FindingIds(), [])];
-    $appended = $services->get(Ledger::class)->append(new LedgerEvent($kind, $services->get('serializer.stored')->serialize($payload, JsonEncoder::FORMAT)));
-
-    exit($appended->succeeded() ? 0 : 1);
 }
 
 // Told to end through a line on stdin, so the test decides when the claim is given back.
@@ -73,6 +59,56 @@ $holdTheClaim = static function () use ($options): void {
 
     sleep(600);
 };
+
+// The held claims' builds start as a worker starts one, by taking the run lock BuildClaimedTaskHandler holds for the whole run without waiting; --until-told keeps them running.
+if (array_key_exists('run-the-builds', $options)) {
+    $runs = [];
+    foreach ($services->get(CurrentBuildClaims::class)->held() as $claim) {
+        $run = $services->get(LockFactory::class)->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask($claim->project, $claim->task, $claim->slot, $claim->claimedAt)), ttl: null);
+        if (!$run->acquire(blocking: false)) {
+            echo "build start refused\n";
+
+            exit(1);
+        }
+
+        $runs[] = $run;
+    }
+
+    echo "building\n";
+    if (array_key_exists('until-told', $options)) {
+        $holdTheClaim();
+    }
+
+    exit(0);
+}
+
+$record = (static fn (LedgerEventKind $kind, object $payload): bool => $services->get(Ledger::class)->append(new LedgerEvent($kind, $services->get('serializer.stored')->serialize($payload, JsonEncoder::FORMAT)))->succeeded());
+
+// Through the install's round admission, because RunReviewRoundHandler opens a round inside it and the deploy's gate must meet the same lock; --until-told holds it, because a round being recorded holds it too.
+if (array_key_exists('start-a-round', $options)) {
+    try {
+        $opened = $services->get(RoundAdmission::class)->whileAdmitted(static function () use ($options, $holdTheClaim, $record): bool {
+            if (array_key_exists('until-told', $options)) {
+                echo "admitting\n";
+                $holdTheClaim();
+            }
+
+            return $record(LedgerEventKind::ReviewStarted, new ReviewStarted('round-1', 'alpha', 2, 'feature', 1, 'A task.'));
+        });
+    } catch (StartRefused $refused) {
+        echo 'round refused: ', $refused->decision->value, "\n";
+
+        exit(1);
+    }
+
+    echo "round opened\n";
+
+    exit($opened ? 0 : 1);
+}
+
+if (array_key_exists('judge-the-round', $options)) {
+    exit($record(LedgerEventKind::JudgeDone, new VerdictStepDone('round-1', new FindingIds(), new FindingIds(), [])) ? 0 : 1);
+}
 
 if (array_key_exists('lift', $options)) {
     $services->get(DeployOwnership::class)->whileOwned(static function () use ($services): void {

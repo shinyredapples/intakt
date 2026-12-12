@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Budget\Contract\RoundAdmission;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Review\Contract\QueuedRound;
@@ -22,6 +23,7 @@ final readonly class RoundStarts
         private WatcherLedger $ledger,
         private ChangeLabels $labels,
         private StartGuard $guard,
+        private RoundAdmission $admission,
     ) {
     }
 
@@ -32,9 +34,9 @@ final readonly class RoundStarts
             return;
         }
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. Admitted around startOnce and not only in the handler, because the round is stored only once startOnce's transaction commits, and a drained deploy's last idle count must not run before that.
         try {
-            $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
+            $this->admission->whileAdmitted(fn () => $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change)));
         } catch (StartRefused) {
             return;
         }

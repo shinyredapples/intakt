@@ -44,6 +44,17 @@ final class OwnerHoldsTest extends KernelTestCase
         self::assertSame([], $this->freshHolds());
     }
 
+    public function testTheEndOfAnOwnerDrainIsReadWhileItIsInEffectAndNotOnceItLapsed(): void
+    {
+        self::assertNull($this->owner->endOf(SharedHold::Drain));
+        $this->owner->place(SharedHold::Drain, $this->later('+1 hour'));
+
+        $this->clock->sleep(3600 - 1);
+        self::assertEquals($this->later('+1 second'), $this->owner->endOf(SharedHold::Drain));
+        $this->clock->sleep(1);
+        self::assertNull($this->owner->endOf(SharedHold::Drain));
+    }
+
     public function testLiftingTheOwnerPauseEndsItBeforeItsEnd(): void
     {
         $this->owner->place(SharedHold::Pause, $this->later('+2 hours'));

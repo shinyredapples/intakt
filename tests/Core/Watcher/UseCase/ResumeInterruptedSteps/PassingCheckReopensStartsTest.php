@@ -67,6 +67,7 @@ use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\AdmittedRounds;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -176,7 +177,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard());
+        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard(), new AdmittedRounds());
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(str_repeat('b', 40))), ReviewTerms::of('Review it.', 'bin/check', new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All)));
         $queries = new StandingQueryBus($recorded, $entities);
         $authors = self::createStub(AuthorTrust::class);

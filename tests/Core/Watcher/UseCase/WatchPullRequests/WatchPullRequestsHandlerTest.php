@@ -15,7 +15,10 @@ use Error;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\InstallWideFailures;
+use Intakt\Core\Budget\Contract\RoundAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\FullDisk;
 use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
@@ -129,6 +132,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\AdmittedRounds;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
@@ -262,6 +266,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private array $unreadableRounds = [];
 
     private ?ReviewLaneQueue $reviewLane = null;
+
+    private ?RoundAdmission $roundAdmission = null;
     private ?ClosedChangeCleanup $closedHeads = null;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
@@ -1059,6 +1065,28 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertCount(2, $this->commands->started);
         self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    // Refused by the admission a drained deploy closes once it found the install idle, so the round must not start, and the head must still be due once the deploy ended.
+    public function testAGreenHeadRefusedByARunningDeploysRoundAdmissionStoresNoRoundAndStartsItOnceTheDeployEnded(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $closed = self::createStub(RoundAdmission::class);
+        $closed->method('whileAdmitted')->willThrowException(new StartRefused(StartDecision::Draining));
+        $this->roundAdmission = $closed;
+        $this->handler = $this->handler();
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+
+        $this->roundAdmission = null;
+        $this->handler = $this->handler();
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
     }
 
@@ -2465,7 +2493,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock));
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $this->roundAdmission ?? new AdmittedRounds());
         // Main's boot lines go to a ledger of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);

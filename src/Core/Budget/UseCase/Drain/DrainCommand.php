@@ -133,19 +133,19 @@ final readonly class DrainCommand implements SignalableCommandInterface
     private function ran(SymfonyStyle $io, int $exitCode): int
     {
         if (Command::SUCCESS === $exitCode) {
-            $io->success('The deploy command succeeded and every process it started has ended. Undrained: the drain is lifted.');
+            $io->success('The deploy command succeeded and every process it started has ended. The deploy\'s drain is lifted.');
 
             return Command::SUCCESS;
         }
 
-        $io->error(sprintf('The deploy command exited with %d. Every process it started has ended and the drain is lifted.', $exitCode));
+        $io->error(sprintf('The deploy command exited with %d. Every process it started has ended and the deploy\'s drain is lifted.', $exitCode));
 
         return $exitCode;
     }
 
     private function failed(SymfonyStyle $io, string $why): int
     {
-        $io->error($why.' The drain is lifted.');
+        $io->error($why.' The deploy\'s drain is lifted.');
 
         return Command::FAILURE;
     }
@@ -153,7 +153,7 @@ final readonly class DrainCommand implements SignalableCommandInterface
     private function stopped(SymfonyStyle $io): int
     {
         $signal = $this->stop->signal() ?? SIGTERM;
-        $io->error(sprintf('The deploy was stopped by signal %d: every process it started has ended and the drain is lifted.', $signal));
+        $io->error(sprintf('The deploy was stopped by signal %d: every process it started has ended and the deploy\'s drain is lifted.', $signal));
 
         return self::SIGNAL_EXIT_BASE + $signal;
     }

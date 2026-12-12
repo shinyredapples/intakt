@@ -55,6 +55,27 @@ final readonly class OwnerHolds
         ) > 0;
     }
 
+    // Null unless the hold is in effect, as lift() counts it.
+    public function endOf(SharedHold $hold): ?DateTimeImmutable
+    {
+        $until = $this->connection->fetchOne(
+            'SELECT until FROM '.self::TABLE.' WHERE hold = ? AND until > ?',
+            [$hold->value, $this->clock->now()],
+            [ParameterType::STRING, self::AT],
+        );
+
+        if (false === $until) {
+            return null;
+        }
+
+        $end = $this->connection->convertToPHPValue($until, self::AT);
+        if (!$end instanceof DateTimeImmutable) {
+            throw new RuntimeException(sprintf('The end of the %s hold could not be read.', $hold->value));
+        }
+
+        return $end;
+    }
+
     private function moveEnd(SharedHold $hold, DateTimeImmutable $until): int
     {
         return (int) $this->connection->update(

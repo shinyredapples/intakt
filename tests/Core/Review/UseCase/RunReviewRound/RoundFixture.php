@@ -13,6 +13,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Budget\Contract\RoundAdmission;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
@@ -258,9 +259,9 @@ final readonly class RoundFixture
         return $this->commandAt($change, SampleIdentity::HEAD, $reviewers);
     }
 
-    public function startHandlerOn(MessageBusInterface $queue): RunReviewRoundHandler
+    public function startHandlerOn(MessageBusInterface $queue, RoundAdmission $admission = new AdmittedRounds()): RunReviewRoundHandler
     {
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue), $this->guard());
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue), $this->guard(), $admission);
     }
 
     public function startFromSource(ChangeSource $source): string
@@ -482,7 +483,7 @@ final readonly class RoundFixture
 
         $ledger = $this->roundLedger(new InMemoryLedger());
 
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard())($command);
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard(), new AdmittedRounds())($command);
     }
 
     // One reviewer, opened by another worker on the entity manager the test hands in; its ledger is in memory because the Doctrine ledger writes through the fixture's own connection.
@@ -490,7 +491,7 @@ final readonly class RoundFixture
     {
         $ledger = new InMemoryLedger();
 
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities, $ledger), $this->roundLedger($ledger), new RecordingBus()), $this->guard())($this->commandFor($change, 1));
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities, $ledger), $this->roundLedger($ledger), new RecordingBus()), $this->guard(), new AdmittedRounds())($this->commandFor($change, 1));
     }
 
     public function findingStore(): StoredFindings

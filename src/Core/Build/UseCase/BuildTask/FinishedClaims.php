@@ -8,15 +8,11 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
-use Intakt\Core\Build\Contract\FinishedBuildClaims;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
-use Override;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 // The claims whose build ran to its end, passed or not, so a copy of the message handed out after the run builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing, so the copy handed out after it builds the task once.
-#[AsAlias(FinishedBuildClaims::class)]
-final readonly class FinishedClaims implements FinishedBuildClaims
+final readonly class FinishedClaims
 {
     public function __construct(
         private Connection $connection,
@@ -24,7 +20,6 @@ final readonly class FinishedClaims implements FinishedBuildClaims
     ) {
     }
 
-    #[Override]
     public function finished(BuildClaimedTask $claimed): bool
     {
         return false !== $this->connection->fetchOne('SELECT 1 FROM '.FinishedBuildClaim::TABLE.' WHERE claim = ?', [$this->keyOf($claimed)]);
