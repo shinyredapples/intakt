@@ -354,7 +354,7 @@ final class DeployDrainTest extends TestCase
         new Filesystem()->dumpFile($bin.'/--version', "#!/bin/sh\necho \"dash-named program ran\"\n");
         new Filesystem()->chmod($bin.'/--version', 0o755);
 
-        $deploy = $this->console(['intakt:drain', '--wait', '--', '--version'], ['PATH' => $bin.':'.(string) getenv('PATH')]);
+        $deploy = $this->console(['intakt:drain', '--wait', '--', '--version'], ['PATH' => $bin.':'.getenv('PATH')]);
 
         self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
         self::assertStringContainsString("dash-named program ran\n", $deploy->getOutput());

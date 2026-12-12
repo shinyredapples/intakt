@@ -55,16 +55,6 @@ final readonly class DeployIdle
         return DeployEnd::Stopped;
     }
 
-    // Asked again after the read, because a stop or the deadline reached while the database answered wins over the idle install it reported.
-    private function endedDuringTheRead(DateTimeImmutable $deadline): ?DeployEnd
-    {
-        if (null !== $this->stop->signal()) {
-            return DeployEnd::Stopped;
-        }
-
-        return $this->clock->now() >= $deadline ? DeployEnd::OutOfTime : null;
-    }
-
     public function outstanding(): Outstanding
     {
         $unfinished = array_filter(
@@ -73,5 +63,15 @@ final readonly class DeployIdle
         );
 
         return new Outstanding(count($unfinished), $this->rounds->count());
+    }
+
+    // Asked again after the read, because a stop or the deadline reached while the database answered wins over the idle install it reported.
+    private function endedDuringTheRead(DateTimeImmutable $deadline): ?DeployEnd
+    {
+        if (null !== $this->stop->signal()) {
+            return DeployEnd::Stopped;
+        }
+
+        return $this->clock->now() >= $deadline ? DeployEnd::OutOfTime : null;
     }
 }

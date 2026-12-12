@@ -141,7 +141,7 @@ final class DeployIdleTest extends TestCase
         return new DeployIdle($current, $marks, $inProgress, $this->clock, $this->stop);
     }
 
-    // The step runs inside the idle read, while the database answers, and the read then reports an idle install.
+    // Run inside the finished-mark read, because that is the moment the database answers while time passes; the read still reports an idle install.
     private function idleAfterTheRead(Closure $duringTheRead): DeployIdle
     {
         $current = self::createStub(CurrentBuildClaims::class);

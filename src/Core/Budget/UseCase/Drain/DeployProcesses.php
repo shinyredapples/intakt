@@ -39,19 +39,6 @@ final readonly class DeployProcesses
     {
         $mark = bin2hex(random_bytes(16));
         $groupFile = $this->files->tempnam(sys_get_temp_dir(), 'intakt-deploy-group-');
-
-        try {
-            return $this->runMarked($command, $mark, $groupFile, $deadline, $io);
-        } finally {
-            $this->files->remove($groupFile);
-        }
-    }
-
-    /**
-     * @param list<string> $command
-     */
-    private function runMarked(array $command, string $mark, string $groupFile, DateTimeImmutable $deadline, SymfonyStyle $io): DeployRun
-    {
         // "--" after setsid and env, because the exec builtin of some shells takes no "--", so a command whose first word starts with a dash is run, never read as an option. No time limit of the process's own, because the supervision below ends it at the deadline together with every process it started.
         $process = new Process(['setsid', '--', 'sh', '-c', self::WRITE_THE_GROUP_THEN_EXEC, 'intakt-deploy', $groupFile, ...$command], null, [MarkedProcesses::MARK => $mark], null, null);
 
@@ -59,25 +46,15 @@ final readonly class DeployProcesses
             $process->start(static function (string $type, string $output) use ($io): void {
                 (Process::ERR === $type ? $io->getErrorStyle() : $io)->write($output, false, OutputInterface::OUTPUT_RAW);
             });
+            $end = $this->superviseUntilEnd($process, $deadline);
+            $survivors = $this->endEveryProcessOf(new MarkedProcesses($this->groupOf($process, $groupFile), $mark), $process);
         } catch (ProcessStartFailedException $failure) {
             return new DeployRun(DeployEnd::NotStarted, failure: $failure->getMessage());
+        } finally {
+            $this->files->remove($groupFile);
         }
-
-        $end = $this->superviseUntilEnd($process, $deadline);
-        $survivors = $this->endEveryProcessOf(new MarkedProcesses($this->groupOf($process, $groupFile), $mark), $process);
 
         return new DeployRun($end, $process->getExitCode(), survivors: $survivors);
-    }
-
-    // Read from the file the session leader wrote before it ran the command, because getPid() is null once a leader that exited at once was reaped, while a child it left keeps the group.
-    private function groupOf(Process $process, string $groupFile): ?int
-    {
-        $written = @file_get_contents($groupFile);
-        if (false !== $written && 1 === preg_match('/^[1-9][0-9]*$/', trim($written))) {
-            return (int) trim($written);
-        }
-
-        return $process->getPid();
     }
 
     private function superviseUntilEnd(Process $process, DateTimeImmutable $deadline): DeployEnd
@@ -95,6 +72,17 @@ final readonly class DeployProcesses
         }
 
         return DeployEnd::Ran;
+    }
+
+    // Read from the file the session leader wrote before it ran the command, because getPid() is null once a leader that exited at once was reaped, while a child it left keeps the group.
+    private function groupOf(Process $process, string $groupFile): ?int
+    {
+        $written = @file_get_contents($groupFile);
+        if (false !== $written && 1 === preg_match('/^[1-9][0-9]*$/', trim($written))) {
+            return (int) trim($written);
+        }
+
+        return $process->getPid();
     }
 
     // Also after a command that ended by itself, because a process it left behind would otherwise outlive the drain.
