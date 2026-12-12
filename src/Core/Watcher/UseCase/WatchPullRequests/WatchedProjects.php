@@ -6,6 +6,10 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\Contract\WatcherServices;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class WatchedProjects
@@ -16,6 +20,9 @@ final readonly class WatchedProjects
     public function __construct(
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $projects,
+        private ChangeTexts $texts,
+        private AuthorTrust $authors,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -31,6 +38,6 @@ final readonly class WatchedProjects
     {
         $project = $this->projects[$name] ?? throw ProjectNotWatched::named($name);
 
-        return new WatchedProject($name, new ChangeSource($project['repository'], $project['base']), $project['task']);
+        return new WatchedProject($name, new ChangeSource($project['repository'], $project['base']), $project['task'], $this->texts, $this->authors, $this->logger);
     }
 }
