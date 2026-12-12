@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Contract;
 
+use Doctrine\DBAL\Exception;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use NoDiscard;
 
 interface ReviewLaneAdmission
@@ -18,4 +21,11 @@ interface ReviewLaneAdmission
     // Called inside the caller's open transaction on the install's database connection, so the head leaves the queue only when that transaction commits; outside one it throws. False when a push replaced the entry, a hand-over holds it, a newer look changed its CI or a later admission chose it again; then the caller starts no round for it. Only an object admit() returned is accepted.
     #[NoDiscard]
     public function takeAdmitted(AdmittedReviewHead $admitted): bool;
+
+    // True only while the entry of exactly this commit is handed over, because admit() never admits it then and a caller that reads its CI for a round would read it in vain until a push, a close or the Maintainer's return.
+    /**
+     * @throws Exception
+     */
+    #[NoDiscard]
+    public function handedOver(string $project, ChangeId $change, CommitId $head): bool;
 }

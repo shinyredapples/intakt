@@ -11,11 +11,14 @@ use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\AdmittedHeadMustComeFromTheLane;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
+use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use LogicException;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
@@ -78,6 +81,12 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         }
 
         return $this->heads->takeAdmitted($admitted);
+    }
+
+    #[NoDiscard]
+    public function handedOver(string $project, ChangeId $change, CommitId $head): bool
+    {
+        return $this->heads->isHandedOver(new PushedHead($project, $change, $head));
     }
 
     /**

@@ -2232,36 +2232,38 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame('10:00:00', $this->queuedInTheReviewLane('7')->pendingSince?->format('H:i:s'));
     }
 
-    public function testAFailedAdmissionStartsNoRoundAndStillSettlesARedHead(): void
+    public function testAFailedAdmissionStartsNoRoundAndStillSettlesTheRedAndPendingHeads(): void
     {
         $admission = self::createStub(ReviewLaneAdmission::class);
         $admission->method('admit')->willThrowException(new RuntimeException('The lane store is down.'));
         $this->admission = $admission;
         $this->handler = $this->handler();
-        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::RED, '2026-11-02T09:00:00Z'));
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::RED, '2026-11-02T09:00:00Z'), RecordedForge::change('9', self::PENDING, '2026-11-02T09:00:00Z'));
 
         $this->tick();
 
         self::assertSame([], $this->commands->started);
-        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertEqualsCanonicalizing([LedgerEventKind::HeadRed, LedgerEventKind::HeadPending], $this->ledger->kinds());
         self::assertIsArray(array_find($this->logger->logged, static fn (array $line): bool => 'The review lane could not admit heads, so no green head starts this tick.' === $line[0]));
     }
 
-    public function testAHeadTheLaneHandedOverStaysDueWithoutARoundUntilItsEntryIsReturned(): void
+    public function testAGreenHeadTheLaneHandedOverGetsNoCiReadUntilItsEntryIsReturned(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->tickWhileTheLaneLockIsHeld();
         $queued = $this->queuedInTheReviewLane('7');
         self::assertTrue($this->reviewLaneHeads()->handOver($queued, $queued->looks, $this->clock->now()));
-        $this->clock->modify('+61 seconds');
-        $this->tick();
-        $startedWhileHandedOver = count($this->commands->started);
-        self::assertNotNull($this->queuedInTheReviewLane('7')->handedOverAt, 'The re-queue leaves a hand-over alone.');
+        $readsBefore = count($this->checks->asked);
+        for ($turn = 0; $turn < 3; ++$turn) {
+            $this->clock->modify('+61 seconds');
+            $this->tick();
+        }
+        $readsWhileHandedOver = count($this->checks->asked) - $readsBefore;
 
         self::assertTrue($this->reviewLaneHeads()->returnHandedOver('alpha', new ChangeId('7'), $this->clock->now()));
         $this->tick();
 
-        self::assertSame([0, 1], [$startedWhileHandedOver, count($this->commands->started)]);
+        self::assertSame([0, 1], [$readsWhileHandedOver, count($this->commands->started)]);
     }
 
     public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void

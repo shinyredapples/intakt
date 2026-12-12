@@ -73,6 +73,14 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    public function isHandedOver(PushedHead $pushed): bool
+    {
+        return false !== $this->connection()->fetchOne(
+            'SELECT 1 FROM review_lane_head WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NOT NULL',
+            [$pushed->project, $pushed->change->value, $pushed->head->hash],
+        );
+    }
+
     public function queued(string $project, ChangeId $change): ?ReviewLaneHead
     {
         $row = $this->connection()->fetchAssociative(

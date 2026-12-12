@@ -25,10 +25,22 @@ final readonly class LookAtHeads
     public function lookAtDue(WatchedProject $project): void
     {
         $this->locks->whileHoldingDue($project->name, function (array $heads) use ($project): void {
+            $heads = $this->notHandedOver($project, $heads);
             $decisions = $this->decisions->of($project->name, $heads);
             $this->settle->offerEach($project, $decisions);
             $this->settle->settleEach($project, $decisions, $this->admitted($project, $heads));
         });
+    }
+
+    // Left pending without a CI read, because the lane admits no handed-over head; a push replaces the entry, a close forgets the head and the Maintainer's return makes the next tick read it again.
+    /**
+     * @param list<OpenChange> $heads
+     *
+     * @return list<OpenChange>
+     */
+    private function notHandedOver(WatchedProject $project, array $heads): array
+    {
+        return array_values(array_filter($heads, fn (OpenChange $head): bool => !$this->lane->handedOver($project->name, $head->id, $head->head)));
     }
 
     // Asked only by a tick that settles a head, because every admission chooses the project's heads again, which makes the admission a start still in flight holds stale.
