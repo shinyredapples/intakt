@@ -361,9 +361,9 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->handOver('alpha', self::PULL);
 
-        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
-        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->stored($roundId)->publishedStatus());
+        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null);
     }
 
     public function testAVerdictTheForgeDidNotPublishLeavesTheRoundUnpublished(): void

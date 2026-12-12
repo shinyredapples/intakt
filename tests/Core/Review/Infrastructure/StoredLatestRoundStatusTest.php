@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(StoredLatestRoundStatus::class)]
@@ -108,6 +109,41 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->forgetThePublishedStatus();
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAStatusDecidedForARoundPublishedBeforeItWasKeptIsKeptSoTheNextReadStaysNarrow(): void
+    {
+        $this->publishedRound(HeadStatus::Failure, ['Look at part 1.' => new Verdict(Decision::Changes, [$this->p1()], [], [])]);
+        $this->forgetThePublishedStatus();
+        $this->latestStatus()->of('alpha', RoundFixture::CHANGE);
+        $queries = $this->resetQueries();
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertCount(1, $this->roundReadsIn($queries));
+        self::assertSame(HeadStatus::Failure, $this->fixture->transactions()->latestPublicationOf('alpha', RoundFixture::CHANGE)['published'] ?? null);
+    }
+
+    public function testTheStatusOfARoundPublishedBeforeItWasKeptIsKeptOnThatRoundEvenWhenANewerRoundOpenedMeanwhile(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Failure);
+        $this->forgetThePublishedStatus();
+        $rounds = $this->fixture->transactions();
+        $selected = $rounds->latestPublicationOf('alpha', RoundFixture::CHANGE);
+        self::assertNotNull($selected);
+
+        $newer = $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
+
+        self::assertSame($roundId, $rounds->refreshed($selected['id'])?->id()->toRfc4122());
+        self::assertSame(HeadStatus::Failure, $rounds->keepPublishedStatus($selected['id'], HeadStatus::Failure));
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+        self::assertNull($rounds->keepPublishedStatus(Uuid::fromString($newer), HeadStatus::Success));
+    }
+
+    public function testAStatusAnotherWorkerKeptFirstIsTheOneTheRoundHolds(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Success);
+
+        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->keepPublishedStatus(Uuid::fromString($roundId), HeadStatus::Failure));
     }
 
     public function testAPublicationAnotherWorkerRecordsAfterThisReaderReadTheRoundIsSeen(): void
@@ -231,6 +267,26 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     private function p1(): Finding
     {
         return new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
+    }
+
+    private function resetQueries(): DebugDataHolder
+    {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        return $queries;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function roundReadsIn(DebugDataHolder $queries): array
+    {
+        return array_values(array_filter(
+            array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData()))),
+            static fn (string $sql): bool => str_contains($sql, 'review_round'),
+        ));
     }
 
     // Cleared in the database, because a round published before migration Version20261212110000 kept only the time of its publication.

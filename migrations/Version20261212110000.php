@@ -17,7 +17,7 @@ final class Version20261212110000 extends AbstractMigration
         return 'Keep on review_round the status the forge took with its verdict';
     }
 
-    // Nullable for good, because a rollback keeps the database and the release before stores its publications without the column; for a round published before this migration the reader decides the status again from its verdict, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Nullable for good, because a rollback keeps the database and the release before stores its publications without the column; for a round published before this migration the reader decides the status from its verdict on first read and fills the empty column then, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('review_round');

@@ -51,8 +51,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
-    // Exactly the replay mark's one column, or the status read's four, so a wildcard, the diff or another column fails.
-    private const string NARROW_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$|^SELECT \w+\.change_ref AS change_ref_0, \w+\.state AS state_1, \w+\.published_status AS published_status_2, \w+\.published_at AS published_at_3 FROM review_round \w+ WHERE /';
+    // Exactly the replay mark's one column, or the status read's five, so a wildcard, the diff or another column fails.
+    private const string REPLAY_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/';
+    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_at AS published_at_4 FROM review_round \w+ WHERE /';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -63,11 +64,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $this->pages()->cardBoard();
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
-        $reads = $this->storedRoundReadsIn($queries);
-        self::assertNotSame([], $reads);
-        foreach ($reads as $sql) {
-            self::assertMatchesRegularExpression(self::NARROW_READ, $sql);
-        }
+        // One replay mark per round and one status read per current review, and nothing else.
+        self::assertSame([2, 1, 3], $this->narrowReadsIn($queries));
     }
 
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void
@@ -109,6 +107,21 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $this->pages()->cardBoard();
 
         self::assertSame([1, 0], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
+    }
+
+    public function testABoardReadAfterTheFirstKeepsTheNarrowReadsForARoundPublishedBeforeTheUpgrade(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, []);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
+        $this->pages()->cardBoard();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame(1, $board->countOf(BoardColumn::Done));
+        self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
     }
 
     /**
@@ -167,6 +180,21 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
         return $pages;
+    }
+
+    // Replay mark reads, status reads, and every read of review_round, so a third kind or a repeated read shows in the total.
+    /**
+     * @return array{int, int, int}
+     */
+    private function narrowReadsIn(DebugDataHolder $queries): array
+    {
+        $reads = $this->storedRoundReadsIn($queries);
+
+        return [
+            count(preg_grep(self::REPLAY_READ, $reads) ?: []),
+            count(preg_grep(self::STATUS_READ, $reads) ?: []),
+            count($reads),
+        ];
     }
 
     /**

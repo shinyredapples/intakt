@@ -131,11 +131,6 @@ final class ReviewRound implements HasPlace
         $this->publishedStatus = $status;
     }
 
-    public function publishedStatus(): ?HeadStatus
-    {
-        return $this->publishedStatus;
-    }
-
     public function publishedAt(): ?DateTimeImmutable
     {
         return $this->publishedAt;

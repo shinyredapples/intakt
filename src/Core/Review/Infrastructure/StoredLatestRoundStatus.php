@@ -11,6 +11,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Symfony\Component\Uid\Uuid;
 
 // From the status the forge took, because until then the people on the pull request cannot see the verdict, and after it an approval waits for CI or the merge while a request for changes waits for the builder.
 final readonly class StoredLatestRoundStatus implements LatestRoundStatus
@@ -34,7 +35,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return ReviewStatus::InReview;
         }
 
-        $published = $latest['published'] ?? (null === $latest['publishedAt'] ? null : $this->publishedBeforeItsStatusWasKept($project, $change));
+        $published = $latest['published'] ?? (null === $latest['publishedAt'] ? null : $this->publishedBeforeItsStatusWasKept($latest['id']));
 
         return match ($published) {
             HeadStatus::Success => ReviewStatus::Approved,
@@ -45,10 +46,10 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // Decided again as the publication decided it, because a round published before migration Version20261212110000 kept only the time; the whole round is loaded only for such a round, so every other card keeps the narrow read.
-    private function publishedBeforeItsStatusWasKept(string $project, string $change): ?HeadStatus
+    // Decided again as the publication decided it, because a round published before migration Version20261212110000 kept only the time; decided once on the round the narrow read selected, never on a newer one opened meanwhile, and kept on it, so every later read of that round stays narrow.
+    private function publishedBeforeItsStatusWasKept(Uuid $roundId): ?HeadStatus
     {
-        $round = array_first($this->rounds->ofEverySpelling($project, $change));
+        $round = $this->rounds->refreshed($roundId);
 
         if (null === $round) {
             return null;
@@ -56,6 +57,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 
         $status = $this->verdicts->of($round)->status;
 
-        return HeadStatus::Success === $status && $this->ownerAsks->wasAskedOn($round, $round->identity()->commits->head->hash) ? HeadStatus::Pending : $status;
+        return $this->rounds->keepPublishedStatus($roundId, HeadStatus::Success === $status && $this->ownerAsks->wasAskedOn($round, $round->identity()->commits->head->hash) ? HeadStatus::Pending : $status);
     }
 }
