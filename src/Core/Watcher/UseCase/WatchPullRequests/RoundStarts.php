@@ -59,14 +59,14 @@ final readonly class RoundStarts
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. Admitted around startOnce and not only in the handler, because the round is stored only once startOnce's transaction commits, and a drained deploy's last idle count must not run before that.
         try {
-            $this->admission->whileAdmitted(fn () => $this->rounds
-                ->takingAfterStart(fn () => $this->take($project, $decision->change))
-                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task)));
-        } catch (StartRefused|StaleReviewAdmission) {
+            $started = $this->admission->whileAdmitted(fn (): bool => $this->startTaken($project, $decision, $task));
+        } catch (StartRefused) {
             return;
         }
 
-        $this->recordQueued($project->name);
+        if ($started) {
+            $this->recordQueued($project->name);
+        }
     }
 
     // Before the admission, so a head the lane parked or no longer holds (a CI rerun on a red head, a stale round's head) can be admitted in this same tick. One conditional write, so a newer head queued meanwhile is never replaced.
@@ -93,6 +93,20 @@ final readonly class RoundStarts
         if ($this->take instanceof Closure && !$this->rounds->hasStartedAt($project->name, $decision->change)) {
             new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
         }
+    }
+
+    // False when the lane no longer holds the head's admission, so the head stays due like a refused start.
+    private function startTaken(WatchedProject $project, HeadDecision $decision, WatchedTask $task): bool
+    {
+        try {
+            $this->rounds
+                ->takingAfterStart(fn () => $this->take($project, $decision->change))
+                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task));
+        } catch (StaleReviewAdmission) {
+            return false;
+        }
+
+        return true;
     }
 
     // Inside the start's transaction, so the lane's queue entry leaves only with a round that commits; a push, a hand-over or a newer look since the admission rolls the round back.
