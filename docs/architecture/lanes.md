@@ -503,7 +503,7 @@ A busy lock leaves a chosen head's due time unchanged; a free one moves it one s
 
 **Admitting a project's heads through the contract.** Built in issue #4855 (part 2 of #4752). Other modules reach the step only through `Contract\ReviewLaneAdmission`, which `AdmitToReviewLane` implements. `admit(project)` reads only that project's due heads (`ReviewLaneHeads::dueIn(project, now)`, narrowed in the query before any look), so no other project's CI is read, and runs the turn above with one slot for each due head, because no review slot count exists yet.
 
-It returns `Contract\AdmittedReviewHead` values: the project, the change and the commit, nothing of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
+It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and whether the head was admitted on finished CI (`admittedOnFinishedCi()`, false for one admitted by age), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
 
 `takeAdmitted(AdmittedReviewHead)` hands the head to `ReviewLaneHeads::takeAdmitted()` on the install's connection, so the transaction check and the guard above decide: a take outside an open transaction throws, and one whose entry a push replaced returns false. An object this chooser did not return from `admit()`, a copy included, is refused with `Domain\AdmittedHeadMustComeFromTheLane`. The watcher's tick is the caller (below).
 
