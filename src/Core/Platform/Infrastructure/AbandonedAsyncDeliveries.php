@@ -9,6 +9,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
+use Symfony\Component\Messenger\Exception\InvalidArgumentException;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -60,18 +61,28 @@ final readonly class AbandonedAsyncDeliveries
     private function queue(): AsyncQueue
     {
         $configuration = QueueConnection::buildConfiguration($this->dsn, array_diff_key($this->options, ['transport_name' => true]));
-        $connection = $this->doctrine->getConnection((string) $configuration['connection']);
+        $connection = $this->doctrine->getConnection($this->setting($configuration, 'connection'));
         assert($connection instanceof Connection);
 
-        return new AsyncQueue($connection, (string) $configuration['table_name'], (string) $configuration['queue_name']);
+        return new AsyncQueue($connection, $this->setting($configuration, 'table_name'), $this->setting($configuration, 'queue_name'));
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @param array<array-key, mixed> $configuration
+     */
+    private function setting(array $configuration, string $name): string
+    {
+        $value = $configuration[$name] ?? null;
+
+        return is_string($value) && '' !== $value ? $value : throw new InvalidArgumentException(sprintf('The async transport names no %s, so its deliveries cannot be recovered.', $name));
+    }
+
+    /**
+     * @return list<DeliveredRow>
      */
     private function deliveredRows(AsyncQueue $queue): array
     {
-        return $queue->connection->createQueryBuilder()
+        $rows = $queue->connection->createQueryBuilder()
             ->select('id', 'body', 'headers', 'delivered_at')
             ->from($queue->table)
             ->where('queue_name = :queue')
@@ -80,18 +91,17 @@ final readonly class AbandonedAsyncDeliveries
             ->setParameter('queue', $queue->name)
             ->executeQuery()
             ->fetchAllAssociative();
+
+        return array_values(array_filter(array_map(DeliveredRow::from(...), $rows)));
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private function giveBackWhenAbandoned(AsyncQueue $queue, array $row): int
+    private function giveBackWhenAbandoned(AsyncQueue $queue, DeliveredRow $row): int
     {
         if (!$this->isRecovered($row)) {
             return 0;
         }
 
-        $delivery = $this->locks->hold((string) $row['id']);
+        $delivery = $this->locks->hold($row->id);
 
         if (!$delivery instanceof HeldDelivery) {
             return 0;
@@ -105,19 +115,16 @@ final readonly class AbandonedAsyncDeliveries
     }
 
     // A row this start cannot read is left for redeliver_timeout, because only its message tells whether it is one recovery may give back.
-    /**
-     * @param array<string, mixed> $row
-     */
-    private function isRecovered(array $row): bool
+    private function isRecovered(DeliveredRow $row): bool
     {
-        $headers = json_decode((string) $row['headers'], true);
+        $headers = $this->headersOf($row);
 
-        if (!is_array($headers)) {
+        if (null === $headers) {
             return false;
         }
 
         try {
-            $message = $this->serializer->decode(['body' => (string) $row['body'], 'headers' => $headers])->getMessage();
+            $message = $this->serializer->decode(['body' => $row->body, 'headers' => $headers])->getMessage();
         } catch (MessageDecodingFailedException) {
             return false;
         }
@@ -125,11 +132,33 @@ final readonly class AbandonedAsyncDeliveries
         return array_all($this->skipped, static fn (string $class): bool => !$message instanceof $class);
     }
 
-    // Only while the row still holds the delivery recovery read, so one acknowledged or handed out again meanwhile stays as it is.
+    // Decoded as Symfony's Doctrine connection decodes them, a JSON object of string values.
     /**
-     * @param array<string, mixed> $row
+     * @return ?array<string, string>
      */
-    private function undeliver(AsyncQueue $queue, array $row): int
+    private function headersOf(DeliveredRow $row): ?array
+    {
+        $decoded = json_decode($row->headers, true);
+
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        $headers = [];
+
+        foreach ($decoded as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                return null;
+            }
+
+            $headers[$name] = $value;
+        }
+
+        return $headers;
+    }
+
+    // Only while the row still holds the delivery recovery read, so one acknowledged or handed out again meanwhile stays as it is.
+    private function undeliver(AsyncQueue $queue, DeliveredRow $row): int
     {
         return (int) $queue->connection->createQueryBuilder()
             ->update($queue->table)
@@ -137,9 +166,9 @@ final readonly class AbandonedAsyncDeliveries
             ->where('id = :id')
             ->andWhere('queue_name = :queue')
             ->andWhere('delivered_at = :delivered')
-            ->setParameter('id', $row['id'])
+            ->setParameter('id', $row->id)
             ->setParameter('queue', $queue->name)
-            ->setParameter('delivered', $row['delivered_at'])
+            ->setParameter('delivered', $row->deliveredAt)
             ->executeStatement();
     }
 }

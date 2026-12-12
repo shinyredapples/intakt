@@ -145,7 +145,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame($afterTheFailedOne, $this->database->fetchAllAssociative('SELECT * FROM messenger_messages ORDER BY id'));
     }
 
-    // The consumer stops between Doctrine's receipt and its delivery lock, the order in which recovery without the claim saw a live delivery as abandoned; recovery is given a second to run past it before the consumer goes on.
+    // The consumer stops between Doctrine's receipt and its delivery lock, because in that order recovery without the claim saw a live delivery as abandoned; recovery gets a second to run past it, so a recovery that does not wait shows.
     public function testRecoveryWaitsForAConsumerBetweenItsReceiptAndItsDeliveryLock(): void
     {
         $sent = $this->sent(new Envelope(new PublishWaitingPage()));
@@ -195,9 +195,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         $queue = $container->get('messenger.transport.async');
         assert($queue instanceof DoctrineTransport);
         $this->queue = $queue;
-        $database = $container->get('doctrine.dbal.default_connection');
-        assert($database instanceof Connection);
-        $this->database = $database;
+        $this->database = $container->get('doctrine.dbal.default_connection');
         $this->emptyQueue();
         new Filesystem()->remove($this->lockDirectory());
     }
@@ -222,12 +220,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         return $this->idOf($this->queue->send($envelope));
     }
 
-    private function idOf(Envelope $envelope): string
-    {
-        return (string) $envelope->last(TransportMessageIdStamp::class)?->getId();
-    }
-
-    // Through the receiver messenger:consume async reads from, which then dies without acknowledging anything.
+    // Through the receiver messenger:consume async reads from, because that is the one whose locks recovery reads; the process then dies without acknowledging anything, as a killed consumer does.
     private function killedAfterReceiving(int $messages): void
     {
         $consumer = SecondProcess::forked(function (SecondProcess $self) use ($messages): string {
@@ -249,6 +242,31 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         $consumer->abandon();
     }
 
+    // Taken from the lookup messenger:consume reads, so the test proves the compiler pass put the tracked receiver there; iterated, because the container rules see a name passed to get() as a service id.
+    private function receiver(): ReceiverInterface
+    {
+        $receiver = iterator_to_array(self::getContainer()->get('messenger.receiver_locator'))['async'] ?? null;
+        assert($receiver instanceof ReceiverInterface);
+
+        return $receiver;
+    }
+
+    private function recover(): string
+    {
+        $tester = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find('intakt:messenger:recover'));
+        $tester->execute([]);
+        $tester->assertCommandIsSuccessful();
+
+        return $tester->getDisplay();
+    }
+
+    private function idOf(Envelope $envelope): string
+    {
+        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+
+        return is_int($id) || is_string($id) ? (string) $id : '';
+    }
+
     private function liveAfterReceiving(): SecondProcess
     {
         $consumer = SecondProcess::forked(function (SecondProcess $self): string {
@@ -267,25 +285,14 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         return $consumer;
     }
 
-    private function receiver(): ReceiverInterface
-    {
-        $receivers = self::getContainer()->get('messenger.receiver_locator');
-
-        return $receivers->get('async');
-    }
-
-    private function recover(): string
-    {
-        $tester = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find('intakt:messenger:recover'));
-        $tester->execute([]);
-        $tester->assertCommandIsSuccessful();
-
-        return $tester->getDisplay();
-    }
-
     private function deliveredAt(string $id): mixed
     {
         return $this->database->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
+    }
+
+    private function commandBus(): MessageBusInterface
+    {
+        return self::getContainer()->get('command.bus');
     }
 
     /**
@@ -296,12 +303,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         $rows = $this->database->fetchAllAssociative('SELECT * FROM messenger_messages WHERE delivered_at IS NOT NULL ORDER BY id');
 
         // The body is the serialized envelope with its slashes escaped, so the class name appears escaped the same way.
-        return array_values(array_filter($rows, static fn (array $row): bool => str_contains((string) $row['body'], addslashes($class))));
-    }
-
-    private function commandBus(): MessageBusInterface
-    {
-        return self::getContainer()->get('command.bus');
+        return array_values(array_filter($rows, static fn (array $row): bool => is_string($row['body']) && str_contains($row['body'], addslashes($class))));
     }
 
     private function failedTransport(): DoctrineTransport
@@ -319,9 +321,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
 
     private function lockDirectory(): string
     {
-        $directory = self::getContainer()->getParameter(PlatformServices::ASYNC_DELIVERY_LOCKS);
-        assert(is_string($directory));
-
-        return $directory;
+        return self::getContainer()->getParameter(PlatformServices::ASYNC_DELIVERY_LOCKS);
     }
 }

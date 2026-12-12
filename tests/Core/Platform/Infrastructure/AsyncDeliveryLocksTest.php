@@ -53,7 +53,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testAnIdThatIsNoRowIdIsNeverHeld(string $id): void
     {
         self::assertNull($this->locks()->hold($id));
-        self::assertSame([], glob($this->directory.'/deliveries/*') ?: []);
+        self::assertSame([], glob($this->directory.'/deliveries/*'));
     }
 
     /**

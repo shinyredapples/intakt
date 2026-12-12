@@ -28,13 +28,13 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
     /**
      * @return list<Envelope>
      */
-    public function get(/* int $fetchSize = 1 */): iterable
+    public function get(): iterable
     {
         $fetchSize = func_num_args() > 0 ? func_get_arg(0) : 1;
         $claim = $this->locks->claim();
 
         try {
-            return array_map($this->held(...), [...$this->transport->get($fetchSize)]);
+            return array_map($this->held(...), iterator_to_array($this->transport->get($fetchSize), false));
         } finally {
             $claim->release();
         }
@@ -73,10 +73,11 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
         $this->transport->setup();
     }
 
-    // Left untracked when another consumer holds the same row, which Doctrine hands out again only after redeliver_timeout; that consumer's lock still marks the row live.
+    // Left untracked when another consumer holds the same row, because Doctrine handed it out again after redeliver_timeout and that consumer's lock already marks the row live.
     private function held(Envelope $envelope): Envelope
     {
-        $delivery = $this->locks->hold((string) $envelope->last(TransportMessageIdStamp::class)?->getId());
+        $id = $envelope->last(TransportMessageIdStamp::class)?->getId();
+        $delivery = $this->locks->hold(is_int($id) || is_string($id) ? (string) $id : '');
 
         return $delivery instanceof HeldDelivery ? $envelope->with($delivery) : $envelope;
     }
