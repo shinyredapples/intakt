@@ -417,11 +417,6 @@ final class GitHubFailedJobsTest extends TestCase
         return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $this->ciOf($headState));
     }
 
-    private function ciOf(CiRunState $state): CiState
-    {
-        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('ci', 'pull_request', null), $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
-    }
-
     private function failedJobs(): GitHubFailedJobs
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
@@ -445,6 +440,11 @@ final class GitHubFailedJobsTest extends TestCase
         $answer = $this->answers[$key] ?? throw new LogicException('No recorded answer for '.$url);
 
         return is_int($answer) ? new MockResponse('{"message":"Failed"}', ['http_code' => $answer]) : new MockResponse($answer, ['response_headers' => $this->headers]);
+    }
+
+    private function ciOf(CiRunState $state): CiState
+    {
+        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('ci', 'pull_request', null), $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
     }
 
     /**
