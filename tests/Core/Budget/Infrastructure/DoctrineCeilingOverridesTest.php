@@ -340,7 +340,7 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
      */
     private function storedHolds(): array
     {
-        /** @var list<array{string, string}> */
+        /* @var list<array{string, string}> */
         return $this->entities->getConnection()->fetchAllNumeric('SELECT hold, until FROM budget_shared_hold ORDER BY position');
     }
 }
