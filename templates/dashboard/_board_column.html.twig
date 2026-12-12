@@ -33,6 +33,8 @@
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}
     {% endfor %}
+    {# The project filter or a phone's linked scope can leave none of the cards shown, so the column keeps its empty line to show then (assets/column-more.js) rather than a bare column under a non-zero count. #}
+    {% if cards is not empty %}<p class="col-empty" data-page-empty hidden>{{ column.emptyLine }}</p>{% endif %}
     {# One pair of links per scope, marked like a card, so the filter shows the links of its own scope's page. The link back names the page it opens. #}
     {%- for link_scope in link_scopes -%}
         {%- set shown = page.pageIn(link_scope) -%}

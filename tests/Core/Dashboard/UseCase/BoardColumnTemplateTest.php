@@ -52,6 +52,14 @@ final class BoardColumnTemplateTest extends KernelTestCase
         self::assertCount(1, $html->filter('#col-done article:not([data-off-page])'));
     }
 
+    // A page past the last, even the largest number, falls back to the first page rather than overflowing the cut.
+    public function testTheLargestPageNumberFallsBackToTheFirstPage(): void
+    {
+        $page = $this->boardWithThirteenDoneCardsAndOneInReview()->pageOf(BoardColumn::Done, null, PHP_INT_MAX);
+
+        self::assertSame([1, 13, 12], [$page->pageIn(''), $page->count, count($page->cards)]);
+    }
+
     public function testTheFirstDonePageStillStartsFoldedBesideOtherCards(): void
     {
         $board = $this->boardWithThirteenDoneCardsAndOneInReview();

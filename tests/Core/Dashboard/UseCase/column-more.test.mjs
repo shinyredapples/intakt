@@ -47,9 +47,28 @@ class FakePage {
     }
 
     querySelectorAll(selector) {
+        if ('.col-cards > [data-page-empty]' === selector) {
+            return this.lines ?? [];
+        }
         assert.equal(selector, '.col-cards > [data-scopes]');
 
         return this.items;
+    }
+
+    // A column's hidden empty line beside the given cards, as the board renders it in a column with cards.
+    emptyLineBeside(cards) {
+        const line = new FakeElement('empty line');
+        line.hidden = true;
+        line.parentElement = {
+            querySelectorAll: (selector) => {
+                assert.equal(selector, ':scope > article');
+
+                return cards;
+            },
+        };
+        this.lines = [...(this.lines ?? []), line];
+
+        return line;
     }
 
     showProject(project) {
@@ -171,4 +190,38 @@ test('a phone shows every project on a page without a board', () => {
     showMoreCards(page);
 
     assert.deepEqual(page.shown(), ['busy newest']);
+});
+
+test('a phone column without a card of its linked project shows its empty line', () => {
+    phone = true;
+    const busy = paged('busy newest', ['', 'busy']);
+    const page = new FakePage([busy], 'quiet');
+    const line = page.emptyLineBeside([busy]);
+
+    showMoreCards(page);
+
+    assert.deepEqual([page.shown(), line.hidden], [[], false]);
+});
+
+test('a column keeps its empty line hidden while one of its cards is shown', () => {
+    phone = true;
+    const quiet = paged('quiet older', ['quiet']);
+    const page = new FakePage([quiet], 'quiet');
+    const line = page.emptyLineBeside([quiet]);
+
+    showMoreCards(page);
+
+    assert.equal(line.hidden, true);
+});
+
+test('a column whose cards the project filter hid shows its empty line', () => {
+    phone = false;
+    const busy = paged('busy newest', ['', 'busy']);
+    busy.hidden = true;
+    const page = new FakePage([busy]);
+    const line = page.emptyLineBeside([busy]);
+
+    showMoreCards(page);
+
+    assert.equal(line.hidden, false);
 });

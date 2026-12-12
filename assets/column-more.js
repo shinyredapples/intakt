@@ -1,6 +1,8 @@
 const PAGED = '.col-cards > [data-scopes]';
 const SCOPED = '.board[data-scope]';
 const OFF_PAGE = 'data-off-page';
+const EMPTY = '.col-cards > [data-page-empty]';
+const CARD = ':scope > article';
 const PHONE = '(max-width: 760px)';
 
 // Not a Stimulus controller, for the reason assets/column-fold.js gives. The server marks each card and page link with the scopes whose page holds it ('' is every project), so a filter change shows the chosen project's page without a request. A phone has no project picker, so it keeps the scope the request linked to, or every project's page when none (#2732).
@@ -16,5 +18,9 @@ function showPages(page, linked) {
     const chosen = filter !== null && !matchMedia(PHONE).matches ? filter.value : linked;
     page.querySelectorAll(PAGED).forEach((item) => {
         item.toggleAttribute(OFF_PAGE, !JSON.parse(item.dataset.scopes).includes(chosen));
+    });
+    // The layout's filter hid other projects' cards before it told this module, so both ways a card can be gone are settled here.
+    page.querySelectorAll(EMPTY).forEach((line) => {
+        line.hidden = [...line.parentElement.querySelectorAll(CARD)].some((card) => !card.hidden && !card.hasAttribute(OFF_PAGE));
     });
 }

@@ -488,7 +488,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $empty = [BoardColumn::WaitingOnYou, BoardColumn::Done];
         self::assertSame(
             array_map(static fn (BoardColumn $column): string => $column->value.': '.$column->emptyLine(), $empty),
-            $page->filter('.board > section.col')->reduce(static fn (Crawler $column): bool => 1 === $column->filter('.col-empty')->count())->each(static fn (Crawler $column): string => $column->filter('h3')->text().': '.$column->filter('.col-empty')->text()),
+            $page->filter('.board > section.col')->reduce(static fn (Crawler $column): bool => 1 === $column->filter('.col-empty:not([hidden])')->count())->each(static fn (Crawler $column): string => $column->filter('h3')->text().': '.$column->filter('.col-empty:not([hidden])')->text()),
         );
     }
 
@@ -496,7 +496,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
 
-        self::assertCount(0, $this->column($this->browser->request('GET', '/'), 'In review')->filter('.col-empty'));
+        self::assertCount(0, $this->column($this->browser->request('GET', '/'), 'In review')->filter('.col-empty:not([hidden])'));
+    }
+
+    // The project filter or a phone's linked scope can leave none of its cards shown, and then the column says so (assets/column-more.js).
+    public function testAColumnWithACardKeepsItsEmptyLineHiddenForWhenNoCardIsShown(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+
+        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+
+        self::assertSame(BoardColumn::InReview->emptyLine(), $column->filter('.col-cards > .col-empty[data-page-empty][hidden]')->text());
     }
 
     public function testAnEmptyWaitingOnYouColumnSaysWhatOnlyYouCanDecideAppearsThere(): void
@@ -756,6 +766,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
             [['Show the newest 12', '/?board=1#col-in-review'], ['Show 4 more', '/?board=1&column=in-review&page=4#col-in-review']],
             $this->shownLinksIn($column),
         );
+    }
+
+    // Done starts folded beside other cards, but the reader asked for its later page, so it opens on it.
+    public function testARequestForALaterDonePageOpensDoneBesideAColumnWithCards(): void
+    {
+        foreach (range(1, 14) as $change) {
+            $this->ledger->startRoundOf((string) $change, 'round-'.$change, 1);
+            $this->ledger->judgeRound('round-'.$change);
+        }
+        $this->ledger->startRoundOf('99', 'round-99', 1);
+
+        $page = $this->browser->request('GET', '/?board=1&column=done&page=2');
+        $done = $this->column($page, 'Done');
+
+        self::assertSame([], $page->filter('.board > section.col.collapsed')->each(static fn (Crawler $column): string => (string) $column->attr('id')));
+        self::assertSame('true', $done->filter('.col-fold')->attr('aria-expanded'));
+        self::assertCount(2, $done->filter('.col-cards > article:not([data-off-page])'));
+        self::assertCount(1, $this->column($page, 'In review')->filter('.col-cards > article'));
     }
 
     public function testAColumnOfTwelveCardsShowsThemAllWithoutALinkToMore(): void
@@ -1140,7 +1168,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         self::assertSame(
             array_map(static fn (BoardColumn $column): string => $column->emptyLine(), [BoardColumn::WaitingOnYou, BoardColumn::InReview, BoardColumn::Done]),
-            $page->filter('.board > section.col .col-empty')->each(static fn (Crawler $empty): string => $empty->text()),
+            $page->filter('.board > section.col .col-empty:not([hidden])')->each(static fn (Crawler $empty): string => $empty->text()),
         );
     }
 
