@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
@@ -106,16 +107,22 @@ final readonly class ReviewLaneHeads
         return array_map($this->headOf(...), $rows);
     }
 
-    // Narrowed in the query, before any look, so a project's admission reads no other project's CI.
+    // Narrowed in the query, before any look, so a project's admission reads no other project's CI and no head of a change the caller does not hold.
     /**
+     * @param list<ChangeId> $changes
+     *
      * @return list<ReviewLaneHead>
      */
-    public function dueIn(string $project, DateTimeImmutable $now): array
+    public function dueIn(string $project, array $changes, DateTimeImmutable $now): array
     {
+        if ([] === $changes) {
+            return [];
+        }
+
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
-            [$project, $now],
-            [Types::STRING, self::UTC_INSTANT],
+            'SELECT '.self::COLUMNS.' FROM review_lane_head WHERE project = ? AND change_id IN (?) AND '.self::DUE.' ORDER BY '.self::DUE_ORDER,
+            [$project, array_map(static fn (ChangeId $change): string => $change->value, $changes), $now],
+            [Types::STRING, ArrayParameterType::STRING, self::UTC_INSTANT],
         );
 
         return array_map($this->headOf(...), $rows);
@@ -311,11 +318,11 @@ final readonly class ReviewLaneHeads
         );
     }
 
-    // Matched by its commit, so a head pushed since keeps its own mark. Marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
-    public function clearFinishedMark(PushedHead $sentBack, DateTimeImmutable $lookAgainAt): void
+    // Matched by its commit, so a head pushed since keeps its own mark. Given a time, marked or not, the next look moves out of reach until a push replaces the entry, so a head sent back before any look marked it is not marked finished later either; without one the due time stays, so the lane's own look at a red head still sends it back. ci_mark_look takes the latest look's number, so a look that started before this clear cannot write its older result back.
+    public function clearFinishedMark(PushedHead $sentBack, ?DateTimeImmutable $lookAgainAt): void
     {
         $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, look_again_at = ? WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
+            'UPDATE review_lane_head SET ci_finished_at = NULL, ci_mark_look = looks, look_again_at = COALESCE(?, look_again_at) WHERE project = ? AND change_id = ? AND head = ? AND handed_over_at IS NULL',
             [$lookAgainAt, $sentBack->project, $sentBack->change->value, $sentBack->head->hash],
             [self::UTC_INSTANT, Types::STRING, Types::STRING, Types::STRING],
         );

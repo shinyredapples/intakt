@@ -16,6 +16,18 @@ final readonly class SettleHeads
     ) {
     }
 
+    /**
+     * @param list<HeadDecision> $decisions
+     */
+    public function offerEach(WatchedProject $project, array $decisions): void
+    {
+        foreach ($decisions as $decision) {
+            if ($decision->startsRound()) {
+                $this->starts->offer($project, $decision);
+            }
+        }
+    }
+
     // Each head on its own, because one head that cannot be settled must not hold back the others or the ledger lines owed.
     /**
      * @param list<HeadDecision>       $decisions
@@ -29,18 +41,6 @@ final readonly class SettleHeads
         }
 
         $this->starts->recordQueued($project->name);
-    }
-
-    /**
-     * @param list<HeadDecision> $decisions
-     */
-    public function offerEach(WatchedProject $project, array $decisions): void
-    {
-        foreach ($decisions as $decision) {
-            if ($decision->startsRound()) {
-                $this->starts->offer($project, $decision);
-            }
-        }
     }
 
     // Matched by project, change and commit, so an admission of another head of the change never starts this one; and only on finished CI, because the lane may admit by age on its own pending read.

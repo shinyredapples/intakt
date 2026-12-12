@@ -134,6 +134,17 @@ final readonly class StartedRounds
         return $this->isStarted($this->roundAt($project, $change));
     }
 
+    // None for a head whose round already started, because that round took its review lane entry; none for a head no longer pending, because a listing may have closed its pull request after this tick read it.
+    /**
+     * @param Closure(): void $offer
+     */
+    public function offerUnlessStarted(string $project, OpenChange $change, Closure $offer): void
+    {
+        if (!$this->hasStartedAt($project, $change)) {
+            $this->pending->whileStillPending($project, $change, $offer);
+        }
+    }
+
     // Marked and recorded in one transaction with the ledger's own write, so a failed append leaves the round unmarked for a later tick and a second worker that marks the same round finds it taken.
     /**
      * @param Closure(StartedRound): void $record

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Infrastructure;
 
 use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -27,7 +28,9 @@ final readonly class ClosedChangeHeads
     {
         $connection = $this->manager->getConnection();
         $stillOpen = array_flip(array_map(static fn (ChangeId $change): string => $change->value, $open));
-        $queued = $connection->fetchFirstColumn('SELECT change_id FROM review_lane_head WHERE project = ?', [$project]);
+        $read = $connection->createQueryBuilder()->select('change_id')->from('review_lane_head')->where('project = ?')->setParameters([$project]);
+        // A locking read elsewhere, because MySQL's repeatable read would otherwise answer from the listing's older snapshot and miss an entry the watcher's offer committed while the listing waited for its pending row; SQLite has no FOR UPDATE and serializes writers anyway.
+        $queued = ($connection->getDatabasePlatform() instanceof SQLitePlatform ? $read : $read->forUpdate())->fetchFirstColumn();
         $closed = array_values(array_filter($queued, static fn (mixed $change): bool => is_string($change) && !isset($stillOpen[$change])));
 
         foreach (array_chunk($closed, self::BATCH) as $batch) {

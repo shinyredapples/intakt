@@ -67,18 +67,13 @@ final readonly class RoundStarts
         $this->recordQueued($project->name);
     }
 
-    // Before the admission, so a head the lane parked or no longer holds (a CI rerun on a red head, a stale round's head) can be admitted in this same tick. One conditional write, so a newer head queued meanwhile is never replaced, and none for a head whose round already started, because that round took its entry.
+    // Before the admission, so a head the lane parked or no longer holds (a CI rerun on a red head, a stale round's head) can be admitted in this same tick. One conditional write, so a newer head queued meanwhile is never replaced.
     public function offer(WatchedProject $project, HeadDecision $decision): void
     {
-        if ($this->rounds->hasStartedAt($project->name, $decision->change)) {
-            return;
-        }
-
         try {
-            $this->reviewLane->requeueUnlessSuperseded($project->name, $decision->change->id, $decision->change->head);
+            $this->rounds->offerUnlessStarted($project->name, $decision->change, fn () => $this->reviewLane->requeueUnlessSuperseded($project->name, $decision->change->id, $decision->change->head));
         } catch (Exception) {
-            // The lane logged the failure; the head stays due, so the next tick offers it again.
-            return;
+            // The lane logged a failed write, and a failed pending row lock is a wait like a busy lane; the head stays due, so the next tick offers it again.
         }
     }
 

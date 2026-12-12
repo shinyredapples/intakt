@@ -611,6 +611,18 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([[['widgets', '7', self::HEAD]], ['widgets'], '10:00:00', 0], [$this->identitiesOf($admitted), $this->asked, $this->queued('gadgets')->lookAgainAt->format('H:i:s'), $this->queued('gadgets')->looks]);
     }
 
+    public function testAnAdmissionOfSomeChangesLeavesTheDueHeadOfAnotherChangeUnreadAndUnchosen(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        $this->queueChange('widgets', '8', self::REPLACEMENT);
+        $this->issuer = $this->lane($this->recordedPerCommit([self::HEAD => self::GREEN, self::REPLACEMENT => self::GREEN]));
+
+        $admitted = $this->issuer->admit('widgets', [new ChangeId('7')]);
+
+        $other = $this->heads()->queued('widgets', new ChangeId('8'));
+        self::assertSame([[['widgets', '7', self::HEAD]], '10:00:00', 0], [$this->identitiesOf($admitted), $other?->lookAgainAt->format('H:i:s'), $other?->looks]);
+    }
+
     public function testAProjectWithoutADueHeadAdmitsNothingAndReadsNoCi(): void
     {
         $this->queueChange('gadgets', '7', self::HEAD);
@@ -922,7 +934,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     {
         $this->issuer = $this->lane($this->recordedPerCommit($answers));
 
-        return $this->issuer->admit($project);
+        return $this->issuer->admit($project, [new ChangeId('7'), new ChangeId('8')]);
     }
 
     // Keyed by commit, because one project's changes differ only by their heads; the recorded runs belong to HEAD, so the answer is mapped for HEAD and handed back as the asked head's. Each read's project is kept, so a test sees which projects' CI was read.

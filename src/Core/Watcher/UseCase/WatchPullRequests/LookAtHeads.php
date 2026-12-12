@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -40,10 +41,22 @@ final readonly class LookAtHeads
      */
     private function notHandedOver(WatchedProject $project, array $heads): array
     {
-        return array_values(array_filter($heads, fn (OpenChange $head): bool => !$this->lane->handedOver($project->name, $head->id, $head->head)));
+        return array_values(array_filter($heads, fn (OpenChange $head): bool => !$this->handedOver($project, $head)));
     }
 
-    // Asked only by a tick that settles a head, because every admission chooses the project's heads again, which makes the admission a start still in flight holds stale.
+    private function handedOver(WatchedProject $project, OpenChange $head): bool
+    {
+        try {
+            return $this->lane->handedOver($project->name, $head->id, $head->head);
+            // Boundary: a failed lookup leaves that head alone pending and unread, because it may be handed over, and the other heads of the tick go on.
+        } catch (Throwable $failure) {
+            $this->logger->warning('Could not read whether the review lane handed a head over, so it stays pending for the next tick.', ['project' => $project->name, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $failure]);
+
+            return true;
+        }
+    }
+
+    // Only the changes this tick holds, because an admission chooses its heads again, which would make stale the admission another tick's start of a head it holds is still taking.
     /**
      * @param list<OpenChange> $heads
      *
@@ -56,7 +69,7 @@ final readonly class LookAtHeads
         }
 
         try {
-            return $this->lane->admit($project->name);
+            return $this->lane->admit($project->name, array_map(static fn (OpenChange $head): ChangeId => $head->id, $heads));
             // Boundary: records the failed admission and settles the heads without it, so red, pending and failed heads never wait for the lane and every green head stays due for the next tick.
         } catch (Throwable $failure) {
             $this->logger->error('The review lane could not admit heads, so no green head starts this tick.', ['project' => $project->name, 'exception' => $failure]);
