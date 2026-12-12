@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -161,15 +162,15 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{state: RoundState, published: ?HeadStatus}|null
+     * @return array{state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{change: string, state: RoundState, published: ?HeadStatus}> $rows */
-        $rows = $this->spellingsQuery('r.change.change AS change, r.state AS state, r.publishedStatus AS published', $project, $change)->getArrayResult();
+        /** @var list<array{change: string, state: RoundState, published: ?HeadStatus, publishedAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.change.change AS change, r.state AS state, r.publishedStatus AS published, r.publishedAt AS publishedAt', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
-        return null === $latest ? null : ['state' => $latest['state'], 'published' => $latest['published']];
+        return null === $latest ? null : ['state' => $latest['state'], 'published' => $latest['published'], 'publishedAt' => $latest['publishedAt']];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.

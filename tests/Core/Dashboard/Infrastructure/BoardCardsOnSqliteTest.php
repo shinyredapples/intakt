@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\Review;
@@ -50,8 +51,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
-    // Exactly the replay mark's one column, or the status read's three, so a wildcard, the diff or another column fails.
-    private const string NARROW_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$|^SELECT \w+\.change_ref AS change_ref_0, \w+\.state AS state_1, \w+\.published_status AS published_status_2 FROM review_round \w+ WHERE /';
+    // Exactly the replay mark's one column, or the status read's four, so a wildcard, the diff or another column fails.
+    private const string NARROW_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$|^SELECT \w+\.change_ref AS change_ref_0, \w+\.state AS state_1, \w+\.published_status AS published_status_2, \w+\.published_at AS published_at_3 FROM review_round \w+ WHERE /';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -91,11 +92,23 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->publishedRound($fixture, $verdicts);
         $recorded = new RecordingStatusLabels($labels);
 
-        new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
         $board = $this->pages()->cardBoard();
 
         self::assertSame([$labels, 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    public function testARequestForChangesPublishedBeforeTheUpgradeStaysInReview(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $p1 = new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
+        $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])]);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
+
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([1, 0], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
     }
 
     /**

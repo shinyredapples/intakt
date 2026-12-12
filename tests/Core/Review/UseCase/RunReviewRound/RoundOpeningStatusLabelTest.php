@@ -63,7 +63,7 @@ final class RoundOpeningStatusLabelTest extends KernelTestCase
             $connection->rollBack();
         }
 
-        self::assertSame([[], null], [$this->labels->passes, new StoredLatestRoundStatus($this->fixture->transactions())->of('alpha', RoundFixture::CHANGE)]);
+        self::assertSame([[], null], [$this->labels->passes, $this->fixture->latestStatus()->of('alpha', RoundFixture::CHANGE)]);
     }
 
     #[Override]
@@ -76,7 +76,7 @@ final class RoundOpeningStatusLabelTest extends KernelTestCase
 
     private function handleAnnounced(): void
     {
-        $mirror = new RoundStatusMirror(new StoredLatestRoundStatus($this->fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $this->labels);
+        $mirror = new RoundStatusMirror($this->fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $this->labels);
         $handler = new MirrorOpenedRoundStatusHandler($this->fixture->transactions(), $mirror);
 
         foreach ($this->fixture->bus->announced as $opened) {

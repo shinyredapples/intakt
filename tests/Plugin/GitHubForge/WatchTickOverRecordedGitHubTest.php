@@ -221,7 +221,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testAJudgedRoundWhosePublicationHasNotRunKeepsTheInReviewLabelUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $this->latest = $fixture->latestStatus();
         $roundId = $this->judgedRound($fixture);
         $commands = new RecordingCommandBus();
         $this->handler($commands)(new WatchPullRequests('alpha'));
@@ -509,7 +509,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
+        return new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
     }
 
     private function judgedRound(RoundFixture $fixture): string

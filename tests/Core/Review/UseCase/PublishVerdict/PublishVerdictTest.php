@@ -1205,7 +1205,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(['error'], array_slice(array_column(array_column($this->github->writes, 1), 'state'), -1));
         self::assertNull($round->publishedAt());
-        self::assertSame(ReviewStatus::InReview, new StoredLatestRoundStatus($this->fixture->transactions())->of($round->project(), $round->change()));
+        self::assertSame(ReviewStatus::InReview, $this->fixture->latestStatus()->of($round->project(), $round->change()));
     }
 
     /**
@@ -1444,7 +1444,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function mirror(): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($this->fixture->transactions()), $this->locks, new NullLogger(), $this->labels);
+        return new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), $this->labels);
     }
 
     private function recognizer(): ChangesHandedToIntakt

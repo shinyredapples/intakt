@@ -836,7 +836,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAJudgedRoundWhosePublicationHasNotRunStaysInReviewUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $this->latest = $fixture->latestStatus();
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change(RoundFixture::CHANGE, self::GREEN, '2026-11-02T09:00:00Z'));
         $roundId = $this->judgedRound($fixture);

@@ -64,7 +64,7 @@ final readonly class OwnerAsks
     public function record(ReviewRound $round, OwnerAsk $ask): void
     {
         $head = $ask->verdict->head->hash;
-        if ($this->isAskedAlready($round, $head)) {
+        if ($this->wasAskedOn($round, $head)) {
             return;
         }
 
@@ -113,7 +113,7 @@ final readonly class OwnerAsks
         return '- <code>'.preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', $spelled).'</code>';
     }
 
-    private function isAskedAlready(ReviewRound $round, string $head): bool
+    public function wasAskedOn(ReviewRound $round, string $head): bool
     {
         foreach ($this->ledger->readMentioning(new Mentions($head)) as $recorded) {
             if (LedgerEventKind::OwnerAsked === $recorded->event->kind && $this->names($recorded, $round, $head)) {
