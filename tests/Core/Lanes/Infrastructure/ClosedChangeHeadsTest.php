@@ -31,7 +31,7 @@ final class ClosedChangeHeadsTest extends KernelTestCase
         $this->queue('alpha', '8');
         $this->queue('beta', '8');
 
-        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('7')]);
+        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('7')], []);
 
         self::assertSame([['alpha', '7'], ['beta', '8']], $this->entries());
     }
@@ -41,7 +41,7 @@ final class ClosedChangeHeadsTest extends KernelTestCase
         $this->queue('alpha', '7');
         $this->queue('beta', '7');
 
-        new ClosedChangeHeads($this->manager())->forget('alpha', []);
+        new ClosedChangeHeads($this->manager())->forget('alpha', [], []);
 
         self::assertSame([['beta', '7']], $this->entries());
     }
@@ -51,9 +51,9 @@ final class ClosedChangeHeadsTest extends KernelTestCase
         $this->queue('alpha', '7');
         $this->queue('alpha', '8');
         $closed = new ClosedChangeHeads($this->manager());
-        $closed->forget('alpha', [new ChangeId('8')]);
+        $closed->forget('alpha', [new ChangeId('8')], []);
 
-        $closed->forget('alpha', [new ChangeId('8')]);
+        $closed->forget('alpha', [new ChangeId('8')], []);
 
         self::assertSame([['alpha', '8']], $this->entries());
     }
@@ -64,9 +64,19 @@ final class ClosedChangeHeadsTest extends KernelTestCase
             $this->queue('alpha', (string) $change);
         }
 
-        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('1100')]);
+        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('1100')], []);
 
         self::assertSame([['alpha', '1100']], $this->entries());
+    }
+
+    public function testAChangeTheCallerKnowsClosedIsForgottenWhileAnOpenOneItAlsoNamesStays(): void
+    {
+        $this->queue('alpha', '7');
+        $this->queue('alpha', '8');
+
+        new ClosedChangeHeads($this->manager())->forget('alpha', [new ChangeId('7')], [new ChangeId('7'), new ChangeId('8')]);
+
+        self::assertSame([['alpha', '7']], $this->entries());
     }
 
     protected function setUp(): void

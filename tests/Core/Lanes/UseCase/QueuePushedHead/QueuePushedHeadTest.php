@@ -84,6 +84,55 @@ final class QueuePushedHeadTest extends KernelTestCase
         self::assertEquals($before, $this->heads()->queued('alpha', new ChangeId('7')));
     }
 
+    public function testAHeadRequeuedWhileASendBackParksTheSameCommitIsDueAtTheClocksNow(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->clock->sleep(90);
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testARedHeadAFailedBootParkedIsDueAtTheClocksNowForTheLanesLook(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->clock->sleep(90);
+
+        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame('10:01:30', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testARedHeadThatIsDueKeepsItsDueTime(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $this->clock->sleep(90);
+
+        $queue->clearFinishedMarkOfRedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertSame('10:00:00', $this->heads()->queued('alpha', new ChangeId('7'))?->lookAgainAt->format('H:i:s'));
+    }
+
+    public function testAHeadRequeuedWhileItsEntryIsHandedOverStaysHandedOverAndParked(): void
+    {
+        $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $queue->clearFinishedMark('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+        $parked = $this->heads()->queued('alpha', new ChangeId('7')) ?? self::fail('queued');
+        self::assertTrue($this->heads()->handOver($parked, $parked->looks, $this->clock->now()));
+        $before = $this->heads()->queued('alpha', new ChangeId('7'));
+
+        $queue->requeueUnlessSuperseded('alpha', new ChangeId('7'), new CommitId(self::HEAD));
+
+        self::assertEquals($before, $this->heads()->queued('alpha', new ChangeId('7')));
+    }
+
     public function testAStaleRoundsHeadRequeuedAfterANewerHeadWasQueuedLeavesTheNewerHead(): void
     {
         $queue = new QueuePushedHead($this->heads(), $this->clock, new NullLogger());

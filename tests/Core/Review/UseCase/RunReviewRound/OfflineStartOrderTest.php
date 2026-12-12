@@ -7,6 +7,9 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\BudgetGuard;
+use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
+use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Labels;
@@ -131,13 +134,16 @@ final class OfflineStartOrderTest extends KernelTestCase
         $rounds = new StartedRounds($entities, new PendingHeads($entities, $this->fixture->clock), new DiscardedRounds($this->watcherStarts, new NullLogger()));
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard());
+        // The lane admits the head every time, because this test is about the start gate's order and not about admission.
+        $lane = self::createStub(ReviewLaneAdmission::class);
+        $lane->method('takeAdmitted')->willReturn(true);
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class));
     }
 
     private function watcherLooks(): void
     {
         $green = new HeadDecision(RecordedForge::change('7', 'b', '2026-10-30T11:00:00Z'), HeadAdmission::Green);
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle(), new TrustedAuthors());
-        $this->starts->startFor($project, $green, $project->taskAt($green->change));
+        $this->starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, $green, $project->taskAt($green->change));
     }
 }

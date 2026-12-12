@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
@@ -131,6 +132,17 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
         $queued = $this->queued();
         self::assertSame([HeadLook::Unread, '10:00:00', '10:00:00'], [$look, $queued->pendingSince?->format('H:i:s'), $queued->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testACiReadTheForgePauseRefusedCountsAsNoReadAndLeavesTheHeadDue(): void
+    {
+        $this->queue();
+        $forge = self::createStub(HeadChecks::class);
+        $forge->method('ciStateOf')->willThrowException(new ForgeRateLimited($this->clock->now()->modify('+30 minutes')));
+
+        $look = $this->lookWith($forge)($this->queued());
+
+        self::assertSame([HeadLook::Unread, '10:00:00', null], [$look, $this->queued()->lookAgainAt->format('H:i:s'), $this->queued()->pendingSince]);
     }
 
     public function testAFailedCiReadOfAFreshHeadLeavesPendingSinceEmpty(): void

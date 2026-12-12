@@ -52,4 +52,9 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
     {
         $this->heads->clearFinishedMark(new PushedHead($project, $change, $head), $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS)));
     }
+
+    public function clearFinishedMarkOfRedHead(string $project, ChangeId $change, CommitId $head): void
+    {
+        $this->heads->clearFinishedMarkDueBy(new PushedHead($project, $change, $head), $this->clock->now());
+    }
 }

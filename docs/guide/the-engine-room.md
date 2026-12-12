@@ -83,7 +83,7 @@ Some loops run on a **tick**: a clock that wakes every lane every few minutes ("
 | Event | What follows |
 |---|---|
 | a Developer finishes | its work is checked and pushed |
-| GitHub reports CI is green | the review starts |
+| GitHub reports CI is green | the review starts once admitted |
 | a reviewer finishes | the verdicts are judged; merge or back to the Developer |
 | you approve something | it moves on |
 
@@ -107,7 +107,7 @@ The database tests and the slow gate tests that a pull request's own filters lef
 
 The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers only start once CI is green.
 
-Review lane admission (not yet what starts reviews) takes finished CI first, and also CI pending for 30 minutes, runner wait included. A chosen head stays queued until its review start is saved.
+Review lane admission picks finished CI first, then CI pending for 30 minutes, runner wait included; only green CI starts reviews yet. A chosen head stays queued until its review start is saved.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
@@ -183,7 +183,7 @@ flowchart LR
 
 A slot taking a task without an open pull request starts its build and stays taken afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
 
-- A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row (unused yet).
+- A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row.
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.
 - If that doesn't work either, the **Maintainer** decides: split the task, rewrite it (only the first time the task reaches it), or ask you.
 - *(Planned:)* the third time a task is sent back (by reviewers asking for changes, or by failing checks; within one cycle the first two failing-check returns in a row do not count, the third counts as one, and bringing in the newest project is never a send-back), it gets no further rebuild: the Maintainer splits it into smaller tasks, once. If its open problems give no way to split it, the Maintainer rewrites what the task must do or gives it one more try with a stronger model, but only when this is the first time the task reaches the Maintainer; the second time, it comes to you, as the next bullet says. A task that was already split this way is never split by this rule again.
