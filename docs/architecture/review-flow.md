@@ -264,7 +264,11 @@ A reviewer answers in one of two places. The detail of the job path is in [Revie
 
 **The install decides first.** `JobReviews::of()` (`Core\Review\UseCase\RunReviewRound\JobReviews`) returns a `JobReview` only when `ContainerEngine::isConfigured()` is true, that is, when `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::VARIABLE`) is `docker`, the only engine it accepts. An unset or empty value makes it false, and every review of that install then runs in the app's own process. Any other value makes it throw, so a misconfigured install does not fall back to in-process review.
 
-**The output says whether probes are available** (#2013). No path runs probes yet. `ReviewReport` reads `ProbeAvailability::on()` (`Plugin\LocalGitForge\UseCase\ReviewChange`), which asks `ContainerEngine::isLeftEmpty()`: `unavailable` for an empty or unset variable, whose reviewers run in the app's own process with the read-only review tools, and `not_yet_built` for any set value. It prints a `probes:` line and writes `probes` in the JSON. `isLeftEmpty()` never throws, so a refused value still prints the review whose reviewers it failed. Tests: `ProbesInReviewOutputTest`, `ContainerEngineTest`.
+**The output says whether probes are available** (#2013). No reviewer has a probe tool yet (#4555). After the review, `intakt:review` and `intakt:demo` ask `HeadProbes::at()` (`Plugin\LocalGitForge\UseCase\ReviewChange`) for a `ProbeAvailability`, which `ReviewReport` prints as the `probes:` line and writes as `probes` in the JSON. An empty or unset `INTAKT_CONTAINER_ENGINE` (`ContainerEngine::isLeftEmpty()`) is `unavailable` and runs nothing.
+
+For any set value `HeadProbes` runs Intakt's canary (`ProbeCanary`) at the head the review read with the `bin/probe` of the base the review read (both resolved once by `LocalChangeReview::changeOf()`, so a push during the review changes neither), within its own `ProbeBudget::forOneReview()` ([Instance and probes](instance-and-probes.md#how-a-probe-runs-at-a-commit)): `available` when it passed, `canary_failed` otherwise, so a broken path is never read as a finding.
+
+A head or base it cannot read is `canary_failed` with a logged warning; `isLeftEmpty()` never throws, so a refused value still prints the review. Tests: `ProbesInReviewOutputTest`, `HeadProbesTest`, `ContainerEngineTest`.
 
 **The provider decides next.** `JobRoute::takes()` (`Plugin/SymfonyAiVendor/Infrastructure`) is true only for a `JobReview` request answered by a provider in its `PROVIDERS`, the one switch the vendor and `ApprovalWithoutRead` share, which holds `Provider::ClaudeCode` and `Provider::Codex` (#3401, added together with the citation rule, because the job's Codex reads no file). An API-key provider never runs in a job, because the review image holds no CLI for it.
 
@@ -792,7 +796,7 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The record sets the round's `published_at` column to the clock's moment and its `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), under the round's row lock (migrations `Version20261125100000` and `Version20261212100000`, both nullable, with no backfill).
+The record sets the round's `published_at` column to the clock's moment and its `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), under the round's row lock (migrations `Version20261125100000` and `Version20261212110000`, both nullable, with no backfill).
 
 A later write for the same round, such as a stale mark's withdrawal, sets both again. Rounds decided before the first migration read as not published; rounds published before the second have no stored status, and the status reader decides it again (below).
 
@@ -804,7 +808,7 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-A decided round with `published_at` set but no `published_status` (published before migration `Version20261212100000`) has its status decided again as the publication decided it: the latest round of `ReviewRounds::ofEverySpelling()` is loaded whole, `VerdictForTheLoop::of()` gives `success` or `failure`, and a `success` whose head has an `OwnerAsked` line in the ledger (`OwnerAsks::wasAskedOn()`) counts as `pending`. Only such a round loads the whole round and reads the ledger; every other card keeps the narrow read.
+A decided round with `published_at` set but no `published_status` (published before migration `Version20261212110000`) has its status decided again as the publication decided it: the latest round of `ReviewRounds::ofEverySpelling()` is loaded whole, `VerdictForTheLoop::of()` gives `success` or `failure`, and a `success` whose head has an `OwnerAsked` line in the ledger (`OwnerAsks::wasAskedOn()`) counts as `pending`. Only such a round loads the whole round and reads the ledger; every other card keeps the narrow read.
 
 Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`.
 

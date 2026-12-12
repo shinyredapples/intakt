@@ -45,7 +45,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // Decided again as the publication decided it, because a round published before migration Version20261212100000 kept only the time; the whole round is loaded only for such a round, so every other card keeps the narrow read.
+    // Decided again as the publication decided it, because a round published before migration Version20261212110000 kept only the time; the whole round is loaded only for such a round, so every other card keeps the narrow read.
     private function publishedBeforeItsStatusWasKept(string $project, string $change): ?HeadStatus
     {
         $round = array_first($this->rounds->ofEverySpelling($project, $change));

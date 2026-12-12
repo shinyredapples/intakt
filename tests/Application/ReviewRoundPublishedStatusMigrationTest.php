@@ -7,7 +7,7 @@ namespace Intakt\Tests\Application;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\Migrations\AbstractMigration;
-use DoctrineMigrations\Version20261212100000;
+use DoctrineMigrations\Version20261212110000;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -61,7 +61,7 @@ final class ReviewRoundPublishedStatusMigrationTest extends TestCase
 
     private function migrate(Connection $connection, string $direction): void
     {
-        $migration = new Version20261212100000($connection, new NullLogger());
+        $migration = new Version20261212110000($connection, new NullLogger());
         $schema = $connection->createSchemaManager()->introspectSchema();
         'up' === $direction ? $migration->up($schema) : $migration->down($schema);
         $this->execute($migration, $connection);

@@ -6,7 +6,7 @@ namespace DoctrineMigrations;
 
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Schema;
-use Doctrine\DBAL\Schema\TableDiff;
+use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 
@@ -14,25 +14,31 @@ final class Version20261212100000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Keep on review_round the status the forge took with its verdict';
+        return "Keep when a worker claimed main's probe canary, so it runs once per main and tool fingerprint";
     }
 
-    // Nullable for good, because a rollback keeps the database and the release before stores its publications without the column; for a round published before this migration the reader decides the status again from its verdict, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
-        $table = $schema->getTable('review_round');
-        $status = Column::editor()->setUnquotedName('published_status')->setTypeName(Types::STRING)->setLength(16)->setNotNull(false)->create();
-
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$status])) as $sql) {
-            $this->addSql($sql);
-        }
+        $current = $this->current();
+        $this->alter($current, $current->edit()->addColumn(
+            Column::editor()->setUnquotedName('canary_claimed_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create(),
+        )->create());
     }
 
     public function down(Schema $schema): void
     {
-        $table = $schema->getTable('review_round');
+        $current = $this->current();
+        $this->alter($current, $current->edit()->dropColumnByUnquotedName('canary_claimed_at')->create());
+    }
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_status')])) as $sql) {
+    private function current(): Table
+    {
+        return $this->connection->createSchemaManager()->introspectTableByUnquotedName('watcher_boot_result');
+    }
+
+    private function alter(Table $from, Table $to): void
+    {
+        foreach ($this->platform->getAlterTableSQL($this->connection->createSchemaManager()->createComparator()->compareTables($from, $to)) as $sql) {
             $this->addSql($sql);
         }
     }
