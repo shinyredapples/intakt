@@ -50,7 +50,7 @@ final class StepLineSelection
      */
     public function readBeforeTheStep(string $text): void
     {
-        $this->keyBlock->read($this->visible($text));
+        $this->keyBlock->startsInside($this->visible($text));
     }
 
     /**
@@ -59,8 +59,7 @@ final class StepLineSelection
     public function take(LogMoment $moment, string $text): void
     {
         $visible = $this->visible($text);
-        $inKeyBlock = $this->keyBlock->isOpen();
-        $this->keyBlock->read($visible);
+        $inKeyBlock = $this->keyBlock->startsInside($visible);
         // Left out, because a line at or before an earlier step's exact completion is that step's output, echo or not.
         if ($this->earlierEnd instanceof LogMoment && !$this->earlierEnd->isBefore($moment)) {
             return;

@@ -778,6 +778,25 @@ final class CiLogExcerptTest extends TestCase
         self::assertNull($excerpt);
     }
 
+    #[RunInSeparateProcess]
+    public function testAFirstSelectedLineThatTheMarkerScanCannotReadWithholdsTheExcerpt(): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '100');
+        $jit = ini_set('pcre.jit', '0');
+
+        try {
+            $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
+                '10:00:05.0000000Z '.str_repeat('-', 5).'BEGIN '.str_repeat('A', 2000),
+                '10:00:05.1000000Z still running',
+            ]);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+            ini_set('pcre.jit', (string) $jit);
+        }
+
+        self::assertNull($excerpt);
+    }
+
     public function testAKeyBlockThatEndedBeforeTheFirstSelectedLineLeavesTheExcerpt(): void
     {
         $excerpt = $this->excerpt('10:00:04Z', '10:00:07Z', [
