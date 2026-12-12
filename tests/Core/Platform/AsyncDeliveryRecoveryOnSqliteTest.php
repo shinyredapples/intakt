@@ -138,6 +138,46 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
         self::assertSame([], [...$this->queue->get()]);
     }
 
+    // The killed consumer's file is set back with the row, because Doctrine hands a row out again only after redeliver_timeout, so in a real install that file is at least that old when a consumer without delivery locks takes the row again.
+    public function testRecoveryLeavesARowTakenAgainByAConsumerWithoutDeliveryLocksAloneDespiteAStaleFreeFile(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $this->killedAfterReceiving(1);
+        $this->database->executeStatement("UPDATE messenger_messages SET delivered_at = '2000-01-01 00:00:00' WHERE id = ?", [$sent]);
+        $stale = $this->lockFilesOf($sent);
+        array_map(static fn (string $file): bool => touch($file, 946_684_800), $stale);
+        $untracked = [...$this->queue->get()];
+        $delivered = $this->deliveredAt($sent);
+
+        $given = $this->recover();
+
+        self::assertCount(1, $stale);
+        self::assertSame([$sent], array_map($this->idOf(...), $untracked));
+        self::assertNotSame('2000-01-01 00:00:00', $delivered);
+        self::assertStringContainsString('0 abandoned deliveries given back', $given);
+        self::assertSame($delivered, $this->deliveredAt($sent));
+    }
+
+    // The file is set back first, so only the keepalive's touch can make it as new as the delivered_at the keepalive wrote; the envelope is dropped, because that frees its lock the way the consumer's death does.
+    public function testRecoveryGivesBackADeliveryKeptAliveByAConsumerThatWasThenKilled(): void
+    {
+        $sent = $this->sent(new Envelope(new PublishWaitingPage()));
+        $receiver = TrackedAsyncReceiver::around($this->queue, $this->locks());
+        assert($receiver instanceof TrackedAsyncReceiver);
+        $held = [...$receiver->get()];
+        $this->database->executeStatement("UPDATE messenger_messages SET delivered_at = '2000-01-01 00:00:00' WHERE id = ?", [$sent]);
+        array_map(static fn (string $file): bool => touch($file, 946_684_800), $this->lockFilesOf($sent));
+        array_map(static fn (Envelope $envelope) => $receiver->keepalive($envelope), $held);
+        $keptAlive = $this->deliveredAt($sent);
+        unset($held);
+
+        $given = $this->recover();
+
+        self::assertNotSame('2000-01-01 00:00:00', $keptAlive);
+        self::assertStringContainsString('1 abandoned deliveries given back', $given);
+        self::assertSame([$sent], array_map($this->idOf(...), [...$this->queue->get()]));
+    }
+
     public function testAnAcknowledgedDeliveryLeavesNoLockFileBehind(): void
     {
         $this->sent(new Envelope(new PublishWaitingPage()));
@@ -430,6 +470,14 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends KernelTestCase
     private function locks(): AsyncDeliveryLocks
     {
         return self::getContainer()->get(AsyncDeliveryLocks::class);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lockFilesOf(string $id): array
+    {
+        return array_values(array_filter((array) glob($this->lockDirectory().'/'.$id.'-*.lock'), is_string(...)));
     }
 
     private function lockDirectory(): string

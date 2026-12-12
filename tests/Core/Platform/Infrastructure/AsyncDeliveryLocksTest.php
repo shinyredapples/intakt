@@ -23,7 +23,74 @@ use UnexpectedValueException;
 #[CoversClass(HeldDelivery::class)]
 final class AsyncDeliveryLocksTest extends TestCase
 {
+    private const string LONG_AGO = '2000-01-01 00:00:00';
+
     private string $directory;
+
+    // Set back to 2000, while the row was taken again in 2001, as a consumer without delivery locks takes it after redeliver_timeout.
+    public function testAFreeFileWrittenBeforeTheCurrentDeliveryIsNoProofThatItWasAbandoned(): void
+    {
+        $locks = $this->locks();
+        $this->leftByAKilledConsumer('7', 946_684_800);
+
+        $held = $locks->holdWhenNoConsumerIsAlive('7', '2001-01-01 00:00:00');
+
+        self::assertSame([], $held);
+    }
+
+    public function testAFreeFileWrittenInTheSecondOfTheCurrentDeliveryProvesItWasAbandoned(): void
+    {
+        $locks = $this->locks();
+        $this->leftByAKilledConsumer('7', 978_307_200);
+
+        $held = $locks->holdWhenNoConsumerIsAlive('7', '2001-01-01 00:00:00') ?? [];
+
+        self::assertCount(1, $held);
+        array_map(static fn (HeldDelivery $each) => $each->release(), $held);
+    }
+
+    public function testOneFreshFileAmongStaleOnesProvesTheDeliveryWasAbandoned(): void
+    {
+        $locks = $this->locks();
+        $this->leftByAKilledConsumer('7', 946_684_800);
+        $this->leftByAKilledConsumer('7', 978_307_201);
+
+        $held = $locks->holdWhenNoConsumerIsAlive('7', '2001-01-01 00:00:00') ?? [];
+
+        self::assertCount(2, $held);
+        array_map(static fn (HeldDelivery $each) => $each->release(), $held);
+    }
+
+    public function testAHeldFileKeepsTheDeliveryAliveWhateverTheTimes(): void
+    {
+        $locks = $this->locks();
+        $held = $locks->hold('7');
+        $this->leftByAKilledConsumer('7', 978_307_200);
+
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7', '2001-01-01 00:00:00'));
+        $held->release();
+    }
+
+    #[DataProvider('deliveryTimesThatDoNotRead')]
+    public function testADeliveryTimeThatDoesNotReadLeavesTheRowAlone(string $deliveredAt): void
+    {
+        $locks = $this->locks();
+        $this->leftByAKilledConsumer('7', time());
+
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', $deliveredAt));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function deliveryTimesThatDoNotRead(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'no time' => ['yesterday'];
+        yield 'with an offset' => ['2000-01-01 00:00:00+02:00'];
+        yield 'an overflowing month' => ['2000-13-01 00:00:00'];
+        yield 'with microseconds' => ['2000-01-01 00:00:00.123456'];
+    }
 
     public function testADeliveryHandedOutAgainIsHeldByBothConsumersAtOnce(): void
     {
@@ -31,18 +98,18 @@ final class AsyncDeliveryLocksTest extends TestCase
         $first = $locks->hold('7');
         $second = $locks->hold('7');
 
-        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
         $first->release();
-        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'the second consumer still works on it');
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO), 'the second consumer still works on it');
         $second->release();
-        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
     }
 
     public function testADeliveryWhoseConsumersAreAllGoneIsHeldByRecoveryAlone(): void
     {
         $locks = $this->locks();
         $locks->hold('7')->release();
-        $held = $locks->holdWhenNoConsumerIsAlive('7');
+        $held = $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO);
 
         self::assertSame([], $held);
         self::assertSame([], glob($this->directory.'/deliveries/*'));
@@ -59,7 +126,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         try {
             $child->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'started'));
             unset($held);
-            $recovered = $locks->holdWhenNoConsumerIsAlive('7') ?? [];
+            $recovered = $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO) ?? [];
 
             self::assertCount(1, $recovered);
             array_map(static fn (HeldDelivery $each) => $each->release(), $recovered);
@@ -137,12 +204,12 @@ final class AsyncDeliveryLocksTest extends TestCase
         $held = $locks->hold('7');
         new Filesystem()->dumpFile($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock', '');
 
-        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
         $locks->removeIdle();
         self::assertFileDoesNotExist($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock');
-        self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'a held lock survives the idle cleanup');
+        self::assertNull($locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO), 'a held lock survives the idle cleanup');
         $held->release();
-        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
     }
 
     public function testAnUnreadableLockDirectoryStopsRecoveryInsteadOfShowingNoConsumer(): void
@@ -158,7 +225,7 @@ final class AsyncDeliveryLocksTest extends TestCase
             }
 
             $this->expectException(IOException::class);
-            $locks->holdWhenNoConsumerIsAlive('7');
+            $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO);
         } finally {
             chmod($directory, 0700);
             $held->release();
@@ -180,7 +247,7 @@ final class AsyncDeliveryLocksTest extends TestCase
             }
 
             $this->expectException(IOException::class);
-            $locks->holdWhenNoConsumerIsAlive('7');
+            $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO);
         } finally {
             chmod($parent, 0700);
             $held->release();
@@ -191,7 +258,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $locks = $this->locks();
 
-        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
         self::assertDirectoryExists($this->directory.'/deliveries');
     }
 
@@ -245,7 +312,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         self::assertCount(1, (array) $before);
         self::assertSame($before, glob($this->directory.'/deliveries/*'));
-        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+        self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
     }
 
     protected function setUp(): void
@@ -262,5 +329,13 @@ final class AsyncDeliveryLocksTest extends TestCase
     private function locks(): AsyncDeliveryLocks
     {
         return new AsyncDeliveryLocks($this->directory.'/deliveries', new MockClock());
+    }
+
+    // A free file at the given time, as a consumer that was killed while it held the delivery leaves it.
+    private function leftByAKilledConsumer(string $delivery, int $writtenAt): void
+    {
+        $file = $this->directory.'/deliveries/'.$delivery.'-'.bin2hex(random_bytes(8)).'.lock';
+        new Filesystem()->dumpFile($file, '');
+        touch($file, $writtenAt);
     }
 }

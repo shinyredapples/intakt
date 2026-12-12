@@ -25,6 +25,8 @@ use UnexpectedValueException;
 #[UsesClass(HeldDelivery::class)]
 final class TrackedAsyncReceiverTest extends TestCase
 {
+    private const string LONG_AGO = '2000-01-01 00:00:00';
+
     private string $directory;
 
     public function testATransportThatIsNotDoctrinesIsConsumedAsItIs(): void
@@ -39,8 +41,25 @@ final class TrackedAsyncReceiverTest extends TestCase
         $received = [...$this->receiverOf(['7', '8'])->get()];
 
         self::assertCount(2, array_filter(array_map(static fn (Envelope $each) => $each->last(HeldDelivery::class), $received)));
-        self::assertNull($this->locks()->holdWhenNoConsumerIsAlive('7'));
-        self::assertNull($this->locks()->holdWhenNoConsumerIsAlive('8'));
+        self::assertNull($this->locks()->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
+        self::assertNull($this->locks()->holdWhenNoConsumerIsAlive('8', self::LONG_AGO));
+    }
+
+    // The file is set back before the keepalive, because recovery trusts a free file only when it was written since the delivered_at the keepalive moved forward.
+    public function testAKeepaliveRewritesTheDeliveryLockAfterDoctrineMovedTheDeliveryForward(): void
+    {
+        $receiver = $this->receiverOf(['7']);
+        [$envelope] = [...$receiver->get()];
+        $file = (array) glob($this->directory.'/deliveries/7-*.lock');
+        self::assertCount(1, $file);
+        touch((string) $file[0], 946_684_800);
+
+        $receiver->keepalive($envelope);
+        clearstatcache();
+
+        self::assertGreaterThan(946_684_800, filemtime((string) $file[0]));
+        self::assertNull($this->locks()->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
+        $receiver->ack($envelope);
     }
 
     // The first delivery's lock is let go with the failure, because the worker never gets it and recovery must be able to give its row back.
@@ -52,7 +71,7 @@ final class TrackedAsyncReceiverTest extends TestCase
             $receiver->get();
             self::fail('A delivery without its lock was handed to the worker.');
         } catch (UnexpectedValueException) {
-            self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7'));
+            self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7', self::LONG_AGO));
         }
     }
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -27,6 +29,10 @@ final readonly class AsyncDeliveryLocks
     private const string LONGEST_CLAIM_WAIT = '+30 seconds';
 
     private const float CLAIM_POLL_SECONDS = 0.01;
+
+    private const string DELIVERED_AT = '!Y-m-d H:i:s';
+
+    private const string DELIVERED_AT_READ = 'Y-m-d H:i:s';
 
     public function __construct(
         #[Autowire(param: PlatformServices::ASYNC_DELIVERY_LOCKS)]
@@ -66,11 +72,11 @@ final readonly class AsyncDeliveryLocks
         return $this->lockedAt($path) ?? throw new IOException(sprintf('The delivery lock "%s" is held by another process.', $path), path: $path);
     }
 
-    // The locks of every consumer of the delivery, or null as soon as one is alive, so a delivery is given back only when none of its consumers is left.
+    // The locks of every consumer of the delivery, or null as soon as one is alive, so a delivery is given back only when none of its consumers is left. Empty unless a free file was written at or after the row's current delivered_at, because a file carries only the row id: one left by a killed consumer of an earlier delivery says nothing about a consumer without delivery locks that took the row again after redeliver_timeout.
     /**
      * @return ?list<HeldDelivery>
      */
-    public function holdWhenNoConsumerIsAlive(string $delivery): ?array
+    public function holdWhenNoConsumerIsAlive(string $delivery, string $deliveredAt): ?array
     {
         $prefix = $delivery.'-';
         $files = ctype_digit($delivery)
@@ -88,6 +94,12 @@ final readonly class AsyncDeliveryLocks
             }
 
             $held[] = $lock;
+        }
+
+        if (!$this->anyWrittenSince($files, $deliveredAt)) {
+            array_map(static fn (HeldDelivery $each) => $each->release(), $held);
+
+            return [];
         }
 
         return $held;
@@ -123,6 +135,29 @@ final readonly class AsyncDeliveryLocks
         }
 
         return $files;
+    }
+
+    // At whole seconds in UTC, the way Doctrine stores delivered_at; a time that does not read back exactly, or a file whose time cannot be read, counts as not written since, because doubt must leave the row to redeliver_timeout.
+    /**
+     * @param array<string> $files
+     */
+    private function anyWrittenSince(array $files, string $deliveredAt): bool
+    {
+        $delivered = DateTimeImmutable::createFromFormat(self::DELIVERED_AT, $deliveredAt, new DateTimeZone('UTC'));
+
+        if (false === $delivered || $delivered->format(self::DELIVERED_AT_READ) !== $deliveredAt) {
+            return false;
+        }
+
+        clearstatcache();
+
+        $since = $delivered->getTimestamp();
+
+        return array_any($files, static function (string $file) use ($since): bool {
+            $written = @filemtime($file);
+
+            return false !== $written && $written >= $since;
+        });
     }
 
     private function makeDirectory(): void

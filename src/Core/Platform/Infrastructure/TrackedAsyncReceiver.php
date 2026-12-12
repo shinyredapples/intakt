@@ -75,9 +75,11 @@ final readonly class TrackedAsyncReceiver implements ReceiverInterface, MessageC
         }
     }
 
+    // The lock file is touched after Doctrine moved delivered_at forward, because recovery trusts a free file only when it was written since the row's current delivered_at.
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
         $this->transport->keepalive($envelope, $seconds);
+        $envelope->last(HeldDelivery::class)?->touch();
     }
 
     public function getMessageCount(): int

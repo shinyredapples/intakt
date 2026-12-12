@@ -101,9 +101,9 @@ final readonly class AbandonedAsyncDeliveries
             return 0;
         }
 
-        $consumers = $this->locks->holdWhenNoConsumerIsAlive($row->id);
+        $consumers = $this->locks->holdWhenNoConsumerIsAlive($row->id, $row->deliveredAt);
 
-        // A row without any lock file is left for redeliver_timeout, because a consumer of a release without delivery locks may still work on it in an outgoing container on the same volume, and a consumer that holds the claim makes the file before recovery can read the row.
+        // A row without a lock file written since its delivered_at is left for redeliver_timeout, because a consumer of a release without delivery locks may still work on it in an outgoing container on the same volume, and a consumer that holds the claim makes the file before recovery can read the row.
         if (null === $consumers || [] === $consumers) {
             return 0;
         }
