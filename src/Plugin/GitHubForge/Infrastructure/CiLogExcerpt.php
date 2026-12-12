@@ -199,7 +199,7 @@ final readonly class CiLogExcerpt
      * @param iterable<string>                                           $log
      * @param array{name: string, start: LogMoment, end: LogMoment, ...} $step
      *
-     * @return list<string>|null null when the selection starts inside a private key block
+     * @return list<string>|null
      *
      * @throws ForgeReadFailed
      */

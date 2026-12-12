@@ -810,7 +810,7 @@ final class CiLogExcerptTest extends TestCase
         return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
     }
 
-    // Plain filler, never a real or real-looking key.
+    // Plain filler, because the secret gate refuses key-shaped body lines in a committed file.
     private static function keyBody(): string
     {
         return str_repeat('QUJD', 8);

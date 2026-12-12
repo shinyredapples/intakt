@@ -23,9 +23,10 @@ final class StepLineSelection
     // Taken out before a line is classified, because a colour code hides a word or a marker; ECMA-48 byte ranges end it at its own final byte (`~` too) and never span an `ESC`, so the scan stays linear.
     private const string ANSI_ESCAPE = '/\e\[[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]/';
 
-    /** @var list<array{string, bool}> each line with whether a private key block was open before it */
+    // Each line is kept with whether a private key block was open before it, because only the first kept line decides whether the selection goes out.
+    /** @var list<array{string, bool}> */
     private array $last = [];
-    /** @var list<array{string, bool}>|null each line with whether a private key block was open before it */
+    /** @var list<array{string, bool}>|null */
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
     private bool $inTheStartSecond = false;
@@ -82,7 +83,7 @@ final class StepLineSelection
     }
 
     /**
-     * @return list<string>|null null when the selection starts inside a private key block
+     * @return list<string>|null
      */
     public function lines(): ?array
     {
