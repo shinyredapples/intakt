@@ -81,6 +81,7 @@ use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
@@ -226,14 +227,15 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $judged = $this->status->labels;
         $rounds = $fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId));
+        // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         self::assertSame([['status:in-review'], ['status:waiting-on-you'], [], 1], [$judged, $this->status->labels, $this->status->comments, count($commands->started)]);
     }
 
-    // Evidence E1 of #3945: the queued RoundOpened and the real publication handler over a scripted GitHub move the label on themselves, with no watcher pass at all, so the owner's live check after merge has a recorded counterpart.
+    // Evidence E1 of #3945: the queued RoundOpened and the real publication handler over a scripted GitHub reconcile the label themselves, with no watcher pass at all, so the owner's live check after merge has a recorded counterpart; a published approval waits for CI or the merge, so it stays in review (#4932).
     public function testAPullRequestsLabelsBeforeARoundAfterQueueingAndAfterThePublicationHandlerPublishedTheStoredRoundFollowTheRound(): void
     {
         $this->status->applied('review:full', RecordedTrust::WRITER);
@@ -249,7 +251,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
 
-        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:waiting-on-you'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void

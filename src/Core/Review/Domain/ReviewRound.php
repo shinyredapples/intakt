@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
 use Intakt\Plugin\Forge\Contract\HeadMove;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
@@ -61,6 +62,10 @@ final class ReviewRound implements HasPlace
     // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
     #[ORM\Column(name: 'published_at', nullable: true)]
     private ?DateTimeImmutable $publishedAt = null;
+
+    // Kept with the publication, because the label and the board place a published round by the status the forge took, and deciding it again from the ledger would read the whole ledger for every card.
+    #[ORM\Column(name: 'published_status', length: 16, nullable: true, enumType: HeadStatus::class)]
+    private ?HeadStatus $publishedStatus = null;
 
     public function __construct(
         #[ORM\Id]
@@ -120,9 +125,10 @@ final class ReviewRound implements HasPlace
         return $this->verdictsStale;
     }
 
-    public function recordPublication(DateTimeImmutable $at): void
+    public function recordPublication(DateTimeImmutable $at, HeadStatus $status): void
     {
         $this->publishedAt = $at;
+        $this->publishedStatus = $status;
     }
 
     public function publishedAt(): ?DateTimeImmutable

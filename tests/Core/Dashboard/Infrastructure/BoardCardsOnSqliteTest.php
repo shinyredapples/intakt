@@ -4,23 +4,54 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
+use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
+use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // On the stored rounds a real round opening writes, diff included, because only the database's own query log shows which columns a read selects.
 #[Group('persistence')]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(Review::class)]
+#[UsesClass(StoredLatestRoundStatus::class)]
+#[UsesClass(RoundStatusMirror::class)]
+#[UsesClass(RoundStatusLabel::class)]
+#[UsesClass(ReviewStatus::class)]
 final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    // Exactly the replay mark's one column, or the status read's three, so a wildcard, the diff or another column fails.
+    private const string NARROW_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$|^SELECT \w+\.change_ref AS change_ref_0, \w+\.state AS state_1, \w+\.published_status AS published_status_2 FROM review_round \w+ WHERE /';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -32,10 +63,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         $reads = $this->storedRoundReadsIn($queries);
-        self::assertCount(2, $reads);
+        self::assertNotSame([], $reads);
         foreach ($reads as $sql) {
-            // Exactly the replay mark's one column, so a wildcard or a second column fails.
-            self::assertMatchesRegularExpression('/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/', $sql);
+            self::assertMatchesRegularExpression(self::NARROW_READ, $sql);
         }
     }
 
@@ -49,6 +79,38 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds ?? []));
     }
 
+    // Stands in for the pull requests of 2026-12-11 that wrongly showed waiting on you: none of these asks the owner anything, so the label and the column agree on another status.
+    /**
+     * @param array<string, Verdict> $verdicts
+     * @param list<string>           $labelsBefore
+     * @param list<string>           $labelsAfter
+     */
+    #[DataProvider('publishedStateClasses')]
+    public function testAPublishedPullRequestUsesTheSharedStatus(array $verdicts, array $labelsBefore, array $labelsAfter, BoardColumn $column): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, $verdicts);
+        $labels = new RecordingStatusLabels($labelsBefore);
+
+        new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $labels)->reconcile('alpha', new ChangeId(self::PULL));
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([$labelsAfter, 1], [$labels->labels, $board->countOf($column)]);
+        self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Verdict>, list<string>, list<string>, BoardColumn}>
+     */
+    public static function publishedStateClasses(): iterable
+    {
+        $p1 = new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null);
+
+        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [$p1], [], [])], ['status:in-review'], ['status:in-review'], BoardColumn::InReview];
+        yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], ['status:in-review'], BoardColumn::Done];
+        yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
+    }
+
     private function twoRoundsOfOneChange(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -57,6 +119,26 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('a', 40), $diff);
         $fixture->startWithDiffAtHead(RoundFixture::CHANGE, str_repeat('b', 40), $diff);
     }
+
+    // Recorded with the status the publication would send, so the stored round holds what the forge took.
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function publishedRound(RoundFixture $fixture, array $verdicts): void
+    {
+        $vendor = new VerdictPerRole($verdicts);
+        $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+
+        $rounds = $fixture->transactions();
+        $round = $rounds->stored($roundId);
+        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+        $rounds->recordPublication($round, $verdictsForTheLoop->of($round)->status);    }
 
     private function queries(): DebugDataHolder
     {

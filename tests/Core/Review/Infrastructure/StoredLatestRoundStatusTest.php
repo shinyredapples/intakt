@@ -9,6 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -44,11 +45,34 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testAJudgedRoundWhoseVerdictWasPublishedIsWaitingOnYou(): void
+    public function testAPublishedApprovalWaitsForCiOrTheMerge(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAPublishedRequestForChangesWaitsForTheBuilder(): void
+    {
+        $this->publishedRound(HeadStatus::Failure);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnApprovalPublishedAsAnOwnerAskIsWaitingOnYou(): void
+    {
+        $this->publishedRound(HeadStatus::Pending);
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testARoundPublishedBeforeItsStatusWasKeptStaysInReview(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        $entities->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL');
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testAPublicationAnotherWorkerRecordsAfterThisReaderReadTheRoundIsSeen(): void
@@ -58,14 +82,31 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $status->of('alpha', RoundFixture::CHANGE));
 
         $writer = $this->fixture->anotherWorkersRounds();
-        $writer->recordPublication($writer->stored($roundId));
+        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure);
 
-        self::assertSame(ReviewStatus::WaitingOnYou, $status->of('alpha', RoundFixture::CHANGE));
+        self::assertSame(ReviewStatus::WithBuilder, $status->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testTheStatusReadSelectsNoDiff(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $this->latestStatus()->of('alpha', RoundFixture::CHANGE);
+
+        $reads = array_filter(
+            array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData()))),
+            static fn (string $sql): bool => str_contains($sql, 'FROM review_round'),
+        );
+        self::assertCount(1, $reads);
+        self::assertDoesNotMatchRegularExpression('/\.diff\b/', array_first($reads));
     }
 
     public function testANewRoundAfterAPublishedVerdictIsInReviewAgain(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
 
         $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
 
@@ -74,7 +115,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testAPublishedVerdictOfAnotherProjectLeavesTheChangeWithoutStatus(): void
     {
-        $this->publishedRound();
+        $this->publishedRound(HeadStatus::Success);
 
         self::assertNull($this->latestStatus()->of('beta', RoundFixture::CHANGE));
     }
@@ -152,12 +193,12 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->startFor($change, $this->fixture->bus, 2);
     }
 
-    private function publishedRound(): void
+    private function publishedRound(HeadStatus $status): void
     {
         $roundId = $this->judgedRound();
         $rounds = $this->fixture->transactions();
 
-        $rounds->recordPublication($rounds->stored($roundId));
+        $rounds->recordPublication($rounds->stored($roundId), $status);
     }
 
     private function judgedRound(): string

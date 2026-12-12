@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use DateTimeImmutable;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
-use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 
-// Waiting on you only once the forge took the verdict, because until then the people on the pull request cannot see what to act on.
+// From the status the forge took, because until then the people on the pull request cannot see the verdict, and after it an approval waits for CI or the merge while a request for changes waits for the builder.
 final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 {
     public function __construct(private ReviewRounds $rounds)
@@ -20,17 +19,23 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 
     public function of(string $project, string $change): ?ReviewStatus
     {
-        $latest = array_first($this->rounds->ofEverySpelling($project, $change));
+        $latest = $this->rounds->latestPublicationOf($project, $change);
 
-        if (!$latest instanceof ReviewRound) {
+        if (null === $latest) {
             return null;
         }
 
-        return $this->isPublishedVerdict($latest) ? ReviewStatus::WaitingOnYou : ReviewStatus::InReview;
-    }
+        if (RoundState::Judged !== $latest['state']) {
+            return ReviewStatus::InReview;
+        }
 
-    private function isPublishedVerdict(ReviewRound $round): bool
-    {
-        return RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable;
+        return match ($latest['published']) {
+            HeadStatus::Success => ReviewStatus::Approved,
+            HeadStatus::Failure => ReviewStatus::WithBuilder,
+            // Pending only for an approved head that waits for the owner's approval: docs/architecture/handed-to-intakt.md
+            HeadStatus::Pending => ReviewStatus::WaitingOnYou,
+            // A round not published yet, or published before the forge's status was kept, stays in review until its next publication.
+            HeadStatus::Error, null => ReviewStatus::InReview,
+        };
     }
 }
