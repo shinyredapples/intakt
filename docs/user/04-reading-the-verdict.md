@@ -12,7 +12,7 @@ Under an approval, a line says how Intakt knows the reviewer read the change: "r
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
+A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you.
 
 ## The verdict step's call
 
@@ -71,11 +71,13 @@ An approval counts only when the job's record shows one whole read of that file;
 
 You fix F1 and F2, commit to the same branch, and press **Start round 2** on the review page. The path grows: Pass 1, Fix, Pass 2.
 
-In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer, which reads only the docs, is shown only the open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round, and you can see at a glance what is left.
+In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer, which reads only the docs, is shown only the open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round.
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 
-On a new commit after the first review, a split no longer holds the change back. When one reviewer approves and the other asks only for P2 or P3 fixes, the review approves, unless a finding is tagged as a security, data loss or concurrency risk. The open P2s stay on the list, and a pull request reviewed for a loop shows them in its text.
+From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
+
+A change gets three reviewed commits, five while a tagged finding is open. When a commit at that budget is sent back, a tagged P1 a test proved goes to the Maintainer; any other send-back is recorded as fit to merge, yet still sent back (planned: merged with one follow-up).
 
 ## The rest of the page
 

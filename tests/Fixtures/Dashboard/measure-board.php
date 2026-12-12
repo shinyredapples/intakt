@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -94,6 +95,9 @@ printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrd
 // The card read first, so a warmer process cannot favor it.
 printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
+$board = $pages->cardBoardOf($events);
+$done = $board->pageOf(BoardColumn::Done);
+printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
 /**
  * @return list<array{string, float}>

@@ -33,6 +33,33 @@ final class OnePerPlaceTest extends TestCase
         self::assertSame(Severity::P1, $act[0]->severity);
     }
 
+    public function testAnOwnerFindingMergedWithADeveloperFindingAtItsPlaceIsFixableByTheDeveloper(): void
+    {
+        $owner = $this->finding('F1', 'composer.lock', 12)->withSeverity(Severity::P1)->withFixableBy(FixableBy::Owner);
+
+        $act = new OnePerPlace()->actList([$owner, $this->finding('F2', 'composer.lock', 12)->withSeverity(Severity::P1)], ['F1', 'F2']);
+
+        self::assertSame(['F1', FixableBy::Developer], [$act[0]->id, $act[0]->fixable_by]);
+    }
+
+    public function testTwoOwnerFindingsAtOnePlaceStayFixableByTheOwner(): void
+    {
+        $owner = $this->finding('F1', 'composer.lock', 12)->withFixableBy(FixableBy::Owner);
+
+        $act = new OnePerPlace()->actList([$owner, $owner->withId('F2')], ['F1', 'F2']);
+
+        self::assertSame(FixableBy::Owner, $act[0]->fixable_by);
+    }
+
+    public function testADeveloperP3MergedIntoAnOwnerP1LeavesTheEntryToTheOwner(): void
+    {
+        $owner = $this->finding('F1', 'composer.lock', 12)->withSeverity(Severity::P1)->withFixableBy(FixableBy::Owner);
+
+        $act = new OnePerPlace()->actList([$owner, $this->finding('F2', 'composer.lock', 12)->withSeverity(Severity::P3)], ['F1', 'F2']);
+
+        self::assertSame(FixableBy::Owner, $act[0]->fixable_by);
+    }
+
     public function testTheMergedEntryKeepsTheTextOfTheFirstReviewer(): void
     {
         $act = new OnePerPlace()->actList([$this->atLineSeven('F1', 'First.'), $this->atLineSeven('F2', 'Second.')->withSeverity(Severity::P1)], ['F1', 'F2']);

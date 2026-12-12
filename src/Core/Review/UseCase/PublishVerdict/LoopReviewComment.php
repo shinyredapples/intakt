@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use UnexpectedValueException;
 
@@ -35,12 +35,10 @@ final readonly class LoopReviewComment
     ) {
     }
 
-    // The loop reads an open P1 as changes whatever the JSON says, so an approval that lists one is published as changes and the status can follow this verdict.
+    // Through ChangeDecision::published(), so the status follows the verdict the round budget counted.
     public function verdict(): Decision
     {
-        $openP1 = array_any($this->findings, static fn (Finding $finding): bool => Severity::P1 === $finding->severity);
-
-        return Decision::Approve === $this->decision && $openP1 ? Decision::Changes : $this->decision;
+        return new ChangeDecision()->published($this->decision, $this->findings);
     }
 
     public function text(): string
@@ -53,7 +51,7 @@ final readonly class LoopReviewComment
             $lines = [...$lines, ...(Decision::Approve === $verdict ? [self::FOLLOW_UPS, ...$listed] : $listed), ''];
         }
 
-        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $json = json_encode(['verdict' => $verdict->value, 'head' => $this->head->hash, 'summary' => $this->summary, 'findings' => array_map($this->routingOf(...), $this->findings)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return implode("\n", [...$lines, '```json', $json, '```']);
     }
@@ -99,5 +97,16 @@ final readonly class LoopReviewComment
     private function withoutCommentOpener(string $line): string
     {
         return str_replace(self::COMMENT_OPENER, '&lt;!--', $line);
+    }
+
+    // Each finding's routing in the block, because only the calling loop knows whether the owner already approved the head, so it must tell an owner-only changes verdict from one a rework can settle (issue #4872). The id is a model's text as the finding lines are, so it is protected as they are.
+    /**
+     * @return array{id: string, severity: string, fixable_by: string}
+     */
+    private function routingOf(Finding $finding): array
+    {
+        $id = new Redaction()->redact($this->oneLine($finding->id)) |> $this->withoutCommentOpener(...);
+
+        return ['id' => $id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }
 }

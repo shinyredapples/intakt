@@ -50,13 +50,17 @@ When the output folder itself is broken, the ledger gets a single `output` failu
 
 ## When a job runs out of memory
 
-The first part is built: every job has a memory limit of its own, and when that limit stops a job, Intakt records `oom` as the reason the job ended. The rest of this section (a limit per command inside a job, the language's own memory limit, the comment on the task, the hand-over and the card on the dashboard) is planned, not built yet. The check before a push is built to run in a job container but has not yet run on a live container engine, and no build or review runs in one yet ([details](../design/04-constraints.md#security-model)).
+The first part is built: every job has a memory limit of its own, and when that limit stops a job, Intakt records `oom` as the reason the job ended. The rest of this section (a limit per command inside a job, the language's own memory limit, the comment on the task, the hand-over and the card on the dashboard) is planned, not built yet ([details](../design/04-constraints.md#security-model)).
 
 Every job has a memory limit, so a test that eats memory without end can't slow down the rest of the machine. Inside the job, each command the AI runs has a limit of its own, so a runaway test is stopped alone: the AI is told which process was stopped and can fix it in the same session. Your language also gets a **memory limit** for the programs a job starts. By default it is 512 MB, or twice what your project's check needed when Intakt first ran it, whichever is larger, so you don't have to set anything. A limit your project already sets (for example in its test settings) wins.
 
 If a whole job still runs out of memory, you see one comment on the task naming the process and the step, and the next try is told about it. If the same task runs out of memory a second time, it goes to the Maintainer instead of trying again; it only reaches you if the Maintainer can't sort it out. On the dashboard this shows as status on the card, not as something waiting on you, and the project's card shows the limit in use. To raise the limit, set it in the project's settings file in your repository, or in your project's own test settings.
 
 On some machines (some desktop container setups), a command can't get a limit of its own. Setup tells you once; there, a runaway command ends the whole job, and the rest works the same.
+
+## When Intakt restarts
+
+This part is built. With `INTAKT_CONTAINER_ENGINE=docker`, every start throws away the boxes and networks a restart or reboot left behind, except those a running Intakt owns. Boxes from before an update need a [one-time cleanup](../reference/user-manual.md#job-containers).
 
 ## Services your tests need
 

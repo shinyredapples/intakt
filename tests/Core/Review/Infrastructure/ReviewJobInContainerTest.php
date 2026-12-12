@@ -17,6 +17,7 @@ use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
 use Intakt\Core\Job\Infrastructure\JobContainerRequest;
 use Intakt\Core\Job\Infrastructure\JobContainers;
+use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobLedger;
 use Intakt\Core\Job\Infrastructure\JobLocks;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
@@ -50,6 +51,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(JobSpec::class)]
 #[UsesClass(ContainerJobRunner::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(JobInstall::class)]
 #[UsesClass(EgressLog::class)]
 #[UsesClass(EgressProxy::class)]
 #[UsesClass(EgressProxyDefinition::class)]
@@ -104,7 +106,7 @@ final class ReviewJobInContainerTest extends TestCase
         $ran = $this->ran;
         self::assertNotNull($ran);
         self::assertTrue($this->networkWhileRunning['Internal']);
-        self::assertSame('intakt-job-'.$ran->id->value, $this->hostConfig()['NetworkMode']);
+        self::assertSame($this->engine->networkIdOf('intakt-job-'.$ran->id->value), $this->hostConfig()['NetworkMode']);
         $proxy = $this->engine->proxyDefinitionOf($ran->id->value);
         self::assertIsArray($proxy['Env']);
         $squid = $proxy['Env'][0];
@@ -172,7 +174,7 @@ final class ReviewJobInContainerTest extends TestCase
 
     private function containerRunner(): ContainerJobRunner
     {
-        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET);
+        $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $outputs = new JobOutputDirectories($this->folder.'/jobs');
         $locks = new JobLocks(new LockFactory(new InMemoryStore()));
         $ledger = new JobLedger($this->ledger);
