@@ -72,7 +72,7 @@ final readonly class ReviewJob
 
     private const string READER_PREFIX = 'reader-';
 
-    // Beside the script, which the job runs from the same folder.
+    // Beside the script, because both are the job's own files under docker/job.
     private const string READER_FILE = 'read-review-diff.mjs';
 
     public function __construct(

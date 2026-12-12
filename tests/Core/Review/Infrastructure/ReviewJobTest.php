@@ -250,7 +250,7 @@ final class ReviewJobTest extends TestCase
         $mounted = null;
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$mounted): JobResult {
-            $mounted = array_last($spec->inputs);
+            $mounted = array_last($spec->inputs) ?? throw new RuntimeException('The job has no input.');
             self::assertSame(new Filesystem()->readFile(dirname(self::SCRIPT).'/read-review-diff.mjs'), new Filesystem()->readFile($mounted->hostPath));
 
             return $this->answered(self::CODEX_ANSWER, 'codex');
