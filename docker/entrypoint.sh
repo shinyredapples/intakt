@@ -269,15 +269,49 @@ as_job() {
 }
 
 # Asked from the poll below instead of waited for before it, so ended children still start again while the server comes up.
-# Printed only once the health check and the dashboard answer, because an address opened earlier failed, and last, because the server's start output buried it.
-# Two seconds at most per call, because a stuck server would otherwise hold the poll and with it the restart of an ended consumer; the stop does not wait for a call, because each runs as a job.
+# Printed only once intakt:server:health passes (the hub, a ready worker thread and the admin endpoints), which never renders the board: a board that takes seconds to render must not be requested by the start, because the server renders every abandoned request to the end. Printed last, because the server's start output buried it.
+# The probe is one background job per attempt, collected on a later pass of the poll, so a slow probe never holds the restart of an ended consumer; it is limited to PROBE_SECONDS, and the stop ends it with the other jobs.
+# Attempts are spaced by a gap that doubles up to PROBE_MAX_GAP passes and there are PROBE_ATTEMPTS of them, so a server that never gets ready is not asked for days; after the last one the probe stops for this start and says so.
+# The three limits can be set in the environment so a test reaches the last attempt in seconds.
+readonly PROBE_SECONDS=${INTAKT_PROBE_SECONDS:-10} PROBE_ATTEMPTS=${INTAKT_PROBE_ATTEMPTS:-10} PROBE_MAX_GAP=${INTAKT_PROBE_MAX_GAP:-30}
 address_shown=
-show_dashboard_address_once() {
-    [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} && -z $address_shown ]] || return 0
-    as_job curl --fail --silent --max-time 2 --output /dev/null "http://${CADDY_ADMIN:-localhost:2019}/metrics" || return 0
-    as_job curl --fail --silent --max-time 2 --output /dev/null -H "Host: localhost:${DASHBOARD_PORT}" "http://localhost:${SERVER_PORT:-7781}/" || return 0
+probe_pid=
+probe_attempts=0
+probe_gap=1
+probe_next=0
+pass=0
+print_dashboard_address() {
     address_shown=1
     echo "intakt: the dashboard is ready at http://localhost:${DASHBOARD_PORT}"
+}
+
+show_dashboard_address_once() {
+    [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} && -z $address_shown ]] || return 0
+    pass=$((pass + 1))
+
+    if [[ -n $probe_pid ]]; then
+        kill -0 "$probe_pid" 2>/dev/null && return 0
+        local status=0
+        wait "$probe_pid" 2>/dev/null || status=$?
+        probe_pid=
+        if (( status == 0 )); then
+            print_dashboard_address
+            return 0
+        fi
+        if (( probe_attempts >= PROBE_ATTEMPTS )); then
+            echo "intakt: the server did not report healthy after $probe_attempts checks, so the dashboard address is not printed (docker compose ps shows the container's health)" >&2
+            address_shown=gave-up
+            return 0
+        fi
+        probe_next=$((pass + probe_gap))
+        probe_gap=$(( probe_gap * 2 > PROBE_MAX_GAP ? PROBE_MAX_GAP : probe_gap * 2 ))
+        return 0
+    fi
+
+    (( pass >= probe_next )) || return 0
+    probe_attempts=$((probe_attempts + 1))
+    FRANKENPHP_ADMIN_URL="http://${CADDY_ADMIN:-localhost:2019}" timeout "$PROBE_SECONDS" php bin/console intakt:server:health --no-ansi >/dev/null 2>&1 &
+    probe_pid=$!
 }
 
 trap 'stop_all 0' TERM INT
