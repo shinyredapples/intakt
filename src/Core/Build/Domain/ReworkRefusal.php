@@ -10,6 +10,7 @@ enum ReworkRefusal: string
     case NotOpenedByIntakt = 'not_opened_by_intakt';
     case NothingToRework = 'nothing_to_rework';
     case RunLimitReached = 'run_limit_reached';
+    case ReviewBudgetReached = 'review_budget_reached';
 
     public function inWords(int $number, int $limit): string
     {
@@ -18,6 +19,7 @@ enum ReworkRefusal: string
             self::NotOpenedByIntakt => sprintf('this install did not open pull request %d', $number),
             self::NothingToRework => sprintf('the current head of pull request %d has no red CI run and no review asking for changes', $number),
             self::RunLimitReached => sprintf('pull request %d had its %d rework runs, so the task needs a person', $number, $limit),
+            self::ReviewBudgetReached => sprintf('the head of pull request %d used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer', $number),
         };
     }
 }

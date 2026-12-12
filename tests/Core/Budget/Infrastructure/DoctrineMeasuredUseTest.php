@@ -19,6 +19,7 @@ use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Budget\Domain\WeeklyRoomForecast;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
@@ -40,6 +41,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(WindowUse::class)]
 #[CoversClass(UsageWindow::class)]
 #[CoversClass(ReadingOutcome::class)]
+#[CoversClass(WeeklyRoomForecast::class)]
 #[UsesClass(WindowReading::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(Account::class)]
@@ -358,6 +360,45 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(30.0, $this->measured->of($this->claude('main'), UsageWindow::Weekly)?->usage->usedPercent);
     }
 
+    public function testTwoStoredReadingsOfAWeekProjectTheRoomLeftAtItsReset(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-01T10:30:00Z'));
+        $this->clock->sleep(3600);
+        $this->record($this->weekly(20.0, '2026-11-01T10:30:00Z'));
+
+        self::assertSame(0.65, $this->measured->weeklyRoomOf($this->claude('main')));
+    }
+
+    public function testAnAccountWithOneWeeklyReadingHasUnknownRoomWhileAnotherAccountHasAPair(): void
+    {
+        $resetsAt = new DateTimeImmutable('2026-11-01T10:30:00Z');
+        $this->record(new WindowReading($this->claude('second'), UsageWindow::Weekly, new Usage(10.0, $resetsAt)));
+        $this->clock->sleep(3600);
+        $this->record(new WindowReading($this->claude('second'), UsageWindow::Weekly, new Usage(20.0, $resetsAt)));
+        $this->record($this->weekly(20.0, '2026-11-01T10:30:00Z'));
+
+        self::assertNull($this->measured->weeklyRoomOf($this->claude('main')));
+        self::assertSame(0.65, $this->measured->weeklyRoomOf($this->claude('second')));
+    }
+
+    // Decided as intended in issue #4622: a reading of another reset stamped between same-week ones but stored last drops the week's first, so the room is unknown, which admits nothing, until the next same-week reading.
+    public function testAReadingOfAnotherResetStoredLateLeavesTheRoomUnknownUntilTheNextSameWeekReading(): void
+    {
+        $this->record($this->weekly(10.0, '2026-11-01T12:00:00Z'));
+        $this->clock->sleep(1800);
+        $delayed = $this->workerStampedBefore($this->weekly(20.0, '2026-11-01T12:00:00Z'), $this->weekly(30.0, '2026-11-01T12:00:00Z'));
+
+        self::assertSame(ReadingOutcome::Recorded, $delayed->record($this->weekly(50.0, '2026-11-01T14:00:00Z')));
+
+        self::assertSame([50.0, 30.0], $this->keptWeeklyPercents());
+        self::assertNull($this->measured->weeklyRoomOf($this->claude('main')));
+
+        $this->clock->sleep(1800);
+        $this->record($this->weekly(40.0, '2026-11-01T12:00:00Z'));
+
+        self::assertSame(0.2, $this->measured->weeklyRoomOf($this->claude('main')));
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -392,6 +433,24 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
             $stampedAt = $this->clock->now();
             $this->clock->sleep(60);
             self::assertSame(ReadingOutcome::Recorded, $other->record($fresher));
+
+            return $stampedAt;
+        });
+
+        return new DoctrineMeasuredUse($this->entities, $slowClock, new EventDispatcher(), $this->accountLock());
+    }
+
+    // Another worker commits each later reading half an hour apart on its own connection after this worker read its clock, so this worker's reading is stamped first and stored last.
+    private function workerStampedBefore(WindowReading ...$later): DoctrineMeasuredUse
+    {
+        $other = $this->worker(new EventManager());
+        $slowClock = self::createStub(ClockInterface::class);
+        $slowClock->method('now')->willReturnCallback(function () use ($other, $later): DateTimeImmutable {
+            $stampedAt = $this->clock->now();
+            foreach ($later as $reading) {
+                $this->clock->sleep(1800);
+                self::assertSame(ReadingOutcome::Recorded, $other->record($reading));
+            }
 
             return $stampedAt;
         });

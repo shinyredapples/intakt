@@ -4,14 +4,14 @@ Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merg
 
 ## The cause
 
-`Build/Contract/OutcomeCause` is a backed enum with seven causes: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles` and `protected_paths`. A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked` or `review_cycles_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
+`Build/Contract/OutcomeCause` is a backed enum with eight causes: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget` and `protected_paths`. A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked` or `review_cycles_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
 
 ## Producers
 
 Four groups produce causes:
 
 1. **Build steps** (built).
-2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`, then the hand-over of the task ([Hand-overs](hand-overs.md)).
+2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`, then the hand-over of the task ([Hand-overs](hand-overs.md)). A rework refused with `review_budget_reached` (#4610) hands the task over with the review budget cause instead; its `rework_refused` row records none.
 3. **The owner ask for protected paths** (built): the protected paths cause, with `owner_asked`.
 4. **The review lane's cycle limit** (built, issue #4590): the review cycles cause, with `review_cycles_handed_over`, when admission hands a head over instead of starting another cycle ([The review cycle limit](lanes.md#the-review-cycle-limit)).
 
@@ -37,8 +37,9 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 |---|---|---|
 | `review_cycles` | `ReworkRuns::recordLimitReached()`, in the notice for the first refusal at the run limit | `task_needs_person` |
 | `review_cycles` | `Lanes/UseCase/AdmitToReviewLane/ReviewCycles`, in the row of each hand-over at the review cycle limit | `review_cycles_handed_over` |
+| `review_budget` | `ReworkPullRequestCommand`, through `ReworkDecision::handOverCause()`, in the hand-over of a rework refused with `review_budget_reached` | `task_handed_over` |
 | `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head | `owner_asked` |
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.
 
-Tests: `ReworkPullRequestCommandTest` covers the cause on the notice and none on a later refusal. `PublishVerdictTest` covers it on the owner ask. `AdmitToReviewLaneTest` covers it on the review lane's hand-over, in the install's SQLite ledger. `OutcomeCauseTest` pins the stored values.
+Tests: `ReworkPullRequestCommandTest` covers the cause on the notice, none on a later refusal and `review_budget` on the budget hand-over. `PublishVerdictTest` covers it on the owner ask. `AdmitToReviewLaneTest` covers it on the review lane's hand-over, in the install's SQLite ledger. `OutcomeCauseTest` pins the stored values.

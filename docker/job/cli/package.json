@@ -3,6 +3,6 @@
   "description": "The Claude Code and Codex versions a generated job image installs.",
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.332",
-    "@openai/codex": "0.172.0"
+    "@openai/codex": "0.177.1"
   }
 }
