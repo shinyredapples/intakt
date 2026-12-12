@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-// Where the line just read stands in the gate step's job log.
+// Named places instead of flags, because a header in the gate step's completion second decides only at its `##[endgroup]` whether it ends the step.
 enum GateStepPlace: string
 {
     case OutsideTheGateStep = 'outside';

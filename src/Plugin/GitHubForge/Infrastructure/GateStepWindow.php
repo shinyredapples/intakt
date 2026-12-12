@@ -19,7 +19,7 @@ final readonly class GateStepWindow
         return true === $moment?->isPast($this->end);
     }
 
-    // No moment yet means a line before the log's first stamped line, which no step after the job's start prints.
+    // True without a moment, because a line before the log's first stamped line cannot belong to the gate step, which GitHub stamps from its header on.
     public function hasNotStartedBy(?LogMoment $moment): bool
     {
         return !$moment instanceof LogMoment || $moment->isBeforeTheSecondOf($this->start);
