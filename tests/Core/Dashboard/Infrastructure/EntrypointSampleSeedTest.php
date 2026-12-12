@@ -1105,9 +1105,9 @@ final class EntrypointSampleSeedTest extends TestCase
     // The web server and every consumer stand-in end in a sleep of 60 seconds, and the web server is started first, so the last of them is a consumer; the poll's pause and the probe are other children.
     private function aConsumerPid(): int
     {
-        $children = array_values(array_filter(explode("\n", trim((string) shell_exec('pgrep -P '.(int) $this->entrypoint->getPid())))));
+        $children = array_values(array_filter(explode("\n", trim((string) shell_exec('pgrep -P '.(int) $this->entrypoint->getPid()))), static fn (string $pid): bool => '' !== $pid));
         $consumers = array_filter($children, static fn (string $pid): bool => "sleep\x0060\x00" === @file_get_contents('/proc/'.$pid.'/cmdline'));
-        self::assertGreaterThan(1, \count($consumers), 'no consumer among '.implode(',', $children));
+        self::assertGreaterThan(1, count($consumers), 'no consumer among '.implode(',', $children));
 
         return (int) array_last($consumers);
     }
