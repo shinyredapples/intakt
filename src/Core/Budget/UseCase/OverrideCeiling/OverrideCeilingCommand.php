@@ -130,20 +130,13 @@ final readonly class OverrideCeilingCommand
     private function record(CeilingOverrideRecord $override): bool
     {
         $backOffs = $this->overrides->budgetBackOffPositions($override->placedAt);
-        if ([] === $backOffs || !$this->ceilings->relievedBy($override) || !$this->stillAhead($override)) {
+        if ([] === $backOffs || !$this->ceilings->relievedBy($override)) {
             $this->overrides->record($override);
 
             return false;
         }
 
-        $this->overrides->recordEndingBudgetBackOff($override, $backOffs);
-
-        return true;
-    }
-
-    // The decision reads usage and can take time: an override whose expiry passed meanwhile lifts nothing, so it must not end the back-off.
-    private function stillAhead(CeilingOverrideRecord $override): bool
-    {
-        return $this->clock->now() < $override->until;
+        // The decision and the insert take time: an override whose expiry passes meanwhile lifts nothing, so the check runs inside the transaction.
+        return $this->overrides->recordEndingBudgetBackOff($override, $backOffs, fn (): bool => $this->clock->now() < $override->until);
     }
 }

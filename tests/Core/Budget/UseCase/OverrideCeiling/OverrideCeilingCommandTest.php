@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
@@ -212,6 +213,31 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         });
         $overrides = new DoctrineCeilingOverrides($this->entities);
         $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($measured, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
+        $tester = new CommandTester(new Command(null, $command));
+
+        $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
+
+        self::assertSame([['budget-back-off', '2026-12-08 11:00:00']], $this->storedHolds());
+        self::assertStringNotContainsString('has ended', $tester->getDisplay());
+    }
+
+    public function testAnOverrideThatExpiresDuringItsInsertLeavesTheBudgetBackOffInEffect(): void
+    {
+        $this->readMainAt(92.0);
+        $this->holds()->hold(SharedHold::BudgetBackOff, new DateTimeImmutable('2026-12-08T11:00:00Z'));
+        $clock = $this->clock;
+        $this->entities->getEventManager()->addEventListener([Events::postPersist], new class($clock) {
+            public function __construct(private readonly object $clock)
+            {
+            }
+
+            public function postPersist(): void
+            {
+                $this->clock->pinAt('2026-12-08T10:00:02Z');
+            }
+        });
+        $overrides = new DoctrineCeilingOverrides($this->entities);
+        $command = new OverrideCeilingCommand($overrides, new CeilingStartGuard($this->measured(), $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], $overrides), new AccountReadingLock(new LockFactory(new InMemoryStore())), $this->clock);
         $tester = new CommandTester(new Command(null, $command));
 
         $tester->execute(['account' => 'claude_code.main', 'window' => 'five-hour', 'ceiling' => '95', 'until' => '2026-12-08T10:00:01Z']);
