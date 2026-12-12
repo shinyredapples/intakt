@@ -30,6 +30,10 @@ A restart, an update or a host reboot must not stall reviews for 90 minutes. Two
 
 ## Tests
 
-- `tests/Core/Platform/AsyncDeliveryRecoveryOnSqliteTest.php` runs the receiver on a real Doctrine transport over a SQLite file, with a new receiver and lock set per step on the same directory, as two containers on one volume would build them. It covers the lock held until ack and released on reject, a second instance that sees a live delivery as held on two probes and fetches nothing, the claim refused to a second claimant while a pausing serializer holds the fetch inside the real `get()`, a live row redelivered after the timeout that is skipped while fresh work in the same fetch is delivered, an unreachable lock during a two-row fetch, keepalive moving both `delivered_at` and the marker, and a forced order of a consumer killed and reaped while the job it started still runs. That last test fails with mode `c` instead of `ce`.
+- `tests/Core/Platform/AsyncDeliveryRecoveryOnSqliteTest.php` (group `persistence`) runs the receiver on a real Doctrine transport over a SQLite file, with a new receiver and lock set per step on the same directory, as two containers on one volume would build them.
+- It covers the lock held until ack and released on reject, and a second instance that sees a live delivery as held on two probes and fetches nothing.
+- It covers the claim refused to a second claimant while a pausing serializer holds the fetch inside the real `get()`, and a live row redelivered after the timeout that is skipped while fresh work in the same fetch is delivered.
+- It covers an unreachable lock during a two-row fetch, and keepalive moving both `delivered_at` and the marker.
+- It covers a forced order of a consumer killed and reaped while the job it started still runs. That test fails with mode `c` instead of `ce`.
 - `tests/Core/Platform/Infrastructure/AsyncDeliveryLocksTest.php` covers an unsearchable parent (probe and claim), a missing directory made on first use, a second hold refused, a non-numeric id, a probe while another process holds the lock, a holder killed without releasing, a released lock and an unreadable lock file.
 - `tests/Core/Platform/Infrastructure/RegisterTrackedAsyncReceiverPassTest.php` covers the container's `async` receiver, the untouched `failed` receiver and a locator without `async`.
