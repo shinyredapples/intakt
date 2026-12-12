@@ -56,7 +56,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         return new CiState($head, array_values(array_map(fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], $run['event'], null), $this->stateOf($run), $this->momentOf($run['created_at'])), $runs)));
     }
 
-    // A missing or null body is empty, as the forge returns null for a pull request without a description.
+    // A missing or null body reads as empty, because GitHub sends null for a pull request without a description.
     public function publishedOf(string $project, ChangeId $change): ChangeText
     {
         $pull = $this->pullOf($change);

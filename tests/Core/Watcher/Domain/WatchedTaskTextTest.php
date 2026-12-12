@@ -68,7 +68,7 @@ final class WatchedTaskTextTest extends TestCase
         $task = new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, $description);
 
         self::assertSame(1, preg_match('/\n\n(b+)\n\nIntakt cut the pull request description above: (\d+) of 150000 bytes are shown and the rest is left out\.\n\n/', $task, $parts));
-        self::assertSame((int) $parts[2], strlen($parts[1]));
+        self::assertSame((int) ($parts[2] ?? -1), strlen($parts[1] ?? ''));
     }
 
     public function testACutNeverSplitsAMultibyteCharacterAndCountsTheBytesItShows(): void
@@ -78,7 +78,7 @@ final class WatchedTaskTextTest extends TestCase
         $task = new WatchedTaskText(self::INSTRUCTION)->of(self::TITLE, $description);
 
         self::assertSame(1, preg_match('/\n\n(€+)\n\nIntakt cut the pull request description above: (\d+) of 150000 bytes/u', $task, $parts));
-        self::assertSame((int) $parts[2], strlen($parts[1]));
+        self::assertSame((int) ($parts[2] ?? -1), strlen($parts[1] ?? ''));
         self::assertTrue(mb_check_encoding($task, 'UTF-8'));
     }
 
