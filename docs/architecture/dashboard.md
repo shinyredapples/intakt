@@ -372,6 +372,8 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`. A desktop uses it too when the filter has no option for it: the board accepts a project any card carries, while the filter lists only the install's projects, so a link to an unlisted project still shows its page.
 
+  For such a link the layout's shell also sets the filter to All projects over a stored choice, or the stored project would hide that project's cards.
+
   The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the scope it pages), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''` and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
 
   The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).

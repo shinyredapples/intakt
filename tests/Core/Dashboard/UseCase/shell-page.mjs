@@ -264,9 +264,9 @@ export class Browser {
         const linkedProject = new URL(this.address).searchParams.get('project');
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
-        // The board names the scope a board page link requested, its project or '' for every project.
+        // The board names the scope its address requested, its project or '' for every project.
         const address = new URL(this.address);
-        const board = Object.assign(new FakeElement(page), { dataset: { scope: address.searchParams.has('column') && address.searchParams.has('page') ? (linkedProject ?? '') : '' } });
+        const board = Object.assign(new FakeElement(page), { dataset: { scope: address.pathname === '/' ? (linkedProject ?? '') : '' } });
         // The column a later page was asked for marks that page's scope and the scope it pages, as templates/dashboard/_board_column.html.twig renders it.
         const pagedCards = new FakeElement(page);
         if (Number(address.searchParams.get('page')) > 1) {

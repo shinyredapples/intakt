@@ -289,6 +289,23 @@ test('choosing a project on a later board page drops the column marks of that pa
     assert.deepEqual([before, page.pagedMarks()], [['alpha/2', 'alpha'], [null, null]]);
 });
 
+// The board accepts a project any card carries, so a link to a project the picker does not list must not leave the stored project hiding its cards.
+test('a board link to a project the picker does not list shows every project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'beta'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.boardScope(), browser.storage.get('intakt-project')], ['', ['quiet', 'alpha'], 'quiet', 'alpha']);
+});
+
+test('a board link to a listed project still chooses its project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'beta');
+});
+
 test('a project board page keeps its linked scope while no project is chosen', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done', phone: true });
 
