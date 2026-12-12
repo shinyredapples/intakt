@@ -9,6 +9,7 @@ use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
@@ -91,13 +92,35 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $locks = new AsyncDeliveryLocks(new LockFactory(new FlockStore($this->directory)), $this->directory.'/in[stall]{a,b}/deliveries');
         $held = $locks->hold('7');
+        new Filesystem()->dumpFile($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock', '');
 
         self::assertInstanceOf(HeldDelivery::class, $held);
         self::assertNull($locks->holdWhenNoConsumerIsAlive('7'));
         $locks->removeIdle();
+        self::assertFileDoesNotExist($this->directory.'/in[stall]{a,b}/deliveries/9-a.lock');
         self::assertNull($locks->holdWhenNoConsumerIsAlive('7'), 'a held lock survives the idle cleanup');
         $held->release();
         self::assertSame([], $locks->holdWhenNoConsumerIsAlive('7'));
+    }
+
+    public function testAnUnreadableLockDirectoryStopsRecoveryInsteadOfShowingNoConsumer(): void
+    {
+        $locks = $this->locks();
+        $held = $locks->hold('7');
+        $directory = $this->directory.'/deliveries';
+        chmod($directory, 0300);
+
+        try {
+            if (false !== @scandir($directory)) {
+                self::markTestSkipped('The directory stays readable for this user.');
+            }
+
+            $this->expectException(IOException::class);
+            $locks->holdWhenNoConsumerIsAlive('7');
+        } finally {
+            chmod($directory, 0700);
+            $held?->release();
+        }
     }
 
     public function testTheClaimIsHeldUntilItIsReleased(): void

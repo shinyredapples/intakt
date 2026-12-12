@@ -87,10 +87,19 @@ final readonly class AsyncDeliveryLocks
      */
     private function lockFiles(): array
     {
-        $names = is_dir($this->directory) ? scandir($this->directory) : [];
+        if (!is_dir($this->directory)) {
+            return [];
+        }
+
+        $names = @scandir($this->directory);
+
+        if (false === $names) {
+            throw new IOException(sprintf('The delivery lock directory "%s" could not be read.', $this->directory), path: $this->directory);
+        }
+
         $files = [];
 
-        foreach (false === $names ? [] : $names as $name) {
+        foreach ($names as $name) {
             if (str_ends_with($name, self::SUFFIX)) {
                 $files[] = $this->directory.'/'.$name;
             }
