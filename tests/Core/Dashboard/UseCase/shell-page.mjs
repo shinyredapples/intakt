@@ -267,6 +267,12 @@ export class Browser {
         // The board names the scope a board page link requested, its project or '' for every project.
         const address = new URL(this.address);
         const board = Object.assign(new FakeElement(page), { dataset: { scope: address.searchParams.has('column') && address.searchParams.has('page') ? (linkedProject ?? '') : '' } });
+        // The column a later page was asked for marks that page's scope and the scope it pages, as templates/dashboard/_board_column.html.twig renders it.
+        const pagedCards = new FakeElement(page);
+        if (Number(address.searchParams.get('page')) > 1) {
+            pagedCards.setAttribute('data-paged-scope', `${linkedProject ?? ''}/${address.searchParams.get('page')}`);
+            pagedCards.setAttribute('data-paged-project', linkedProject ?? '');
+        }
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
         const upNext = new FakeWorkingNow(page, [], 'up-next');
         const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []), '.board[data-scope]': board };
@@ -279,7 +285,7 @@ export class Browser {
         }
         // The rows' empty line as the server renders them: hidden, its container holding the rows.
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
-        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine], '.col-cards[data-paged-scope]': pagedCards.hasAttribute('data-paged-scope') ? [pagedCards] : [] };
         // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
         const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
         if (this.history) {
@@ -337,6 +343,8 @@ export class Browser {
             emptyLineShown: () => !emptyLine.hidden,
             // The scope assets/column-more.js falls back to on a phone, which has no project filter.
             boardScope: () => board.dataset.scope,
+            // The later-page marks of the paged column, null once dropped.
+            pagedMarks: () => [pagedCards.getAttribute('data-paged-scope'), pagedCards.getAttribute('data-paged-project')],
             // What a script listening on the document, such as assets/column-more.js, sees of each filter run: the rows it left shown.
             listenForShownProjects: () => {
                 const seen = [];

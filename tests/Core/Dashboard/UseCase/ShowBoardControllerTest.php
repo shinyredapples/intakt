@@ -839,6 +839,19 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('44', $column->filter('.col-head .count')->text());
     }
 
+    // The later page has a scope of its own beside quiet's first page, so choosing another project and back shows that first page (assets/column-more.js).
+    public function testTheQuieterProjectsLaterPageKeepsItsFirstPageAndMarksItsColumn(): void
+    {
+        $this->busyAndQuietReviews();
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&project=quiet&column=in-review&page=2'), 'In review');
+
+        self::assertSame(['q2', 'q1'], $this->changesOfScopeIn($column, 'quiet/2'));
+        self::assertSame(['q14', 'q13', 'q12', 'q11', 'q10', 'q9', 'q8', 'q7', 'q6', 'q5', 'q4', 'q3'], $this->changesOfScopeIn($column, 'quiet'));
+        self::assertSame(['quiet/2', 'quiet'], [$column->filter('.col-cards')->attr('data-paged-scope'), $column->filter('.col-cards')->attr('data-paged-project')]);
+        self::assertSame(['/?board=1&project=quiet&column=in-review&page=2#col-in-review'], $column->filter('a.more-link[data-off-page][data-scopes=\'["quiet"]\']')->each(static fn (Crawler $link): ?string => $link->attr('href')));
+    }
+
     // Every scope's cards and links are on the page, so the project filter switches between them without a request (assets/column-more.js).
     public function testAllProjectsCarriesEachProjectsFirstPageAndShowMoreForTheFilter(): void
     {

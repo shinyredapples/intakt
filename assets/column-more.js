@@ -17,7 +17,10 @@ function showPages(page, linked) {
     const filter = page.getElementById('projfilter');
     const chosen = filter !== null && !matchMedia(PHONE).matches ? filter.value : linked;
     page.querySelectorAll(PAGED).forEach((item) => {
-        item.toggleAttribute(OFF_PAGE, !JSON.parse(item.dataset.scopes).includes(chosen));
+        // A column a later page was asked for marks that page's scope and the choice it belongs to; any other choice shows its own first page there.
+        const column = item.parentElement?.dataset ?? {};
+        const scope = column.pagedProject === chosen ? column.pagedScope : chosen;
+        item.toggleAttribute(OFF_PAGE, !JSON.parse(item.dataset.scopes).includes(scope));
     });
     // The layout's filter hid other projects' cards before it told this module, so both ways a card can be gone are settled here.
     page.querySelectorAll(EMPTY).forEach((line) => {

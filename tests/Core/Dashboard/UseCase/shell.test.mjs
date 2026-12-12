@@ -277,6 +277,18 @@ test('choosing a project on a project board page leaves every project for a wind
     assert.deepEqual(scopes, ['', '']);
 });
 
+// assets/column-more.js shows a later page only while its column carries the marks, so a choice, even back to the paged project, shows first pages.
+test('choosing a project on a later board page drops the column marks of that page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+    const before = page.pagedMarks();
+
+    page.chooseProject('beta');
+    page.chooseProject('alpha');
+
+    assert.deepEqual([before, page.pagedMarks()], [['alpha/2', 'alpha'], [null, null]]);
+});
+
 test('a project board page keeps its linked scope while no project is chosen', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done', phone: true });
 

@@ -382,6 +382,11 @@
         if (board) {
             board.dataset.scope = '';
         }
+        // The later page a link opened belongs to the choice it named, so a new choice, even back to that one, shows first pages (assets/column-more.js).
+        document.querySelectorAll('.col-cards[data-paged-scope]').forEach((cards) => {
+            cards.removeAttribute('data-paged-scope');
+            cards.removeAttribute('data-paged-project');
+        });
         showProject();
         // Otherwise a reload would choose the linked project again, or open a later board page of a scope the filter no longer shows; the state is kept because Turbo keeps its own there.
         const dropped = boardPage(address) ? ['project', 'column', 'page'] : ['project'];

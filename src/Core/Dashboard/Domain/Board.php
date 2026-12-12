@@ -42,14 +42,15 @@ final readonly class Board
         return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
     }
 
-    // Bounded by the projects, not by the install's history: the first page across every project, each project's own first page, and the requested page of the named project, or of every project when none is named, so a quiet project keeps its cards beside a busy one and its Show more reads on (#4874, #4875).
+    // Bounded by the projects, not by the install's history: the first page across every project, each project's own first page, and the requested later page of the named project, or of every project when none is named, so a quiet project keeps its cards beside a busy one and its Show more reads on (#4874, #4875).
     public function pageOf(BoardColumn $column, ?string $project = null, int $page = 1): BoardColumnPage
     {
         $cards = $this->cardsIn($column);
         $byProject = $this->byProject($cards);
         $firstPages = array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), ['' => $cards] + $byProject);
         $requested = $this->requestedPage(null === $project ? $cards : $byProject[$project] ?? [], $page);
-        $shownPages = [] === $requested ? $firstPages : array_replace($firstPages, [$project ?? '' => $requested]);
+        // The requested page comes beside its scope's first page, under a scope of its own, so choosing another project and back shows that first page again (#4875).
+        $shownPages = [] === $requested ? $firstPages : $firstPages + [BoardColumnPage::pageScope($project ?? '', $page) => $requested];
 
         return new BoardColumnPage(
             $this->inBoardOrder($cards, [...array_merge([], ...array_values($firstPages)), ...$requested]),

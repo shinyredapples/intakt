@@ -97,6 +97,54 @@ function board() {
     return page;
 }
 
+// A column whose quiet later page a link opened: quiet's first page stays beside that page, which has a scope of its own, and the column marks it as the quiet choice's.
+function quietLaterPage() {
+    phone = false;
+    const column = { dataset: { pagedScope: 'quiet/2', pagedProject: 'quiet' } };
+    const items = [
+        paged('busy newest', ['', 'busy']),
+        paged('quiet newest', ['quiet']),
+        paged('quiet older', ['quiet/2']),
+        paged('more of quiet', ['quiet']),
+        paged('quiet newest 12', ['quiet/2']),
+    ];
+    items.forEach((item) => {
+        item.parentElement = column;
+    });
+    const page = new FakePage(items, 'quiet');
+    page.filter.value = 'quiet';
+    showMoreCards(page);
+
+    return { page, column };
+}
+
+test('a later page a link opened shows while its project stays chosen', () => {
+    const { page } = quietLaterPage();
+
+    assert.deepEqual(page.shown(), ['quiet older', 'quiet newest 12']);
+});
+
+test('choosing another project and back shows that projects first page, not the later one', () => {
+    const { page, column } = quietLaterPage();
+
+    // The layout's filter drops the column's later-page marks on a choice (templates/dashboard/base.html.twig).
+    column.dataset = {};
+    page.scope = '';
+    page.showProject('busy');
+    page.showProject('quiet');
+
+    assert.deepEqual(page.shown(), ['quiet newest', 'more of quiet']);
+});
+
+test('a column without later-page marks shows the chosen projects first page beside a paged column', () => {
+    const { page } = quietLaterPage();
+    page.items = [...page.items, paged('quiet in another column', ['', 'quiet'])];
+
+    page.showProject('quiet');
+
+    assert.deepEqual(page.shown(), ['quiet older', 'quiet newest 12', 'quiet in another column']);
+});
+
 test('all projects shows the first page over every project and its own show more', () => {
     const page = board();
 

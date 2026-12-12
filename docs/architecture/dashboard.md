@@ -145,9 +145,11 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The returned `Domain/BoardColumnPage` holds those cards, `count` (every card in the column) and `countOf(project)` (every card of that project in it), so the counts never shrink to the page. Working now and the other board figures still read every card (test `BoardPageSelectionOnSqliteTest`).
 
-  It also names each card's scopes (`scopesOf(card)`): the scope `''` (every project) when the card is on the shown page across every project, and its project when it is on that project's shown page. A scope shows its first page, except the requested scope, which shows the requested page instead, so a card kept only as the requested project's first page has no scope.
+  It also names each card's scopes (`scopesOf(card)`): the scope `''` (every project) when the card is on the shown page across every project, and its project when it is on that project's shown page.
 
-  `scopes()` lists `''` and each project of the column, `pageIn(scope)` the page a scope shows and `nextCountIn(scope)` the cards of its next page (at most 12).
+  Each scope keeps its first page. A requested later page gets a scope of its own beside it, `<scope>/<page>` (`BoardColumnPage::pageScope()`; a project name is a folder name, so it never holds a slash), which `shownScope()` names, so choosing another project and back shows that project's first page again.
+
+  `scopes()` lists `''`, each project of the column and the later page's scope, `pageIn(scope)` the page a scope shows, `projectIn(scope)` the project it pages (null for every project) and `nextCountIn(scope)` the cards of its next page (at most 12).
 
   `Board::emptyLineOf(column)` is the column's `BoardColumn::emptyLine()` while it has no card and null otherwise, `Board::nobodyWorkingLine()` the Status page's line while no lane runs and null otherwise, and `Board::nobodyWorkingNowLine()` Working now's line while `Board::workingNow()` holds no card and null otherwise (#3386, see Needs you and Working now below), both on the first day and after (#2731).
 
@@ -360,7 +362,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The known project is also `linked_project`, so the project filter opens on it, and `scope`, which `div.board` carries as `data-scope` (a column carries none, so a pushed column is the same markup as a loaded one). The controller also passes the `column` the request names as `paged_column`, and the column it names starts open, on a later page and on the first page the link back opens, also Done beside other cards (`BoardColumnTemplateTest`).
 
-  Each card carries `data-scopes` (a JSON list from `BoardColumnPage::scopesOf()`; a card with none is not rendered) and `data-off-page` when the request's scope is not among them, which `components.css` hides (`.col-cards > [data-off-page]`). The count stays `Board::countOf()`, the true total.
+  Each card carries `data-scopes` (a JSON list from `BoardColumnPage::scopesOf()`) and `data-off-page` when the request's scope, the later page's own scope in the paged column, is not among them, which `components.css` hides (`.col-cards > [data-off-page]`). The count stays `Board::countOf()`, the true total.
 
   After the cards, each scope gets "Show the newest 12" on a later page (to the scope's first page, `page=1` with the same `column`, so the column stays open and the shell keeps the link's scope over a stored project) and "Show <n> more" while a next page exists (to `/?board=1&project=<scope>&column=<slug>&page=<next>#col-<slug>`, without `project` for every project), both full-width `a.btn.secondary.sm.more-link` marked with that scope like a card.
 
@@ -368,7 +370,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A column with cards also renders its `BoardColumn::emptyLine()` as a hidden `data-page-empty` line, which the module shows while none of the column's cards is shown (each hidden by the filter or off the page), so a phone's linked scope or a project without cards there leaves no bare column under a non-zero count.
 
-  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`. A project choice sets `data-scope` to `''` before the filter runs, so a window narrowed later shows every project's page, not the later page the reader left.
+  A phone, which has no filter, uses the board's `data-scope`, read again on each run, so a Turbo visit to another scope's page shows that page; a page without a board reads `''`.
+
+  The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the scope it pages), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''` and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
 
   The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
 
