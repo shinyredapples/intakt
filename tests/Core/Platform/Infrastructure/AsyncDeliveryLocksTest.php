@@ -8,7 +8,6 @@ use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;

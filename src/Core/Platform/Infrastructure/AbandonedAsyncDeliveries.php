@@ -93,7 +93,7 @@ final readonly class AbandonedAsyncDeliveries
 
         $delivery = $this->locks->hold((string) $row['id']);
 
-        if (null === $delivery) {
+        if (!$delivery instanceof HeldDelivery) {
             return 0;
         }
 
