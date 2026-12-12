@@ -178,7 +178,7 @@ A controller outside such a folder, also one in a `UseCase` folder nested deeper
 
 Only a name mismatch, and a class alias whose route has another name than its declared class's use case, also names the expected name. The fix is to rename the route, or to move the controller into the matching `UseCase/<Name>/` folder; a second action of a controller gets its own use case folder and invokable controller. A controller outside a use case folder gets the required folder instead.
 
-The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()` (the `registration` gate also uses `commandListings()`), and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet.
+The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()` (the `registration` gate also uses `commandListings()`, and `routesListedIn()` in place of `routes()`), and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet.
 
 It runs the checked tree's `bin/console debug:router --format=json --env=prod` with the running PHP and without the caller's `APP_DEBUG` and `SHELL_VERBOSITY`. `APP_CACHE_DIR` and `APP_BUILD_DIR` are set to a new temporary folder that is removed afterwards, because a warmed `prod` container is never compiled again, so the tree's own `var/cache/prod` could still hold renamed routes.
 
