@@ -73,10 +73,7 @@ final readonly class MissingNameClaim
             [$before, $after] = self::aroundMatch($own, $match[0]);
 
             if (self::isTheReviewersClaim($lead, $before, $after) && !self::leavesTheOwnerOpen($before, $value, $match[0][0])) {
-                $kind = self::kindWordOf($match);
-
-                // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
-                return '' === $kind && 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
+                return self::claim($target, self::kindWordOf($match));
             }
         }
 
@@ -204,5 +201,11 @@ final readonly class MissingNameClaim
         );
 
         return strtolower(array_first($words) ?? '');
+    }
+
+    // A bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+    private static function claim(string $target, string $kind): ?self
+    {
+        return '' === $kind && 1 === preg_match('/^[a-z_]\w*$/', $target) ? null : new self($target, $kind);
     }
 }
