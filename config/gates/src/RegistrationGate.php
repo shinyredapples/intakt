@@ -384,7 +384,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $loaded;
         }
 
-        return $this->judged($loaded, $listings, $listed, $console);
+        return $this->judged($loaded, $listings, $console);
     }
 
     /**
@@ -406,7 +406,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     /**
      * @param array<int|string, string> $listed
      *
-     * @return array{routes: RouteCollection, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
+     * @return array{routes: RouteCollection, listed: array<int|string, string>, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
      */
     private function loadedRoutes(array $listed, BootedConsole $console): array|string
     {
@@ -434,7 +434,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $lost = $this->stringsIn($answer->lost ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
 
-        return in_array(null, [$classes, $replaced, $lost, $unobserved], true) ? self::UNREADABLE.'the answer holds no list of imported classes, of config routes that replace an attribute route, of attribute routes whose replacement has no known name or of attribute loads the gate did not watch' : ['routes' => $routes, 'classes' => [$kernel, ...$classes], 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
+        return in_array(null, [$classes, $replaced, $lost, $unobserved], true) ? self::UNREADABLE.'the answer holds no list of imported classes, of config routes that replace an attribute route, of attribute routes whose replacement has no known name or of attribute loads the gate did not watch' : ['routes' => $routes, 'listed' => $listed, 'classes' => [$kernel, ...$classes], 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
     }
 
     /**
@@ -448,15 +448,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array{routes: RouteCollection, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
-     * @param list<array<mixed>>                                                                                                          $listings
-     * @param array<int|string, string>                                                                                                   $listed
+     * @param array{routes: RouteCollection, listed: array<int|string, string>, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
+     * @param list<array<mixed>>                                                                                                                                             $listings
      *
      * @return list<string>|string
      */
-    private function judged(array $loaded, array $listings, array $listed, BootedConsole $console): array|string
+    private function judged(array $loaded, array $listings, BootedConsole $console): array|string
     {
-        $routes = $loaded['routes'];
+        ['routes' => $routes, 'listed' => $listed] = $loaded;
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $loaded['classes'], $console);
 
         if (is_string($read)) {
