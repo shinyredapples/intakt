@@ -136,6 +136,20 @@ test('choosing another project and back shows that projects first page, not the 
     assert.deepEqual(page.shown(), ['quiet newest', 'more of quiet']);
 });
 
+// The reviewed sequence: a desktop reader leaves a linked later page for another project, then narrows the window; the layout cleared the board's linked scope with the marks, so the phone shows every project's first page, not the page left behind.
+test('a window that narrows to a phone after a project choice on a later page shows every projects first page', () => {
+    const { page, column } = quietLaterPage();
+    page.items = [paged('every project newest', ['', 'busy']), ...page.items];
+
+    column.dataset = {};
+    page.scope = '';
+    page.showProject('busy');
+    phone = true;
+    page.showProject('busy');
+
+    assert.deepEqual(page.shown(), ['every project newest', 'busy newest']);
+});
+
 test('a column without later-page marks shows the chosen projects first page beside a paged column', () => {
     const { page } = quietLaterPage();
     page.items = [...page.items, paged('quiet in another column', ['', 'quiet'])];
