@@ -226,6 +226,7 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryIsAFileFromTheStart(): void
     {
         $this->drainTheInstall();
+        new Filesystem()->remove($this->share.'/test/deploy');
         new Filesystem()->dumpFile($this->share.'/test/deploy', 'not a directory');
 
         $undrain = $this->console(['intakt:undrain']);
@@ -237,9 +238,12 @@ final class DeployDrainTest extends TestCase
 
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockDirectoryCannotBeMade(): void
     {
+        $this->drainTheInstall();
         $this->share = $this->directory.'/a-file/share';
         new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
-        $this->drainTheInstall();
+        $drain = $this->console(['intakt:drain', '+5 hours']);
+        self::assertSame(1, $drain->getExitCode(), $drain->getOutput());
+        self::assertStringContainsString('cannot be checked', $this->oneLine($drain->getOutput()));
 
         $undrain = $this->console(['intakt:undrain']);
 
@@ -251,7 +255,7 @@ final class DeployDrainTest extends TestCase
     public function testUndrainLeavesTheDrainInPlaceWhenTheLockPathIsAFifoWithNoReader(): void
     {
         $this->drainTheInstall();
-        new Filesystem()->mkdir($this->share.'/test/deploy');
+        new Filesystem()->remove($this->share.'/test/deploy/intakt-deploy.lock');
         self::assertTrue(posix_mkfifo($this->share.'/test/deploy/intakt-deploy.lock', 0600));
 
         $undrain = $this->console(['intakt:undrain']);
