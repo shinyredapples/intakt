@@ -60,7 +60,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                         public function load(mixed $class, ?string $type = null): RouteCollection
                         {
                             $routes = $this->inner->load($class, $type);
-                            $this->loads[] = ['routes' => $routes->all(), 'resources' => $routes->getResources()];
+                            $canonical = [];
+                            foreach ($routes->all() as $name => $route) {
+                                $canonical[$name] = $route->getDefault('_canonical_route');
+                                if (!is_string($canonical[$name])) {
+                                    $route->setDefault('_canonical_route', (string) $name);
+                                }
+                            }
+                            $this->loads[] = ['routes' => $routes->all(), 'canonical' => $canonical, 'resources' => $routes->getResources()];
 
                             return $routes;
                         }
@@ -116,6 +123,20 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 }
             }
             $routes = $router->getRouteCollection();
+            // Because Symfony prefixes the _canonical_route default of every route a name prefix renames, and a route displaced from its collection is renamed no more, the wrapped loads set it on each route that had none, so it tells the name each recorded route had when the last prefix reached it; it is removed again before any route is compared or listed.
+            $lastNames = new SplObjectStorage();
+            foreach (null === $loads ? [] : $loads->getArrayCopy() as $load) {
+                foreach ($load['routes'] as $name => $route) {
+                    [$first, $last] = [$load['canonical'][$name], $route->getDefault('_canonical_route')];
+                    $start = is_string($first) ? $first : (string) $name;
+                    $lastNames[$route] = is_string($last) && str_ends_with($last, $start) ? substr($last, 0, strlen($last) - strlen($start)).$name : null;
+                    if (!is_string($first)) {
+                        $defaults = $route->getDefaults();
+                        unset($defaults['_canonical_route']);
+                        $route->setDefaults($defaults);
+                    }
+                }
+            }
             $classOf = static fn (array $resources): array => array_values(array_unique(array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values(array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource)))));
             // Because the router serves the collection the kernel's boot loaded, its class resources are the final ones, so a class only that first load imported reached no wrapped loader and is answered as unobserved.
             $final = $classOf(($booted ?? $routes)->getResources());
@@ -134,33 +155,41 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             }
             $isConfigured = static fn (?Route $route): bool => null !== $route && !$recorded->offsetExists($route);
             [$replaced, $lost, $attributeNames] = [[], [], []];
+            $ownNames = [];
             foreach (null === $loads ? [] : array_column($loads->getArrayCopy(), 'routes') as $loadedRoutes) {
                 [$prefixes, $displaced] = [[], []];
                 foreach ($loadedRoutes as $name => $route) {
+                    $ownNames[(string) $name] = true;
                     if (!$finalNames->offsetExists($route)) {
-                        $displaced[] = (string) $name;
+                        $displaced[(string) $name] = $lastNames[$route];
                         continue;
                     }
                     $attributeNames[$finalNames[$route]] = true;
                     $prefixes[] = str_ends_with($finalNames[$route], (string) $name) ? substr($finalNames[$route], 0, strlen($finalNames[$route]) - strlen((string) $name)) : null;
                 }
-                // Because the route that displaces another takes its key in the same collection and gets every name prefix applied after that, a displaced route's slot ends up under the prefix its served siblings carry, so it is known only when they all carry the same one.
+                // Because the route that displaces another takes its key in the same collection, and from then on gets every name prefix its served siblings get, a displaced route's slot is its name when displaced under the prefixes its siblings got later, known only when they all carry the same prefix that ends with the one it had.
                 $prefix = [] !== $prefixes && !in_array(null, $prefixes, true) && 1 === count(array_unique($prefixes)) ? $prefixes[0] : null;
-                foreach ($displaced as $name) {
+                foreach ($displaced as $name => $at) {
+                    $had = null === $at ? null : substr($at, 0, strlen($at) - strlen((string) $name));
+                    if (null === $at || null === $had || ([] !== $prefixes && (null === $prefix || !str_ends_with($prefix, $had)))) {
+                        $lost[$at ?? $name] = true;
+                        continue;
+                    }
                     if (null !== $prefix) {
-                        $attributeNames[$prefix.$name] = true;
-                        if ($isConfigured($routes->get($prefix.$name))) {
-                            $replaced[$prefix.$name] = true;
+                        $slot = substr($prefix, 0, strlen($prefix) - strlen($had)).$at;
+                        $attributeNames[$slot] = true;
+                        if ($isConfigured($routes->get($slot))) {
+                            $replaced[$slot] = true;
                         }
                         continue;
                     }
-                    if ([] === $prefixes && $isConfigured($routes->get($name))) {
-                        $replaced[$name] = true;
+                    if ($isConfigured($routes->get($at))) {
+                        $replaced[$at] = true;
                         continue;
                     }
-                    // Because a route displaced inside an import never gets that import's later name prefix, its slot may be any name that ends with its own, so a configured route under such a name, or siblings that tell no single prefix, leave the slot unknown and the gate fails closed.
-                    if ([] !== $prefixes || array_any(array_keys($routes->all()), static fn (int|string $final): bool => str_ends_with((string) $final, $name) && $isConfigured($routes->get((string) $final)))) {
-                        $lost[$name] = true;
+                    // Because a route displaced inside an import never gets that import's later name prefix, and none of its siblings is left to show it, its slot may be any name that ends with the one it had, so a configured route under such a name leaves the slot unknown and the gate fails closed.
+                    if (array_any(array_keys($routes->all()), static fn (int|string $final): bool => str_ends_with((string) $final, $at) && $isConfigured($routes->get((string) $final)))) {
+                        $lost[$at] = true;
                     }
                 }
             }
@@ -179,7 +208,17 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $replaced[(string) $name] = true;
                 }
             }
-            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), ($booted ?? $routes)->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
+            // Because an import only the boot's first load made may have renamed attribute routes with any name prefix, when that load held a resource the reload did not, or lacked one it held, a route of that load under a name that ends with an attribute route's own name and that the reload holds as no attribute route is answered as lost, and the gate fails closed.
+            $resourcesOf = static fn (RouteCollection $collection): array => array_values(array_unique(array_map(strval(...), $collection->getResources())));
+            if (null !== $booted && ([] !== array_diff($resourcesOf($booted), $resourcesOf($routes)) || [] !== array_diff($resourcesOf($routes), $resourcesOf($booted)))) {
+                foreach (array_map(strval(...), array_keys($booted->all())) as $name) {
+                    $attribute = $routes->get($name);
+                    if (!isset($attributeNames[$name]) && !($attribute instanceof Route && $recorded->offsetExists($attribute)) && array_any(array_keys($ownNames), static fn (int|string $own): bool => str_ends_with($name, (string) $own))) {
+                        $lost[$name] = true;
+                    }
+                }
+            }
+            $set =array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), ($booted ?? $routes)->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
             $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
             $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
             // Because this run already holds the collection the router serves, it lists the routes the way debug:router does, so the gate needs no run of its own for them; because an object may serialize to a function's name or to two strings, a controller that is neither a string nor a pair of them is listed as null, which the rule judges as one that names nothing, and no such object of the change is serialized; a listing that is no JSON is answered alone, since its names cannot be encoded either.
