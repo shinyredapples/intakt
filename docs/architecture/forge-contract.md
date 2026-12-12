@@ -157,9 +157,9 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted, because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): an author with write access, Intakt's own identity or the maintainer's identity. A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted, because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App whose installation can write the repository (Intakt's own and the maintainer's identity included). A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
-`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it with the classification of the steering trust check (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository. A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
+`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by its installation's permission on the repository (issue #4967), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository. A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
 
 `LocalGitForge` answers `true` for every branch without running git, because a local branch is the owner's own. The two implementations are separate services; the container's `AuthorTrust` is `GitHubAuthorTrust` (`config/services.yaml`), because the watcher lists pull requests through `GitHubWatchReads`, and the test environment binds it to `tests/Core/Watcher/RecordedPullRequests`.
 
@@ -207,7 +207,7 @@ It also covers the ceiling: the title, description and instruction in order, a d
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 
-Also `GitHubAuthorTrustTest` (a pull request a foreign GitHub App opened fails `GitHubAuthorTrust`, so its watched task is the instruction alone, with no title and no description).
+Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose installation can write gets its title and description before the instruction). `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967): the App's head is not skipped by the boot gate and the queued task holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
