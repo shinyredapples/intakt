@@ -804,11 +804,11 @@ The three columns are the round's `KeptPublication` embeddable. `KeptPublication
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
-For a round whose `verdicts_stale` is set, `ReviewRounds::latestPublicationOf()` asks `KeptPublication::statusOfAMarkedRound()`, which counts only `failure`: a marked round publishes only `failure` (`VerdictForTheLoop`), so any other stored status predates the mark (test `KeptPublicationTest`).
+A round whose `verdicts_stale` is set keeps its stored status until the withdrawal is published, because the forge still shows that status until then; the withdrawal's publication stores `failure` in its place. So a published owner ask stays waiting on the owner, and an approval stays approved, while the withdrawal is queued or refused (test `StoredLatestRoundStatusTest`).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
-`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, state, `published_status`, `published_status_at`, `published_at` and `verdicts_stale` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
+`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, state, `published_status`, `published_status_at` and `published_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
 
 `LatestRoundStatus::ofRound(project, change, round)` gives the same status only when `round` is the id of that latest round, and `null` otherwise (also for a value that is no round id), so the dashboard never shows a newer round's status on a card read from an older ledger snapshot. For a decided round:
 
@@ -836,7 +836,7 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 
-It also reads an approval the release before withdrew in the same second as in review, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, without a mark, as in review.
+It also keeps a published owner ask and a published approval after the stale mark, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, or with a clock a second behind, as in review.
 
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
