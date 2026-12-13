@@ -489,11 +489,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return new TrackedAsyncReceiver($this->transport($serializer), new AsyncDeliveryLocks($this->folder.'/locks', $clock), $clock);
     }
 
-    private function locks(): AsyncDeliveryLocks
-    {
-        return new AsyncDeliveryLocks($this->folder.'/locks', $this->clock);
-    }
-
     private function heldElsewhere(string $id): bool
     {
         return $this->probe()->heldElsewhere($id);
