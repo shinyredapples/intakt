@@ -80,7 +80,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
-  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; like the steering rule, that check also trusts Intakt's own App and the Maintainer's App, so their pull requests get their title and description in the task; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
+  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; like the steering rule, that check also trusts Intakt's own App and the Maintainer's App, so their pull requests get their title and description in the task.
+
+  Any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
