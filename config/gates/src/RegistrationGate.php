@@ -176,6 +176,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                         continue;
                     }
                     $attributeNames[$finalNames[$route]] = true;
+                    // Because a name prefix renames the hook's marker along with the route and nothing else renames a served route, a route served under another name than its marker tells was added once more under a second name, and a configured route under the name it was registered under replaced it there.
+                    $at = $lastNames[$route];
+                    if (null !== $at && $at !== $finalNames[$route]) {
+                        $attributeNames[$at] = true;
+                        if ($isConfigured($routes->get($at))) {
+                            $replaced[$at] = true;
+                        }
+                    }
                     $prefixes[] = str_ends_with($finalNames[$route], (string) $name) ? substr($finalNames[$route], 0, strlen($finalNames[$route]) - strlen((string) $name)) : null;
                 }
                 // Because the route that displaces another takes its key in the same collection, and from then on gets every name prefix its served siblings get, a displaced route's slot is its name when displaced under the prefixes its siblings got later, known only when they all carry the same prefix that ends with the one it had.
@@ -224,11 +232,11 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     $replaced[(string) $name] = true;
                 }
             }
-            // Because the boot's first load may have renamed attribute routes with a name prefix the reload never applies, even from the same files, a route of that load under a name that ends with an attribute route's own name is answered as lost, and the gate fails closed, unless the reload holds an equal route under that name, which the reload judged, or it equals in every value an attribute route of that own name, which serves what that route serves.
+            // Because the boot's first load may have renamed attribute routes with a name prefix the reload never applies, even from the same files, a route of that load under a name that ends with an attribute route's own name is answered as lost, and the gate fails closed, unless the reload holds an attribute route under that name, or it equals in every value an attribute route of that own name, which serves what that route serves; an equal configured route on the reload proves nothing, since the first load may have imported an attribute route under that name that the reload never imports.
             foreach (null === $booted ? [] : $booted->all() as $name => $route) {
                 $name = (string) $name;
                 $reloaded = $routes->get($name);
-                if (isset($attributeNames[$name]) || ($reloaded instanceof Route && ($recorded->offsetExists($reloaded) || $valuesOf($route, $booted->getPriority($name)) === $valuesOf($reloaded, $routes->getPriority($name))))) {
+                if (isset($attributeNames[$name]) || ($reloaded instanceof Route && $recorded->offsetExists($reloaded))) {
                     continue;
                 }
                 $owns = array_values(array_filter(array_map(strval(...), array_keys($byOwnName)), static fn (string $own): bool => str_ends_with($name, $own)));
@@ -448,7 +456,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $loaded;
         }
 
-        return $this->judged($loaded, $listings, $console);
+        return $this->judged($loaded, $listed, $listings, $console);
     }
 
     /**
@@ -470,7 +478,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     /**
      * @param array<int|string, string> $listed
      *
-     * @return array{routes: RouteCollection, listed: array<int|string, string>, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
+     * @return array{routes: RouteCollection, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
      */
     private function loadedRoutes(array $listed, BootedConsole $console): array|string
     {
@@ -498,7 +506,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $lost = $this->stringsIn($answer->lost ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
 
-        return in_array(null, [$classes, $replaced, $lost, $unobserved], true) ? self::UNREADABLE.'the answer holds no list of imported classes, of config routes that replace an attribute route, of attribute routes whose replacement has no known name or of attribute loads the gate did not watch' : ['routes' => $routes, 'listed' => $listed, 'classes' => [$kernel, ...$classes], 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
+        return in_array(null, [$classes, $replaced, $lost, $unobserved], true) ? self::UNREADABLE.'the answer holds no list of imported classes, of config routes that replace an attribute route, of attribute routes whose replacement has no known name or of attribute loads the gate did not watch' : ['routes' => $routes, 'classes' => [$kernel, ...$classes], 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
     }
 
     /**
@@ -512,14 +520,15 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array{routes: RouteCollection, listed: array<int|string, string>, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
-     * @param list<array<mixed>>                                                                                                                                             $listings
+     * @param array{routes: RouteCollection, classes: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
+     * @param array<int|string, string>                                                                                                    $listed
+     * @param list<array<mixed>>                                                                                                           $listings
      *
      * @return list<string>|string
      */
-    private function judged(array $loaded, array $listings, BootedConsole $console): array|string
+    private function judged(array $loaded, array $listed, array $listings, BootedConsole $console): array|string
     {
-        ['routes' => $routes, 'listed' => $listed] = $loaded;
+        $routes = $loaded['routes'];
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $loaded['classes'], $console);
 
         if (is_string($read)) {

@@ -454,6 +454,29 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertContains(str_replace('"probe_show_probe"', '"probe_show_probe_raw"', self::LOST), $findings, implode("\n", $findings));
     }
 
+    public function testConfigRoutesWithoutAControllerThatReplaceAnImportOnlyTheBootAddsBesideTheBareOneFailTheGateWhenTheReloadRepeatsThem(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesInBoot($sandbox);
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');\n        }\n        \$routes->add('p_probe_show_probe', '/probe');\n        \$routes->add('p_probe_show_probe_raw', '/probe/raw');");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(str_replace('"probe_show_probe"', '"p_probe_show_probe"', self::LOST), $findings, implode("\n", $findings));
+        self::assertContains(str_replace('"probe_show_probe"', '"p_probe_show_probe_raw"', self::LOST), $findings, implode("\n", $findings));
+    }
+
+    public function testAVendorRouteUnderTheNameOfAnAttributeRouteThatConfigAlsoAddsUnderASecondNameFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');\n        \$routes->add('probe_alias', \$routes->get('probe_show_probe'));\n        \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/probe', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        return \$routes;");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(self::REPLACEMENT, $findings, implode("\n", $findings));
+    }
+
     #[DataProvider('importDefaultsThatSetTheCanonicalRoute')]
     public function testAnImportDefaultThatSetsTheCanonicalRouteCannotHideAReplacement(string $import, string $expected): void
     {
