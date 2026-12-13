@@ -80,7 +80,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
-  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
+  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; like the steering rule, that check also trusts Intakt's own App and the Maintainer's App, so their pull requests get their title and description in the task; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
@@ -98,7 +98,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   The cut is then the reviewer prompt's own cut of any task over the ceiling: its notice stays outside the task fence, where a description cannot forge it, and its `cut-approval` refusal applies, so an approval of a round whose description was cut is refused in plain code until the description is shortened.
 
-  The verdict step reads the whole stored task, the rest of the description after the instruction included, and the verdict identity hashes it, so any edit of the description changes the task revision.
+  The description's overflow follows the instruction in the stored task. The verdict step reads the whole stored task, that overflow included, and the verdict identity hashes it, so an edit of the description changes the task revision, also an edit in the overflow. The one exception is an edit from one empty or whitespace-only description to another: `WatchedTaskText` drops such a description, so the task, and so the task revision, stays unchanged.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 

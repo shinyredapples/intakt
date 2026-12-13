@@ -20,11 +20,18 @@ use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
+use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
+use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
+use Intakt\Tests\Plugin\GitHubForge\TrustChecks;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 
 #[CoversClass(WatchedProject::class)]
@@ -39,6 +46,10 @@ use RuntimeException;
 #[UsesClass(CommitId::class)]
 #[UsesClass(ChangeText::class)]
 #[UsesClass(WatchedTaskText::class)]
+#[UsesClass(GitHubAuthorTrust::class)]
+#[UsesClass(SteeringTrustCheck::class)]
+#[UsesClass(SteeringIdentities::class)]
+#[UsesClass(TrustAnswers::class)]
 final class WatchedProjectTest extends TestCase
 {
     public function testTheRoundStartsWithTheSteeringLabelsItWasGiven(): void
@@ -75,6 +86,18 @@ final class WatchedProjectTest extends TestCase
         $start = $project->startAt($this->open(), $project->taskAt($this->open()));
 
         self::assertSame("fix: stop the leak\n\nThe cache now keeps a hundred entries.\n\nReview it.", $start->start->task);
+    }
+
+    public function testAPullRequestByIntaktsOwnAppGetsItsTitleAndDescriptionInTheTask(): void
+    {
+        $wiring = TrustChecks::wiring(new RecordedTrust(TrustChecks::clock())->client());
+        $trust = new GitHubAuthorTrust(new TrustAnswers($wiring->calls), $wiring->tokens, $wiring->check, new NullLogger());
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: part 1 of the split', 'Part 1 of 2 of the split change.'), $trust);
+        $open = new OpenChange(new ChangeId(RecordedTrust::PULL_BY_OWN_IDENTITY), new CommitId(str_repeat('4', 40)), new DateTimeImmutable('2026-11-25T09:00:00Z'));
+
+        $start = $project->startAt($open, $project->taskAt($open));
+
+        self::assertSame("fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it.", $start->start->task);
     }
 
     public function testAnEmptyDescriptionStillGivesTheTitleThenTheConfiguredInstruction(): void
