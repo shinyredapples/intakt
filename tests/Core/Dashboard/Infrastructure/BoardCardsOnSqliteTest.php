@@ -92,16 +92,12 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     /**
      * @param array<string, Verdict> $verdicts
      * @param list<string>           $labels
-     * @param list<LedgerEventKind>  $ciLines
      */
     #[DataProvider('publishedStateClasses')]
-    public function testAPublishedPullRequestKeepsItsInReviewLabelAndLeavesWaitingOnYouEmpty(array $verdicts, array $labels, BoardColumn $column, array $ciLines): void
+    public function testAPublishedPullRequestKeepsItsInReviewLabelAndLeavesWaitingOnYouEmpty(array $verdicts, array $labels, BoardColumn $column): void
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, $verdicts);
-        foreach ($ciLines as $kind) {
-            $this->watcherLine($fixture, $kind);
-        }
         $recorded = new RecordingStatusLabels($labels);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
@@ -111,7 +107,29 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
     }
 
-    // The one case that asks the owner: an approved protected head that waits for the owner's approval.
+    // Apart from the three above, because these add the watcher's CI lines after the publication: the state class of 2026-12-11 with red CI on the head (the audit failures) and an approval whose CI turned red.
+    /**
+     * @param array<string, Verdict> $verdicts
+     * @param list<LedgerEventKind>  $ciLines
+     */
+    #[DataProvider('redCiStateClasses')]
+    public function testRedCiOnAPublishedPullRequestKeepsItsInReviewLabelAndLeavesWaitingOnYouEmpty(array $verdicts, array $ciLines, BoardColumn $column): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, $verdicts);
+        foreach ($ciLines as $kind) {
+            $this->watcherLine($fixture, $kind);
+        }
+        $recorded = new RecordingStatusLabels(['status:in-review']);
+
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
+        $board = $this->pages()->cardBoard();
+
+        self::assertSame([['status:in-review'], 1], [$recorded->labels, $board->countOf($column)]);
+        self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // Because it is the one case that asks the owner: an approved protected head that waits for the owner's approval.
     public function testAPublishedOwnerAskGivesTheWaitingOnYouLabelAndColumn(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -201,17 +219,24 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, Verdict>, list<string>, BoardColumn, list<LedgerEventKind>}>
+     * @return iterable<string, array{array<string, Verdict>, list<string>, BoardColumn}>
      */
     public static function publishedStateClasses(): iterable
     {
+        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], ['status:in-review'], BoardColumn::InReview];
+        yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], BoardColumn::Done];
+        yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Verdict>, list<LedgerEventKind>, BoardColumn}>
+     */
+    public static function redCiStateClasses(): iterable
+    {
         // A pending line before the red one in the same second, so only the append order makes red CI the newest state.
-        yield 'changes verdict with red CI on the head' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], ['status:in-review'], BoardColumn::InReview, [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed]];
-        yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], ['status:in-review'], BoardColumn::InReview, []];
-        yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], BoardColumn::Done, []];
-        yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], BoardColumn::Done, []];
-        yield 'approved head whose CI turned red' => [[], ['status:in-review'], BoardColumn::InReview, [LedgerEventKind::HeadRed]];
-        yield 'approved head whose red CI a newer pending run replaced' => [[], ['status:in-review'], BoardColumn::Done, [LedgerEventKind::HeadRed, LedgerEventKind::HeadPending]];
+        yield 'changes verdict with red CI on the head' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed], BoardColumn::InReview];
+        yield 'approved head whose CI turned red' => [[], [LedgerEventKind::HeadRed], BoardColumn::InReview];
+        yield 'approved head whose red CI a newer pending run replaced' => [[], [LedgerEventKind::HeadRed, LedgerEventKind::HeadPending], BoardColumn::Done];
     }
 
     private function twoRoundsOfOneChange(): void
@@ -232,12 +257,6 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     private function forgetTheHead(RoundFixture $fixture): void
     {
         self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadForgotten, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'alpha'))->succeeded());
-    }
-
-    // Shaped as the watcher writes what CI said of the pull request's head.
-    private function watcherLine(RoundFixture $fixture, LedgerEventKind $kind): void
-    {
-        self::assertTrue($fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'watch:alpha'))->succeeded());
     }
 
     // Recorded with the status the publication would send (or the one given, as an owner ask sends pending), so the stored round holds what the forge took; only this round's messages are delivered, so a second call opens and judges a second round.
@@ -275,6 +294,12 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
             $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
             $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
         };
+    }
+
+    // Shaped as the watcher writes what CI said of the head, because WatchedHeads reads the project and the pull request from the payload.
+    private function watcherLine(RoundFixture $fixture, LedgerEventKind $kind): void
+    {
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'watch:alpha'))->succeeded());
     }
 
     private function queries(): DebugDataHolder

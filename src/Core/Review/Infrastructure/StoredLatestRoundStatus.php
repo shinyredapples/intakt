@@ -70,6 +70,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     {
         $opened = $round instanceof TimeBasedUidInterface ? $round->getDateTime() : new DateTimeImmutable('@0');
 
-        return new DateTimeImmutable('@'.$opened->getTimestamp());
+        return $opened->setTime((int) $opened->format('G'), (int) $opened->format('i'), (int) $opened->format('s'));
     }
 }

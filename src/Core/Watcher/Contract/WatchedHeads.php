@@ -15,7 +15,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 // Read from the watcher's own lines, because the watch tick writes what CI said of a pull request's head only there.
 final readonly class WatchedHeads
 {
-    // The lines that say what CI said last: still running, red, or green enough to queue a round.
+    // Only these, because they alone tell what CI said (still running, red, or green enough to queue a round), while a failed read or a hand-over says nothing of CI.
     private const array CI_LINES = [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued];
 
     public function __construct(

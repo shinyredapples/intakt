@@ -149,35 +149,6 @@ final class PublishVerdictTest extends KernelTestCase
 
     private EventDispatcher $events;
 
-    // The status is read while the announcement is dispatched, so a board that reads it then already finds the owner ask stored.
-    public function testARecordedOwnerAskIsAnnouncedWithItsRoundOnceItsStatusIsStored(): void
-    {
-        $announced = [];
-        $this->events->addListener(VerdictPublished::class, function (VerdictPublished $published) use (&$announced): void {
-            $announced[] = [$published->roundId, $this->fixture->latestStatus()->of('alpha', self::PULL)];
-        });
-        $this->handOver('alpha', self::PULL);
-        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
-        $roundId = $this->judgedRound(self::PULL, []);
-
-        $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
-
-        self::assertSame([[$roundId, ReviewStatus::WaitingOnYou]], $announced);
-    }
-
-    public function testAPublicationTheForgeIsNeverAskedForAnnouncesNothing(): void
-    {
-        $announced = 0;
-        $this->events->addListener(VerdictPublished::class, static function () use (&$announced): void {
-            ++$announced;
-        });
-        $this->handOver('beta', self::PULL);
-
-        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
-
-        self::assertSame([[], 0], [$this->github->writes, $announced]);
-    }
-
     public function testAPullRequestHandedToIntaktInALiveProjectGetsTheReviewPostedWithTheRoundsToken(): void
     {
         $this->handOver('alpha', self::PULL);
@@ -1212,6 +1183,35 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'));
         self::assertSame('Adds the thing.', $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
         self::assertSame([], array_filter($this->github->writes, static fn (array $write): bool => str_starts_with($write[0], 'PATCH ')));
+    }
+
+    // The status is read while the announcement is dispatched, so a board that reads it then already finds the owner ask stored.
+    public function testARecordedOwnerAskIsAnnouncedWithItsRoundOnceItsStatusIsStored(): void
+    {
+        $announced = [];
+        $this->events->addListener(VerdictPublished::class, function (VerdictPublished $published) use (&$announced): void {
+            $announced[] = [$published->roundId, $this->fixture->latestStatus()->of('alpha', self::PULL)];
+        });
+        $this->handOver('alpha', self::PULL);
+        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $roundId = $this->judgedRound(self::PULL, []);
+
+        $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
+
+        self::assertSame([[$roundId, ReviewStatus::WaitingOnYou]], $announced);
+    }
+
+    public function testAPublicationTheForgeIsNeverAskedForAnnouncesNothing(): void
+    {
+        $announced = 0;
+        $this->events->addListener(VerdictPublished::class, static function () use (&$announced): void {
+            ++$announced;
+        });
+        $this->handOver('beta', self::PULL);
+
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+
+        self::assertSame([[], 0], [$this->github->writes, $announced]);
     }
 
     protected function setUp(): void

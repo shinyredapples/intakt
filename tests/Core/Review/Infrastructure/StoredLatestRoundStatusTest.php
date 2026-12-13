@@ -361,7 +361,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    // A failed boot is written as a red line with a cause, and it is the head that failed to start, not CI.
+    // Not red CI, because the watcher writes a failed boot as a red line with a cause: the head failed to start, CI said nothing.
     public function testAHeadThatFailedToBootIsNoRedCi(): void
     {
         $this->publishedRound(HeadStatus::Success);
@@ -404,7 +404,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Shaped as the watcher writes its state lines: the project, the pull request as the forge names it, and the head.
+    // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.
     /**
      * @param array<string, string> $more
      */
