@@ -13,7 +13,7 @@ final readonly class DeclaredNames
 {
     private const string PHP_EXTENSION = '.php';
 
-    // $citedPath is the file the finding cites, whose namespace and imports give the name its meaning.
+    // The cited path is the file the finding cites, because its namespace and imports give the name its meaning.
     public static function find(Checkout $checkout, SoughtName $sought, string $citedPath): DeclarationSearch
     {
         $candidates = PhpNameScope::of(self::declarationsOf($checkout, $citedPath))->qualify($sought);
@@ -60,25 +60,48 @@ final readonly class DeclaredNames
             return null;
         }
 
-        // The resolved name's last part, because an import may rename the name the finding spells.
-        $shorts = array_map(static fn (string $name): string => strtolower(preg_replace('/^.*\\\\/', '', $name) ?? ''), $candidates);
         $found = [];
 
-        foreach ($fileNames->namesOfFiles() as $name) {
-            foreach (str_ends_with(strtolower($name), self::PHP_EXTENSION) ? $fileNames->pathsNamed($name) : [] as $path) {
-                $source = CheckedOutFile::contentBehindNoLinkOf($checkout, $path);
+        foreach (self::phpPaths($fileNames) as $path) {
+            $source = CheckedOutFile::contentBehindNoLinkOf($checkout, $path);
 
-                if (null === $source) {
-                    return null;
-                }
+            if (null === $source) {
+                return null;
+            }
 
-                if (array_any($shorts, static fn (string $short): bool => str_contains(strtolower($source), $short))) {
-                    array_push($found, ...PhpDeclarations::of($source)->declarations());
-                }
+            if (self::mentionsAny($source, $candidates)) {
+                array_push($found, ...PhpDeclarations::of($source)->declarations());
             }
         }
 
         return $found;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function phpPaths(CheckoutFileNames $fileNames): array
+    {
+        $paths = [];
+
+        foreach ($fileNames->namesOfFiles() as $name) {
+            if (str_ends_with(strtolower($name), self::PHP_EXTENSION)) {
+                array_push($paths, ...$fileNames->pathsNamed($name));
+            }
+        }
+
+        return $paths;
+    }
+
+    // Only the resolved name's last part is looked for, because an import may rename the name the finding spells.
+    /**
+     * @param list<string> $candidates
+     */
+    private static function mentionsAny(string $source, array $candidates): bool
+    {
+        $lower = strtolower($source);
+
+        return array_any($candidates, static fn (string $name): bool => str_contains($lower, strtolower(preg_replace('/^.*\\\\/', '', $name) ?? '')));
     }
 
     /**

@@ -12,7 +12,11 @@ use Intakt\Core\Review\Infrastructure\DeclarationSearch;
 use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\PhpDeclaration;
 use Intakt\Core\Review\Infrastructure\PhpDeclarations;
+use Intakt\Core\Review\Infrastructure\PhpImports;
+use Intakt\Core\Review\Infrastructure\PhpLooseScan;
+use Intakt\Core\Review\Infrastructure\PhpMembers;
 use Intakt\Core\Review\Infrastructure\PhpNameScope;
+use Intakt\Core\Review\Infrastructure\PhpTokens;
 use Intakt\Core\Review\Infrastructure\SoughtName;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -24,6 +28,10 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(PhpDeclarations::class)]
 #[CoversClass(PhpDeclaration::class)]
 #[CoversClass(PhpNameScope::class)]
+#[CoversClass(PhpTokens::class)]
+#[CoversClass(PhpImports::class)]
+#[CoversClass(PhpMembers::class)]
+#[CoversClass(PhpLooseScan::class)]
 #[UsesClass(SoughtName::class)]
 #[UsesClass(MissingNameClaim::class)]
 #[UsesClass(Checkout::class)]

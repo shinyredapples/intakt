@@ -28,6 +28,11 @@ final readonly class PhpDeclaration
     ) {
     }
 
+    public static function qualify(string $namespace, string $name): string
+    {
+        return '' === $namespace ? $name : $namespace.'\\'.$name;
+    }
+
     public function isClassLike(): bool
     {
         return in_array($this->kind, self::CLASS_LIKE_KINDS, true);

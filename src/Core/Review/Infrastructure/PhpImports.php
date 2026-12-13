@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\Infrastructure;
+
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+// The `use` imports of one namespace of a PHP file, by kind; excluded, because it is built per file, not by the container.
+#[Exclude]
+final readonly class PhpImports
+{
+    public const string CLASS_TYPE = 'class';
+    public const string FUNCTION_TYPE = 'function';
+    public const string CONSTANT_TYPE = 'const';
+
+    /**
+     * @param array<string, array<string, string>> $names
+     */
+    private function __construct(private array $names)
+    {
+    }
+
+    public static function none(): self
+    {
+        return new self([]);
+    }
+
+    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, function D\f` or the group form `A\{B, C as D}`.
+    public function with(string $statement): self
+    {
+        $names = $this->names;
+
+        foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*/', '\\', $statement) ?? '') as [$type, $alias, $name]) {
+            $names[$type][$this->keyOf($type, $alias)] = $name;
+        }
+
+        return new self($names);
+    }
+
+    public function nameFor(string $type, string $alias): ?string
+    {
+        return $this->names[$type][$this->keyOf($type, $alias)] ?? null;
+    }
+
+    /**
+     * @return list<array{string, string, string}>
+     */
+    private function entriesOf(string $statement): array
+    {
+        [$items, $prefix, $groupType] = $this->partsOf($statement);
+
+        return array_values(array_filter(
+            array_map(fn (string $item): ?array => $this->entryOf(trim($item), $prefix, $groupType), explode(',', $items)),
+            static fn (?array $entry): bool => null !== $entry,
+        ));
+    }
+
+    // Because a group import shares its prefix and may share its type, as in `use function A\{b, c}`.
+    /**
+     * @return array{string, string, string}
+     */
+    private function partsOf(string $statement): array
+    {
+        if (1 !== preg_match('/^(?<type>function |const )?(?<prefix>[^{]*)\{(?<items>.*)\}$/', trim($statement), $parts)) {
+            return [$statement, '', ''];
+        }
+
+        return [$parts['items'], $parts['prefix'], trim($parts['type'])];
+    }
+
+    /**
+     * @return array{string, string, string}|null
+     */
+    private function entryOf(string $item, string $prefix, string $groupType): ?array
+    {
+        if (1 !== preg_match('/^(?<type>function |const )?(?<name>\S+)(?: as (?<alias>\S+))?$/', $item, $parts)) {
+            return null;
+        }
+
+        $type = trim($parts['type']);
+        $name = ltrim($prefix.$parts['name'], '\\');
+        $last = preg_replace('/^.*\\\\/', '', $name) ?? $name;
+
+        return [$this->typeOf('' !== $type ? $type : $groupType), $parts['alias'] ?? $last, $name];
+    }
+
+    private function typeOf(string $word): string
+    {
+        return '' === $word ? self::CLASS_TYPE : $word;
+    }
+
+    // A class or function alias is kept in lower case, because PHP compares them without letter case.
+    private function keyOf(string $type, string $alias): string
+    {
+        return self::CONSTANT_TYPE === $type ? $alias : strtolower($alias);
+    }
+}

@@ -4,20 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use PhpToken;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The declarations of one PHP file, read from its tokens and never run. A declaration is certain only while every top-level statement before it is a namespace, declare, import or another declaration; the first other statement (a return, goto, label, block or expression) turns every later declaration uncertain, so no flow analysis is needed. Excluded, because it is built per file, not by the container.
 #[Exclude]
 final class PhpDeclarations
 {
-    private const string NAME = '/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/';
     private const array MODIFIERS = [T_ABSTRACT, T_FINAL, T_READONLY];
-    private const array NAME_TOKENS = [T_STRING, T_NAME_QUALIFIED];
-    private const array NOT_A_DECLARATION_BEFORE = [T_DOUBLE_COLON, T_NEW, T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR];
+    private const array CLASS_LIKES = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
 
-    /** @var list<PhpToken> */
-    private array $tokens;
     private int $position = 0;
     private string $namespace = '';
     private int $namespaces = 0;
@@ -26,20 +21,16 @@ final class PhpDeclarations
     private bool $lateImport = false;
     /** @var list<PhpDeclaration> */
     private array $declarations = [];
-    /** @var array{class: array<string, string>, function: array<string, string>, const: array<string, string>} */
-    private array $imports = ['class' => [], 'function' => [], 'const' => []];
+    private PhpImports $imports;
 
-    private function __construct(string $source)
+    private function __construct(private readonly PhpTokens $tokens)
     {
-        $this->tokens = array_values(array_filter(
-            PhpToken::tokenize($source),
-            static fn (PhpToken $token): bool => !$token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG]),
-        ));
+        $this->imports = PhpImports::none();
     }
 
     public static function of(string $source): self
     {
-        $scan = new self($source);
+        $scan = new self(PhpTokens::of($source));
         $scan->scan();
 
         return $scan;
@@ -58,55 +49,44 @@ final class PhpDeclarations
         return $this->namespace;
     }
 
-    // A file with two namespaces gives one name two meanings, so a name is resolved only in a file with at most one.
+    // A file with two namespaces gives one name two meanings, and an import below code may not apply, so a name is resolved only in a file with neither.
     public function hasOneScope(): bool
     {
         return $this->namespaces <= 1 && !$this->lateImport;
     }
 
-    // $type is class, function or const; a class and function alias is kept in lower case, because PHP compares them without letter case.
     public function importedAs(string $type, string $alias): ?string
     {
-        return $this->imports[$type]['const' === $type ? $alias : strtolower($alias)] ?? null;
+        return $this->imports->nameFor($type, $alias);
     }
 
     private function scan(): void
     {
-        while ($this->position < count($this->tokens)) {
-            $this->clean ? $this->statement() : $this->looseRest();
+        while ($this->position < $this->tokens->count()) {
+            $this->clean ? $this->statement() : $this->rest();
         }
     }
 
     private function statement(): void
     {
-        $token = $this->tokens[$this->position];
-
         match (true) {
-            $token->is('}') && $this->braced => $this->closeNamespace(),
-            $token->is(T_NAMESPACE) && $this->isNamespaceStatement() => $this->namespaceStatement(),
-            $token->is(T_DECLARE) => $this->declareStatement(),
-            $token->is(T_USE) => $this->importStatement(),
-            $token->is(T_CONST) => $this->constantStatement(),
+            $this->braced && $this->tokens->is($this->position, '}') => $this->closeNamespace(),
+            $this->tokens->is($this->position, T_NAMESPACE) && $this->tokens->is($this->position + 1, [T_STRING, T_NAME_QUALIFIED, '{', ';']) => $this->namespaceStatement(),
+            $this->tokens->is($this->position, T_DECLARE) => $this->declareStatement(),
+            $this->tokens->is($this->position, T_USE) => $this->importStatement(),
+            $this->tokens->is($this->position, T_CONST) => $this->constantStatement(),
             default => $this->declarationOrCode(),
         };
     }
 
-    private function isNamespaceStatement(): bool
+    private function rest(): void
     {
-        $next = $this->tokens[$this->position + 1] ?? null;
-
-        return null !== $next && $next->is([T_STRING, T_NAME_QUALIFIED, '{', ';']);
-    }
-
-    private function namespaceStatement(): void
-    {
-        $next = $this->tokens[$this->position + 1];
-        $this->namespace = $next->is(self::NAME_TOKENS) ? $next->text : '';
-        ++$this->namespaces;
-        $this->imports = ['class' => [], 'function' => [], 'const' => []];
-        $open = $this->indexOfNext(['{', ';'], $this->position + 1);
-        $this->braced = null !== $open && $this->tokens[$open]->is('{');
-        $this->position = ($open ?? count($this->tokens)) + 1;
+        $loose = PhpLooseScan::of($this->tokens, $this->position, $this->namespace);
+        array_push($this->declarations, ...$loose->declarations);
+        $this->namespace = $loose->namespace;
+        $this->namespaces += $loose->namespaces;
+        $this->lateImport = $this->lateImport || $loose->lateImport;
+        $this->position = $this->tokens->count();
     }
 
     private function closeNamespace(): void
@@ -115,13 +95,23 @@ final class PhpDeclarations
         ++$this->position;
     }
 
+    private function namespaceStatement(): void
+    {
+        $this->namespace = $this->tokens->nameAt($this->position + 1);
+        ++$this->namespaces;
+        $this->imports = PhpImports::none();
+        $open = $this->tokens->indexOfNext(['{', ';'], $this->position + 1);
+        $this->braced = null !== $open && $this->tokens->is($open, '{');
+        $this->position = ($open ?? $this->tokens->count()) + 1;
+    }
+
     // A declare block or its alternative syntax holds statements of its own, so only the plain form stays in the prelude.
     private function declareStatement(): void
     {
-        $open = $this->indexOfNext(['('], $this->position);
-        $end = null === $open ? count($this->tokens) : $this->endOfGroup($open);
+        $open = $this->tokens->indexOfNext(['('], $this->position);
+        $end = null === $open ? $this->tokens->count() : $this->tokens->endOfGroup($open);
 
-        if (!($this->tokens[$end] ?? null)?->is(';')) {
+        if (!$this->tokens->is($end, ';')) {
             $this->clean = false;
 
             return;
@@ -132,39 +122,16 @@ final class PhpDeclarations
 
     private function importStatement(): void
     {
-        $end = $this->indexOfNext([';'], $this->position) ?? count($this->tokens);
-        $texts = array_map(static fn (PhpToken $token): string => $token->text, array_slice($this->tokens, $this->position + 1, $end - $this->position - 1));
-        $this->recordImports(preg_replace('/\s*\\\\\s*/', '\\', implode(' ', $texts)) ?? '');
+        $end = $this->tokens->endOfStatement($this->position);
+        $this->imports = $this->imports->with($this->tokens->textBetween($this->position + 1, $end));
         $this->position = $end + 1;
-    }
-
-    private function recordImports(string $text): void
-    {
-        $group = 1 === preg_match('/^(?<type>function |const )?(?<prefix>[^{]*)\{(?<items>.*)\}$/', trim($text), $parts);
-
-        foreach (explode(',', $group ? $parts['items'] : $text) as $item) {
-            $this->recordImport(trim($item), $group ? $parts['prefix'] : '', $group ? trim($parts['type']) : '');
-        }
-    }
-
-    private function recordImport(string $item, string $prefix, string $groupType): void
-    {
-        if (1 !== preg_match('/^(?<type>function |const )?(?<name>\S+)(?: as (?<alias>\S+))?$/', $item, $parts)) {
-            return;
-        }
-
-        $type = '' !== ($parts['type'] ?? '') ? trim($parts['type']) : $groupType;
-        $name = ltrim($prefix.$parts['name'], '\\');
-        $alias = '' !== ($parts['alias'] ?? '') ? $parts['alias'] : $this->lastPartOf($name);
-        $key = '' === $type ? 'class' : $type;
-        $this->imports[$key]['const' === $key ? $alias : strtolower($alias)] = $name;
     }
 
     private function constantStatement(): void
     {
-        $end = $this->endOfStatement($this->position);
+        $end = $this->tokens->endOfStatement($this->position);
 
-        foreach ($this->constantNames($this->position, $end) as $name) {
+        foreach ($this->tokens->constantNames($this->position, $end) as $name) {
             $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $this->qualified($name), null, true);
         }
 
@@ -173,30 +140,21 @@ final class PhpDeclarations
 
     private function declarationOrCode(): void
     {
-        $start = $this->afterAttributesAndModifiers($this->position);
-        $token = $this->tokens[$start] ?? null;
+        $start = $this->afterAttributesAndModifiers();
 
-        if (null !== $token && $token->is([T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM]) && $this->isName($this->tokens[$start + 1] ?? null)) {
-            $this->classLikeStatement($start);
-
-            return;
-        }
-
-        if (null !== $token && $token->is(T_FUNCTION) && null !== $this->functionNameAt($start)) {
-            $this->functionStatement($start);
-
-            return;
-        }
-
-        $this->clean = false;
+        match (true) {
+            $this->tokens->is($start, self::CLASS_LIKES) && $this->tokens->isName($start + 1) => $this->classLikeStatement($start),
+            $this->tokens->is($start, T_FUNCTION) && null !== $this->tokens->functionNameAt($start) => $this->functionStatement($start),
+            default => $this->turnUncertain(),
+        };
     }
 
-    private function afterAttributesAndModifiers(int $from): int
+    private function afterAttributesAndModifiers(): int
     {
-        $i = $from;
+        $i = $this->position;
 
-        while (isset($this->tokens[$i]) && ($this->tokens[$i]->is(self::MODIFIERS) || $this->tokens[$i]->is(T_ATTRIBUTE))) {
-            $i = $this->tokens[$i]->is(T_ATTRIBUTE) ? $this->endOfGroup($i) : $i + 1;
+        while ($this->tokens->is($i, self::MODIFIERS) || $this->tokens->is($i, T_ATTRIBUTE)) {
+            $i = $this->tokens->is($i, T_ATTRIBUTE) ? $this->tokens->endOfGroup($i) : $i + 1;
         }
 
         return $i;
@@ -204,200 +162,43 @@ final class PhpDeclarations
 
     private function classLikeStatement(int $keyword): void
     {
-        $open = $this->indexOfNext(['{'], $keyword + 2);
+        $open = $this->tokens->indexOfNext(['{'], $keyword + 2);
 
         if (null === $open) {
-            $this->clean = false;
+            $this->turnUncertain();
 
             return;
         }
 
-        $end = $this->endOfGroup($open);
-        $name = $this->qualified($this->tokens[$keyword + 1]->text);
-        $this->declarations[] = new PhpDeclaration(strtolower($this->tokens[$keyword]->text), $name, null, true);
-        $this->recordMembers($name, $open, $end);
+        $end = $this->tokens->endOfGroup($open);
+        $name = $this->qualified($this->tokens->text($keyword + 1));
+        $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
+        array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
         $this->position = $end;
-    }
-
-    // Only tokens one level inside the body are members, so a closure or an anonymous class in a method body adds none.
-    private function recordMembers(string $owner, int $open, int $end): void
-    {
-        $depth = 0;
-
-        for ($i = $open; $i < $end; ++$i) {
-            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
-
-            if (1 !== $depth) {
-                continue;
-            }
-
-            if ($this->tokens[$i]->is(T_FUNCTION) && null !== ($method = $this->functionNameAt($i))) {
-                $this->declarations[] = new PhpDeclaration(PhpDeclaration::METHOD_KIND, $owner, $method, true);
-            }
-
-            if ($this->tokens[$i]->is(T_CONST)) {
-                foreach ($this->constantNames($i, $end) as $name) {
-                    $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $owner, $name, true);
-                }
-            }
-        }
     }
 
     private function functionStatement(int $keyword): void
     {
-        $name = $this->functionNameAt($keyword);
-        $paramsOpen = $this->indexOfNext(['('], $keyword);
-        $open = null === $paramsOpen ? null : $this->indexOfNext(['{'], $this->endOfGroup($paramsOpen));
+        $paramsOpen = $this->tokens->indexOfNext(['('], $keyword);
+        $open = null === $paramsOpen ? null : $this->tokens->indexOfNext(['{'], $this->tokens->endOfGroup($paramsOpen));
 
-        if (null === $name || null === $open) {
-            $this->clean = false;
+        if (null === $open) {
+            $this->turnUncertain();
 
             return;
         }
 
-        $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified($name), null, true);
-        $this->position = $this->endOfGroup($open);
+        $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
+        $this->position = $this->tokens->endOfGroup($open);
     }
 
-    // The name after `function` (and an optional `&`), or null for a closure; a reserved word is a valid method name, so any identifier counts.
-    private function functionNameAt(int $keyword): ?string
+    private function turnUncertain(): void
     {
-        $next = $this->tokens[$keyword + 1] ?? null;
-        $next = null !== $next && $next->is('&') ? ($this->tokens[$keyword + 2] ?? null) : $next;
-
-        return $this->isName($next) ? $next->text : null;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function constantNames(int $const, int $end): array
-    {
-        $names = [];
-        $depth = 0;
-
-        for ($i = $const + 1; $i < $end; ++$i) {
-            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
-
-            if (0 === $depth && $this->tokens[$i]->is('=') && $this->isName($this->tokens[$i - 1])) {
-                $names[] = $this->tokens[$i - 1]->text;
-            }
-        }
-
-        return $names;
-    }
-
-    // From the first statement that is no declaration on, every declaration found is uncertain, wherever it sits.
-    private function looseRest(): void
-    {
-        $count = count($this->tokens);
-
-        for ($i = $this->position; $i < $count; ++$i) {
-            $this->looseToken($i);
-        }
-
-        $this->position = $count;
-    }
-
-    private function looseToken(int $i): void
-    {
-        $token = $this->tokens[$i];
-        $previous = $this->tokens[$i - 1] ?? null;
-        $next = $this->tokens[$i + 1] ?? null;
-
-        if ($token->is(T_NAMESPACE) && null !== $next && $next->is([T_STRING, T_NAME_QUALIFIED, '{', ';'])) {
-            $this->namespace = $next->is(self::NAME_TOKENS) ? $next->text : '';
-            ++$this->namespaces;
-        }
-
-        if ($token->is(T_USE) && !($previous?->is(')') ?? false)) {
-            $this->lateImport = true;
-        }
-
-        if ($token->is([T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM]) && $this->isName($next) && !($previous?->is(self::NOT_A_DECLARATION_BEFORE) ?? false)) {
-            $this->declarations[] = new PhpDeclaration(strtolower($token->text), $this->qualified($next->text), null, false);
-        }
-
-        if ($token->is(T_FUNCTION) && null !== $this->functionNameAt($i)) {
-            $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified($this->functionNameAt($i)), null, false);
-        }
-
-        if ($token->is(T_CONST)) {
-            foreach ($this->constantNames($i, $this->endOfStatement($i)) as $name) {
-                $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $this->qualified($name), null, false);
-            }
-        }
+        $this->clean = false;
     }
 
     private function qualified(string $name): string
     {
-        return '' === $this->namespace ? $name : $this->namespace.'\\'.$name;
-    }
-
-    private function isName(?PhpToken $token): bool
-    {
-        return $token instanceof PhpToken && 1 === preg_match(self::NAME, $token->text) && !$token->is(T_VARIABLE);
-    }
-
-    /**
-     * @param list<string> $texts
-     */
-    private function indexOfNext(array $texts, int $from): ?int
-    {
-        for ($i = $from; $i < count($this->tokens); ++$i) {
-            if ($this->tokens[$i]->is($texts)) {
-                return $i;
-            }
-        }
-
-        return null;
-    }
-
-    private function endOfStatement(int $from): int
-    {
-        $depth = 0;
-
-        for ($i = $from; $i < count($this->tokens); ++$i) {
-            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
-
-            if (0 === $depth && $this->tokens[$i]->is(';')) {
-                return $i;
-            }
-        }
-
-        return count($this->tokens);
-    }
-
-    // The index just after the closer that matches the opener at $from.
-    private function endOfGroup(int $from): int
-    {
-        $depth = 0;
-
-        for ($i = $from; $i < count($this->tokens); ++$i) {
-            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
-
-            if (0 === $depth) {
-                return $i + 1;
-            }
-        }
-
-        return count($this->tokens);
-    }
-
-    private function opens(PhpToken $token): bool
-    {
-        return $token->is(['(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE]);
-    }
-
-    private function closes(PhpToken $token): bool
-    {
-        return $token->is([')', ']', '}']);
-    }
-
-    private function lastPartOf(string $name): string
-    {
-        $cut = strrpos($name, '\\');
-
-        return false === $cut ? $name : substr($name, $cut + 1);
+        return PhpDeclaration::qualify($this->namespace, $name);
     }
 }

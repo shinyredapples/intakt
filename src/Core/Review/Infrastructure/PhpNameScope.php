@@ -14,14 +14,15 @@ final readonly class PhpNameScope
     {
     }
 
-    // Null for a cited file that is missing or no PHP file, which leaves only a fully qualified name resolvable.
+    // The cited file is null when it is missing or no PHP file, because then only a fully qualified name can be resolved.
     public static function of(?PhpDeclarations $citedFile): self
     {
         return new self($citedFile);
     }
 
+    // The names come in the order PHP tries them; null when the file's scope is uncertain, because it has two namespaces or an import below code.
     /**
-     * @return list<string>|null the names in the order PHP tries them, null when the file's scope is uncertain (two namespaces, an import below code)
+     * @return list<string>|null
      */
     public function qualify(SoughtName $sought): ?array
     {
@@ -42,7 +43,7 @@ final readonly class PhpNameScope
      */
     private function standalone(SoughtName $sought): array
     {
-        $type = PhpDeclaration::CONSTANT_KIND === $sought->kind ? 'const' : 'function';
+        $type = PhpDeclaration::CONSTANT_KIND === $sought->kind ? PhpImports::CONSTANT_TYPE : PhpImports::FUNCTION_TYPE;
 
         if (str_contains($sought->classLike, '\\')) {
             return [$this->classLike($sought->classLike)];
@@ -63,7 +64,7 @@ final readonly class PhpNameScope
     {
         $cut = strpos($name, '\\');
         $first = false === $cut ? $name : substr($name, 0, $cut);
-        $imported = $this->citedFile?->importedAs('class', $first);
+        $imported = $this->citedFile?->importedAs(PhpImports::CLASS_TYPE, $first);
 
         if (null !== $imported) {
             return $imported.(false === $cut ? '' : substr($name, $cut));
