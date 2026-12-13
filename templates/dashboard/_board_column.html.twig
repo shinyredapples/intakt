@@ -2,7 +2,6 @@
 {% set pushed = pushed|default(false) %}
 {% set board_route = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD') %}
 {% set slug = column.slug %}
-{% set left_out = 0 %}
 {% set cards = page.cards %}
 {# The column a later page was asked for shows that page's own scope, which leaves its first page in place for another choice. #}
 {% set scope = page.shownScope %}
