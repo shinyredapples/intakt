@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project, or of all projects. When a live update arrives, Waiting on you, In review and Done go back to the first page of the chosen project (or of all projects), keeping **Show more** when there is another page.
+A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. A live update sends Waiting on you, In review and Done back to the first page of the chosen project or all projects, keeping **Show more** where another page exists.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -83,7 +83,7 @@ To clear it:
 
 1. Free space on that disk.
 2. Reload the Status page: the line is gone.
-3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
+3. Rerun any mirror update or build step refused meanwhile: it does not start by itself.
 
 When the free space cannot be read, the page shows a red "Free disk space unknown" line, and a mirror update or build clone fails until it can be.
 
