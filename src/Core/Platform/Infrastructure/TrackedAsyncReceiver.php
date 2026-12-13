@@ -104,7 +104,6 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         return $this->receiver->find($id);
     }
 
-    // Every lock of the fetch is taken before any envelope leaves, and all of them are given back when one fails, so a fetch hands out held deliveries or none.
     // Only when the transport has one, because the test environment's in-memory transport has none.
     private function keepaliveAtTheTransport(Envelope $envelope, ?int $seconds): void
     {
@@ -113,6 +112,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
+    // Every lock of the fetch is taken before any envelope leaves, and all of them are given back when one fails, so a fetch hands out held deliveries or none.
     /**
      * @param iterable<Envelope> $envelopes
      *
