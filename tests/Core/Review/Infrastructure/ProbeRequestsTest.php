@@ -197,7 +197,7 @@ final class ProbeRequestsTest extends TestCase
             return $this->answered($run);
         }]]))]);
 
-        new ProbeRequests(new ReviewProbes($bus), $this->review(), $this->answers, $clock->now()->modify('+5 seconds'), $clock)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Good.php')]));
+        new ProbeRequests(new ReviewProbes($bus), $this->review(), $this->answers, $clock->now()->modify('+65 seconds'), $clock)->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Good.php')]));
 
         self::assertSame([ProbeCanary::NAME], $this->ran);
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));

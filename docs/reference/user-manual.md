@@ -1945,7 +1945,7 @@ The script allows that one regular file, with exactly that name, for Claude Code
 
 It refuses another name (`the diff file name is not one Intakt gives`), a missing file, a link or an empty folder (`the diff file is not a regular file`), a path the commit holds (`the diff file is a path the head holds`) and any other extra file, as before.
 
-Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node` as its only MCP server. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
+Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node`, beside the probe tool when the review has probes. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
 
 The Codex prompt names the file and tells the reviewer to read the part left out with `read_diff`; it still answers with its `cited` list.
 

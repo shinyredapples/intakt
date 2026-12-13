@@ -12,8 +12,8 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// Kept to ProbeRequests::REQUEST, which never reads a longer number: a request past it would wait forever for an answer, so the call fails here instead.
-const LAST_NUMBER = 999999;
+// Every request stays in the job's output, whose files and bytes the runner caps (JobOutputDirectories: 1000 files, 16 MiB) and refuses as a whole past them, so the review would end without a result; 30 requests of at most 64 KiB, even escaped to six bytes a byte in JSON, stay well below both, and leave three times the review's ten runs for refusals.
+const LAST_NUMBER = 30;
 
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
@@ -119,7 +119,10 @@ async function runTheProbe(params) {
     let number;
     try {
         number = handOver(probe);
-    } catch {
+    } catch (failure) {
+        if (failure instanceof Refused) {
+            throw failure;
+        }
         throw new Refused(INTERNAL_ERROR, 'the probe could not be handed to Intakt, so no probe ran');
     }
 
@@ -137,7 +140,7 @@ function handOver(probe) {
                 return number;
             }
         }
-        throw new Error('no request number is left');
+        throw new Refused(INVALID_PARAMS, `this job has made its ${LAST_NUMBER} probe requests, so no probe ran`);
     } finally {
         // Ignored, because a request once linked is handed over, and a part file left behind is never read as one.
         try {

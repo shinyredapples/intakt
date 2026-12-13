@@ -36,7 +36,7 @@ final class ProbeFolderTest extends TestCase
 
         self::assertEquals([new JobInput($this->folder.'/probes-1.d', ProbeFolder::MOUNTED_AT)], $probes->inputs());
         self::assertSame("console.log('tool');\n", new Filesystem()->readFile($this->folder.'/probes-1.d/'.ProbeFolder::TOOL_FILE));
-        self::assertSame([$this->folder.'/probes-1', $this->folder.'/probes-1.d'], $probes->paths());
+        self::assertSame([$this->folder.'/probes-1.d', $this->folder.'/probes-1'], $probes->paths());
     }
 
     public function testTheFolderComesAfterTheEmptySlotsTheScriptReadsByPosition(): void
@@ -58,7 +58,7 @@ final class ProbeFolderTest extends TestCase
     {
         $probes = ProbeFolder::for(new JobProbes(), $this->held(...), $this->tool());
 
-        self::assertSame([$this->folder.'/probes-1', $this->folder.'/probes-1.d'], $probes->paths());
+        self::assertSame([$this->folder.'/probes-1.d', $this->folder.'/probes-1'], $probes->paths());
     }
 
     public function testAJobWithoutProbesGetsNoFolderNoArgumentAndNoWatcher(): void

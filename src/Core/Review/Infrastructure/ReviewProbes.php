@@ -32,6 +32,9 @@ final readonly class ReviewProbes
 
     private const string CANARY_FAILED = 'Intakt\'s canary probe failed at this head, so the probe path is broken.';
 
+    // Kept back from every probe and canary, so a probe that uses all the time it is given still leaves the reviewer time to read its output and answer.
+    private const int RESERVE_SECONDS = 60;
+
     private const string CANARY_CUT_SHORT = 'Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. '.self::NOTHING_RAN;
 
     private const string NO_TIME = 'The review job has no time left for a probe. '.self::NOTHING_RAN;
@@ -51,12 +54,13 @@ final readonly class ReviewProbes
     ) {
     }
 
-    // The budget is checked before the canary, so a review that spent it pays no canary. The seconds the job has left are asked again after the canary, because the canary spends them too; the canary and the probe, install and run together, get no more than that, so the probe ends when the job would.
+    // The budget is checked before the canary, so a review that spent it pays no canary. The seconds the job has left are asked again after the canary, because the canary spends them too; the canary and the probe, install and run together, get no more than that less the reserve, so the probe ends before the job would.
     /**
      * @param Closure(): int $secondsLeft
      */
     public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft): string
     {
+        $forProbes = static fn (): int => $secondsLeft() - self::RESERVE_SECONDS;
         $target = $probes->target;
         $budget = $probes->budget();
 
@@ -68,14 +72,14 @@ final readonly class ReviewProbes
             return $budget->spent().' '.self::NOTHING_RAN;
         }
 
-        if ($secondsLeft() <= 0) {
+        if ($forProbes() <= 0) {
             return self::NO_TIME;
         }
 
-        return $this->canaryRefusal($probes, $target, $secondsLeft) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $secondsLeft());
+        return $this->canaryRefusal($probes, $target, $forProbes) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $forProbes());
     }
 
-    // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer. A failed canary is kept only when it was not stopped and the job still has time after it, because one cut short by the job's own limit says nothing about the path, and keeping it would refuse every later probe, also in a retry job with a fresh limit.
+    // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer. A failed canary is not kept when it used all the time the job gave it, because one cut short by the job's limit says nothing about the path, and keeping it would refuse every later probe, also in a retry job with a fresh limit; one that failed or stopped at its own limit with job time left is kept, so a hanging path is reported and not tried again at every call.
     /**
      * @param Closure(): int $secondsLeft
      */
@@ -86,7 +90,7 @@ final readonly class ReviewProbes
         if (!$canary instanceof ProbeOutcome) {
             $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $secondsLeft()));
 
-            if (null !== ProbeCanary::failureOf($canary) && (ProbeState::TimedOut === $canary->state || $secondsLeft() <= 0)) {
+            if (null !== ProbeCanary::failureOf($canary) && $secondsLeft() <= 0) {
                 return self::CANARY_CUT_SHORT;
             }
 

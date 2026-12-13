@@ -6,9 +6,9 @@
 # The one exception to "differs from it": with a diff file name (the login slot may then be empty), the checkout's root holds that one plain,
 # regular, untracked file with the whole diff of a review whose prompt cut it; any other name, a link, a folder or a path the head holds is refused.
 # Claude Code reads that file with its Read tool; Codex, whose file tools are off, gets the diff reader (docker/job/read-review-diff.mjs, the eighth argument, codex only)
-# as its one MCP server, run with the image's node, whose one tool returns that file alone.
+# as an MCP server, run with the image's node, whose one tool returns that file alone.
 # With a probe folder (the ninth argument; the login, diff file name and diff reader slots may then be empty), either CLI also gets the probe tool
-# (run-review-probe.mjs in that folder) as an MCP server: its one tool writes the probe into INTAKT_JOB_OUTPUT and waits for Intakt's answer in the folder.
+# (run-review-probe.mjs in that folder, also run with the image's node) as an MCP server: its one tool writes the probe into INTAKT_JOB_OUTPUT and waits for Intakt's answer in the folder.
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
@@ -352,7 +352,7 @@ run_codex_cli() {
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
         --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"'
-    # The reader is the CLI's only MCP server, because its user config, which could name others, is ignored; required, so a reader that cannot start fails the run.
+    # The reader and the probe tool are the CLI's only MCP servers, because its user config, which could name others, is ignored; required, so a server that cannot start fails the run.
     if [ -n "$diff_file" ]; then
         set -- "$@" --config "mcp_servers.intakt_diff.command=$reader_command" --config "mcp_servers.intakt_diff.args=[$reader_arguments]" \
             --config 'mcp_servers.intakt_diff.enabled_tools=["read_diff"]' --config 'mcp_servers.intakt_diff.required=true'

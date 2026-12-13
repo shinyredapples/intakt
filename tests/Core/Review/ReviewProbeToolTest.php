@@ -62,6 +62,21 @@ final class ReviewProbeToolTest extends TestCase
         self::assertSame(['name' => 'CartProbe.php', 'content' => '<?php echo 1;'], json_decode((string) file_get_contents($this->output.'/probe-2.json'), true, flags: JSON_THROW_ON_ERROR));
     }
 
+    // Every request stays in the job's output, which the runner refuses as a whole past its file and byte limits, so the tool stops handing over requests after its 30th and writes nothing more.
+    public function testAJobThatMadeItsThirtyRequestsIsRefusedWithoutAnotherRequestFile(): void
+    {
+        for ($number = 1; $number <= 30; ++$number) {
+            file_put_contents($this->output.'/probe-'.$number.'.json', '{"name":"OldProbe.php","content":"<?php echo 0;"}');
+            file_put_contents($this->answers.'/answer-'.$number.'.json', '{"text":"the answer to an earlier probe"}');
+        }
+
+        $answer = $this->answerTo([self::CALL, '{"jsonrpc":"2.0","id":2,"method":"ping"}']);
+
+        self::assertSame(['code' => -32602, 'message' => 'this job has made its 30 probe requests, so no probe ran'], $answer[1]['error'] ?? null);
+        self::assertSame([], $answer[2]['result'] ?? null);
+        self::assertCount(60, [...$this->namesIn($this->output), ...$this->namesIn($this->answers)]);
+    }
+
     public function testAnOutputFolderThatCannotBeWrittenGivesAReadableFailureAndTheToolStaysUp(): void
     {
         new Filesystem()->remove($this->output);

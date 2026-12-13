@@ -121,7 +121,7 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
         $probes = $this->review();
-        $left = [3, 3, 0];
+        $left = [63, 63, 60];
 
         $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
             return (int) array_shift($left);
@@ -133,19 +133,18 @@ final class ReviewProbesTest extends TestCase
         self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $later);
     }
 
-    public function testACanaryStoppedAtItsOwnLimitIsNotKeptAsAFailure(): void
+    // Stopped at its own limit with job time left, so the path hangs: it is kept, and the later call is refused without another canary.
+    public function testACanaryStoppedAtItsOwnLimitWithJobTimeLeftIsKeptAsAFailure(): void
     {
-        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 300 seconds.', 300.0);
-        $this->givenTheCanaryPasses();
-        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 240 seconds.', 240.0);
         $probes = $this->review();
 
         $stopped = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
         $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
-        self::assertStringStartsWith('Intakt\'s canary probe was cut short', $stopped);
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $later);
-        self::assertEquals(ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0), $probes->canary());
+        $refused = 'Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.';
+        self::assertSame([$refused, $refused], [$stopped, $later]);
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
     }
 
     public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
@@ -156,9 +155,10 @@ final class ReviewProbesTest extends TestCase
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round to run them in. No probe ran, and there is no output.', $answer);
     }
 
+    // 60 seconds are kept back for the reviewer to answer, so a job with no more than that left starts nothing.
     public function testAJobWithoutTimeLeftRefusesTheProbe(): void
     {
-        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(0));
+        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(60));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
@@ -169,17 +169,17 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
 
-        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(1));
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(61));
 
         self::assertCount(2, $this->dispatched);
     }
 
-    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeft(): void
+    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeftLessTheReserve(): void
     {
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
 
-        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(42));
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(102));
 
         self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
         self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
@@ -189,7 +189,7 @@ final class ReviewProbesTest extends TestCase
     public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
     {
         $this->givenTheCanaryPasses();
-        $left = [5, 5, 0];
+        $left = [65, 65, 60];
 
         $answer = $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
             return (int) array_shift($left);
@@ -203,7 +203,7 @@ final class ReviewProbesTest extends TestCase
     {
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
-        $left = [900, 900, 7];
+        $left = [960, 960, 67];
 
         $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
             return (int) array_shift($left);
