@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform\Infrastructure;
 
+use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
+
 // A stream wrapper whose lock files report the metadata the path's host names, because a replacement race or a failing stat cannot be forced on a real file system.
 final class ShiftingLockFiles
 {
@@ -12,6 +14,7 @@ final class ShiftingLockFiles
     public const string REPLACED_ONCE = 'replaced-once';
     public const string FAILING_FSTAT = 'failing-fstat';
     public const string FAILING_STAT = 'failing-stat';
+    public const string FAILING_WRITE = 'failing-write';
 
     // Kept in the test's folder, so the one replacement is counted without state that outlives the test.
     public const string REPLACED_MARK = 'replaced';
@@ -41,7 +44,7 @@ final class ShiftingLockFiles
      */
     public function url_stat(string $path): array|false
     {
-        if (!str_ends_with($path, '.lock')) {
+        if (!str_ends_with($path, AsyncDeliveryLocks::MARKER)) {
             return $this->metadata(0o040700, 1);
         }
 
@@ -79,6 +82,41 @@ final class ShiftingLockFiles
     }
 
     public function stream_metadata(): bool
+    {
+        return true;
+    }
+
+    public function stream_truncate(): bool
+    {
+        return self::FAILING_WRITE !== $this->mode;
+    }
+
+    public function stream_seek(): bool
+    {
+        return true;
+    }
+
+    public function stream_tell(): int
+    {
+        return 0;
+    }
+
+    public function stream_write(string $data): int
+    {
+        return strlen($data);
+    }
+
+    public function stream_flush(): bool
+    {
+        return true;
+    }
+
+    public function stream_read(): string
+    {
+        return '';
+    }
+
+    public function stream_eof(): bool
     {
         return true;
     }

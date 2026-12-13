@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -17,13 +18,21 @@ final readonly class AsyncDeliveryLocks
     // Taken shared by every fetch, so a recovery that takes it exclusively never sees a row Doctrine has handed out before its delivery lock exists.
     public const string CLAIM = 'async-delivery-claim';
 
+    // Dated and named apart from the earlier undated <id>.lock files and from the claim's own .lock file, so neither is ever read as a dated marker.
+    public const string MARKER = '.delivered';
+
     // Bounded, because each retry follows a release by another consumer, and a name that keeps changing under every open is a fault, not a race to wait out.
     private const int OPENS = 8;
+
+    // The longest a transport call may take for the date read after it to be written, so a marker's date is never more than this after its row's delivered_at.
+    private const int TOUCH_WINDOW = 10;
 
     public function __construct(
         #[Autowire(param: PlatformServices::ASYNC_DELIVERY_LOCKS)]
         private string $directory,
         private ClockInterface $clock,
+        #[Autowire(param: PlatformServices::ASYNC_REDELIVER_TIMEOUT)]
+        private int $redeliverTimeout,
     ) {
     }
 
@@ -36,13 +45,16 @@ final readonly class AsyncDeliveryLocks
         return $claim;
     }
 
-    public function hold(string $deliveryId): HeldDelivery
+    // The date replaces whatever an earlier holder left, and a hold too late to date it leaves the marker empty, so an old date never stands for this delivery.
+    public function hold(string $deliveryId, DateTimeImmutable $transportAskedAt): HeldDelivery
     {
         $marker = $this->markerOf($deliveryId);
         $held = new HeldDelivery($marker, $this->exclusivelyLocked($marker, $deliveryId));
 
         try {
-            $held->touch($this->clock->now());
+            if (!$this->datedWithinTheWindow($held, $transportAskedAt)) {
+                $held->clearDate();
+            }
         } catch (DeliveryLockFailed $failure) {
             $held->release();
 
@@ -50,6 +62,29 @@ final readonly class AsyncDeliveryLocks
         }
 
         return $held;
+    }
+
+    // From the cutoff on, the row may be past its redeliver timeout by the time the update lands: the date is at most one window after the row's delivered_at, and the update takes at most one more.
+    public function mayKeepAlive(HeldDelivery $held, DateTimeImmutable $at): bool
+    {
+        $date = $held->writtenDate();
+
+        return $date instanceof DateTimeImmutable
+            && $at < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
+    }
+
+    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote; a clock that went back, or a call that took the whole window, writes nothing.
+    public function datedWithinTheWindow(HeldDelivery $held, DateTimeImmutable $transportAskedAt): bool
+    {
+        $answeredAt = $this->clock->now();
+
+        if ($answeredAt < $transportAskedAt || $answeredAt >= $transportAskedAt->modify(sprintf('+%d seconds', self::TOUCH_WINDOW))) {
+            return false;
+        }
+
+        $held->writeDate($answeredAt);
+
+        return true;
     }
 
     // Before any lock file is opened or read, so an unreachable directory fails instead of reading as a directory nobody holds anything in.
@@ -66,16 +101,17 @@ final readonly class AsyncDeliveryLocks
 
     private function markerOf(string $deliveryId): string
     {
-        if (1 !== preg_match('/^\d+$/', $deliveryId)) {
+        // \z, not $, because $ also matches before a trailing newline.
+        if (1 !== preg_match('/\A\d+\z/', $deliveryId)) {
             throw DeliveryLockFailed::unnamed($deliveryId);
         }
 
         $this->makeDirectory();
 
-        return $this->directory.'/'.$deliveryId.'.lock';
+        return $this->directory.'/'.$deliveryId.self::MARKER;
     }
 
-    // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
+    // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive; read and write (mode +), because the holder reads its own date back before a keepalive.
     /**
      * @return resource
      */
@@ -100,7 +136,7 @@ final readonly class AsyncDeliveryLocks
      */
     private function lockedFile(string $marker, string $deliveryId): mixed
     {
-        $handle = @fopen($marker, 'ce');
+        $handle = @fopen($marker, 'c+e');
 
         if (false === $handle) {
             throw DeliveryLockFailed::unreachable($marker);

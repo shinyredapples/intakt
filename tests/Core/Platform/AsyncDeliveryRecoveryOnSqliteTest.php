@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
@@ -12,20 +13,26 @@ use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Process\Process;
@@ -41,6 +48,11 @@ use Symfony\Component\Process\Process;
 final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 {
     private const string DELIVERED_LONG_AGO = '2026-01-01 00:00:00';
+    private const string FETCHED_AT = '2026-12-12 10:00:00';
+    private const int REDELIVER_TIMEOUT = 5400;
+
+    // The redeliver timeout less two touch windows: the last second a keepalive may still start.
+    private const int LAST_KEEPALIVE = 5379;
 
     private string $folder;
     private MockClock $clock;
@@ -55,7 +67,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $receiver->ack($envelope);
 
         self::assertTrue($whileHandled);
-        self::assertFileDoesNotExist($this->folder.'/locks/'.$id.'.lock');
+        self::assertFileDoesNotExist($this->markerOf($id));
     }
 
     public function testTheReceiverGivesUpTheLockOfARejectedDelivery(): void
@@ -68,6 +80,62 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertFalse($this->heldElsewhere($id));
         self::assertNull($this->deliveredAt($id));
+    }
+
+    public function testAnAcknowledgementTheTransportFailsStillGivesUpTheLock(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->connection()->executeStatement('DROP TABLE messenger_messages');
+
+        try {
+            $receiver->ack($envelope);
+            self::fail('The acknowledgement was expected to fail.');
+        } catch (TransportException) {
+        }
+
+        self::assertFalse($this->heldElsewhere($id));
+        self::assertFileDoesNotExist($this->markerOf($id));
+    }
+
+    public function testARejectionTheTransportFailsStillGivesUpTheLock(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->connection()->executeStatement('DROP TABLE messenger_messages');
+
+        try {
+            $receiver->reject($envelope);
+            self::fail('The rejection was expected to fail.');
+        } catch (TransportException) {
+        }
+
+        self::assertFalse($this->heldElsewhere($id));
+        self::assertFileDoesNotExist($this->markerOf($id));
+    }
+
+    public function testAFetchedDeliveryIsDatedNoEarlierThanDoctrineMarkedItsRowDelivered(): void
+    {
+        $id = $this->queued();
+
+        $this->receiverOn($this->transport(new PhpSerializer()), new NativeClock())->get();
+
+        self::assertNotNull($this->deliveredAt($id));
+        self::assertGreaterThanOrEqual($this->deliveredAt($id), $this->markerDateOf($id));
+    }
+
+    public function testAFetchThatTakesTheWholeTouchWindowLeavesItsDeliveryUndated(): void
+    {
+        $id = $this->queued();
+        $slow = new SerializerPausedInsideTheFetch(fn () => $this->clock->sleep(10));
+
+        $fetched = $this->receiver($slow)->get();
+
+        self::assertCount(1, $fetched);
+        self::assertTrue($this->heldElsewhere($id));
+        self::assertSame('', $this->markerDateOf($id));
     }
 
     public function testASecondInstanceOnTheSameDirectorySeesALiveDeliveryAsHeldAndLeavesItsRowAlone(): void
@@ -106,7 +174,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testALockFailureDuringAFetchHandsOutNothingAndGivesBackTheLocksAndTheClaim(): void
     {
         $first = $this->queued();
-        mkdir($this->folder.'/locks/'.$this->queued().'.lock', 0o700, true);
+        mkdir($this->markerOf($this->queued()), 0o700, true);
         $failure = null;
 
         try {
@@ -124,7 +192,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $live = $this->queued();
         [$liveEnvelope] = $this->receiver()->get();
-        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $live]);
+        $this->deliveredLongAgo($live);
         $fresh = $this->queued();
 
         $fetched = $this->receiver()->get(2);
@@ -140,7 +208,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $id = $this->queued();
         $first = $this->receiver();
         [$firstEnvelope] = $first->get();
-        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+        $this->deliveredLongAgo($id);
         $acknowledged = false;
         $paused = new SerializerPausedInsideTheFetch(static function () use (&$acknowledged, $first, $firstEnvelope): void {
             if (!$acknowledged) {
@@ -162,14 +230,123 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $id = $this->queued();
         $receiver = $this->receiver();
         [$envelope] = $receiver->get();
-        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
-        $markedAtTheFetch = $this->markerTimeOf($id);
+        $this->deliveredLongAgo($id);
         $this->clock->sleep(600);
 
         $receiver->keepalive($envelope);
 
         self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
-        self::assertSame($markedAtTheFetch + 600, $this->markerTimeOf($id));
+        self::assertSame('2026-12-12 10:10:00', $this->markerDateOf($id));
+    }
+
+    public function testKeepaliveMovesTheRowBeforeItRedatesTheMarker(): void
+    {
+        $id = $this->queued();
+        $seen = null;
+        $receiver = $this->probedReceiver(function () use (&$seen, $id): void {
+            $seen = ['delivered at' => $this->deliveredAt($id), 'marker' => $this->markerDateOf($id)];
+        });
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+        $this->clock->sleep(600);
+
+        $receiver->keepalive($envelope);
+
+        self::assertIsArray($seen);
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $seen['delivered at']);
+        self::assertSame(self::FETCHED_AT, $seen['marker']);
+        self::assertSame('2026-12-12 10:10:00', $this->markerDateOf($id));
+    }
+
+    public function testAKeepaliveJustInsideTheTouchWindowRedatesTheMarker(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->probedReceiver(fn () => $this->clock->sleep(9.999));
+        [$envelope] = $receiver->get();
+
+        $receiver->keepalive($envelope);
+
+        self::assertSame('2026-12-12 10:00:09', $this->markerDateOf($id));
+    }
+
+    public function testAKeepaliveThatTakesTheWholeTouchWindowLeavesNoFreshMarkerDate(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->probedReceiver(fn () => $this->clock->sleep(10));
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The late keepalive was expected to be reported.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
+    }
+
+    public function testAKeepaliveJustBeforeTheCutoffRefreshesTheDelivery(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+        $this->clock->sleep(self::LAST_KEEPALIVE + 0.999);
+
+        $receiver->keepalive($envelope);
+
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertSame('2026-12-12 11:29:39', $this->markerDateOf($id));
+    }
+
+    public function testAKeepaliveAtTheCutoffLeavesTheRowAndItsMarkerAlone(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+        $this->clock->sleep(self::LAST_KEEPALIVE + 1);
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The keepalive at the cutoff was expected to be refused.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unusableMarkerDates(): iterable
+    {
+        yield 'no date' => [''];
+        yield 'a date that is not on the calendar' => ['2026-02-30 10:00:00'];
+        yield 'a date followed by a NUL byte' => ["2026-12-12 10:00:00\0"];
+        yield 'a date followed by a newline' => ["2026-12-12 10:00:00\n"];
+        yield 'a date with a time zone' => ['2026-12-12T10:00:00+00:00'];
+    }
+
+    #[DataProvider('unusableMarkerDates')]
+    public function testAKeepaliveWhoseMarkerHoldsNoUsableDateLeavesTheRowAlone(string $date): void
+    {
+        $id = $this->queued();
+        $receiver = $this->receiver();
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+        file_put_contents($this->markerOf($id), $date);
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The keepalive was expected to be refused.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertTrue($this->heldElsewhere($id));
     }
 
     // The consumer is killed and reaped only once its job runs, and the delivery is probed while that job still lives, because a lock the job inherited would outlive the consumer only then.
@@ -200,13 +377,14 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertTrue($jobAlive);
         self::assertFalse($held);
+        self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
     }
 
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-async-deliveries-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
-        $this->clock = new MockClock('2026-12-12 10:00:00');
+        $this->clock = new MockClock(self::FETCHED_AT);
         $this->queue($this->connection())->setup();
     }
 
@@ -227,12 +405,20 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     private function receiver(SerializerInterface $serializer = new PhpSerializer()): TrackedAsyncReceiver
     {
-        return new TrackedAsyncReceiver($this->transport($serializer), $this->locks(), $this->clock);
+        return $this->receiverOn($this->transport($serializer), $this->clock);
     }
 
-    private function locks(): AsyncDeliveryLocks
+    /**
+     * @param Closure(): void $probe
+     */
+    private function probedReceiver(Closure $probe): TrackedAsyncReceiver
     {
-        return new AsyncDeliveryLocks($this->folder.'/locks', $this->clock);
+        return $this->receiverOn(new TransportProbedAfterKeepalive($this->transport(new PhpSerializer()), $probe), $this->clock);
+    }
+
+    private function receiverOn(ListableReceiverInterface&MessageCountAwareInterface $transport, ClockInterface $clock): TrackedAsyncReceiver
+    {
+        return new TrackedAsyncReceiver($transport, new AsyncDeliveryLocks($this->folder.'/locks', $clock, self::REDELIVER_TIMEOUT), $clock);
     }
 
     private function heldElsewhere(string $id): bool
@@ -240,11 +426,28 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return new DeliveryLockProbe($this->folder.'/locks')->heldElsewhere($id);
     }
 
+    private function markerOf(string $id): string
+    {
+        return DeliveryLockProbe::markerIn($this->folder.'/locks', $id);
+    }
+
+    private function markerDateOf(string $id): string
+    {
+        $date = file_get_contents($this->markerOf($id));
+
+        return false === $date ? throw new RuntimeException(sprintf('The marker of %s cannot be read.', $id)) : $date;
+    }
+
     private function deliveredAt(string $id): ?string
     {
         $deliveredAt = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
 
         return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    private function deliveredLongAgo(string $id): void
+    {
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
     }
 
     private function claimTakenExclusively(): bool
@@ -262,13 +465,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function connection(): Connection
     {
         return DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->folder.'/queue.db']);
-    }
-
-    private function markerTimeOf(string $id): int
-    {
-        clearstatcache();
-
-        return (int) filemtime($this->folder.'/locks/'.$id.'.lock');
     }
 
     private function waitForFile(string $file): void
@@ -303,6 +499,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     private function queue(Connection $connection): DoctrineQueue
     {
-        return new DoctrineQueue(['redeliver_timeout' => 5400, 'auto_setup' => false], $connection);
+        return new DoctrineQueue(['redeliver_timeout' => self::REDELIVER_TIMEOUT, 'auto_setup' => false], $connection);
     }
 }
