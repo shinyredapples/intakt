@@ -7,7 +7,6 @@ namespace Intakt\Core\Budget\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -21,6 +20,8 @@ final readonly class CeilingStartGuard
     public const int PARALLEL_TRUSTED_FOR_SECONDS = 300;
     public const float PARALLEL_MARGIN = 10.0;
 
+    private PoolPace $pace;
+
     /**
      * @param array<string, float> $ceilings
      */
@@ -29,9 +30,10 @@ final readonly class CeilingStartGuard
         private ClockInterface $clock,
         private array $ceilings,
         private CeilingOverrides $overrides = new NoCeilingOverrides(),
-        // Null paces each account on its own week, for a caller that knows no pool.
-        private ?EnabledAccounts $pool = null,
+        // Null paces each account on its own week, because a caller built without the configured accounts has no pool to read.
+        ?EnabledAccounts $pool = null,
     ) {
+        $this->pace = new PoolPace($measured, $overrides, $pool, $ceilings);
     }
 
     // One clock read per decision, because a reset and an override expiry in the same second must be judged at the same instant.
@@ -74,7 +76,7 @@ final readonly class CeilingStartGuard
 
     private function readingsOf(Account $account, DateTimeImmutable $at): DecisionReadings
     {
-        return new DecisionReadings($this->currentUsesOf($account, $at), $this->overrides->activeFor($account, $at), $this->peersOf($account, $at));
+        return new DecisionReadings($this->currentUsesOf($account, $at), $this->overrides->activeFor($account, $at), $this->pace->peersOf($account, $at));
     }
 
     /**
@@ -110,25 +112,6 @@ final readonly class CeilingStartGuard
         return $use->usage->resetsAt ?? $use->takenAt->setTimestamp($use->takenAt->getTimestamp())->modify(sprintf('+%d seconds', $window->seconds()));
     }
 
-    // The other enabled accounts of every provider, each with its weekly reading and its owner's overrides, because the pace of the week is the pool's; a weekly reading without a named reset gives no pace and is left out.
-    /**
-     * @return list<array{use: WindowUse, overrides: ActiveCeilingOverrides}>
-     */
-    private function peersOf(Account $account, DateTimeImmutable $at): array
-    {
-        $peers = [];
-        foreach (Provider::cases() as $provider) {
-            foreach ($this->pool?->of($provider) ?? [] as $peer) {
-                $use = $peer->key() === $account->key() ? null : $this->measured->of($peer, UsageWindow::Weekly, $at);
-                if ($use instanceof WindowUse && $use->usage->resetsAt instanceof DateTimeImmutable && $use->usage->resetsAt > $at) {
-                    $peers[$peer->key()] = ['use' => $use, 'overrides' => $this->overrides->activeFor($peer, $at)];
-                }
-            }
-        }
-
-        return array_values($peers);
-    }
-
     // The owner's override in force at that instant replaces the configured ceiling of its window, and the weekly one also sets the pace, so the short window is paced by the week the owner allows.
     /**
      * @return array<string, float>
@@ -137,59 +120,7 @@ final readonly class CeilingStartGuard
     {
         $ceilings = $readings->overrides->under($this->ceilings, $at);
 
-        return [...$ceilings, UsageWindow::FiveHour->value => $this->pacedByWeek($ceilings, $readings->withUses($this->stillRunningAt($readings->uses, $at)), $at)];
-    }
-
-    // Ahead of the pool's weekly pace the short window gets the share of its ceiling the pace allows, so the week is not spent by day three; the share is the summed pace over the summed use, so an account behind its pace offsets one ahead only by the size of its gap.
-    /**
-     * @param array<string, float> $ceilings
-     */
-    private function pacedByWeek(array $ceilings, DecisionReadings $readings, DateTimeImmutable $at): float
-    {
-        $ceiling = $ceilings[UsageWindow::FiveHour->value];
-        $weeks = $this->pacedWeeksAt($readings, $ceilings[UsageWindow::Weekly->value], $at);
-        $pace = array_sum(array_column($weeks, 'pace'));
-        $used = array_sum(array_column($weeks, 'used'));
-        if ($used <= $pace) {
-            return $ceiling;
-        }
-
-        return $ceiling * $pace / $used;
-    }
-
-    // Only trusted readings enter the mean, because an old reading is a lower bound on use and could pull the pool behind its pace; with none trusted the account is paced alone on its own reading, since a lower bound can show it ahead but never behind.
-    /**
-     * @return list<array{pace: float, used: float}>
-     */
-    private function pacedWeeksAt(DecisionReadings $readings, float $weeklyCeiling, DateTimeImmutable $at): array
-    {
-        $own = $readings->uses[UsageWindow::Weekly->value] ?? null;
-        $ownWeek = $own instanceof WindowUse ? [['use' => $own, 'ceiling' => $weeklyCeiling]] : [];
-        $peerWeeks = array_map(fn (array $peer): array => ['use' => $peer['use'], 'ceiling' => $peer['overrides']->under($this->ceilings, $at)[UsageWindow::Weekly->value]], $readings->peers);
-        $trusted = array_filter([...$ownWeek, ...$peerWeeks], fn (array $week): bool => $week['use']->usage->resetsAt > $at && $this->trustedAt($week['use'], $at, self::TRUSTED_FOR_SECONDS));
-        $weeks = [];
-        foreach ([] === $trusted ? $ownWeek : $trusted as $week) {
-            $pace = $this->weeklyPace($week['ceiling'], $week['use'], $at);
-            if (null !== $pace) {
-                $weeks[] = ['pace' => $pace, 'used' => $week['use']->usage->usedPercent];
-            }
-        }
-
-        return $weeks;
-    }
-
-    // The pace counts the current five-hour window as already spent, so a week that just reset is not throttled by its first calls.
-    private function weeklyPace(float $weeklyCeiling, WindowUse $weekly, DateTimeImmutable $at): ?float
-    {
-        $resetsAt = $weekly->usage->resetsAt;
-        if (!$resetsAt instanceof DateTimeImmutable) {
-            return null;
-        }
-
-        $week = UsageWindow::Weekly->seconds();
-        $elapsed = $week - ($resetsAt->getTimestamp() - $at->getTimestamp());
-
-        return $weeklyCeiling * min(1.0, max(0, $elapsed + UsageWindow::FiveHour->seconds()) / $week);
+        return [...$ceilings, UsageWindow::FiveHour->value => $this->pace->shortCeiling($ceilings, $readings->withUses($this->stillRunningAt($readings->uses, $at)), $at)];
     }
 
     // Any age short of the reset counts here, because use only grows until the reset, so an old reading at the ceiling is still at it; the weekly window comes first, so it is the cause named when both hold.
@@ -220,12 +151,7 @@ final readonly class CeilingStartGuard
     // The trust ends a whole number of seconds after the reading was taken, never the clock minus an age, so admission and the release search draw the line at the same second and a reading exactly at the limit still counts.
     private function trustedAt(WindowUse $use, DateTimeImmutable $at, int $seconds): bool
     {
-        return $at->getTimestamp() <= $this->trustEndOf($use, $seconds);
-    }
-
-    private function trustEndOf(WindowUse $use, int $seconds): int
-    {
-        return $use->takenAt->getTimestamp() + $seconds;
+        return $at->getTimestamp() <= $use->trustEndsAt($seconds);
     }
 
     private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
@@ -259,7 +185,7 @@ final readonly class CeilingStartGuard
         return [$cause, $from];
     }
 
-    // Every instant after $at at which a reading, a ceiling or the set of trusted weekly readings changes, once each per second and in order.
+    // Every instant after $at at which a reading, a ceiling or the set of trusted weekly readings changes, once each per second and in order, because the decision can change only there.
     /**
      * @return list<DateTimeImmutable>
      */
@@ -276,7 +202,7 @@ final readonly class CeilingStartGuard
             ...array_map(fn (WindowUse $use): DateTimeImmutable => $this->resetOf($use, UsageWindow::Weekly), array_column($readings->peers, 'use')),
             ...array_merge([], ...array_map(static fn (array $peer): array => $peer['overrides']->expiries(), $readings->peers)),
             // The first second past the trust end, because a reading exactly at it still counts.
-            ...array_map(fn (WindowUse $use): DateTimeImmutable => $at->setTimestamp($this->trustEndOf($use, self::TRUSTED_FOR_SECONDS) + 1), $weeks),
+            ...array_map(fn (WindowUse $use): DateTimeImmutable => $at->setTimestamp($use->trustEndsAt(self::TRUSTED_FOR_SECONDS) + 1), $weeks),
         ];
 
         $changes = [];

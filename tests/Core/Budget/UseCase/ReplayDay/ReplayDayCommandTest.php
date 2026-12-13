@@ -19,6 +19,7 @@ use Intakt\Core\Budget\Domain\DecisionReadings;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Core\Budget\Domain\OutageWatch;
+use Intakt\Core\Budget\Domain\PoolPace;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
@@ -74,6 +75,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
 #[UsesClass(DecisionReadings::class)]
+#[UsesClass(PoolPace::class)]
 #[UsesClass(ConfiguredAccounts::class)]
 final class ReplayDayCommandTest extends KernelTestCase
 {

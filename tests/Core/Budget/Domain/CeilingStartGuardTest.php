@@ -20,6 +20,7 @@ use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\DecisionReadings;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
+use Intakt\Core\Budget\Domain\PoolPace;
 use Intakt\Tests\Core\Budget\CeilingOverridesInMemory;
 use Intakt\Tests\Core\Budget\ClockMovingOnEachRead;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
@@ -35,6 +36,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(ActiveCeilingOverrides::class)]
 #[CoversClass(NoCeilingOverrides::class)]
 #[CoversClass(DecisionReadings::class)]
+#[CoversClass(PoolPace::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(ConfiguredAccounts::class)]
 #[UsesClass(AccountRoom::class)]
