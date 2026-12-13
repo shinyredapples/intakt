@@ -15,6 +15,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     private const string GATE_NAMES = __DIR__.'/../../config/gates/gate-names.txt';
     private const int REPORT_LIMIT = 65536;
     private const string KEPT_TEST = 'Intakt\Tests\Gates\SampleTest::testOne';
+    private const string KEPT_TEST_JSON = 'Intakt\\\\Tests\\\\Gates\\\\SampleTest::testOne';
     private const array RUN = [
         'schema' => 1,
         'run_id' => 4242,
@@ -75,6 +76,31 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'a test id with a space' => [self::report(['tests'], [self::KEPT_TEST, 'Intakt\Tests\OtherTest::testOne with data set #0']), 'data set'];
         yield 'a test id followed by a second line' => [self::report(['tests'], [self::KEPT_TEST, "A::b\nC::d"]), 'C::d'];
         yield 'a key beside the two lists' => [[...self::report(['tests'], [self::KEPT_TEST]), 'head_tree' => 'fedcba9876543210fedcba9876543210fedcba98'], 'fedcba98'];
+        yield 'a number among the gates' => [self::report(['tests', 99999], [self::KEPT_TEST]), '99999'];
+        yield 'a number among the test ids' => [self::report(['tests'], [98765, self::KEPT_TEST]), '98765'];
+        yield 'an escaped replacement character among the test ids' => [self::report(['tests'], ["\u{FFFD}", self::KEPT_TEST]), "\u{FFFD}"];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function reportTextsWithAnEntryToDrop(): iterable
+    {
+        yield 'a literal replacement character among the test ids' => ["{\"failed\":[\"tests\"],\"tests\":[\"\u{FFFD}\",\"".self::KEPT_TEST_JSON.'"]}'];
+        yield 'a literal replacement character among the gates' => ["{\"failed\":[\"\u{FFFD}\",\"tests\"],\"tests\":[\"".self::KEPT_TEST_JSON.'"]}'];
+        yield 'a fraction with an exponent among the test ids' => ['{"failed":["tests"],"tests":[-0.5e+3,"'.self::KEPT_TEST_JSON.'"]}'];
+    }
+
+    #[DataProvider('reportTextsWithAnEntryToDrop')]
+    public function testAnInvalidEntryOfValidJsonIsDroppedAndTheAllowlistedEntriesAreKept(string $contents): void
+    {
+        $sandbox = $this->sandboxWithReport($contents);
+
+        $run = $this->parse($sandbox);
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [self::KEPT_TEST], 'truncated' => false, 'unparsed' => true], $this->resultIn($sandbox));
+        self::assertStringNotContainsString("\u{FFFD}", (string) file_get_contents($sandbox->root.'/out/summary.md'));
     }
 
     /**
@@ -150,9 +176,19 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'NaN among the test ids' => ['{"failed":["tests"],"tests":[NaN]}'];
         yield 'Infinity among the gates' => ['{"failed":["tests",Infinity],"tests":[]}'];
         yield 'a number with a leading zero' => ['{"failed":["tests"],"tests":[01]}'];
-        yield 'a number among the gates' => ['{"failed":["tests",99999],"tests":[]}'];
+        yield 'a plus sign before a number' => ['{"failed":["tests"],"tests":[+1]}'];
+        yield 'a fraction without a leading digit' => ['{"failed":["tests"],"tests":[.5]}'];
+        yield 'a fraction without digits after the point' => ['{"failed":["tests"],"tests":[1.]}'];
+        yield 'NaN under an earlier key of the same name' => ['{"failed":[NaN],"failed":["tests"],"tests":["A::b"]}'];
+        yield 'a leading zero under an earlier key of the same name' => ['{"failed":[01],"failed":["tests"],"tests":["A::b"]}'];
+        yield 'the same key twice' => ['{"failed":["phpstan"],"failed":["tests"],"tests":["A::b"]}'];
+        yield 'a comma after the last test id' => ['{"failed":["tests"],"tests":["A::b",]}'];
+        yield 'a second JSON value after the report' => ['{"failed":[],"tests":[]}{"failed":["tests"],"tests":["A::b"]}'];
+        yield 'a byte order mark' => ["\u{FEFF}{\"failed\":[\"tests\"],\"tests\":[\"A::b\"]}"];
+        yield 'a raw line break inside a test id' => ["{\"failed\":[\"tests\"],\"tests\":[\"A::b\nC::d\"]}"];
         yield 'an invalid UTF-8 byte' => ["{\"failed\":[\"tests\"],\"tests\":[\"\xff\"]}"];
         yield 'a cut four-byte UTF-8 sequence' => ["{\"failed\":[\"tests\"],\"tests\":[\"\xf0\x9f\x98\"]}"];
+        yield 'invalid UTF-8 beside a valid test id' => ["{\"failed\":[\"tests\"],\"tests\":[\"\xff\",\"A::b\"]}"];
     }
 
     public function testARepeatedGateOrTestIdIsKeptOnceBeforeTheLimitsApply(): void
@@ -312,6 +348,24 @@ final class CheckResultScriptTest extends SandboxTestCase
         self::assertStringContainsString($error, $run->errors);
         self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
         self::assertFileDoesNotExist($sandbox->root.'/out/summary.md');
+    }
+
+    public function testWithoutIconvTheRunStopsWithoutAResult(): void
+    {
+        $sandbox = $this->sandboxWith('check-result');
+        $sandbox->write('tools/.keep', '');
+        foreach (['bash', 'jq', 'wc', 'tr', 'mkdir', 'rm'] as $tool) {
+            $path = trim((string) shell_exec('command -v '.$tool));
+            self::assertNotSame('', $path, $tool);
+            symlink($path, $sandbox->root.'/tools/'.$tool);
+        }
+        $command = implode(' ', array_map(escapeshellarg(...), [self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, $sandbox->root.'/out']));
+
+        $run = $sandbox->runScript($command, ['PATH' => $sandbox->root.'/tools']);
+
+        self::assertSame(2, $run->exitCode);
+        self::assertStringContainsString('iconv is missing', $run->errors);
+        self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
     }
 
     public function testTheScriptTakesExactlyFourArguments(): void

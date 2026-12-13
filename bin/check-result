@@ -47,8 +47,14 @@ if ! mkdir -p -- "$out"; then
     fail 'the output folder cannot be made'
 fi
 
+if ! command -v iconv > /dev/null 2>&1; then
+    fail 'iconv is missing: it checks that the report is UTF-8'
+fi
+
+# jq turns invalid UTF-8 into U+FFFD, which would let a broken byte pass as a character, so iconv checks the bytes first.
 readable=false
-if [ -f "$report" ] && [ -r "$report" ] && size=$(wc -c < "$report" | tr -d ' ') && [ "$size" -le "$limit" ]; then
+if [ -f "$report" ] && [ -r "$report" ] && size=$(wc -c < "$report" | tr -d ' ') && [ "$size" -le "$limit" ] \
+    && iconv -f UTF-8 -t UTF-8 < "$report" > /dev/null 2>&1; then
     readable=true
 fi
 
@@ -71,10 +77,16 @@ if ! jq -n -c --argjson limit "$limit" --argjson readable "$readable" --rawfile 
             and ($run.head_sha | commit_id) and ($run.head_commit | type) == "object" and ($run.head_commit.tree_id | commit_id)
           then {run_id: $run.id, run_attempt: $run.run_attempt, head_sha: $run.head_sha, head_tree: $run.head_commit.tree_id}
           else error("no run") end;
-    # jq turns invalid UTF-8 into U+FFFD and reads NaN, Infinity, 01, .5 and +1 as numbers, so neither is left to its parser: the raw report holds no number, and U+FFFD fits no gate name or test id.
+    # jq reads NaN, Infinity, 01, .5 and +1 as numbers and keeps only the last of two equal keys, so the text is first split into strict JSON tokens: a character outside them, or more colons than the parsed objects have keys, rejects the whole report.
+    def tokens:
+        [match("\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"|[ \\t\\n\\r]+|[{}\\[\\],:]|true(?![A-Za-z0-9])|false(?![A-Za-z0-9])|null(?![A-Za-z0-9])|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?![A-Za-z0-9.+-])"; "g") | .string];
     def raw_report:
-        if $readable and ($raw | utf8bytelength) <= $limit and ($raw | contains("�") | not)
-        then (try ($raw | fromjson) catch null) | if [.. | numbers] == [] then . else null end
+        if $readable and ($raw | utf8bytelength) <= $limit then
+            ($raw | tokens) as $tokens
+            | if ($tokens | join("")) == $raw then
+                [try ($raw | fromjson) catch null] | (if length == 1 then .[0] else null end)
+                | if ([$tokens[] | select(. == ":")] | length) == ([.. | objects | length] | add // 0) then . else null end
+              else null end
         else null end;
     def failures($allowed):
         if type == "object" and (.failed | type) == "array" and (.tests | type) == "array" then
