@@ -672,9 +672,20 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertStringNotContainsString('http://localhost:7781', $this->entrypoint->getOutput());
     }
 
-    public function testANonNumericProbeLimitFallsBackAndKeepsTheLoopAlive(): void
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function invalidProbeCounts(): iterable
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', 'INTAKT_PROBE_ATTEMPTS' => 'eight']);
+        yield 'attempts not a number' => ['INTAKT_PROBE_ATTEMPTS', 'eight'];
+        yield 'no attempts' => ['INTAKT_PROBE_ATTEMPTS', '0'];
+        yield 'no gap' => ['INTAKT_PROBE_MAX_GAP', '00'];
+    }
+
+    #[DataProvider('invalidProbeCounts')]
+    public function testAnInvalidProbeCountFallsBackAndKeepsTheLoopAlive(string $name, string $given): void
+    {
+        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', $name => $given]);
 
         $this->waitForTheAddress();
 
@@ -1080,8 +1091,10 @@ final class EntrypointSampleSeedTest extends TestCase
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) ;; *) for _ in {1..600}; do grep -q scheduler_watcher \"\$CALLS\" && break; sleep 0.1; done;; esac\necho \"frankenphp \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *validate*) [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; exit 0;; esac\necho 'the server started'\nexec sleep 60 </dev/null >/dev/null 2>&1\n");
         // The health check answers only once the server runs and after CURL_FAILURES refused calls, so the test forces a start where the server is not up yet; with CURL_SECONDS every call takes that long and notes its end, so the test forces a stop that arrives while one runs; the TERM trap is its first statement and kills the pause only once one started ($! stays empty until then), so a stop in any order ends the call and no pause outlives the test.
         $filesystem->dumpFile($programs.'/curl', "#!/bin/bash\ntrap '[[ -n \$! ]] && kill \$! 2>/dev/null; exit 143' TERM\necho \"curl \$*\" >> \"\$CALLS\"\n[[ -n \${CURL_SECONDS:-} ]] && { sleep \"\$CURL_SECONDS\" </dev/null >/dev/null 2>&1 & wait \$!; echo 'the slow curl ended' >> \"\$CALLS\"; }\ngrep -q '^frankenphp run' \"\$CALLS\" || exit 7\n(( \$(grep -c '^curl ' \"\$CALLS\") > \${CURL_FAILURES:-0} )) || exit 7\nexit 0\n");
-        // The real timeout, with its arguments noted, so a test reads the limit the probe was given.
-        $filesystem->dumpFile($programs.'/timeout', "#!/bin/bash\necho \"timeout \$*\" >> \"\$CALLS\"\nexec /usr/bin/timeout \"\$@\"\n");
+        // The real timeout, found on the test's own path (the stand-ins are not on it), with its arguments noted, so a test reads the limit the probe was given.
+        $timeout = new ExecutableFinder()->find('timeout');
+        self::assertNotNull($timeout);
+        $filesystem->dumpFile($programs.'/timeout', "#!/bin/bash\necho \"timeout \$*\" >> \"\$CALLS\"\nexec ".escapeshellarg($timeout)." \"\$@\"\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp', $programs.'/curl', $programs.'/timeout'], 0755);
 
         return $programs;
