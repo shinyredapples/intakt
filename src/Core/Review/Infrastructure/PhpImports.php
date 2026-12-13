@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The `use` imports of one namespace of a PHP file, by kind; excluded, because it is built per file, not by the container; only the tests build it until the declaration scan reads a file's imports (issue #5024, part 2 of #4851).
+// The `use` imports of one namespace of a PHP file, by kind; excluded, because the declaration scan builds it per file (PhpLooseScan), not the container.
 #[Exclude]
 final readonly class PhpImports
 {
