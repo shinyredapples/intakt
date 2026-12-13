@@ -66,7 +66,9 @@ final readonly class AsyncDeliveryLocks
      */
     public function deliveriesWithLockFiles(): array
     {
-        return array_values(array_unique(array_map($this->deliveryIdOf(...), $this->markers())));
+        $markers = $this->markers();
+
+        return array_values(array_unique(array_map($this->deliveryIdOf(...), $markers)));
     }
 
     // Null once any file of the row is held. Otherwise the locks of its files, but only when one of them was written at or after the row's delivered_at: an older file belongs to an earlier delivery, and the current one may be a live consumer that takes no lock.
@@ -110,24 +112,6 @@ final readonly class AsyncDeliveryLocks
                 $lock->release();
             }
         }
-    }
-
-    // Closed without removing the files, because a recovery that leaves the row alone must not destroy what a later run judges it by.
-    /**
-     * @template T of list<HeldDelivery>|null
-     *
-     * @param list<HeldDelivery> $held
-     * @param T                  $outcome
-     *
-     * @return T
-     */
-    private function closed(array $held, ?array $outcome): ?array
-    {
-        foreach ($held as $probe) {
-            $probe->close();
-        }
-
-        return $outcome;
     }
 
     private function claim(): SharedLockInterface
@@ -273,5 +257,23 @@ final readonly class AsyncDeliveryLocks
         $this->makeDirectory();
 
         return null;
+    }
+
+    // Closed without removing the files, because a recovery that leaves the row alone must not destroy what a later run judges it by.
+    /**
+     * @template T of list<HeldDelivery>|null
+     *
+     * @param list<HeldDelivery> $held
+     * @param T                  $outcome
+     *
+     * @return T
+     */
+    private function closed(array $held, ?array $outcome): ?array
+    {
+        foreach ($held as $probe) {
+            $probe->close();
+        }
+
+        return $outcome;
     }
 }

@@ -288,10 +288,18 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     private function deliveredAt(): DateTimeImmutable
     {
-        return new DateTimeImmutable(self::DELIVERED_AT, new DateTimeZone('UTC'));
+        return $this->moment(self::DELIVERED_AT);
     }
 
-    // The file a killed consumer leaves: free, named for its row, with the time of its last touch.
+    private function moment(string $utc): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $utc, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
+    }
+
+    // Written by hand instead of by a killed process, because only its name, its free lock and its last touch matter to the judgement.
     private function abandonedFile(string $deliveryId, string $touchedAt): string
     {
         if (!is_dir($this->folder.'/locks')) {
@@ -299,7 +307,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         }
 
         $marker = sprintf('%s/locks/%s-%s.lock', $this->folder, $deliveryId, bin2hex(random_bytes(8)));
-        touch($marker, new DateTimeImmutable($touchedAt, new DateTimeZone('UTC'))->getTimestamp());
+        touch($marker, $this->moment($touchedAt)->getTimestamp());
 
         return $marker;
     }

@@ -151,7 +151,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testRecoveryLeavesADeliveredRowOfTheFailedQueueAlone(): void
     {
         $failed = new DoctrineTransport(new DoctrineQueue(['queue_name' => 'failed', 'auto_setup' => false], $this->connection()), new PhpSerializer());
-        $id = (string) $failed->send(new Envelope(new stdClass()))->last(TransportMessageIdStamp::class)?->getId();
+        $id = $this->idOf($failed->send(new Envelope(new stdClass())));
         $failed->get();
         $this->abandonedLockFile($id);
 
@@ -338,8 +338,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     private function queued(object $message = new stdClass()): string
     {
-        $sent = $this->transport(new PhpSerializer())->send(new Envelope($message));
+        return $this->idOf($this->transport(new PhpSerializer())->send(new Envelope($message)));
+    }
 
+    private function idOf(Envelope $sent): string
+    {
         $id = $sent->last(TransportMessageIdStamp::class)?->getId();
         self::assertIsNumeric($id);
 
@@ -369,6 +372,18 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), $this->locks(), [ReviewWithReviewer::class]);
     }
 
+    private function deliveredAt(string $id): ?string
+    {
+        $deliveredAt = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
+
+        return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    private function probe(): DeliveryLockProbe
+    {
+        return new DeliveryLockProbe($this->folder.'/locks');
+    }
+
     private function receiver(SerializerInterface $serializer = new PhpSerializer(), ?MockClock $clock = null): TrackedAsyncReceiver
     {
         $clock ??= $this->clock;
@@ -386,12 +401,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return $this->probe()->heldElsewhere($id);
     }
 
-    private function probe(): DeliveryLockProbe
-    {
-        return new DeliveryLockProbe($this->folder.'/locks');
-    }
-
-    // The file a killed consumer leaves: free, named for its row, touched now.
+    // Written by hand, because a row of the failed queue is never taken through the tracked receiver, yet recovery must still leave it alone.
     private function abandonedLockFile(string $id): string
     {
         if (!is_dir($this->folder.'/locks')) {
@@ -402,13 +412,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         touch($marker, $this->clock->now()->getTimestamp());
 
         return $marker;
-    }
-
-    private function deliveredAt(string $id): ?string
-    {
-        $deliveredAt = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]);
-
-        return is_string($deliveredAt) ? $deliveredAt : null;
     }
 
     private function claimTakenExclusively(): bool

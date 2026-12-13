@@ -103,20 +103,48 @@ final readonly class AbandonedAsyncDeliveries
      */
     private function isExcluded(array $row): bool
     {
-        try {
-            $headers = json_decode($row['headers'], true, 512, JSON_THROW_ON_ERROR);
+        $headers = $this->headersOf($row['headers']);
 
-            if (!is_array($headers)) {
-                return true;
-            }
-
-            $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $headers])->getMessage();
-        } catch (JsonException|MessageDecodingFailedException) {
+        if (null === $headers) {
             return true;
         }
 
-        // A serializer may hand an undecodable body back wrapped instead of throwing.
+        try {
+            $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $headers])->getMessage();
+        } catch (MessageDecodingFailedException) {
+            return true;
+        }
+
+        // Checked as well, because Messenger's PhpSerializer hands an undecodable body back wrapped instead of throwing.
         return $message instanceof MessageDecodingFailedException || array_any($this->excluded, static fn (string $class): bool => $message instanceof $class);
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    private function headersOf(string $json): ?array
+    {
+        try {
+            $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        $headers = [];
+
+        foreach ($decoded as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                return null;
+            }
+
+            $headers[$name] = $value;
+        }
+
+        return $headers;
     }
 
     // Only the delivery recovery judged is given back: the update matches its delivered_at, so a row redelivered or settled meanwhile is left as it is.
