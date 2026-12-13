@@ -83,7 +83,7 @@ The raw report is never cut from `var/check/report-*.json`, which holds the asse
 
 Tests: `tests/Gates/CheckRawResultTest.php` covers a failing run that writes exactly the failed gates and the test id and no message, an empty variable (nothing written, the message stays in the output and the full report, which holds no test ids) and a passing run that writes empty lists.
 
-`tests/Gates/CheckRawResultEdgesTest.php` covers an earlier message holding `1) <later failed test id> extra text`, failed data-provider cases with a message naming a passing test, `TMPDIR` inside the tree, a reused pass, a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
+`tests/Gates/CheckRawResultEdgesTest.php` covers an earlier message holding `1) <later failed test id> extra text`, `TMPDIR` inside the tree, a reused pass, a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/JunitTestIdsTest.php` covers failed data-provider cases, an errored test and a message naming a passing test, read from a JUnit log. `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
 
 #### Tests
 
