@@ -75,7 +75,7 @@ final class TrendsPerDayIdentityTest extends KernelTestCase
             'demoLeftOut' => false, 'canLeaveOutTheDemo' => false, 'anyReview' => true,
             'roundsRun' => count($days), 'costPerRound' => null, 'caughtByOneReviewerOnlyPercent' => null,
             'seriousActFindings' => null, 'medianTimeToVerdict' => null,
-            'reviewerCatches' => null, 'judgeOutcomes' => null,
+            'reviewerCatches' => null, 'findingDispositionCounts' => null,
             'reviewsPerDay' => ReviewsPerDay::of($rounds) ?? throw new LogicException('Expected a per-day chart.'),
         ];
 

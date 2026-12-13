@@ -173,7 +173,7 @@ final class PlayDemoRunHandlerTest extends TestCase
 
         $captions = array_values(array_filter($this->updates->events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic));
         self::assertSame(
-            [TourStage::ChangeArrives, TourStage::ReviewersRead, TourStage::JudgeWeighs, TourStage::RoundEnds],
+            [TourStage::ChangeArrives, TourStage::ReviewersRead, TourStage::VerdictStepWeighs, TourStage::RoundEnds],
             array_map(static fn (LiveEvent $event): TourStage => self::stageIn($event->turboStream), $captions),
         );
         self::assertStringStartsWith('<turbo-stream action="replace" target="tour-caption"><template>', $captions[0]->turboStream);

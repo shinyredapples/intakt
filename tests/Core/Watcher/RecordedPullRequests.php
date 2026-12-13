@@ -26,7 +26,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // Serves recorded pull requests, their titles, their CI runs and their authors' trust to an install in the test environment, so the journeys and the evidence of a tick need no GitHub; GitHubWatchReads and GitHubAuthorTrust serve an installed instance.
 /**
- * @phpstan-type Pull array{number: int, title?: string, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
+ * @phpstan-type Pull array{number: int, title?: string, body?: string|null, head: array{sha: string}, updated_at: string, author_trusted?: mixed}
  * @phpstan-type Run array{name: string, event: string, head_sha: string, created_at: string, status: string, conclusion: string|null}
  */
 final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust, ChangeHeads, ChangeTexts
@@ -62,10 +62,12 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
         return new CiState($head, array_values(array_map(fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], $run['event'], null), $this->stateOf($run), $this->momentOf($run['created_at'])), $runs)));
     }
 
-    // Only the title, because the watched task reads no body yet.
+    // A missing or null body reads as empty, because GitHub sends null for a pull request without a description.
     public function publishedOf(string $project, ChangeId $change): ChangeText
     {
-        return new ChangeText($this->pullOf($change)['title'] ?? throw new LogicException('The recorded pull request '.$change->value.' has no title.'), '');
+        $pull = $this->pullOf($change);
+
+        return new ChangeText($pull['title'] ?? throw new LogicException('The recorded pull request '.$change->value.' has no title.'), $pull['body'] ?? '');
     }
 
     // Untrusted unless the recording says so, because the real check answers false when it cannot answer, and a recording without the key must boot nothing.

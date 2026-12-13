@@ -50,6 +50,8 @@ parameters:
     !php/const Intakt\Core\Git\Contract\GitServices::SIGNING_KEY: '%kernel.project_dir%/var/data/keys/signing_key'
     # The checkouts of rounds still open are kept here, under var/data because that is where the image keeps its volume: unlike system temp, they survive a restart or a container replacement.
     !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/data/kept-review-snapshots'
+    # The lock of each async queue delivery and the fetch claim live here, under var/data beside the database, because every container on the volume (an incoming one beside the outgoing one too) must see the same locks as the queue they guard (docs/architecture/queue-recovery.md).
+    !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_DELIVERY_LOCKS: '%kernel.project_dir%/var/data/locks/async-deliveries'
     # The port the Caddyfile listens on when SERVER_PORT is unset, so the doctor's web server check asks where the server is.
     env(SERVER_PORT): '7781'
 
@@ -251,6 +253,7 @@ when@test:
         # In the run's own share directory, so a test never writes into the install's volume.
         !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.share_dir%/kept-review-snapshots'
         !php/const Intakt\Core\Job\Contract\JobServices::INSTALL_ID_FILE: '%kernel.share_dir%/install-id'
+        !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_DELIVERY_LOCKS: '%kernel.share_dir%/locks/async-deliveries'
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector
