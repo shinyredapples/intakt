@@ -24,12 +24,12 @@ final readonly class ScopedFindings
     private const string TEST_OR_DOCS = '~(?:^|/)(?:tests|docs)/|Test\.php$|\.md$~i';
 
     public function __construct(
-        private FindingKeys $keys = new FindingKeys(),
+        private MissingCallerClaims $claims = new MissingCallerClaims(),
         private DiffPaths $paths = new DiffPaths(),
     ) {
     }
 
-    // The recorded findings of earlier rounds whose missing-caller claim a decision of the task moves to a successor it names by number, while the diff adds no production caller of the symbol (docs/architecture/review-flow.md#scope-a-decision-moves-to-a-successor).
+    // Worked out again on every round, because a head that adds the caller or a task that drops the successor's number must end the exception at once (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head).
     /**
      * @param list<Finding> $recorded
      *
@@ -46,7 +46,7 @@ final readonly class ScopedFindings
     // A P3, never dropped, because the claim stays a follow-up for the successor; before the guards and before the verdict is stored, so the read and cut-input guards, the panel and the ledger count the same severities.
     public function lowered(ReviewBrief $brief, Verdict $verdict): Verdict
     {
-        $claims = array_values(array_filter(array_map($this->keys->missingCallerClaimOf(...), $brief->scoped)));
+        $claims = array_values(array_filter(array_map($this->claims->keyOf(...), $brief->scoped), static fn (?string $claim): bool => null !== $claim));
 
         if ([] === $claims) {
             return $verdict;
@@ -68,7 +68,7 @@ final readonly class ScopedFindings
     {
         $open = array_map(static fn (Finding $finding): string => $finding->id, $brief->open);
         $resolved = array_map(static fn (ResolvedFinding $finding): string => $finding->id, $verdict->resolved);
-        $repeated = array_filter($verdict->findings, fn (Finding $finding): bool => $finding->repeat && in_array($this->keys->missingCallerClaimOf($finding), $claims, true));
+        $repeated = array_filter($verdict->findings, fn (Finding $finding): bool => $finding->repeat && in_array($this->claims->keyOf($finding), $claims, true));
         $ids = array_map(static fn (Finding $finding): string => $finding->id, $repeated);
 
         return array_values(array_unique(array_diff(array_intersect($ids, $open), $resolved)));
@@ -80,7 +80,7 @@ final readonly class ScopedFindings
      */
     private function asFollowUp(Finding $finding, array $claims, array $closed): Finding
     {
-        if (!in_array($this->keys->missingCallerClaimOf($finding), $claims, true)) {
+        if (!in_array($this->claims->keyOf($finding), $claims, true)) {
             return $finding;
         }
 
@@ -102,7 +102,7 @@ final readonly class ScopedFindings
             $items = [...$items, ...array_filter(false === $split ? [] : $split, static fn (string $item): bool => 1 === preg_match(self::SUCCESSOR, $item))];
         }
 
-        return array_values($items);
+        return $items;
     }
 
     /**
@@ -155,7 +155,7 @@ final readonly class ScopedFindings
      */
     private function staysOutOfScope(Finding $finding, array $decisions, array $added): bool
     {
-        $name = $this->keys->calledNameOf($finding);
+        $name = $this->claims->calledNameOf($finding);
 
         if (null === $name) {
             return false;

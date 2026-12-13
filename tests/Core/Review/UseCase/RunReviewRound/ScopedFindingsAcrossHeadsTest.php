@@ -20,7 +20,7 @@ use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\TrackedFinding;
-use Intakt\Core\Review\Infrastructure\FindingKeys;
+use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -39,7 +39,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(ReviewRounds::class)]
 #[CoversClass(StoredFindings::class)]
 #[CoversClass(ScopedFindings::class)]
-#[CoversClass(FindingKeys::class)]
+#[CoversClass(MissingCallerClaims::class)]
 #[UsesClass(FindingLedger::class)]
 #[UsesClass(TrackedFinding::class)]
 #[UsesClass(GoalpostRule::class)]
@@ -70,38 +70,38 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
 
     public function testTheMovedClaimOnANewHeadIsNotRaisedAgainAsABlocker(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
         self::assertSame([Severity::P2, Severity::P3], $this->storedSeverities());
     }
 
     public function testTheCountedVerdictOfTheMovedClaimMayStandAsApproval(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertTrue(array_all($this->counted($roundId, SampleIdentity::NEW_HEAD), static fn (PanelVerdict $panel): bool => $panel->verdict->mayCountAsApproval()));
+        self::assertTrue(array_all($this->counted($roundId, SampleIdentity::NEW_HEAD, self::TASK), static fn (PanelVerdict $panel): bool => $panel->verdict->mayCountAsApproval()));
     }
 
     public function testAMovedClaimRepeatedUnderItsOpenIdIsLoweredToo(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->repeatedClaim('F1', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim('F1')]));
 
-        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
         self::assertSame([Severity::P3], array_map(static fn (Finding $finding): Severity => $finding->severity, $this->fixture->findingStore()->reportedIn($this->fixture->round($roundId))));
     }
 
     public function testAMovedClaimRepeatedUnderItsOpenIdClosesThatIdAndStaysAsAFollowUp(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->repeatedClaim('F1', 14)]));
+        $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim('F1')]));
 
         $stored = $this->fixture->storedFindings(RoundFixture::CHANGE);
         self::assertSame([FindingStatus::Resolved, FindingStatus::Open], array_map(static fn (TrackedFinding $tracked): FindingStatus => $tracked->status, $stored));
@@ -110,68 +110,68 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
 
     public function testAClaimResolvedOnAnEarlierHeadAndRaisedAgainStaysAFollowUp(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
-        $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::DIFF, $this->changes(['F1'], [$this->other('y1')]));
+        $this->recordTheClaimAtHead();
+        $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::DIFF), $this->changes(['F1'], [$this->other()]));
 
-        $roundId = $this->review(self::THIRD_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->claim('z3', 20)]));
+        $roundId = $this->review(self::THIRD_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('z3', 20)]));
 
-        self::assertSame([Severity::P3], $this->countedSeverities($roundId, self::THIRD_HEAD));
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK));
     }
 
     public function testTheClaimIsRaisedAgainWhenTheDiffAddsTheProductionCaller(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF.self::CALLER, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.self::CALLER), $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
     public function testACallerTheDiffAddsOnlyInATestKeepsTheClaimAFollowUp(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF.self::TEST_CALLER, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.self::TEST_CALLER), $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
     public function testTheClaimIsRaisedAgainWhenTheDecisionsLoseTheSuccessorLink(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK_WITHOUT_SUCCESSOR));
     }
 
     public function testTheSameClaimOnAnotherSymbolStillBlocks(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
         $elsewhere = new Finding('x9', Severity::P2, 'src/Cart.php', 14, 'Cart::count', 'No production code calls Cart::count.', FixableBy::Builder, false, 'No overengineering', null);
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$elsewhere]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$elsewhere]));
 
-        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
     public function testADefectOnTheMovedSymbolStillBlocks(): void
     {
-        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+        $this->recordTheClaimAtHead();
         $defect = new Finding('x9', Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'Cart::total is never called with the discount, so it overcharges.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::Logic);
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$defect]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$defect]));
 
-        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
     public function testAClaimNoEarlierRoundRecordedIsLeftToTheReviewer(): void
     {
-        $this->review(SampleIdentity::HEAD, self::TASK, self::DIFF, $this->changes([], [$this->other('y1')]));
+        $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->other()]));
 
-        $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->claim('x9', 14)]));
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
     protected function setUp(): void
@@ -179,37 +179,19 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function recordTheClaimAtHead(string $head): void
+    private function recordTheClaimAtHead(): void
     {
-        $this->review($head, self::TASK, self::DIFF, $this->changes([], [$this->claim('a1', 10)]));
+        $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
     }
 
-    private function review(string $head, string $task, string $diff, Verdict $verdict): string
+    private function subject(string $task, string $diff): ReviewSubject
     {
-        $queue = new RecordingBus();
-        $roundId = $this->fixture->startSubjectAtHead(new ReviewSubject('alpha', __DIR__, $task, $diff), $head, $queue);
-        $vendor = new VerdictPerRole([self::REVIEWER => $verdict]);
-
-        foreach ($queue->messages as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-
-        return $roundId;
+        return new ReviewSubject('alpha', __DIR__, $task, $diff);
     }
 
     private function claim(string $id, int $line): Finding
     {
         return new Finding($id, Severity::P2, 'src/Cart.php', $line, 'Cart::total', 'No production code calls Cart::total at line '.$line.'.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::TidyUp);
-    }
-
-    private function repeatedClaim(string $id, int $line): Finding
-    {
-        return new Finding($id, Severity::P2, 'src/Cart.php', $line, 'Cart::total', 'No production code calls Cart::total at line '.$line.'.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
-    }
-
-    private function other(string $id): Finding
-    {
-        return new Finding($id, Severity::P2, 'src/Cart.php', 3, 'Cart', 'The class has no docblock types.', FixableBy::Builder, false, 'Comments say why, never what', null);
     }
 
     /**
@@ -221,22 +203,35 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         return new Verdict(Decision::Changes, $findings, array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $resolved), []);
     }
 
-    /**
-     * @return list<PanelVerdict>
-     */
-    private function counted(string $roundId, string $head, string $task = self::TASK): array
+    private function review(string $head, ReviewSubject $subject, Verdict $verdict): string
     {
-        return $this->fixture->verdictsOf(new VerdictsOfRound($roundId, $this->fixture->identityFor($task, $head), new HeadMove(HeadMoveKind::Unmoved, new Paths())))->counting;
+        $queue = new RecordingBus();
+        $roundId = $this->fixture->startSubjectAtHead($subject, $head, $queue);
+        $vendor = new VerdictPerRole([self::REVIEWER => $verdict]);
+
+        foreach ($queue->messages as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        return $roundId;
     }
 
     /**
      * @return list<Severity>
      */
-    private function countedSeverities(string $roundId, string $head, string $task = self::TASK): array
+    private function countedSeverities(string $roundId, string $head, string $task): array
     {
         $findings = array_merge(...array_map(static fn (PanelVerdict $panel): array => $panel->verdict->findings, $this->counted($roundId, $head, $task)));
 
         return array_map(static fn (Finding $finding): Severity => $finding->severity, $findings);
+    }
+
+    /**
+     * @return list<PanelVerdict>
+     */
+    private function counted(string $roundId, string $head, string $task): array
+    {
+        return $this->fixture->verdictsOf(new VerdictsOfRound($roundId, $this->fixture->identityFor($task, $head), new HeadMove(HeadMoveKind::Unmoved, new Paths())))->counting;
     }
 
     /**
@@ -245,5 +240,15 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function storedSeverities(): array
     {
         return array_map(static fn (TrackedFinding $tracked): Severity => $tracked->latest->severity, $this->fixture->storedFindings(RoundFixture::CHANGE));
+    }
+
+    private function repeatedClaim(string $id): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
+    }
+
+    private function other(): Finding
+    {
+        return new Finding('y1', Severity::P2, 'src/Cart.php', 3, 'Cart', 'The class has no docblock types.', FixableBy::Builder, false, 'Comments say why, never what', null);
     }
 }

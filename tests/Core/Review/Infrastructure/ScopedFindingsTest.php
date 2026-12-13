@@ -15,7 +15,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
-use Intakt\Core\Review\Infrastructure\FindingKeys;
+use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -24,7 +24,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ScopedFindings::class)]
-#[CoversClass(FindingKeys::class)]
+#[CoversClass(MissingCallerClaims::class)]
 #[CoversClass(OpenFindingIds::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(GoalpostRule::class)]
@@ -167,17 +167,17 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
     }
 
+    private function claim(string $symbol): Finding
+    {
+        return new Finding('x1', Severity::P2, 'src/Cart.php', 2, $symbol, 'No production code calls '.$symbol.'.', FixableBy::Builder, false, 'No overengineering', null);
+    }
+
     /**
      * @return list<Finding>
      */
     private function outOfScope(string $task, string $diff, Finding $recorded): array
     {
         return new ScopedFindings()->outOfScope(new ChangeUnderReview('alpha', $task, $diff), [$recorded]);
-    }
-
-    private function claim(string $symbol): Finding
-    {
-        return new Finding('x1', Severity::P2, 'src/Cart.php', 2, $symbol, 'No production code calls '.$symbol.'.', FixableBy::Builder, false, 'No overengineering', null);
     }
 
     /**
@@ -188,6 +188,11 @@ final class ScopedFindingsTest extends TestCase
         return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [], 2, scoped: $scoped);
     }
 
+    private function changes(Finding $finding): Verdict
+    {
+        return new Verdict(Decision::Changes, [$finding], [], []);
+    }
+
     private function briefWithOpen(Finding $open): ReviewBrief
     {
         return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$open], 2, scoped: [$open]);
@@ -196,10 +201,5 @@ final class ScopedFindingsTest extends TestCase
     private function repeated(string $id): Finding
     {
         return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null);
-    }
-
-    private function changes(Finding $finding): Verdict
-    {
-        return new Verdict(Decision::Changes, [$finding], [], []);
     }
 }

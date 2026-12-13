@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\PathNotInCheckout;
 use Intakt\Core\Review\Contract\PathOutsideCheckout;
 use Intakt\Core\Review\Domain\FindingKey;
@@ -22,8 +21,6 @@ final readonly class FindingKeys
     private const string NAME_END = '/[^\p{L}\p{N}]/u';
     private const string CITATION = '/^(.+?)(?::\d+(?:[-:]\d+)?)?\.?$/u';
     private const string QUOTED_OR_SPACE = '/((?<!`)(`+)(?!`)[^\n]+?(?<!`)\2(?!`)|"[^"]*")|\s+/u';
-    private const string MISSING_CALLER_RULE = '/\bno\s+overengineering\b/i';
-    private const string CALLER_WORDS = '/\b(?:call(?:s|ed|er|ers|ing)?|unused|never\s+used)\b/i';
 
     public function __construct(
         private NamesCutAtASpace $namesCutAtASpace = new NamesCutAtASpace(),
@@ -48,28 +45,6 @@ final readonly class FindingKeys
         $files = $this->namedFiles(new Checkout($root), $fileNames, $finding);
 
         return null === $files || [] === $files ? null : FindingKey::of($this->normalized($finding->text), $files);
-    }
-
-    // By rule, file and symbol only, never by line or wording, because a reviewer raises the same missing caller again at a moved line and in other words; length-prefixed, so no file or symbol can pass for another pair. Null for any other finding, and for a defect or a tagged risk, which no decision may move.
-    public function missingCallerClaimOf(Finding $finding): ?string
-    {
-        $symbol = $this->claimedSymbolOf($finding);
-
-        if (null === $symbol) {
-            return null;
-        }
-
-        $file = $finding->file ?? '';
-
-        return sprintf('%d:%s%d:%s', strlen($file), $file, strlen($symbol), $symbol);
-    }
-
-    // The last part of the claimed symbol (total of Cart::total()), because a decision and a caller name it in any qualified form.
-    public function calledNameOf(Finding $finding): ?string
-    {
-        $symbol = $this->claimedSymbolOf($finding);
-
-        return null === $symbol ? null : array_last(explode('::', $symbol));
     }
 
     // Read like the key reads them but without the checkout, because the escalation prompt matches them against the diff, where a candidate that names no file simply matches nothing.
@@ -303,17 +278,5 @@ final readonly class FindingKeys
         $normalized = preg_replace_callback(self::QUOTED_OR_SPACE, static fn (array $match): string => '' === ($match[1] ?? '') ? ' ' : $match[1], $text);
 
         return trim($normalized ?? $text);
-    }
-
-    // The rule the instructions file a missing production caller under, and a word about calling in the text, because the same rule also covers options and abstractions that are no missing caller. Without its namespace, because one reviewer writes App\Cart::total() where another writes Cart->total.
-    private function claimedSymbolOf(Finding $finding): ?string
-    {
-        $symbol = (string) preg_replace(['/\(\)$/', '/^.*\\\\/'], '', trim(str_replace('->', '::', $finding->symbol ?? ''), " \t`"));
-
-        if ('' === $symbol || $finding->isTagged() || FindingKind::Logic === $finding->kind) {
-            return null;
-        }
-
-        return 1 === preg_match(self::MISSING_CALLER_RULE, $finding->requirement ?? '') && 1 === preg_match(self::CALLER_WORDS, $finding->text) ? $symbol : null;
     }
 }
