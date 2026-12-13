@@ -51,6 +51,30 @@ final class PhpImportsTest extends TestCase
         self::assertSame($name, PhpImports::none()->with($statement)->nameFor(PhpImports::FUNCTION_TYPE, $alias));
     }
 
+    public function testAFunctionListGivesItsTypeWordToEveryItem(): void
+    {
+        $imports = PhpImports::none()->with('function Lib\a, Lib\b');
+
+        self::assertSame(
+            ['Lib\a', 'Lib\b', null],
+            [
+                $imports->nameFor(PhpImports::FUNCTION_TYPE, 'a'),
+                $imports->nameFor(PhpImports::FUNCTION_TYPE, 'b'),
+                $imports->nameFor(PhpImports::CLASS_TYPE, 'b'),
+            ],
+        );
+    }
+
+    public function testAConstantListGivesItsTypeWordToEveryItem(): void
+    {
+        $imports = PhpImports::none()->with('const A\X, A\Y');
+
+        self::assertSame(
+            ['A\X', 'A\Y'],
+            [$imports->nameFor(PhpImports::CONSTANT_TYPE, 'X'), $imports->nameFor(PhpImports::CONSTANT_TYPE, 'Y')],
+        );
+    }
+
     public function testAConstantImportNamesItsConstantUnderItsAlias(): void
     {
         self::assertSame('Lib\LIMIT', PhpImports::none()->with('const Lib\LIMIT as MAX')->nameFor(PhpImports::CONSTANT_TYPE, 'MAX'));
@@ -58,7 +82,7 @@ final class PhpImportsTest extends TestCase
 
     public function testAClassOrFunctionAliasMatchesInAnyLetterCase(): void
     {
-        $imports = PhpImports::none()->with('Shop\Money as Cash, function Lib\helper');
+        $imports = PhpImports::none()->with('Shop\Money as Cash')->with('function Lib\helper');
 
         self::assertSame(
             ['Shop\Money', 'Lib\helper'],

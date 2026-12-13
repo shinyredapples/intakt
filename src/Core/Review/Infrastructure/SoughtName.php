@@ -18,7 +18,7 @@ final readonly class SoughtName
     private const string ANY_KIND = '';
     private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
-    private const array MEMBER_KINDS = ['method', 'function', 'constant'];
+    private const array MEMBER_KINDS = ['method'];
     private const array STANDALONE_KINDS = ['function', 'constant'];
     // A call marker names a callable, which a constant declaration cannot disprove.
     private const array NEVER_CALLED_KINDS = ['constant'];

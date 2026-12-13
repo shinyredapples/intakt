@@ -63,6 +63,11 @@ final readonly class PhpImports
     private function partsOf(string $statement): array
     {
         if (1 !== preg_match('/^(?:(?<type>function|const)\s+)?(?<prefix>[^{]*)\{(?<items>.*)\}$/is', trim($statement), $parts)) {
+            // A plain list gives its leading type word to every item, as in `use function A\a, A\b`.
+            if (1 === preg_match('/^(?<type>function|const)\s+(?<items>.*)$/is', trim($statement), $list)) {
+                return [$list['items'], '', strtolower($list['type'])];
+            }
+
             return [$statement, '', ''];
         }
 
