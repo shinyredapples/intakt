@@ -42,11 +42,11 @@ final readonly class HeldDelivery implements NonSendableStampInterface
         return $marker === $this->marker;
     }
 
-    // Whole seconds, as Doctrine stores delivered_at; a time that cannot be read counts as older, so doubt leaves the row alone.
-    public function writtenSince(DateTimeImmutable $deliveredAt): bool
+    // Whole seconds, as Doctrine stores delivered_at; a time that cannot be read counts as outside, so doubt leaves the row alone.
+    public function writtenBetween(DateTimeImmutable $deliveredAt, DateTimeImmutable $now): bool
     {
         $stat = @fstat($this->handle);
 
-        return false !== $stat && $stat['mtime'] >= $deliveredAt->getTimestamp();
+        return false !== $stat && $stat['mtime'] >= $deliveredAt->getTimestamp() && $stat['mtime'] <= $now->getTimestamp();
     }
 }

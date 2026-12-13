@@ -18,7 +18,8 @@ final readonly class AsyncDeliveryLocks
     // Taken shared by every fetch, so a recovery that takes it exclusively never sees a row Doctrine has handed out before its delivery lock exists.
     public const string CLAIM = 'async-delivery-claim';
 
-    private const string MARKER = '/^(\d+)-[0-9a-f]{16}\.lock$/';
+    // The bare <id>.lock is the one file per row of the earlier release, whose consumers may still run beside this one: its hold refuses a fetch and keeps recovery away like any other.
+    private const string MARKER = '/^(\d+)(?:-[0-9a-f]{16})?\.lock$/';
 
     public function __construct(
         #[Autowire(param: PlatformServices::ASYNC_DELIVERY_LOCKS)]
@@ -71,7 +72,7 @@ final readonly class AsyncDeliveryLocks
         return array_values(array_unique(array_map($this->deliveryIdOf(...), $markers)));
     }
 
-    // Null once any file of the row is held. Otherwise the locks of its files, but only when one of them was written at or after the row's delivered_at: an older file belongs to an earlier delivery, and the current one may be a live consumer that takes no lock.
+    // Null once any file of the row is held. Otherwise the locks of its files, but only when one of them was written between the row's delivered_at and now: an older file belongs to an earlier delivery, and the current one may be a live consumer that takes no lock; a newer one was written before the clock stepped back, so its order against delivered_at proves nothing.
     /**
      * @return list<HeldDelivery>|null
      */
@@ -97,7 +98,8 @@ final readonly class AsyncDeliveryLocks
             throw $failure;
         }
 
-        $current = array_filter($held, static fn (HeldDelivery $probe): bool => $probe->writtenSince($deliveredAt));
+        $now = $this->clock->now();
+        $current = array_filter($held, static fn (HeldDelivery $probe): bool => $probe->writtenBetween($deliveredAt, $now));
 
         return [] === $current ? $this->closed($held, []) : $held;
     }

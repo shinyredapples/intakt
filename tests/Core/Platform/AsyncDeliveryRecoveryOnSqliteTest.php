@@ -124,6 +124,68 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertNull($this->deliveredAt($id));
     }
 
+    public function testARowAConsumerOfTheEarlierReleaseStillHoldsByItsOwnLockFileIsNotHandedOutAgain(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $earlier = $this->heldAsTheEarlierReleaseHoldsIt($id);
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+
+        $fetched = $this->receiver()->get();
+        $redeliveredAt = $this->deliveredAt($id);
+        $given = $this->recovery()->giveBack();
+        fclose($earlier);
+
+        self::assertSame([], $fetched);
+        self::assertSame(0, $given);
+        self::assertNotNull($redeliveredAt);
+        self::assertSame($redeliveredAt, $this->deliveredAt($id));
+    }
+
+    public function testTheFreeLockFileOfAKilledConsumerOfTheEarlierReleaseGivesItsRowBack(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        fclose($this->heldAsTheEarlierReleaseHoldsIt($id));
+        touch(sprintf('%s/locks/%s.lock', $this->folder, $id), $this->clock->now()->getTimestamp());
+
+        $given = $this->recovery()->giveBack();
+
+        self::assertSame(1, $given);
+        self::assertNull($this->deliveredAt($id));
+        self::assertFileDoesNotExist(sprintf('%s/locks/%s.lock', $this->folder, $id));
+    }
+
+    // The file of a consumer that was gone before the clock stepped back reads as written after the live retake, so only its place in the future gives it away.
+    public function testAFreeFileFromAheadOfTheClockDoesNotGiveBackALiveDeliveryOfAConsumerWithoutLocks(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+        $this->transport(new PhpSerializer())->get();
+        $retakenAt = $this->deliveredAt($id);
+        touch($this->abandonedLockFile($id), $this->clock->now()->getTimestamp() + 60);
+
+        $given = $this->recovery()->giveBack();
+
+        self::assertSame(0, $given);
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $retakenAt);
+        self::assertSame($retakenAt, $this->deliveredAt($id));
+    }
+
+    public function testADeliveryTimeThatIsNoCalendarDateLeavesTheRowAlone(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', ['2026-02-30 00:00:00', $id]);
+        $this->abandonedLockFile($id);
+
+        $given = $this->recovery()->giveBack();
+
+        self::assertSame(0, $given);
+        self::assertSame('2026-02-30 00:00:00', $this->deliveredAt($id));
+    }
+
     public function testRecoveryLeavesAnAbandonedReviewerDeliveryAloneAndKeepsItsLockFile(): void
     {
         $id = $this->queued(new ReviewWithReviewer('reviewer-1'));
@@ -412,6 +474,23 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         touch($marker, $this->clock->now()->getTimestamp());
 
         return $marker;
+    }
+
+    // Named and locked as the receiver of the earlier release names and locks it: one file per row, held exclusively by its consumer.
+    /**
+     * @return resource
+     */
+    private function heldAsTheEarlierReleaseHoldsIt(string $id): mixed
+    {
+        if (!is_dir($this->folder.'/locks')) {
+            mkdir($this->folder.'/locks');
+        }
+
+        $handle = fopen(sprintf('%s/locks/%s.lock', $this->folder, $id), 'ce');
+        self::assertIsResource($handle);
+        self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
+
+        return $handle;
     }
 
     private function claimTakenExclusively(): bool

@@ -87,13 +87,15 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         $storedAt = is_string($row['delivered_at']) ? $row['delivered_at'] : '';
-        $deliveredAt = DateTimeImmutable::createFromFormat('!'.$this->connection->getDatabasePlatform()->getDateTimeFormatString(), $storedAt, new DateTimeZone('UTC'));
+        $format = $this->connection->getDatabasePlatform()->getDateTimeFormatString();
+        $deliveredAt = DateTimeImmutable::createFromFormat('!'.$format, $storedAt, new DateTimeZone('UTC'));
 
         return [
             'body' => is_string($row['body']) ? $row['body'] : '',
             'headers' => is_string($row['headers']) ? $row['headers'] : '',
             'storedAt' => $storedAt,
-            'deliveredAt' => false === $deliveredAt ? null : $deliveredAt,
+            // Compared written back, because createFromFormat() rolls a day that does not exist, such as February 30, into the next month instead of failing.
+            'deliveredAt' => false !== $deliveredAt && $deliveredAt->format($format) === $storedAt ? $deliveredAt : null,
         ];
     }
 
