@@ -54,7 +54,7 @@ final class PhpDeclarationsTest extends TestCase
         yield 'a label' => ['<?php start: class Cart {}'];
         yield 'an if block with a return inside it' => ['<?php if (PHP_VERSION_ID > 0) { return; } class Cart {}'];
         yield 'an if in alternative syntax around it' => ['<?php if (PHP_VERSION_ID > 0): class Cart {} endif;'];
-        yield 'an expression' =>['<?php $loaded = true; class Cart {}'];
+        yield 'an expression' => ['<?php $loaded = true; class Cart {}'];
         yield 'a call with a named argument spelled class' => ['<?php foo(class: 1); class Cart {}'];
         yield 'a declare block' => ['<?php declare(ticks=1) { } class Cart {}'];
         yield 'markup before the code' => ["<html>\n<?php class Cart {}"];
