@@ -92,7 +92,7 @@ final readonly class PhpTokens
     {
         $id = $this->tokens[$i]->id;
 
-        return array_any($kinds, static fn (int|string $kind): bool => $id === (is_string($kind) ? ord($kind) : $kind));
+        return array_any($kinds, static fn (int|string $kind): bool => $id === (is_string($kind) ? ord($kind[0]) : $kind));
     }
 
     public function isStatementEnd(int $i): bool
@@ -154,7 +154,7 @@ final readonly class PhpTokens
     {
         $name = $this->next($i);
 
-        return null !== $name && $this->is($name, self::REFERENCE_MARKS) ?$this->plainNameAt($this->next($name)) : $this->plainNameAt($name);
+        return null !== $name && $this->is($name, self::REFERENCE_MARKS) ? $this->plainNameAt($this->next($name)) : $this->plainNameAt($name);
     }
 
     // Only `class` before arguments, a body, `extends` or `implements`, because `new class` takes no name and a named argument `class:` is no class at all.
@@ -178,7 +178,7 @@ final readonly class PhpTokens
             $depth += $this->depthChange($j);
             $previous = $this->previous($j);
 
-            if (0 === $depth && $this->is($j, ['='])&& null !== $previous && $this->tokens[$previous]->is(T_STRING)) {
+            if (0 === $depth && $this->is($j, ['=']) && null !== $previous && $this->tokens[$previous]->is(T_STRING)) {
                 $names[] = $this->tokens[$previous]->text;
             }
         }
