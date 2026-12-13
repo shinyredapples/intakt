@@ -218,14 +218,18 @@ So the tool uses the one way the app already sees the running job: its output fo
 
    Claude Code gets `--mcp-config` with the one server `intakt_probe` (node, the tool, the folder and the output folder) and the allow rule `mcp__intakt_probe__run_probe`, under `--strict-mcp-config`, with `MCP_TOOL_TIMEOUT=1800000`. Codex gets `mcp_servers.intakt_probe.command`, `args`, `enabled_tools=["run_probe"]`, `required=true` and `tool_timeout_sec=1800`. Both limits are the job's longest time limit, because a probe waits for its install and run.
 4. **The tool.** `run_probe` takes exactly `name` (a file name `bin/probe` accepts) and `content` (at most 65,536 bytes); anything else, or another tool, is the JSON-RPC error -32602 and hands nothing over. A call writes `probe-<n>.json` into the job's output (through a `.part` file renamed into place) and waits for `answer-<n>.json` in the read-only folder, which it returns as text.
-5. **The answer.** `ReviewJob` runs the job with `ProbeRequests` as its watcher. At each look it reads the open `probe-<n>.json` files in number order, checks each again (a JSON object of exactly a name and a text content, the same byte limit, a `ProbeFile` name) and hands it to `ReviewProbes::answer()`. One look answers one request after the other, so two calls never spend the same budget.
+5. **The answer.** `ReviewJob` runs the job with `ProbeRequests` as its watcher, one per job. At each look it reads the `probe-<n>.json` files in number order and hands each number it has not handled yet, once, to `ReviewProbes::answer()`, after checking it again (a JSON object of exactly a name and a text content, the same byte limit, a `ProbeFile` name). One look answers one request after the other, so two calls never spend the same budget.
 
    `ReviewProbes` refuses, without running anything: no target (`Probes are unavailable in this review: ...`), a spent budget (`The review's probe budget is spent ...`), no time left in the job, and a failed canary (`... Intakt's canary probe failed at this head, so the probe path is broken.`), which runs once per review with a budget of its own. Every refusal ends with `No probe ran, and there is no output.`
 
-   Otherwise it dispatches `RunProbe` on `query.bus` (the sandbox of [Instance and probes](instance-and-probes.md)) with no more seconds than the job has left, charges the outcome to the budget, records the run, and answers with the exit code and the output fenced as an untrusted tool result. A query that throws is a broken path.
+   Otherwise it dispatches `RunProbe` on `query.bus` (the sandbox of [Instance and probes](instance-and-probes.md)), charges the outcome to the budget, records the run under a new identifier (`run-1`, `run-2`, ... across the review's jobs), and answers with the exit code, that identifier and the output fenced as an untrusted tool result. A query that throws is a broken path.
 
-   The answer is written with `Filesystem::dumpFile()`; one that cannot be written leaves the call waiting until the job's time limit. The probe runs inside the look, so the job's own time limit is checked after it; the probe's seconds are capped at the time the job has left.
-6. **Evidence.** The prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name the probe in a finding's evidence (`{"probe": "<file name>", "output": ""}`). `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for the latest run of that name that ran or timed out (`JobProbes::shownBy()`), and drops evidence that names no such run, so a finding never carries output the reviewer wrote itself.
+   The job's seconds left are read before the canary and again after it, so a canary that used them up starts no probe (the no-time refusal). The canary and the probe each get `RunProbe::$withinSeconds` set to what is left. The probe runs inside the look, so the job's own time limit is checked after it.
+
+   `ProbeRun` holds the install to `withinSeconds` instead of its own 600 seconds, and the run to what the install left. None left is a broken path: `The install took all of the <n> seconds the probe was given, so the probe did not run.`
+
+   The answer is written with `Filesystem::dumpFile()`. One that cannot be written is kept and written again at each later look, without running or charging the probe again; while no write succeeds, the call waits until the job's time limit.
+6. **Evidence.** Each answer of a probe that ran or timed out names its run, and the prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name that run in a finding's evidence (`{"probe": "run-1", "output": ""}`). `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran or timed out (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file.
 
 The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 
@@ -255,7 +259,7 @@ For the probe tool it runs the real `docker/job/run-review-probe.mjs` under the 
 
 It also covers Claude Code's `--mcp-config`, allow rules and `MCP_TOOL_TIMEOUT`, Codex's five settings, a diff file beside a probe folder, and the refusals of step 3 (a missing, empty or linked folder, a linked tool, a reader without a diff file, no `node`).
 
-`ProbeRequestsTest` covers the order of requests, a request never run twice, the second of two requests in one look refused once the first spent the last run, each refused request shape (also one byte over the limit, and exactly at it allowed), a file of another name ignored, no time left, and an answer that cannot be written.
+`ProbeRequestsTest` covers the order of requests, a request never run twice, the second of two requests in one look refused once the first spent the last run, each refused request shape (also one byte over the limit, and exactly at it allowed), a file of another name ignored, no time left, a canary that spends the job's last seconds, and an answer that cannot be written (not run again at later looks, and written at a later look once the folder is back).
 
 `ProbeFolderTest` covers the folder's mount and tool copy, the arguments after the empty slots, a folder that cannot be made (the held file removed), the sweep's folder for a `probes-*` file alone, and a job without probes (no held file, no input, argument or watcher).
 
@@ -263,7 +267,9 @@ It also covers Claude Code's `--mcp-config`, allow rules and `MCP_TOOL_TIMEOUT`,
 
 There the canary and the reviewer's probe run at the pinned head, the tool returns the answer, and the finding carries the probe and the output Intakt recorded, not the output the reviewer claimed. Over a spent budget the tool returns the refusal, nothing runs, and the finding carries no evidence.
 
-`ReviewProbesTest` covers the pinned head and harness, the fenced output, one budget across runs with one canary, a spent budget, a failed canary (nothing run, nothing charged), no target, no time, the cap on seconds, a query that throws and a timed-out run.
+`ReviewProbesTest` covers the pinned head and harness, the fenced output and run identifier, one budget across runs with one canary, a spent budget, a failed canary (nothing run, nothing charged), no target, no time (and one second left still runs), the cap on seconds and `withinSeconds` for the canary and the probe, the seconds read again after the canary, a query that throws, a timed-out run and a run identifier never handed out.
+
+`ProbeRunTest` covers an install stopped at `withinSeconds` and an install that used it up, which runs no probe. `ReviewerInJobTest` covers evidence naming the first of two runs of one file, a broken run, and a file name instead of a run.
 
 `ReviewJobInContainerTest` runs a job with probes through the real runner: its allowlist and Squid configuration still name its vendor alone, the probe folder and the checkout are read-only mounts, and a request the running job writes reaches `RunProbe` and is answered in its folder, which is removed afterwards.
 
