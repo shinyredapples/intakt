@@ -4,43 +4,46 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-// Any mention the diff adds outside tests, docs, comments and the declaration counts as a caller, because a call written in another form must end the exception rather than keep it.
+// Any mention, in any letter case, in a hunk that adds code outside tests and docs counts as a caller, except the declaration and comments, because a call written in another form, or an added receiver whose call sits on a context line, must end the exception rather than keep it.
 final readonly class ProductionCallers
 {
-    private const string TEST_OR_DOCS = '~(?:^|/)(?:tests|docs)/|Test\.php$|\.md$~i';
+    // At the repository root only, and Test.php only as the file name's own case-sensitive end, because src/Latest.php or src/Cart/docs/ is production code.
+    private const string TEST_OR_DOCS = '~^(?:tests|docs)/|Test\.php$|\.md$~';
+    private const string PHP = '~\.php$~';
     private const string DECLARATION = '/\b(?:function|class|interface|trait|enum|const|case)\s+(?:\w+\s+)?&?%s(?!\w)/i';
-    private const string WORD = '/(?<![\w$])%s(?!\w)/';
+    private const string WORD = '/(?<![\w$])%s(?!\w)/i';
 
     public function __construct(
         private DiffPaths $paths = new DiffPaths(),
     ) {
     }
 
+    // A file whose path the diff does not name counts, so an unreadable header never keeps the exception alive.
     public function addedFor(string $diff, string $name): bool
     {
         $quoted = preg_quote($name, '/');
-
-        return array_any($this->productionCodeAddedIn($diff), fn (string $code): bool => $this->mentions($code, $quoted));
-    }
-
-    // Lines of files outside tests and docs, because a caller there is no production caller; a file whose path the diff does not name counts, so an unreadable header never keeps the exception alive.
-    /**
-     * @return list<string>
-     */
-    private function productionCodeAddedIn(string $diff): array
-    {
         $files = preg_split('~^(?=diff --git )~m', $diff);
-        $code = [];
 
-        foreach (false === $files ? [] : $files as $file) {
+        return array_any(false === $files ? [] : $files, function (string $file) use ($quoted): bool {
             $path = array_last($this->paths->in($file));
-            $code = [...$code, ...(null !== $path && 1 === preg_match(self::TEST_OR_DOCS, $path) ? [] : $this->addedCodeOf($file))];
-        }
 
-        return $code;
+            return (null === $path || 1 !== preg_match(self::TEST_OR_DOCS, $path)) && $this->callsIn($file, null !== $path && 1 === preg_match(self::PHP, $path), $quoted);
+        });
     }
 
-    // The declaration is no caller of itself, so it is taken out before the name is searched.
+    // Each hunk after the file header, because the header's "+++" line is no added line.
+    private function callsIn(string $file, bool $php, string $quoted): bool
+    {
+        $hunks = preg_split('~^(?=@@)~m', $file);
+
+        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), function (string $hunk) use ($php, $quoted): bool {
+            [$code, $addsCode] = $php ? $this->phpCodeOf($hunk) : $this->textOf($hunk);
+
+            return $addsCode && $this->mentions($code, $quoted);
+        });
+    }
+
+    // The declaration is no caller of itself, so it is taken out before the name is searched; over the hunk's whole new side, so a declaration across lines is seen as one.
     private function mentions(string $code, string $quoted): bool
     {
         $withoutDeclaration = (string) preg_replace(sprintf(self::DECLARATION, $quoted), '', $code);
@@ -48,44 +51,38 @@ final readonly class ProductionCallers
         return 1 === preg_match(sprintf(self::WORD, $quoted), $withoutDeclaration);
     }
 
-    // Each hunk after the file header, because the header's "+++" line is no added line.
+    // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
     /**
-     * @return list<string>
+     * @return array{string, bool}
      */
-    private function addedCodeOf(string $file): array
-    {
-        $hunks = preg_split('~^(?=@@)~m', $file);
-        $code = [];
-
-        foreach (array_slice(false === $hunks ? [] : $hunks, 1) as $hunk) {
-            $code = [...$code, ...$this->codeOfAddedLines($hunk)];
-        }
-
-        return $code;
-    }
-
-    // The hunk's new side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; a token that spans an added line counts for it, so code on an added line is never lost.
-    /**
-     * @return list<string>
-     */
-    private function codeOfAddedLines(string $hunk): array
+    private function textOf(string $hunk): array
     {
         [$source, $added] = $this->newSideOf($hunk);
-        $code = [];
+        $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
+
+        return [implode("\n", $source), $addsText];
+    }
+
+    // The hunk's new side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; the hunk adds code when a token that is no closed comment and no whitespace spans an added line.
+    /**
+     * @return array{string, bool}
+     */
+    private function phpCodeOf(string $hunk): array
+    {
+        [$source, $added] = $this->newSideOf($hunk);
+        $code = '';
+        $addsCode = false;
         $at = 1;
 
         foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
             [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
-            $line = $this->isClosedComment($token) ? null : $this->firstAddedLine($added, $at, $at + substr_count($text, "\n"));
-
-            if (null !== $line) {
-                $code[$line] = ($code[$line] ?? '').$text;
-            }
-
+            $comment = $this->isClosedComment($token);
+            $code .= $comment ? ' ' : $text;
+            $addsCode = $addsCode || (!$comment && '' !== trim($text) && $this->spansAddedLine($added, $at, $at + substr_count($text, "\n")));
             $at += substr_count($text, "\n");
         }
 
-        return array_values($code);
+        return [$code, $addsCode];
     }
 
     // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.
@@ -123,8 +120,8 @@ final readonly class ProductionCallers
     /**
      * @param array<int, bool> $added
      */
-    private function firstAddedLine(array $added, int $from, int $to): ?int
+    private function spansAddedLine(array $added, int $from, int $to): bool
     {
-        return array_find(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
+        return array_any(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
     }
 }

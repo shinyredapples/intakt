@@ -2254,11 +2254,11 @@ A bug or a security or data-loss risk in the code under review stays a finding u
 
 When the change crosses that line (it does part of the moved work, adds the caller left to the successor, or removes the link to it), the reviewer judges that work by the ordinary rules again and reports only the problems that remain.
 
-Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line.
+Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line, and the verdict step defers it, so it never sends the change back.
 
-That holds while a decision still moves that symbol's caller to the successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, the finding counts at the severity the reviewer gave.
+That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
 
-Write that decision as one sentence that names the symbol, its caller and the issue number, and no other symbol. A decision that also says some of it stays here, and a finding that says something else is unused (for example a formatter the symbol creates), keep the reviewer's severity.
+Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A decision in other words, or one that also says some of it stays here, moves nothing. Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 

@@ -59,8 +59,9 @@ final class ScopedFindingsTest extends TestCase
     public static function tasksThatMoveTheCaller(): iterable
     {
         yield 'a deferred caller' => ["## Decisions\n\n1. The caller of Cart::total is deferred to #12.\n"];
-        yield 'the symbol with its namespace and arrow' => ["## Decisions\n\n- Wiring `App\\Cart->total()` into checkout goes to issue #12.\n"];
-        yield 'the possessive caller in the second sentence' => ["## Decisions\n\n1. The total sums every line. `Cart::total`'s caller moves to #12.\n"];
+        yield 'the symbol with an arrow' => ["## Decisions\n\n- The caller of `Cart->total()` goes to #12.\n"];
+        yield 'the fixed sentence second in its item' => ["## Decisions\n\n1. The total sums every line. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a fenced example before the decision' => ["## Decisions\n\n```\n1. An example.\n```\n\n1. The caller of `Cart::total` moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
@@ -92,6 +93,65 @@ final class ScopedFindingsTest extends TestCase
         yield 'the symbol only after the transfer' => ["## Decisions\n\n1. The caller moves to #12, unlike Cart::total.\n"];
         yield 'the caller kept while something else in the sentence moves' => ["## Decisions\n\n1. The caller of Cart::total is required now, but rounding moves to #12.\n"];
         yield 'the transfer followed by a condition' => ["## Decisions\n\n1. The caller of Cart::total moves to #12 unless checkout needs it first.\n"];
+        yield 'the wiring into a caller' => ["## Decisions\n\n- Wiring `Cart->total()` into checkout goes to #12.\n"];
+        yield 'the possessive caller' => ["## Decisions\n\n1. `Cart::total`'s caller moves to #12.\n"];
+        yield 'the call sites' => ["## Decisions\n\n1. The call sites of Cart::total move to #12.\n"];
+        yield 'a decision only inside a fenced example' => ["## Decisions\n\n```markdown\n1. The caller of `Cart::total` moves to #12.\n```\n"];
+        yield 'a decision inside a fence left open' => ["## Decisions\n\n~~~\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a namespace the claim does not name' => ["## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n"];
+    }
+
+    public function testADecisionForTheClaimsOwnNamespaceKeepsItOutOfScope(): void
+    {
+        $task = "## Decisions\n\n1. The caller of `\\Sales\\Cart::total` moves to #12.\n";
+
+        self::assertCount(1, $this->outOfScope($task, self::DECLARED, $this->claim('Sales\Cart::total')));
+    }
+
+    public function testADecisionForAnotherNamespaceMovesNothingOfTheClaim(): void
+    {
+        $task = "## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n";
+
+        self::assertSame([], $this->outOfScope($task, self::DECLARED, $this->claim('Billing\Cart::total')));
+    }
+
+    public function testAnotherSuccessorThanThePreviousRoundNamedEndsTheException(): void
+    {
+        $previous = new ChangeUnderReview('alpha', self::TASK, self::DECLARED);
+
+        self::assertSame([], new ScopedFindings()->outOfScope(new ChangeUnderReview('alpha', str_replace('#12', '#13', self::TASK), self::DECLARED), [$this->claim('Cart::total')], $previous));
+    }
+
+    public function testTheSuccessorThePreviousRoundNamedKeepsTheException(): void
+    {
+        $previous = new ChangeUnderReview('alpha', self::TASK, self::DECLARED);
+
+        self::assertCount(1, new ScopedFindings()->outOfScope(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$this->claim('Cart::total')], $previous));
+    }
+
+    public function testAPreviousRoundWithoutASuccessorLetsTheNewDecisionHold(): void
+    {
+        $previous = new ChangeUnderReview('alpha', self::UNLINKED, self::DECLARED);
+
+        self::assertCount(1, new ScopedFindings()->outOfScope(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$this->claim('Cart::total')], $previous));
+    }
+
+    public function testThePreviousRoundIsTheLatestOneBeforeTheGivenNumber(): void
+    {
+        $earlier = [1 => new ChangeUnderReview('alpha', 'one', ''), 2 => new ChangeUnderReview('alpha', 'two', ''), 3 => new ChangeUnderReview('alpha', 'three', '')];
+
+        self::assertSame('two', new ScopedFindings()->previousOf($earlier, 3)?->task);
+    }
+
+    public function testOnlyTheRoundsP3RepeatsOfAHeldClaimAreMovedClaims(): void
+    {
+        $lowered = $this->claim('Cart::total')->withId('F2')->withSeverity(Severity::P3);
+        $blocking = $this->claim('Cart::total')->withId('F3');
+        $other = new Finding('F4', Severity::P3, 'src/Cart.php', 2, 'Cart::count', 'Nothing calls Cart::count.', FixableBy::Builder, false, 'No overengineering', null);
+
+        $ids = new ScopedFindings()->movedClaimIdsOf(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$this->claim('Cart::total')->withId('F1')], null, [$lowered, $blocking, $other]);
+
+        self::assertSame(['F2'], $ids);
     }
 
     #[DataProvider('tasksThatMoveNothing')]
@@ -118,6 +178,11 @@ final class ScopedFindingsTest extends TestCase
         yield 'a docblock line whose opener the hunk does not show' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+     * @see Cart::total()\n"];
         yield 'a call after a block comment the hunk leaves open' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n     /* the sum\n+        \$cart->total();\n"];
         yield 'a call on a line that leaves a quote open' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        it's \$cart->total() # here\n"];
+        yield 'a call in capital letters' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->TOTAL();\n"];
+        yield 'an added receiver whose call is on a context line' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1,2 @@\n-        return \$quote\n+        return \$cart\n             ->total();\n"];
+        yield 'a template whose comment syntax PHP reads otherwise' => ["diff --git a/templates/cart.html.twig b/templates/cart.html.twig\n--- a/templates/cart.html.twig\n+++ b/templates/cart.html.twig\n@@ -1 +1,2 @@\n x\n+{# sum #} {{ cart.total }}\n"];
+        yield 'a production file whose name ends in test' => ["diff --git a/src/Latest.php b/src/Latest.php\n--- a/src/Latest.php\n+++ b/src/Latest.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
+        yield 'a production folder named docs' => ["diff --git a/src/Cart/docs/Pay.php b/src/Cart/docs/Pay.php\n--- a/src/Cart/docs/Pay.php\n+++ b/src/Cart/docs/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
     }
 
     #[DataProvider('addedCallers')]
@@ -139,6 +204,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a removed call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1 @@\n x\n-        return \$cart->total();\n"];
         yield 'a property of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    private int \$total = 0;\n"];
         yield 'another declaration of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return 0; }\n"];
+        yield 'a declaration across two lines' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n x\n+    public function\n+        total(): int { return 0; }\n"];
+        yield 'a test file under the tests folder' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1 +1,2 @@\n x\n+        \$cart->total();\n"];
     }
 
     #[DataProvider('linesThatCallNothing')]
@@ -157,7 +224,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'no production caller' => ['Cart::total has no production caller.'];
         yield 'unused' => ['Cart::total is unused.'];
         yield 'in backticks with an arrow' => ['Nothing calls `Cart->total()`.'];
-        yield 'no caller of it' => ['There is no production caller of Cart::total.'];
+        yield 'no caller of it yet' => ['No production caller of Cart::total yet.'];
+        yield 'unused at a line' => ['Cart::total is unused at line 2.'];
     }
 
     #[DataProvider('wordingsOfAMissingCaller')]
@@ -191,6 +259,11 @@ final class ScopedFindingsTest extends TestCase
         yield 'the output of the symbol never called' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The output of Cart::total is never called.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'a clause before the absence' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The formatter it builds means nothing calls Cart::total.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'nothing calls something the symbol builds' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls the formatter Cart::total builds.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'a defect in the sentence after the claim' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls Cart::total. It also drops the discount, so every customer is overcharged.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::TidyUp)];
+        yield 'a leak in the sentence after the claim' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total is unused. Worse, it writes the API token to the log.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::TidyUp)];
+        yield 'a defect in the sentence before the claim' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'It drops the discount. Nothing calls Cart::total.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'nothing uses it' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing uses Cart::total.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'a missing caller in another fixed sentence' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total lacks a production caller.', FixableBy::Builder, false, 'No overengineering', null)];
     }
 
     #[DataProvider('findingsThatAreNoMissingCaller')]
@@ -344,7 +417,7 @@ final class ScopedFindingsTest extends TestCase
     {
         $earlier = array_map(static fn (string $earlierTask): ChangeUnderReview => new ChangeUnderReview('alpha', $earlierTask, self::DECLARED), $tasks);
 
-        return array_map(static fn (Finding $finding): string => $finding->id, new ScopedFindings()->backInScope(new ChangeUnderReview('alpha', $task, self::DECLARED), $history, $earlier));
+        return array_map(static fn (Finding $finding): string => $finding->id, new ScopedFindings()->backInScope(new ChangeUnderReview('alpha', $task, self::DECLARED), 3, $history, $earlier));
     }
 
     private function claim(string $symbol): Finding
@@ -389,7 +462,7 @@ final class ScopedFindingsTest extends TestCase
 
     private function repeated(string $id): Finding
     {
-        return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null);
+        return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'No production code calls Cart::total yet.', FixableBy::Builder, true, 'No overengineering', null);
     }
 
     /**

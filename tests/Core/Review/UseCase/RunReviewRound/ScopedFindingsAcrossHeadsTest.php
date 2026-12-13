@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\FindingLedger;
 use Intakt\Core\Review\Domain\FindingStatus;
@@ -22,6 +27,9 @@ use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
+use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -29,6 +37,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -40,6 +49,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(StoredFindings::class)]
 #[CoversClass(ScopedFindings::class)]
 #[CoversClass(MissingCallerClaims::class)]
+#[CoversClass(DecideRoundHandler::class)]
+#[CoversClass(DecidedRounds::class)]
 #[UsesClass(FindingLedger::class)]
 #[UsesClass(TrackedFinding::class)]
 #[UsesClass(GoalpostRule::class)]
@@ -85,6 +96,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
         self::assertTrue(array_all($this->counted($roundId, SampleIdentity::NEW_HEAD, self::TASK), static fn (PanelVerdict $panel): bool => $panel->verdict->mayCountAsApproval()));
+    }
+
+    public function testTheVerdictStepDefersTheMovedClaimSoTheVoteCountsAsApproval(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([[], ['approve', 'approve']], [$this->judged('act'), $this->judged('votes')]);
+    }
+
+    public function testTheVerdictStepActsOnTheClaimOnceTheDiffAddsTheProductionCaller(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.self::CALLER), $this->changes([], [$this->claim('x9', 14)]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([['F2'], ['changes', 'approve']], [$this->judged('act'), $this->judged('votes')]);
     }
 
     public function testAMovedClaimRepeatedUnderItsOpenIdIsLoweredToo(): void
@@ -187,6 +218,16 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK_WITHOUT_SUCCESSOR));
+    }
+
+    public function testTheClaimIsRaisedAgainWhenTheDecisionsNameAnotherSuccessor(): void
+    {
+        $this->recordTheClaimAtHead();
+        $renumbered = str_replace('#12', '#13', self::TASK);
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject($renumbered, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, $renumbered));
     }
 
     public function testTheSameClaimOnAnotherSymbolStillBlocks(): void
@@ -305,9 +346,30 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         return array_map(static fn (TrackedFinding $tracked): Severity => $tracked->latest->severity, $this->fixture->storedFindings(RoundFixture::CHANGE));
     }
 
+    // Act on the second round's claim (F2 in the ledger), as a verdict step that ignores the decisions would.
+    private function judgeMarkingTheClaimAct(): ScriptedDecision
+    {
+        return new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F2', Mark::Act)]));
+    }
+
+    // From the round's judge_done entry, the values only, because the reviewer ids are generated anew in every run.
+    /**
+     * @return list<mixed>
+     */
+    private function judged(string $field): array
+    {
+        $done = array_values(array_filter(iterator_to_array($this->fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => LedgerEventKind::JudgeDone === $event->event->kind));
+        self::assertCount(1, $done);
+        $payload = json_decode($done[0]->event->payload, true, 8, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertIsArray($payload[$field]);
+
+        return array_values($payload[$field]);
+    }
+
     private function repeatedClaim(string $id): Finding
     {
-        return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
+        return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'No production code calls Cart::total yet.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
     }
 
     private function other(): Finding

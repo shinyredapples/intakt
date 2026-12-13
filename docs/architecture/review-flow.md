@@ -334,17 +334,18 @@ Nothing new is stored: the decisions reach the reviewer only as part of the task
 
 Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope, judged on the round's whole diff on both lanes. The result goes into `ReviewBrief::$scoped`.
 
-A recorded finding stays out of scope when all three hold:
+A recorded finding stays out of scope when all four hold:
 
-1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a symbol, no risk tag, a kind other than `logic`, no word about a parameter, argument, variable, property, import or option, and one whole sentence of a few fixed forms with the symbol right beside the absence: "nothing calls Cart::total", "no production caller of Cart::total", "Cart::total has no production caller", "Cart::total is never called", "Cart::total is unused", followed by nothing but "in production", "at line 14" or "yet" before the sentence ends.
-2. `SuccessorDecisions::moveTheCallerOf()`: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) has one sentence of a fixed form: it starts with the caller of the symbol in its qualified form ("The caller of `Cart::total`", "`Cart::total`'s caller"), goes straight on to a transfer to an issue by number ("moves to #12", "is deferred to #12") and ends there. The item holds no word that keeps the work (not, never, keep, stays, here, this change).
-3. `ProductionCallers::addedFor()`: no line the diff adds outside `tests/`, `docs/` and `.md` files mentions the symbol's last part once its comments and its own declaration are cut out; a same-name method that forwards to it is a caller.
+1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a symbol, no risk tag, a kind other than `logic`, and a finding text that is one whole sentence of a few fixed forms with the symbol right beside the absence: "nothing calls Cart::total" (or "no production code calls"), "no production caller of Cart::total", "Cart::total has no production caller", "Cart::total is never called", "Cart::total is unused", followed by nothing but "in production", "at line 14" or "yet".
+2. `SuccessorDecisions::successorsOf()` names an issue: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`), outside fenced code blocks, has one sentence "The caller of `Cart::total` moves to #12" ("is deferred to #12", "goes to #12") that ends there. The item holds no word that keeps the work (not, never, keep, stays, here, this change).
+3. That issue number is the one the latest earlier round's task named for the symbol, when it named any (`ScopedFindings::previousOf()`), so a decision that changes `#12` to `#13` ends the exception.
+4. `ProductionCallers::addedFor()`: no hunk that adds code outside the root `tests/` and `docs/` folders, `*Test.php` and `.md` files mentions the symbol's last part, in any letter case, once comments and its own declaration are cut out. The whole new side of the hunk counts, context lines too, so an added receiver whose `->total()` is on a context line is a caller; a same-name method that forwards to it is one too.
 
-   PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, a `*` that continues a multiplication stays code, and a block comment the hunk leaves open counts as code.
+   In a `.php` file, PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, and a block comment the hunk leaves open counts as code. In any other file every added line is code.
 
-Any other wording keeps the reviewer's severity, because a pattern that allows words between the parts has let other claims through on every round. "Cart::total calls an adapter", "Cart::total output is never used", "The result of Cart::total is unused", "Cart::total is never called with a discount" and "nothing calls Invoice::total" are no such claim.
+Any other wording keeps the reviewer's severity. A second sentence ("Nothing calls Cart::total. It also drops the discount."), "Nothing uses Cart::total", "Cart::total output is never used", "The result of Cart::total is unused" and "nothing calls Invoice::total" are no such claim.
 
-In the decisions, `Invoice::total`, a bare `total()`, "keep it here, as #12 requires" or "The caller of Cart::total belongs here. The caller of Invoice::total moves to #12." or "The caller of Cart::total is required now, but rounding moves to #12." move nothing.
+In the decisions, `Invoice::total`, a bare `total()`, "Wiring `Cart::total` into checkout goes to #12", "`Cart::total`'s caller moves to #12", a sentence inside a code fence, `Sales\Cart::total` for a claim on `Billing\Cart::total` or on a `Cart::total` without a namespace, and "The caller of Cart::total is required now, but rounding moves to #12." move nothing.
 
 `ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
 
@@ -354,7 +355,9 @@ A repeat of an id that was not open, or that the verdict also resolves, stays as
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
-A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
+The verdict step goes by the same rule: `DecideRoundHandler` marks `defer` every P3 of the round with the claim key of a finding still out of scope (`DecidedRounds::movedClaimIdsOf()`, `ScopedFindings::movedClaimIdsOf()`), whatever the model or the agreeing reviewers marked. So the claim is a follow-up, never on the act list, and a `changes` vote of only such P3s counts as approval.
+
+A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
 
 `ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewOf()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
 

@@ -7,19 +7,37 @@ namespace Intakt\Core\Review\Infrastructure;
 // Only a decision item that moves the symbol's caller to an issue by number, because a decision that keeps the work here, names another class's symbol or says it ambiguously must leave the claim to the reviewer.
 final readonly class SuccessorDecisions
 {
+    // Up to its closing fence or the end of the task, because an example in a fence decides nothing and an unclosed fence must not let its text count.
+    private const string FENCE = '/^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[ \t]*$|\z)/ms';
     private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
     private const string HEADING = '/^#{1,6}[ \t]/m';
     private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';
-    // One fixed form only, at the start of a sentence: the caller of the symbol is the subject and moves straight to an issue by number, and the sentence ends there, because a pattern that lets other words between the caller, the symbol and the transfer moves what the decision keeps ("The caller of Cart::total is required now, but rounding moves to #12."); any other wording leaves the claim to the reviewer.
-    private const string MOVED_CALLER = '/^\s*(?:(?:the\s+)?(?:production\s+)?(?:callers?|call\s+sites?)\s+of\s+%1$s|wiring\s+%1$s(?:\s+into\s+[\w`]+)?|%1$s\'s\s+(?:production\s+)?(?:callers?|call\s+sites?|wiring))'
-        .'\s+(?:moves?|(?:is|are)\s+(?:moved|deferred)|goes|go)\s+to\s+(?:issue\s+)?#\d+(?!\w)\s*(?:[.;]\s*)?$/i';
+    // One fixed sentence only: the caller of the qualified symbol is the subject, goes straight to "moves to #N", "is deferred to #N" or "goes to #N" and ends there, because other words between the caller, the symbol and the transfer move what the decision keeps ("The caller of Cart::total is required now, but rounding moves to #12."); any other wording leaves the claim to the reviewer.
+    private const string MOVED_CALLER = '/^(?:the\s+)?(?:production\s+)?caller\s+of\s+%1$s\s+(?:moves|is\s+deferred|goes)\s+to\s+#(\d+)\s*\.?$/i';
     private const string RETAINED = '/\b(?:not|never|no\s+longer|keeps?|kept|retains?|retained|stays?|remains?|here|this\s+(?:change|issue|part|pull\s+request))\b|n\'t\b/i';
     private const string SENTENCE_END = '/(?<=[.!?;])\s+/';
 
-    public function moveTheCallerOf(string $task, string $symbol): bool
+    // The issue numbers the decisions move the symbol's caller to, none when no decision does, because a changed number is a changed boundary that must end the exception.
+    /**
+     * @return list<int>
+     */
+    public function successorsOf(string $task, string $symbol): array
     {
-        return array_any($this->itemsOf($task), fn (string $item): bool => 1 !== preg_match(self::RETAINED, $item)
-            && array_any($this->sentencesOf($item), fn (string $sentence): bool => $this->movesTheCallerIn($sentence, $symbol)));
+        $successors = [];
+
+        foreach ($this->itemsOf((string) preg_replace(self::FENCE, '', $task)) as $item) {
+            if (1 === preg_match(self::RETAINED, $item)) {
+                continue;
+            }
+
+            foreach ($this->sentencesOf($item) as $sentence) {
+                if (1 === preg_match(sprintf(self::MOVED_CALLER, $this->writtenFormOf($symbol)), trim($sentence), $moved)) {
+                    $successors[] = (int) $moved[1];
+                }
+            }
+        }
+
+        return array_values(array_unique($successors));
     }
 
     /**
@@ -61,16 +79,14 @@ final readonly class SuccessorDecisions
         return false === $sentences ? [] : $sentences;
     }
 
-    private function movesTheCallerIn(string $sentence, string $symbol): bool
-    {
-        return 1 === preg_match(sprintf(self::MOVED_CALLER, $this->writtenFormOf($symbol)), trim($sentence));
-    }
-
-    // In the qualified form the claim names (Cart::total or Cart->total(), with or without a namespace, in backticks or not), and a bare name never, because Invoice::total or total() moves nothing of Cart::total.
+    // In the qualified form the claim names (Cart::total or Cart->total(), in backticks or not), and a bare name never, because Invoice::total or total() moves nothing of Cart::total. A namespace only the claim's own, so a decision for Sales\Cart never covers Billing\Cart or a claim that names none.
     private function writtenFormOf(string $symbol): string
     {
-        $parts = array_map(static fn (string $part): string => preg_quote($part, '/'), explode('::', $symbol));
+        $namespace = str_contains($symbol, '\\') ? (string) preg_replace('/\\\\[^\\\\]*$/', '', $symbol) : null;
+        $member = (string) preg_replace('/^.*\\\\/', '', $symbol);
+        $parts = array_map(static fn (string $part): string => preg_quote($part, '/'), explode('::', $member));
+        $prefix = null === $namespace ? '' : '(?:\\\\?'.preg_quote($namespace.'\\', '/').')?';
 
-        return '`?(?<![\w$])(?:[\w\\\\]*\\\\)?(?<!::)(?<!->)'.implode('(?:::|->)', $parts).'(?:\(\))?`?(?![\w:-])';
+        return '`?(?<![\w$\\\\])'.$prefix.'(?<!::)(?<!->)'.implode('(?:::|->)', $parts).'(?:\(\))?`?(?![\w:\\\\-])';
     }
 }
