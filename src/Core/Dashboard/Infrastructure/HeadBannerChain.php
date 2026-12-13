@@ -17,7 +17,7 @@ final readonly class HeadBannerChain
     private function __construct(
         public string $project,
         public int $newest,
-        public bool $failsNow,
+        private LedgerEventKind $newestKind,
         private HeadBannerSeek $seek,
         private ?string $head,
         private int $from,
@@ -25,18 +25,23 @@ final readonly class HeadBannerChain
     ) {
     }
 
-    // A newest line that shows no banner keeps nothing, so a settled pull request costs the readers no line.
-    public static function startedBy(string $project, int $at, LedgerEventKind $kind, PayloadFields $payload): self
+    // A newest line that shows no banner keeps nothing, so a settled pull request costs the readers no line; the project is the one the caller found in the payload.
+    public static function startedBy(int $at, LedgerEventKind $kind, PayloadFields $payload): self
     {
         $head = $payload->text('head');
-        $failsNow = in_array($kind, LedgerFailingHeads::FAILED, true);
         $seek = match (true) {
             LedgerEventKind::HeadFailed === $kind && null !== $head => HeadBannerSeek::HandOver,
             self::notFetched($kind, $payload) => HeadBannerSeek::WaitOnHead,
             default => HeadBannerSeek::Nothing,
         };
+        $kept = in_array($kind, LedgerFailingHeads::FAILED, true) || HeadBannerSeek::Nothing !== $seek ? [$at] : [];
 
-        return new self($project, $at, $failsNow, $seek, $head, $at, $failsNow || HeadBannerSeek::Nothing !== $seek ? [$at] : []);
+        return new self((string) $payload->text('project'), $at, $kind, $seek, $head, $at, $kept);
+    }
+
+    public function failsNow(): bool
+    {
+        return in_array($this->newestKind, LedgerFailingHeads::FAILED, true);
     }
 
     public function isOpen(): bool
@@ -67,7 +72,7 @@ final readonly class HeadBannerChain
         return LedgerEventKind::HeadPending === $kind && HeadPendingCause::HeadNotFetched->value === $payload->text('cause');
     }
 
-    // A pending or red read of the same commit carries a hand-over on; the hand-over itself, or the line that breaks the run (another head, none, a round or a closed pull request), is kept and decides.
+    // Kept at the hand-over, or at the line that breaks the run (another head, none, a round or a closed pull request), because the reader carries a hand-over on through pending and red reads of the same commit and that line alone decides it.
     private function handOverSought(int $at, LedgerEventKind $kind, ?string $head): self
     {
         if ($head === $this->head && LedgerEventKind::HeadHandedOver !== $kind && !in_array($kind, LedgerFailingHeads::ENDED, true)) {

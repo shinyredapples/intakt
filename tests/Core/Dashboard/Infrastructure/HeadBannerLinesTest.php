@@ -234,30 +234,6 @@ final class HeadBannerLinesTest extends TestCase
         $this->at = new DateTimeImmutable('2026-12-01T08:00:00Z');
     }
 
-    // One of each banner, so every rule of the picked lines has a current pull request to keep: a failure handed over earlier on its commit, a backing-off head and a fetch wait that goes on.
-    private function currentBanners(): void
-    {
-        $this->line(LedgerEventKind::HeadHandedOver, $this->about('widgets', '1') + $this->failure('a'));
-        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '1') + ['head' => 'a']);
-        $this->line(LedgerEventKind::HeadFailed, $this->about('widgets', '1') + $this->failure('a'));
-        $this->line(LedgerEventKind::HeadFailed, $this->about('widgets', '2') + $this->failure('a'));
-        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '3') + $this->wait('a'));
-        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '3') + $this->wait('a'));
-    }
-
-    private function ledger(): RecordedEvents
-    {
-        return new RecordedEvents($this->lines);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function idsOf(RecordedEvents $events): array
-    {
-        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
-    }
-
     // Only settled history, so the lines the banners read cannot grow with it: settled pull requests, every third without a subject as lines written before 2026-12-10, then earlier settled lines of the pull requests that show a banner now.
     private function oldHistory(int $pullRequests): void
     {
@@ -277,6 +253,22 @@ final class HeadBannerLinesTest extends TestCase
             $this->line(LedgerEventKind::HeadHandedOver, $about + $this->failure('z'));
             $this->line(LedgerEventKind::RoundQueued, $about + ['head' => 'z']);
         }
+    }
+
+    // One of each banner, so every rule of the picked lines has a current pull request to keep: a failure handed over earlier on its commit, a backing-off head and a fetch wait that goes on.
+    private function currentBanners(): void
+    {
+        $this->line(LedgerEventKind::HeadHandedOver, $this->about('widgets', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '1') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('widgets', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadFailed, $this->about('widgets', '2') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '3') + $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '3') + $this->wait('a'));
+    }
+
+    private function ledger(): RecordedEvents
+    {
+        return new RecordedEvents($this->lines);
     }
 
     /**
@@ -329,6 +321,14 @@ final class HeadBannerLinesTest extends TestCase
         $this->at = $this->at->modify('+1 minute');
 
         return $id->toRfc4122();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function idsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
     }
 
     /**

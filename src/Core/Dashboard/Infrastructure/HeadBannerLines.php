@@ -72,7 +72,7 @@ final readonly class HeadBannerLines
      */
     private function chainWith(?HeadBannerChain $chain, array $line, int $at): HeadBannerChain
     {
-        return $chain?->withOlder($at, $line['kind'], $line['payload']) ?? HeadBannerChain::startedBy($line['project'], $at, $line['kind'], $line['payload']);
+        return $chain?->withOlder($at, $line['kind'], $line['payload']) ?? HeadBannerChain::startedBy($at, $line['kind'], $line['payload']);
     }
 
     // LedgerFailingHeads groups the failures by project in the order each project's first watcher line came, so a project with a failure keeps that line, and the newest line of its pull request so the line shows nothing it no longer holds.
@@ -93,7 +93,7 @@ final readonly class HeadBannerLines
                 $kept[$at] = true;
             }
 
-            $failing[$chain->project] = ($failing[$chain->project] ?? false) || $chain->failsNow;
+            $failing[$chain->project] = ($failing[$chain->project] ?? false) || $chain->failsNow();
         }
 
         foreach ($firsts as $project => [$at, $key]) {
