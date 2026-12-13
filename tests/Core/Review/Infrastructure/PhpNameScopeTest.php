@@ -51,7 +51,7 @@ final class PhpNameScopeTest extends TestCase
     #[DataProvider('names')]
     public function testANameResolvesAgainstTheNamespaceAndImportsOfItsFile(string $name, string $kind, array $qualified): void
     {
-        self::assertSame($qualified, PhpNameScope::of('Shop', self::imports())->qualify($this->sought($name, $kind)));
+        self::assertSame($qualified, PhpNameScope::of('Shop', $this->imports())->qualify($this->sought($name, $kind)));
     }
 
     public function testANameInTheGlobalNamespaceKeepsItsSpellingWithoutAFallback(): void
@@ -74,16 +74,16 @@ final class PhpNameScopeTest extends TestCase
         );
     }
 
+    private function imports(): PhpImports
+    {
+        return array_reduce(self::IMPORTS, static fn (PhpImports $imports, string $statement): PhpImports => $imports->with($statement), PhpImports::none());
+    }
+
     private function sought(string $name, string $kind): SoughtName
     {
         $sought = SoughtName::of(new MissingNameClaim($name, $kind));
         self::assertNotNull($sought);
 
         return $sought;
-    }
-
-    private static function imports(): PhpImports
-    {
-        return array_reduce(self::IMPORTS, static fn (PhpImports $imports, string $statement): PhpImports => $imports->with($statement), PhpImports::none());
     }
 }
