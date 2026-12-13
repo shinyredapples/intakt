@@ -13,6 +13,8 @@ use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\DefaultBranches;
 use Intakt\Plugin\Forge\Contract\FixClaim;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBudget;
+use Intakt\Plugin\Forge\Contract\ForgeBudgets;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -32,12 +34,18 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
         private CiGateEvidence $evidence,
         private WorkSource $work,
         private BlockerMarks $marks,
+        private ForgeBudgets $budgets,
         private LoggerInterface $logger,
     ) {
     }
 
     public function markIn(string $project): void
     {
+        // Skipped while the forge budget is down to its reserve, because this read runs on every tick like the listing and the reserve is kept for the CI reads and writes of open work.
+        if (array_any($this->budgets->thisHour(), static fn (ForgeBudget $budget): bool => $budget->reserveInForce)) {
+            return;
+        }
+
         try {
             $this->markConfirmedFixes($project);
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed $failure) {

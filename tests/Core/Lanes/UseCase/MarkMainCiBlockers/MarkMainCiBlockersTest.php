@@ -13,6 +13,8 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\DefaultBranches;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBudget;
+use Intakt\Plugin\Forge\Contract\ForgeBudgets;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,6 +27,7 @@ use Psr\Log\NullLogger;
 #[CoversClass(MainCiFailures::class)]
 #[UsesClass(FailedCiGate::class)]
 #[UsesClass(CiRunOrigin::class)]
+#[UsesClass(ForgeBudget::class)]
 final class MarkMainCiBlockersTest extends TestCase
 {
     private const string MAIN_HEAD = '4870aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -34,7 +37,7 @@ final class MarkMainCiBlockersTest extends TestCase
         $work = $this->createMock(WorkSource::class);
         $work->expects($this->never())->method('openWork');
 
-        new MarkMainCiBlockers($this->main(), $this->evidence([]), $work, self::createStub(BlockerMarks::class), new NullLogger())->markIn('widget');
+        new MarkMainCiBlockers($this->main(), $this->evidence([]), $work, self::createStub(BlockerMarks::class), $this->budgets(false), new NullLogger())->markIn('widget');
     }
 
     public function testAGateFailingOnlyInAPullRequestRunOnMainsHeadReadsNoOpenWork(): void
@@ -43,7 +46,7 @@ final class MarkMainCiBlockersTest extends TestCase
         $work->expects($this->never())->method('openWork');
         $failed = new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin('10', 'pull_request', null));
 
-        new MarkMainCiBlockers($this->main(), $this->evidence([$failed]), $work, self::createStub(BlockerMarks::class), new NullLogger())->markIn('widget');
+        new MarkMainCiBlockers($this->main(), $this->evidence([$failed]), $work, self::createStub(BlockerMarks::class), $this->budgets(false), new NullLogger())->markIn('widget');
     }
 
     public function testAForgeReadThatFailsIsLoggedAndEndsNoTick(): void
@@ -53,7 +56,23 @@ final class MarkMainCiBlockersTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('warning')->with('Blockers of project {project} were not marked: {reason}', self::callback(static fn (array $context): bool => 'widget' === $context['project'] && 'GitHub answered 502 to a read.' === $context['reason']));
 
-        new MarkMainCiBlockers($branches, self::createStub(CiGateEvidence::class), self::createStub(WorkSource::class), self::createStub(BlockerMarks::class), $logger)->markIn('widget');
+        new MarkMainCiBlockers($branches, self::createStub(CiGateEvidence::class), self::createStub(WorkSource::class), self::createStub(BlockerMarks::class), $this->budgets(false), $logger)->markIn('widget');
+    }
+
+    public function testAForgeBudgetDownToItsReserveReadsNothingOfMain(): void
+    {
+        $branches = $this->createMock(DefaultBranches::class);
+        $branches->expects($this->never())->method('pinnedOf');
+
+        new MarkMainCiBlockers($branches, self::createStub(CiGateEvidence::class), self::createStub(WorkSource::class), self::createStub(BlockerMarks::class), $this->budgets(true), new NullLogger())->markIn('widget');
+    }
+
+    public function testAForgeBudgetAboveItsReserveReadsMain(): void
+    {
+        $branches = $this->createMock(DefaultBranches::class);
+        $branches->expects($this->once())->method('pinnedOf')->with('widget')->willReturn(null);
+
+        new MarkMainCiBlockers($branches, self::createStub(CiGateEvidence::class), self::createStub(WorkSource::class), self::createStub(BlockerMarks::class), $this->budgets(false), new NullLogger())->markIn('widget');
     }
 
     private function main(): DefaultBranches
@@ -73,5 +92,13 @@ final class MarkMainCiBlockersTest extends TestCase
         $evidence->method('failedGatesOnBranch')->willReturn($failed);
 
         return $evidence;
+    }
+
+    private function budgets(bool $reserveInForce): ForgeBudgets
+    {
+        $budgets = self::createStub(ForgeBudgets::class);
+        $budgets->method('thisHour')->willReturn([new ForgeBudget('678', 4100, $reserveInForce ? 900 : 4000, $reserveInForce)]);
+
+        return $budgets;
     }
 }

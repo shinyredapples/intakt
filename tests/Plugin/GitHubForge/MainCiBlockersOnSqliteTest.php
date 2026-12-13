@@ -13,6 +13,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\DefaultBranches;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\FixClaim;
+use Intakt\Plugin\Forge\Contract\ForgeBudgets;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
@@ -299,7 +300,10 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(DefaultBranches::class, $branches);
         self::assertInstanceOf(CiGateEvidence::class, $evidence);
 
-        return new MarkMainCiBlockers($branches, $evidence, $this->work(), $this->marksFrom($container), new NullLogger());
+        $budgets = $container->get(ForgeBudgets::class);
+        self::assertInstanceOf(ForgeBudgets::class, $budgets);
+
+        return new MarkMainCiBlockers($branches, $evidence, $this->work(), $this->marksFrom($container), $budgets, new NullLogger());
     }
 
     /**
