@@ -237,7 +237,9 @@ A short listing or a read that could not answer throws the recoverable `ClaimedT
 
 **Redelivery.** The transport hands a message out again once it was out longer than its `redeliver_timeout`, which a long build passes.
 
-The handler holds a per-task lock for the whole run. A copy that finds it held throws `ClaimedBuildStillRunning`, a recoverable failure with a ten-minute retry delay, so the copy is queued again instead of being acknowledged as done.
+Before any handler runs, `TrackedAsyncReceiver` skips such a copy while the original consumer still holds the row's delivery lock (`holdOrSkip()`), and skips a row that consumer settled during the fetch (`stillQueued()`), see [Queue recovery](queue-recovery.md).
+
+As a fallback for a copy that does reach the handler, the handler holds a per-task lock for the whole run. A copy that finds it held throws `ClaimedBuildStillRunning`, a recoverable failure with a ten-minute retry delay, so the copy is queued again instead of being acknowledged as done.
 
 The claim check runs again under the lock, right before the build, so a release or a removed label during the setup builds nothing.
 

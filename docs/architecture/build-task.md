@@ -187,13 +187,13 @@ The `async` transport hands a message out again after its `redeliver_timeout` (5
 
 So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store.
 
-A copy handed out while the build still runs finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
+A copy handed out while the build still runs usually never reaches the handler: the consumers take messages through `Platform`'s `TrackedAsyncReceiver`, whose `holdOrSkip()` skips a row whose delivery lock the original consumer still holds, and whose `stillQueued()` skips a row that consumer settled during the fetch ([Queue recovery](queue-recovery.md)). The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
 
 A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, kept across cache clears) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so its returning copy builds once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; an unreadable ledger counts as started, and the failure names its read error.
 
 Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the task is still eligible by the pick's rule; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
 
-Tests: `BuildClaimedTaskHandlerTest` covers each case above.
+Tests: `BuildClaimedTaskHandlerTest` covers each case of the handler above; `AsyncDeliveryRecoveryOnSqliteTest` covers the receiver's skips.
 
 ## The door
 
