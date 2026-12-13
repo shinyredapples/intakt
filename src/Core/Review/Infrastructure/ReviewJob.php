@@ -25,7 +25,6 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
-use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -112,18 +111,18 @@ final readonly class ReviewJob
         $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
         $login = null;
         $reader = null;
-        $probes = null;
+        $probes = ProbeFolder::none();
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $reader = $this->readerFor($request);
             $probes = $this->probeFolderFor($request);
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader, $probes)];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
-            return $this->answerOf($request, $this->ranJob($spec, $probes?->watcher($this->probes, $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
+            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes, $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {
-            $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes?->paths() ?? []]);
+            $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }
     }
 
@@ -223,24 +222,19 @@ final readonly class ReviewJob
         return Provider::Codex === $request->model->provider && null !== $request->diffFile;
     }
 
-    private function probeFolderFor(#[SensitiveParameter] ReviewJobRequest $request): ?ProbeFolder
+    private function probeFolderFor(#[SensitiveParameter] ReviewJobRequest $request): ProbeFolder
     {
-        if (!$request->probes instanceof JobProbes) {
-            return null;
-        }
-
-        return ProbeFolder::beside($this->inputFile(ProbeFolder::PREFIX, '', ProbeFolder::HELD), $request->probes, dirname($this->reviewScript).'/'.ProbeFolder::TOOL_FILE, $this->filesystem);
+        return ProbeFolder::for($request->probes, fn (): SplFileObject => $this->inputFile(ProbeFolder::PREFIX, '', ProbeFolder::HELD), dirname($this->reviewScript).'/'.ProbeFolder::TOOL_FILE);
     }
 
     /**
      * @return list<JobInput>
      */
-    private function optionalInputs(?SplFileObject $login, ?SplFileObject $reader, ?ProbeFolder $probes): array
+    private function optionalInputs(?SplFileObject $login, ?SplFileObject $reader): array
     {
         return [
             ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : []),
             ...($reader instanceof SplFileObject ? [new JobInput($reader->getPathname(), self::DIFF_READER)] : []),
-            ...($probes instanceof ProbeFolder ? [$probes->input()] : []),
         ];
     }
 
@@ -253,9 +247,9 @@ final readonly class ReviewJob
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
     }
 
-    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
+    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request, ProbeFolder $probes): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$this->lastArgumentsOf($request));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$probes->lastArguments($this->lastArgumentsOf($request)));
     }
 
     // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position; the reader follows the name.
@@ -267,7 +261,6 @@ final readonly class ReviewJob
         $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
 
         return match (true) {
-            $request->probes instanceof JobProbes => [$login, (string) $request->diffFile, $this->readsTheDiffWithTheReader($request) ? self::DIFF_READER : '', self::PROBES],
             $this->readsTheDiffWithTheReader($request) => [$login, (string) $request->diffFile, self::DIFF_READER],
             null !== $request->diffFile => [$login, $request->diffFile],
             '' !== $login => [$login],

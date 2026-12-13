@@ -5,18 +5,24 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Job\Contract\JobInput;
+use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Infrastructure\ProbeFolder;
+use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SplFileObject;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBus;
 
 #[CoversClass(ProbeFolder::class)]
+#[UsesClass(ReviewProbes::class)]
+#[UsesClass(Fence::class)]
 #[UsesClass(JobInput::class)]
 #[UsesClass(JobProbes::class)]
 #[UsesClass(ProbeBudget::class)]
@@ -26,11 +32,43 @@ final class ProbeFolderTest extends TestCase
 
     public function testTheFolderBesideTheHeldFileHoldsACopyOfTheToolAndIsMountedWhereTheScriptLooks(): void
     {
-        $probes = ProbeFolder::beside($this->held(), new JobProbes(), $this->tool(), new Filesystem());
+        $probes = ProbeFolder::beside($this->held(), new JobProbes(), $this->tool());
 
-        self::assertSame(ProbeFolder::MOUNTED_AT, $probes->input()->containerPath);
-        self::assertSame("console.log('tool');\n", new Filesystem()->readFile($probes->input()->hostPath.'/'.ProbeFolder::TOOL_FILE));
+        self::assertEquals([new JobInput($this->folder.'/probes-1.d', ProbeFolder::MOUNTED_AT)], $probes->inputs());
+        self::assertSame("console.log('tool');\n", new Filesystem()->readFile($this->folder.'/probes-1.d/'.ProbeFolder::TOOL_FILE));
         self::assertSame([$this->folder.'/probes-1', $this->folder.'/probes-1.d'], $probes->paths());
+    }
+
+    public function testTheFolderComesAfterTheEmptySlotsTheScriptReadsByPosition(): void
+    {
+        $probes = ProbeFolder::beside($this->held(), new JobProbes(), $this->tool());
+
+        self::assertSame(['/input/login', '', '', ProbeFolder::MOUNTED_AT], $probes->lastArguments(['/input/login']));
+        self::assertSame(['', 'diff.txt', '/input/reader.mjs', ProbeFolder::MOUNTED_AT], $probes->lastArguments(['', 'diff.txt', '/input/reader.mjs']));
+    }
+
+    public function testAJobWithoutProbesMakesNoHeldFile(): void
+    {
+        $none = ProbeFolder::for(null, static fn (): SplFileObject => self::fail('A held file was made.'), $this->tool());
+
+        self::assertSame([], $none->paths());
+    }
+
+    public function testAJobWithProbesMakesItsHeldFile(): void
+    {
+        $probes = ProbeFolder::for(new JobProbes(), $this->held(...), $this->tool());
+
+        self::assertSame([$this->folder.'/probes-1', $this->folder.'/probes-1.d'], $probes->paths());
+    }
+
+    public function testAJobWithoutProbesGetsNoFolderNoArgumentAndNoWatcher(): void
+    {
+        $none = ProbeFolder::none();
+
+        self::assertSame([], $none->inputs());
+        self::assertSame(['/input/login'], $none->lastArguments(['/input/login']));
+        self::assertNull($none->watcher(new ReviewProbes(new MessageBus()), new MockClock('2026-12-12 10:00:00')->now(), new MockClock()));
+        self::assertSame([], $none->paths());
     }
 
     public function testAFolderThatCannotBeMadeRemovesTheHeldFileAndFails(): void
@@ -39,7 +77,7 @@ final class ProbeFolderTest extends TestCase
         $held = $this->held();
 
         try {
-            ProbeFolder::beside($held, new JobProbes(), $this->tool(), new Filesystem());
+            ProbeFolder::beside($held, new JobProbes(), $this->tool());
             self::fail('The folder was made.');
         } catch (IOException) {
             self::assertFileDoesNotExist($this->folder.'/probes-1');

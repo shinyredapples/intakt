@@ -126,7 +126,7 @@ final class ReviewJobInContainerTest extends TestCase
 
     private MessageBus $probeBus;
 
-    // The files a job that runs until its time limit writes into its output; none for a job that exits.
+    // Empty for a job that exits, because only a job that runs until its time limit writes these files into its output for the runner's looks.
     /** @var array<string, string> */
     private array $hangWriting = [];
 
@@ -250,35 +250,6 @@ final class ReviewJobInContainerTest extends TestCase
         return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', probes: $probes));
     }
 
-    private function scriptJob(JobSpec $spec): void
-    {
-        if ([] !== $this->hangWriting) {
-            $this->engine->hang($spec->id->value);
-        }
-        $this->engine->behaveAs($spec->id->value, function (string $output) use ($spec): array {
-            $this->networkWhileRunning = $this->engine->networkOf('intakt-job-'.$spec->id->value);
-            foreach ($this->hangWriting as $name => $contents) {
-                file_put_contents($output.'/'.$name, $contents);
-            }
-            file_put_contents($output.'/'.ReviewJob::ANSWER, '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}');
-            file_put_contents($output.'/'.ReviewJob::LOG, "claude_code exited with 0\n");
-
-            return [0, false];
-        });
-    }
-
-    // Read before the job's inputs are removed, because the folder goes with them.
-    private function firstProbeAnswerOf(JobSpec $spec): ?string
-    {
-        $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ReviewJob::PROBES === $input->containerPath)?->hostPath;
-        if (null === $folder || !is_file($folder.'/answer-1.json')) {
-            return null;
-        }
-        $answer = json_decode(new Filesystem()->readFile($folder.'/answer-1.json'), true, flags: JSON_THROW_ON_ERROR);
-
-        return is_array($answer) && is_string($answer['text'] ?? null) ? $answer['text'] : null;
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -311,5 +282,34 @@ final class ReviewJobInContainerTest extends TestCase
             $ledger,
             new StartCheckLog(),
         );
+    }
+
+    private function scriptJob(JobSpec $spec): void
+    {
+        if ([] !== $this->hangWriting) {
+            $this->engine->hang($spec->id->value);
+        }
+        $this->engine->behaveAs($spec->id->value, function (string $output) use ($spec): array {
+            $this->networkWhileRunning = $this->engine->networkOf('intakt-job-'.$spec->id->value);
+            foreach ($this->hangWriting as $name => $contents) {
+                file_put_contents($output.'/'.$name, $contents);
+            }
+            file_put_contents($output.'/'.ReviewJob::ANSWER, '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}');
+            file_put_contents($output.'/'.ReviewJob::LOG, "claude_code exited with 0\n");
+
+            return [0, false];
+        });
+    }
+
+    // Read before the job's inputs are removed, because the folder goes with them.
+    private function firstProbeAnswerOf(JobSpec $spec): ?string
+    {
+        $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ReviewJob::PROBES === $input->containerPath)?->hostPath;
+        if (null === $folder || !is_file($folder.'/answer-1.json')) {
+            return null;
+        }
+        $answer = json_decode(new Filesystem()->readFile($folder.'/answer-1.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return is_array($answer) && is_string($answer['text'] ?? null) ? $answer['text'] : null;
     }
 }
