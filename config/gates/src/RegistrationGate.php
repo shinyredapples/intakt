@@ -154,9 +154,10 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             foreach (null === $loads ? [] : array_column($loads->getArrayCopy(), 'routes') as $loadedRoutes) {
                 array_map($recorded->offsetSet(...), array_values($loadedRoutes));
             }
-            $finalNames = new SplObjectStorage();
+            [$finalNames, $servedCount] = [new SplObjectStorage(), new SplObjectStorage()];
             foreach ($routes->all() as $name => $route) {
                 $finalNames[$route] = (string) $name;
+                $servedCount[$route] = ($servedCount[$route] ?? 0) + 1;
             }
             $isConfigured = static fn (?Route $route): bool => null !== $route && !$recorded->offsetExists($route);
             [$replaced, $lost, $attributeNames, $byOwnName, $servedAs] = [[], [], [], [], []];
@@ -192,7 +193,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                             }
                         }
                     }
-                    $prefixes[] = str_ends_with($finalNames[$route], (string) $name) ? substr($finalNames[$route], 0, strlen($finalNames[$route]) - strlen((string) $name)) : null;
+                    // Because a route added once more under a second name is served under both and the later one is the one the identity index keeps, its prefix is read from the name its hook-written marker tells, and with no such marker from its only served name; one served under several names without that marker leaves the prefix unknown.
+                    $own = $at ?? (1 === ($servedCount[$route] ?? 0) ? $finalNames[$route] : null);
+                    $prefixes[] = null !== $own && str_ends_with($own, (string) $name) ? substr($own, 0, strlen($own) - strlen((string) $name)) : null;
                 }
                 // Because the route that displaces another takes its key in the same collection, and from then on gets every name prefix its served siblings get, a displaced route's slot is its name when displaced under the prefixes its siblings got later, known only when they all carry the same prefix that ends with the one it had.
                 $prefix = [] !== $prefixes && !in_array(null, $prefixes, true) && 1 === count(array_unique($prefixes)) ? $prefixes[0] : null;
