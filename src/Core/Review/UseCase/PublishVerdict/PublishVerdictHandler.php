@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
@@ -18,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // The mode and the hand-over are read here and not when the round is queued, so a project switched to or from reviewer-for-loop after its judge publishes by its mode at publication; a failed write is left to Messenger's retries.
 #[AsCommandHandler]
@@ -33,6 +35,7 @@ final readonly class PublishVerdictHandler
         private ChangePublications $publications,
         private RoundStatusMirror $mirror,
         private LoggerInterface $logger,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -100,7 +103,7 @@ final readonly class PublishVerdictHandler
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
         if ($published && HeadStatus::Error !== $verdict->status) {
-            $this->rounds->recordPublication($round, $verdict->status);
+            $this->recordPublication($round, $verdict->status);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
@@ -109,5 +112,12 @@ final readonly class PublishVerdictHandler
         }
 
         return $published;
+    }
+
+    // Announced after the record's own transaction committed, so a board read on the announcement already holds the new status, also when the publication comes after the judged update.
+    private function recordPublication(ReviewRound $round, HeadStatus $status): void
+    {
+        $this->rounds->recordPublication($round, $status);
+        $this->events->dispatch(new VerdictPublished($round->id()->toRfc4122()));
     }
 }

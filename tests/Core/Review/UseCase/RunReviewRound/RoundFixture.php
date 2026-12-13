@@ -61,6 +61,7 @@ use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
@@ -506,7 +507,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions());
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
