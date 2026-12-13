@@ -1561,7 +1561,7 @@ When the description would make the task longer than 100000 bytes, the `task` te
 
 Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 
-To get an approval, shorten the description and push a new head: editing the description alone leaves the task of the existing round unchanged.
+To get an approval, shorten the description and push a new head: editing the description alone leaves the task of the existing round unchanged. When the title, a blank line and the `task` text already exceed 100000 bytes together, shortening the description cannot help: shorten the title or the `task` text instead.
 
 Reviewers read it all as untrusted text, like any task. When the title and description cannot be read, no round starts and the head is tried again later.
 
