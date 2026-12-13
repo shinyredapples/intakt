@@ -43,7 +43,7 @@ final readonly class AsyncDeliveryLocks
     ) {
     }
 
-    // Read just before a transport call, on the clock the touch window is measured with.
+    // On the monotonic clock, because the touch window must measure the transport call even when the wall clock steps during it.
     public function transportAskedAt(): DateTimeImmutable
     {
         return $this->monotonicClock->now();
