@@ -176,7 +176,7 @@ The release is the reset of the window at the ceiling, for an account at both ce
 
 A reset before that override expires still sets `resetsAt`, and a hold ending before the override keeps its own release. An expiry that brings back a configured ceiling the use is at is no release, and then that window is the cause.
 
-A five-hour window held only by the weekly pace stops holding the account at the earliest of its own reset, the weekly reset (the pace ends with the weekly reading) and the first second the pace, rising with the elapsed week on the same readings, lifts the five-hour ceiling above its use (`CeilingStartGuard::paceRelease()`, between two resets or override expiries).
+A five-hour window held only by the pool's weekly pace ([Measured use](measured-use.md#start-ceiling-and-admission)) stops holding the account at the first second `decide()` admits, found in one search over the account's own resets and override expiries, another account's weekly reset or override expiry and a weekly reading leaving its trust, and between two of those the second the rising pace lifts the five-hour ceiling above its use (`CeilingStartGuard::firstFreeSecondBefore()`).
 
 For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and its release (above) comes later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
 
