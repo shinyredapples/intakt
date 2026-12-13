@@ -12,15 +12,15 @@ behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights
 | | |
 |---|---|
 | First merged pull request | 2026-10-26 |
-| Pull requests merged | 1814 counted (to 2026-12-12) |
-| Issues closed | 2446 counted (2301 done, 145 dropped) |
+| Pull requests merged | 1845 counted (to 2026-12-13) |
+| Issues closed | 2483 counted (2338 done, 145 dropped) |
 | Busiest day | 109 counted merges (2026-11-22) |
-| Tokens per merged pull request | 2.37M measured (4304M measured tokens over 1814 counted merges; not included: 25.61M estimated tokens reserved for killed steps) |
+| Tokens per merged pull request | 2.39M measured (4417M measured tokens over 1845 counted merges; not included: 25.61M estimated tokens reserved for killed steps) |
 
 Counted: from the pull requests and issues the GitHub API lists. Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
 <!-- journey:end glance -->
 
-The token figures run to 2026-12-11, the last full day of the usage export; the merge counts run to the recording of 2026-12-12, so the figure per merge is slightly low.
+The token figures run to 2026-12-12, the last full day of the usage export; the merge counts run to the recording of 2026-12-13, so the figure per merge is slightly low.
 
 
 Merged pull requests per day, counted from the GitHub API:
@@ -51,7 +51,7 @@ Merged pull requests per day, counted from the GitHub API:
 
 ## Token usage
 
-Tokens per day the loop spent on Intakt across every account: 4304M measured from 10-27 to 12-11. To the deadline (10-27
+Tokens per day the loop spent on Intakt across every account: 4417M measured from 10-27 to 12-12. To the deadline (10-27
 to 11-21) it was 2213M measured, 1929M measured on Claude and 285M measured on GPT; building took 73% measured, reviewing
 27% measured (Claude 14.3%, GPT 12.9%). Tokens are counted the same way for both vendors: input and output in full,
 cached input at a tenth.
@@ -116,6 +116,7 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 | 12-09 | 44,044,386 | 7,364,624 | 7,028,793 | 12,176,030 |
 | 12-10 | 50,375,411 | 4,024,681 | 8,156,879 | 5,697,905 |
 | 12-11 | 56,309,029 | 2,382,060 | 10,194,459 | 4,273,006 |
+| 12-12 | 82,871,291 | 7,385,980 | 10,034,059 | 12,657,792 |
 
 </details>
 <!-- journey:end tokens-by-lane -->
@@ -124,7 +125,7 @@ By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each 
 room that would otherwise go unused.
 
 From 11-04 an API key takes over only when the
-subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (34M measured to 12-11).
+subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (44M measured to 12-12).
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -181,6 +182,7 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 | 12-09 | 48,554,996 | 2,854,014 | 0 | 19,204,823 |
 | 12-10 | 54,400,092 | 0 | 0 | 13,854,784 |
 | 12-11 | 37,553,576 | 21,137,513 | 0 | 14,467,465 |
+| 12-12 | 14,661,967 | 75,595,304 | 0 | 22,691,851 |
 
 </details>
 <!-- journey:end tokens-by-account -->
@@ -242,9 +244,10 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 | 12-09 | 2,521,922 |
 | 12-10 | 2,437,674 |
 | 12-11 | 3,850,450 |
+| 12-12 | 5,647,456 |
 
 </details>
-<!-- merges counted for usage sha256:08074848f0ead5b81cae192b2b1338d9b26becdc629800eaa9990a3db2951f84: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 2026-11-22=109 2026-11-23=78 2026-11-24=66 2026-11-25=45 2026-11-26=28 2026-11-27=3 2026-11-28=47 2026-11-29=31 2026-11-30=39 2026-12-01=13 2026-12-02=6 2026-12-05=21 2026-12-06=35 2026-12-07=32 2026-12-08=19 2026-12-09=28 2026-12-10=28 2026-12-11=19 -->
+<!-- merges counted for usage sha256:7757231b5c3e78f8a4f8bbbb29b9100d621d0a408a0d336e0c1c14faefb48958: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 2026-11-22=109 2026-11-23=78 2026-11-24=66 2026-11-25=45 2026-11-26=28 2026-11-27=3 2026-11-28=47 2026-11-29=31 2026-11-30=39 2026-12-01=13 2026-12-02=6 2026-12-05=21 2026-12-06=35 2026-12-07=32 2026-12-08=19 2026-12-09=28 2026-12-10=28 2026-12-11=19 2026-12-12=20 -->
 <!-- journey:end tokens-per-merge -->
 
 
@@ -311,7 +314,8 @@ Counted: from the issues the GitHub API lists.
 | 12-09 | 66 | 30 |
 | 12-10 | 40 | 29 |
 | 12-11 | 49 | 24 |
-| 12-12 | 9 | 12 |
+| 12-12 | 39 | 25 |
+| 12-13 | 31 | 24 |
 
 </details>
 <!-- journey:end issues-per-day -->
@@ -373,7 +377,8 @@ Counted: from the issues the GitHub API lists.
 | 12-09 | 242 |
 | 12-10 | 253 |
 | 12-11 | 278 |
-| 12-12 | 275 |
+| 12-12 | 292 |
+| 12-13 | 299 |
 
 </details>
 <!-- journey:end open-issues -->
@@ -420,9 +425,9 @@ timeline
 | M4 Live dashboard | Rounds, streaming progress, verdicts and cost, live | 11-17 | 11-06 | 25 / 0 |
 | M5 Demo | Image in worker mode with no state leaks, docker compose up, sample repository, the five\-minute path, hardening | 11-21 | 11-25 | 651 / 0 |
 | M6 Reviewer for the loop | Plan T37 to T43 \(\#319 to \#325\) and their parts; readied early by the owner on 2026\-11\-01\. | 11-24 | 12-12 | 222 / 0 |
-| M7 Builder half | Plan T44 to T69 \(\#326 to \#351\)\. | 12-14 | open | 718 / 136 |
-| M8 Switch | Plan T70 to T74 \(\#352 to \#356\)\. | 2027-01-07 | open | 74 / 17 |
-| After the hackathon | Planned, but not part of the hackathon release \(2026\-11\-22\)\. | none | open | 283 / 80 |
+| M7 Builder half | Plan T44 to T69 \(\#326 to \#351\)\. | 12-14 | open | 754 / 151 |
+| M8 Switch | Plan T70 to T74 \(\#352 to \#356\)\. | 2027-01-07 | open | 74 / 22 |
+| After the hackathon | Planned, but not part of the hackathon release \(2026\-11\-22\)\. | none | open | 284 / 80 |
 
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
@@ -574,7 +579,7 @@ team, history, settings, setup) follow after the hackathon.
 [#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
 The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
-`docs/journey/usage.jsonl` to 2026-12-11. That file holds tokens per day, vendor, account and lane, nothing about
+`docs/journey/usage.jsonl` to 2026-12-12. That file holds tokens per day, vendor, account and lane, nothing about
 limits; Claude and GPT are counted alike (input and output in full, cached input at a tenth). A step that was killed (out of memory, a restart) reports no usage and
 counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
 
