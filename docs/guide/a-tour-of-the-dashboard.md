@@ -8,7 +8,7 @@ Eighteen pages are built. They show what Intakt has written down about its revie
 
 On a phone, the same address opens **Waiting on you**, because on the go you mostly want what needs you. Once a review has finished, nothing needs you, nothing is running (no review, no build) and every card is Done, it opens the newest review instead. An empty board still opens Waiting on you, the demo's wizard still comes first, and **Now** in the bottom bar still shows the board.
 
-These pages hear news from Intakt through a live connection: the board, the project list, a project's page, the review list, the review page, the task page and Waiting on you. The components page does not, and a finding's own page does not update itself. On the board, the headline, the status line, Working now and the In review and Done columns update by themselves ([The board](#the-board)).
+These pages hear news from Intakt through a live connection: the board, the project list, a project's page, the review list, the review page, the task page and Waiting on you. The components page does not, and a finding's own page does not update itself. On the board, the headline, the status line, Working now and the Waiting on you, In review and Done columns update by themselves ([The board](#the-board)).
 
 The project cards, a project's summary and both panels of Waiting on you refresh by themselves too. The review list shows nothing from it yet, so reload it to see news. The project filter at the top does hear it: a project's first review adds that project to the filter without a reload. Your choice stays, or falls back to All projects if that project is gone.
 
@@ -197,7 +197,7 @@ The first line under the title tells a newcomer what the page is about in one se
 
 Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
 
-Each change under review is one card, in **In review** while its latest round runs and in **Done** once that round is checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so a request for changes stays in **In review**. A review started while the board is open appears in **In review** without a reload.
+Each change under review is one card, in **In review** while its latest round runs and in **Done** once that round is checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so a request for changes stays in **In review**. Red CI on the pull request's newest commit also puts its card in **In review**, even after an approval. A review started, a verdict published or CI turning red while the board is open moves the card without a reload.
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 

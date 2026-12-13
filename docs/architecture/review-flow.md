@@ -818,11 +818,17 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
+<a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI. It reads the pull request's `head_pending`, `head_red` and `round_queued` lines in append order (every spelling, compared canonically) and takes the newest: it must be `head_red` without a `cause` (a failed boot carries one) and recorded no earlier than the round's opening, cut to the whole second because the ledger keeps a line's time to the second.
+
+So a newer pending line or queued round, even in the same second, replaces the red one, and a red line from before the round opened does not count.
+
 Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
 Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
+
+After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -839,6 +845,10 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 
 It also keeps a published owner ask and a published approval after the stale mark, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, or with a clock a second behind, as in review.
+
+For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, counts a red line from the round's opening second, and leaves an approval approved for a red line before the opening, a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`. A red line naming another spelling counts, and one appended after a pending line counts.
+
+`PublishVerdictTest` also checks that a recorded owner ask announces `VerdictPublished` with its round while its stored status already reads waiting on you, and that a publication the forge is never asked for announces nothing.
 
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 

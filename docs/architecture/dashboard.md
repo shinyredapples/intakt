@@ -147,7 +147,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head) to Waiting on you.
+
+  <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 
   While the latest round in the read is not judged, the card is In review whatever the status, because a round is published only after it is judged, so a status read after the ledger can belong to a publication the read does not show yet (test `BoardCardsOnSqliteTest::testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished`).
 
@@ -165,7 +167,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
 
-  `BoardCardsOnSqliteTest` covers three published pull requests on SQLite: a request for changes with a P1 in In review, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. All three keep `status:in-review` and none is in Waiting on you. The card read selects no diff.
+  `BoardCardsOnSqliteTest` covers published pull requests on SQLite with watcher CI lines: a request for changes with red CI (a pending line appended before the red one in the same second), one with a P1, and an approval whose CI turned red, all in In review; an approval waiting for the approval job, one carrying `maintainer-merge`, and one whose red CI a newer pending line replaced, in Done. All keep `status:in-review`, none is in Waiting on you, and the card read selects no diff.
+
+  The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
 
   A request for changes published before its status was kept is in Done, read with only the replay mark and status reads. A closed request for changes and a merged owner ask are in Done, a pull request reopened with a new round is not closed, and a board read from a snapshot without the stored latest round ignores its status (cards and full board).
 
@@ -264,7 +268,11 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A build step publishes nothing, so a build card comes and goes only on a reload or the next review push. The id is not `working`, because the Status page holds `#working` and listens to the same shell topic.
 
-  Columns (#2219, part 1 of #2207): the same publish also pushes the board's In review and Done columns as `replace` streams of the targets `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
+  Columns (#2219, part 1 of #2207): the same publish also pushes the board's Waiting on you, In review and Done columns as `replace` streams of the targets `col-waiting-on-you`, `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (all three are always shown). Waiting on you joined with #4933, because a publication or red CI moves a judged card into or out of it.
+
+  Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards.
+
+  Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
 
   A pushed column is rendered from `Board::cardsIn()` and not from the column's page: the stream passes `pushed: true`, with which the partial renders at most `Board::PAGE_LIMIT` (12) cards, the first 12 across every project, each with the scopes `''` and its project and none off the page, so the project filter alone picks among them, also under a chosen project (paging the pushed columns by project is a later part of #4861).
 
