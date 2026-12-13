@@ -51,14 +51,14 @@ final readonly class CurrentBuildSteps
      */
     private function lockedMark(Connection $connection): ?int
     {
-        $found = $connection->fetchOne('SELECT position FROM ledger_current_build_step WHERE task_key = ?'.$this->forUpdate($connection),[CurrentBuildStep::MARK]);
+        $found = $connection->fetchOne('SELECT position FROM ledger_current_build_step WHERE task_key = ?'.$this->forUpdate($connection), [CurrentBuildStep::MARK]);
 
         return is_numeric($found) ? (int) $found : null;
     }
 
     /**
-     * @param array<string, array{string, string}>       $tasks
-     * @param list<array{RecordedEvent, int}>             $rows
+     * @param array<string, array{string, string}> $tasks
+     * @param list<array{RecordedEvent, int}>      $rows
      *
      * @throws Exception
      */
