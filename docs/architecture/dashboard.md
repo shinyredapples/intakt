@@ -378,7 +378,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A pushed list that drops the linked project keeps it the same way, as a page option. Back to the page from Turbo's cache chooses the board's project again from the cached options, which carry no server mark after a push, still without storing it.
 
-  The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the project it pages, `BoardColumnPage::pagedProject()`), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''`, or to the chosen project when its option is the one the shell added for an unlisted linked project, and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
+  The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the project it pages, `BoardColumnPage::pagedProject()`), and the module shows the later page there only while the chosen scope is that project.
+
+  A project choice drops both marks and sets `data-scope` to `''` before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left. Choosing the option the shell added for an unlisted linked project sets `data-scope` to that project instead, so a phone shows only its cards.
 
   The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`; a board option sets `project`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
 
