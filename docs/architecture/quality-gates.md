@@ -95,7 +95,9 @@ Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` once. That failing 
 
 #### Tests
 
-`PassedTreeTest` covers what changes the fingerprint, where the record lies, what records nothing, the limits and the UTC day; `OutputInPartsTest` the reading in parts and the deadline; `CheckReuseTest` the whole command, including a fingerprint whose git call times out, an empty selection and a `--journeys` run.
+`PassedTreeChangesTest` covers what changes the fingerprint after a pass, `PassedTreeWhileTheGatesRanTest` what changes while the gates run and records nothing, and `PassedTreeTest` where the record lies, the limits and the UTC day; `OutputInPartsTest` the reading in parts and the deadline.
+
+The whole command is covered by `CheckReuseTest` (an empty selection and a `--journeys` run), `CheckReuseWrittenFoldersTest` (inputs under the folders the check writes) and `CheckReuseRunsAgainTest` (a tree too large to fingerprint, the audit of a reused pass and a fingerprint whose git call times out). Each group shares the helpers of `PassedTreeTestCase` or `CheckReuseTestCase` and is split by theme, so the `tests` gate runs its files on several workers at once.
 
 ### The gates
 

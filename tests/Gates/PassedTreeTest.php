@@ -22,7 +22,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Process\Process;
 use UnexpectedValueException;
 
@@ -37,10 +36,8 @@ use UnexpectedValueException;
 #[UsesClass(ProcessResult::class)]
 #[UsesClass(ProcessRunner::class)]
 #[UsesClass(Workspace::class)]
-final class PassedTreeTest extends SandboxTestCase
+final class PassedTreeTest extends PassedTreeTestCase
 {
-    private const array ENVIRONMENT = ['PATH' => '/usr/bin:/bin'];
-
     public function testASecondCheckOfAnIdenticalTreeReusesThePassedResult(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
@@ -66,107 +63,6 @@ final class PassedTreeTest extends SandboxTestCase
         $this->pass($root, $home);
 
         self::assertTrue($this->tree($root, $home)->hasPassed());
-    }
-
-    /**
-     * @param Closure(Sandbox): mixed          $prepare
-     * @param Closure(Sandbox, Sandbox): mixed $change
-     */
-    #[DataProvider('changesAfterAPass')]
-    public function testAChangeAfterThePassRunsTheCheckAgain(Closure $prepare, Closure $change): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $prepare($root);
-        $this->pass($root, $home);
-
-        $change($root, $home);
-
-        self::assertFalse($this->tree($root, $home)->hasPassed());
-    }
-
-    /**
-     * @return iterable<string, array{Closure(Sandbox): mixed, Closure(Sandbox, Sandbox): mixed}>
-     */
-    public static function changesAfterAPass(): iterable
-    {
-        $nothing = static fn (Sandbox $root): null => null;
-
-        yield 'an edited tracked file' => [$nothing, static fn (Sandbox $root, Sandbox $home) => $root->write('README.md', "edited\n")];
-        yield 'a new untracked file' => [$nothing, static fn (Sandbox $root, Sandbox $home) => $root->write('notes.txt', "new\n")];
-        yield 'a file only .git/info/exclude leaves out' => [static fn (Sandbox $root) => $root->write('.git/info/exclude', "notes.md\n"), static fn (Sandbox $root, Sandbox $home) => $root->write('notes.md', "new\n")];
-
-        foreach (['vendor/autoload.php', '.env.test.local', 'phpunit.xml'] as $ignored) {
-            yield 'the ignored '.$ignored => [
-                static function (Sandbox $root) use ($ignored): void {
-                    $root->write('.gitignore', "/var/\n/.env.*.local\n/vendor/\n/phpunit.xml\n");
-                    $root->write($ignored, "<?php\n");
-                    $root->commitAll('chore: ignore the installed files');
-                },
-                static fn (Sandbox $root, Sandbox $home) => $root->write($ignored, "<?php // edited\n"),
-            ];
-        }
-
-        // Because the gates list these, they count although the check writes under the same names.
-        foreach (['var/tracked.md', '.phpunit.cache/notes.md', 'config/reference.php', 'config/schema.json'] as $tracked) {
-            yield 'the tracked '.$tracked => [static fn (Sandbox $root) => self::track($root, $tracked), static fn (Sandbox $root, Sandbox $home) => $root->write($tracked, "edited\n")];
-        }
-
-        // Because the ignored gate judges a tracked file by the rules above it, whether git ignores the rule file or the tracked file is gone.
-        foreach (['there' => false, 'gone' => true] as $state => $gone) {
-            yield 'an ignored rule file above a tracked file that is '.$state => [
-                static function (Sandbox $root) use ($gone): void {
-                    self::track($root, 'var/notes/example.md');
-                    $root->write('var/.gitignore', "# none\n");
-                    if ($gone) {
-                        unlink($root->root.'/var/notes/example.md');
-                    }
-                },
-                static fn (Sandbox $root, Sandbox $home) => $root->write('var/.gitignore', "example.md\n"),
-            ];
-        }
-
-        yield 'an untracked file under a var/ that is not ignored' => [self::leaveVarIn(...), static fn (Sandbox $root, Sandbox $home) => $root->write('var/notes.md', "edited\n")];
-
-        // Because the gates run from the home: its tools, their configuration, the ratchet list phpstan includes and the classes its autoloader finds.
-        foreach (['bin/check', 'composer.lock', 'config/gates/src/Gate.php', 'migrations/Version1.php', 'ratchet/provider-literals.neon', 'src/Kernel.php', 'tests/Support/Project.php', 'vendor/bin/phpunit'] as $input) {
-            yield 'the '.$input.' of the home' => [$nothing, static fn (Sandbox $root, Sandbox $home) => $home->write($input, "changed\n")];
-        }
-
-        yield 'a new commit with the same tree' => [$nothing, static fn (Sandbox $root, Sandbox $home) => $root->git('commit', '--quiet', '--allow-empty', '--message', 'chore: same tree')];
-        yield 'a history made shallow' => [$nothing, static fn (Sandbox $root, Sandbox $home) => self::makeShallow($root)];
-        yield 'a deepened shallow history' => [self::makeShallow(...), static fn (Sandbox $root, Sandbox $home) => unlink($root->root.'/.git/shallow')];
-    }
-
-    /**
-     * @param Closure(Sandbox, Sandbox): mixed $link
-     */
-    #[DataProvider('linksOutOfTheTree')]
-    public function testAnEditedFileBehindALinkRunsTheCheckAgain(Closure $link): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $elsewhere = $this->emptySandbox();
-        $elsewhere->write('guide.md', "clean\n");
-        $link($root, $elsewhere);
-        $this->pass($root, $home);
-
-        $elsewhere->write('guide.md', "edited\n");
-
-        self::assertFalse($this->tree($root, $home)->hasPassed());
-    }
-
-    /**
-     * @return iterable<string, array{Closure(Sandbox, Sandbox): mixed}>
-     */
-    public static function linksOutOfTheTree(): iterable
-    {
-        yield 'a linked folder' => [static fn (Sandbox $root, Sandbox $elsewhere) => $root->symlink('vendor', $elsewhere->root)];
-        yield 'a linked file' => [static fn (Sandbox $root, Sandbox $elsewhere) => $root->symlink('guide.md', $elsewhere->root.'/guide.md')];
-        yield 'a tracked file whose folder became a link' => [static function (Sandbox $root, Sandbox $elsewhere): void {
-            self::track($root, 'docs/guide.md');
-            unlink($root->root.'/docs/guide.md');
-            rmdir($root->root.'/docs');
-            $root->symlink('docs', $elsewhere->root);
-        }];
     }
 
     public function testATrackedFileEditedAfterTheFingerprintAndBeforeTheLookupRunsTheCheckAgain(): void
@@ -434,111 +330,6 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertNotNull($this->fingerprint($root, $home)->taken());
     }
 
-    /**
-     * @param Closure(Sandbox, Sandbox): string $layOut
-     */
-    #[DataProvider('pathsThatCount')]
-    public function testATreeLeftAloneWhileTheGatesRanRecordsAPass(Closure $layOut): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $layOut($root, $this->emptySandbox());
-
-        self::assertTrue($this->treeStartedInTheNextSecond($root, $home)->recordPass());
-        self::assertTrue($this->treeOnTheRealClock($root, $home)->hasPassed());
-    }
-
-    // Because moving a path leaves the times of what it holds, and of a link that leads to it, alone, only the path itself tells that the gates may have read the tree while it was away.
-    /**
-     * @param Closure(Sandbox, Sandbox): string $layOut
-     */
-    #[DataProvider('pathsThatCount')]
-    public function testAPathMovedAwayAndBackWhileTheGatesRanRecordsNoPass(Closure $layOut): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $path = $layOut($root, $this->emptySandbox());
-        $tree = $this->treeStartedInTheNextSecond($root, $home);
-
-        rename($path, $path.'-aside');
-        rename($path.'-aside', $path);
-
-        self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
-    }
-
-    /**
-     * @return iterable<string, array{Closure(Sandbox, Sandbox): string}>
-     */
-    public static function pathsThatCount(): iterable
-    {
-        yield 'a folder' => [static function (Sandbox $root, Sandbox $elsewhere): string {
-            $root->write('src/Kept.php', "<?php\n");
-
-            return $root->root.'/src';
-        }];
-        yield 'a folder above a tracked file under an ignored var/' => [static function (Sandbox $root, Sandbox $elsewhere): string {
-            self::track($root, 'var/notes/example.md');
-
-            return $root->root.'/var/notes';
-        }];
-        yield 'the folder behind a link above a tracked file' => [static function (Sandbox $root, Sandbox $elsewhere): string {
-            self::track($root, 'var/notes/example.md');
-            rename($root->root.'/var/notes', $elsewhere->root.'/notes');
-            $root->symlink('var/notes', $elsewhere->root.'/notes');
-
-            return $elsewhere->root.'/notes';
-        }];
-        yield 'a folder above the one a link leads to within the tree' => [static function (Sandbox $root, Sandbox $elsewhere): string {
-            self::track($root, 'var/notes/example.md');
-            mkdir($root->root.'/var/backing/parent', 0o777, true);
-            rename($root->root.'/var/notes', $root->root.'/var/backing/parent/notes');
-            $root->symlink('var/notes', $root->root.'/var/backing/parent/notes');
-
-            return $root->root.'/var/backing/parent';
-        }];
-        yield 'a link part way along the route to a tracked folder' => [static fn (Sandbox $root, Sandbox $elsewhere): string => self::trackBehindTwoLinks($root, '../actual')];
-        yield 'an absolute link part way along that route' => [static fn (Sandbox $root, Sandbox $elsewhere): string => self::trackBehindTwoLinks($root, $root->root.'/var/actual')];
-        yield 'a folder on the route of a tracked link to a file' => [static fn (Sandbox $root, Sandbox $elsewhere): string => self::trackALinkToAFile($root)];
-    }
-
-    #[DataProvider('whetherTheFolderIsMissingToo')]
-    public function testAMissingTargetOfATrackedFileLinkThatCameAndWentWhileTheGatesRanRecordsNoPass(bool $folderIsMissing): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $notes = self::trackALinkToAFile($root).'/notes';
-        $remove = static function () use ($notes, $folderIsMissing): void {
-            unlink($notes.'/example.md');
-            if ($folderIsMissing) {
-                rmdir($notes);
-            }
-        };
-        $remove();
-        $tree = $this->treeStartedInTheNextSecond($root, $home);
-
-        $root->write('var/backing/parent/notes/example.md', "clean\n");
-        $remove();
-
-        self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
-    }
-
-    /**
-     * @return iterable<string, array{bool}>
-     */
-    public static function whetherTheFolderIsMissingToo(): iterable
-    {
-        yield 'only the file' => [false];
-        yield 'the folder on its way too' => [true];
-    }
-
-    public function testATrackedFileLinkWhoseTargetStaysMissingWhileTheGatesRanRecordsAPass(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        unlink(self::trackALinkToAFile($root).'/notes/example.md');
-
-        self::assertTrue($this->treeStartedInTheNextSecond($root, $home)->recordPass());
-        self::assertTrue($this->treeOnTheRealClock($root, $home)->hasPassed());
-    }
-
     public function testAFolderWhoseLinksLeadInALoopIsRefused(): void
     {
         $root = $this->emptySandbox();
@@ -565,19 +356,6 @@ final class PassedTreeTest extends SandboxTestCase
         $this->expectException(UnexpectedValueException::class);
 
         iterator_to_array(new TreeWalk([], null)->folderAlone($real.'/var/notes', 'var/notes', $real));
-    }
-
-    public function testAFileThatCameAndWentWhileTheGatesRanRecordsNoPass(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $root->write('src/Kept.php', "<?php\n");
-        $tree = $this->treeStartedInTheNextSecond($root, $home);
-
-        $root->write('src/Extra.php', "<?php\n");
-        unlink($root->root.'/src/Extra.php');
-
-        self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     // Because reading a record of any size whole would exhaust the memory before a gate starts, a process with little memory still has to answer.
@@ -656,30 +434,6 @@ final class PassedTreeTest extends SandboxTestCase
         } finally {
             chmod($root->root.'/secret.txt', 0o644);
         }
-    }
-
-    public function testATreeEditedAfterTheFingerprintWasTakenRecordsNoPass(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $tree = $this->tree($root, $home);
-
-        $root->write('README.md', "edited while the gates ran\n");
-
-        self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
-    }
-
-    // Because the gates may have read the edited bytes, a file back as it was by the end of the run still records nothing.
-    public function testAFileEditedAndRestoredWhileTheGatesRanRecordsNoPass(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $tree = PassedTree::before($this->fingerprint($root, $home), new MockClock());
-
-        $root->write('README.md', "edited while the gates ran\n");
-        $root->write('README.md', "base\n");
-
-        self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     public function testATreeWithMoreEntriesThanTheFingerprintHoldsGivesNoFingerprintAndRecordsNoPass(): void
@@ -812,78 +566,6 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertFalse($this->tree($root, $home)->hasPassed());
     }
 
-    /**
-     * @return array{Sandbox, Sandbox}
-     */
-    private function checkedTreeAndHome(): array
-    {
-        $root = $this->emptySandbox();
-        $root->startRepository();
-        $root->write('README.md', "base\n");
-        $root->write('.gitignore', "/var/\n/.phpunit.cache/\n/config/reference.php\n/config/schema.json\n");
-        $root->commitAll('feat: start');
-        mkdir($root->root.'/'.FullReport::FOLDER, 0o777, true);
-
-        return [$root, $this->home()];
-    }
-
-    private static function track(Sandbox $root, string $path): void
-    {
-        $root->write($path, "clean\n");
-        $root->git('add', '--force', $path);
-        $root->commitAll('docs: track a file');
-    }
-
-    private static function leaveVarIn(Sandbox $root): void
-    {
-        $root->write('.gitignore', '/'.FullReport::FOLDER."/\n");
-        $root->commitAll('chore: ignore only the folder of the check');
-        $root->write('var/notes.md', "clean\n");
-    }
-
-    private static function makeShallow(Sandbox $root): void
-    {
-        $root->write('.git/shallow', trim($root->git('rev-parse', 'HEAD')->output)."\n");
-    }
-
-    // Because var/notes leads through the link var/backing/alias, the folder it ends in has no ancestor that is the alias.
-    private static function trackBehindTwoLinks(Sandbox $root, string $aliasTarget): string
-    {
-        self::track($root, 'var/notes/example.md');
-        mkdir($root->root.'/var/actual');
-        mkdir($root->root.'/var/backing');
-        rename($root->root.'/var/notes', $root->root.'/var/actual/notes');
-        $root->symlink('var/backing/alias', $aliasTarget);
-        $root->symlink('var/notes', 'backing/alias/notes');
-
-        return $root->root.'/var/backing/alias';
-    }
-
-    private static function trackALinkToAFile(Sandbox $root): string
-    {
-        $root->write('var/backing/parent/notes/example.md', "clean\n");
-        $root->symlink('var/example.md', 'backing/parent/notes/example.md');
-        $root->git('add', '--force', 'var/example.md');
-        $root->commitAll('docs: track a link to a note under var');
-
-        return $root->root.'/var/backing/parent';
-    }
-
-    private function pass(Sandbox $root, Sandbox $home, string ...$arguments): void
-    {
-        self::assertTrue($this->tree($root, $home, ...$arguments)->recordPass());
-    }
-
-    private function tree(Sandbox $root, Sandbox $home, string ...$arguments): PassedTree
-    {
-        return PassedTree::before($this->fingerprint($root, $home, ...$arguments), $this->settledClock());
-    }
-
-    private function fingerprint(Sandbox $root, Sandbox $home, string ...$arguments): TreeFingerprint
-    {
-        return new TreeFingerprint($root->root, $home->root, Options::fromArguments(array_values($arguments)), self::ENVIRONMENT);
-    }
-
     // Because the home is the checked tree here, only the entries of that one tree count.
     private function fingerprintOfAtMost(int $entries, Sandbox $root): TreeFingerprint
     {
@@ -903,36 +585,5 @@ final class PassedTreeTest extends SandboxTestCase
     private function fingerprintOfAtMostBytes(int $bytes, Sandbox $root): TreeFingerprint
     {
         return new TreeFingerprint($root->root, $root->root, Options::fromArguments([]), self::ENVIRONMENT, mostBytes: $bytes);
-    }
-
-    // Because a change made while the gates ran shows only against files that were settled before, the run starts on the real clock, in the second after the last write.
-    private function treeStartedInTheNextSecond(Sandbox $root, Sandbox $home): PassedTree
-    {
-        $clock = new NativeClock();
-        $clock->sleep(1.02 - (float) $clock->now()->format('0.u'));
-
-        return PassedTree::before($this->fingerprint($root, $home), $clock);
-    }
-
-    // Because a pass recorded on the real clock stands only for its UTC day, its lookup reads the real clock too, so a run near midnight UTC finds it.
-    private function treeOnTheRealClock(Sandbox $root, Sandbox $home): PassedTree
-    {
-        return PassedTree::before($this->fingerprint($root, $home), new NativeClock());
-    }
-
-    // Because a file written in the second a run starts records no pass, the tests that want one start their run an hour after their files were written.
-    private function settledClock(): MockClock
-    {
-        return new MockClock('+1 hour');
-    }
-
-    private function home(): Sandbox
-    {
-        $home = $this->emptySandbox();
-        $home->write('bin/check', "#!/usr/bin/env php\n<?php\n");
-        $home->write('config/gates/src/Gate.php', "<?php\n");
-        $home->write('composer.lock', "{\"packages\":[]}\n");
-
-        return $home;
     }
 }
