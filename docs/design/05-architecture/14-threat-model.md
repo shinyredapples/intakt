@@ -78,7 +78,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
-  Watched pull request title (#4762): for a round the watcher starts, the task text is the pull request's title as the forge shows it at the start, a blank line, then the project's configured `watch.task`.
+  Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
   The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
@@ -89,6 +89,16 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
   The Maintainer accepted that risk for the owner on 2026-12-12, recorded as maintainer decision 35 in the body of issue #4762 (an issue-level decision, not a design decision of [Decisions](../06-decisions.md)): the collaborator had write access when they set the title, and the title stays fenced task text that can only steer a reviewer as any task text can.
 
   A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
+
+  Watched pull request description (#4763): the same round's task holds the pull request's description between the title and the configured `watch.task`, read in the same forge call as the title and under the same write-access rule, so an author without write access adds no description either. It stays under the one task fence with the rest of the task, and no code decides anything on it.
+
+  The reviewer prompt keeps the first 100000 bytes of a task, which would let a long description push the configured instruction out. So when the whole task would pass that ceiling, the watcher (`WatchedTaskText`) puts the part of the description that fits before the instruction and the rest of the description after it.
+
+  The title, that part and the whole instruction are the first 100000 bytes or fewer, and no byte of the description is dropped. An instruction that fits after the title alone therefore still arrives whole when a description is added.
+
+  The cut is then the reviewer prompt's own cut of any task over the ceiling: its notice stays outside the task fence, where a description cannot forge it, and its `cut-approval` refusal applies, so an approval of a round whose description was cut is refused in plain code until the description is shortened.
+
+  The verdict step reads the whole stored task, the rest of the description after the instruction included, and the verdict identity hashes it, so any edit of the description changes the task revision.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
@@ -186,7 +196,7 @@ The Security engineer (#864; team names in #862) covers the security of the prod
 The model call of the Code reviewers' verdict step (formerly the judge), which marks the findings of a round.
 - **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion.
 
-  For a round the watcher starts, the task opens with the pull request's title only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
+  For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
