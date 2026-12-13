@@ -24,6 +24,12 @@ final readonly class DeliveryLockProbe
         return $directory.'/'.$deliveryId.AsyncDeliveryLocks::LOCK;
     }
 
+    // Typed out instead of taken from AsyncDeliveryLocks::LOCK, because the workers #4956 released lock <id>.lock whatever this release's constant says, so a renamed lock must fail the compatibility tests.
+    public static function earlierReleaseLockIn(string $directory, string $deliveryId): string
+    {
+        return $directory.'/'.$deliveryId.'.lock';
+    }
+
     public function heldElsewhere(string $deliveryId): bool
     {
         $marker = self::lockIn($this->directory, $deliveryId);

@@ -237,7 +237,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $id = $this->queued();
         $held = $this->receiver()->get();
-        $earlierWorker = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
+        $earlierWorker = fopen(DeliveryLockProbe::earlierReleaseLockIn($this->folder.'/locks', $id), 'ce');
         self::assertIsResource($earlierWorker);
 
         try {
@@ -328,8 +328,26 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertIsArray($seen);
         self::assertGreaterThan(self::DELIVERED_LONG_AGO, $seen['delivered at']);
-        self::assertSame(self::FETCHED_AT, $seen['marker']);
+        self::assertSame('', $seen['marker']);
         self::assertSame('2026-12-12 10:10:00', $this->markerDateOf($id));
+    }
+
+    // The transport fails after it moved delivered_at, as a consumer killed at that point would leave it, so the fetch's date must not still stand for the moved delivery.
+    public function testAKeepaliveTheTransportFailsLeavesTheMarkerUndated(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->probedReceiver(static fn () => throw new RuntimeException('The transport failed after the update.'));
+        [$envelope] = $receiver->get();
+        $this->deliveredLongAgo($id);
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The failed keepalive was expected to be reported.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
+        self::assertSame('', $this->markerDateOf($id));
     }
 
     public function testAKeepaliveJustInsideTheTouchWindowRedatesTheMarker(): void
@@ -632,7 +650,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
             mkdir($this->folder.'/locks');
         }
 
-        $handle = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
+        $handle = fopen(DeliveryLockProbe::earlierReleaseLockIn($this->folder.'/locks', $id), 'ce');
         self::assertIsResource($handle);
         self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
 

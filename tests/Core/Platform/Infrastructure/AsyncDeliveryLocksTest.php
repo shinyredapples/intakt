@@ -130,6 +130,18 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertSame('2026-12-12 10:00:00', file_get_contents($this->markerOf('7')));
     }
 
+    // The process is suspended for a minute right at the wall-clock read, so a date read before that last monotonic reading would land far past the row's delivered_at.
+    public function testAHoldSuspendedBetweenItsClockReadingsIsLeftUndated(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $askedAt = $monotonicClock->now();
+        $wallClock = new ClockPausedWhenRead($this->clock, $monotonicClock, 60);
+
+        new AsyncDeliveryLocks($this->folder.'/locks', $wallClock, 5400, $monotonicClock)->hold('7', $askedAt);
+
+        self::assertSame('', file_get_contents($this->markerOf('7')));
+    }
+
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
     {
         $askedAt = $this->clock->now()->modify('+1 second');
@@ -192,7 +204,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $earlierWorker = SecondProcess::forked(function (SecondProcess $earlierWorker): string {
             mkdir($this->folder.'/locks');
-            $handle = fopen($this->lockOf('7'), 'ce');
+            $handle = fopen($this->earlierReleaseLockOf('7'), 'ce');
             $locked = false !== $handle && flock($handle, LOCK_EX | LOCK_NB);
             $earlierWorker->mark('held');
             sleep(60);
@@ -218,14 +230,14 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testAFreeLockFileAnEarlierReleaseLeftIsHeldAndRemovedOnRelease(): void
     {
         mkdir($this->folder.'/locks');
-        touch($this->lockOf('7'));
+        touch($this->earlierReleaseLockOf('7'));
 
         $held = $this->hold('7');
         $whileHeld = new DeliveryLockProbe($this->folder.'/locks')->heldElsewhere('7');
         $held->release();
 
         self::assertTrue($whileHeld);
-        self::assertFileDoesNotExist($this->lockOf('7'));
+        self::assertFileDoesNotExist($this->earlierReleaseLockOf('7'));
     }
 
     public function testAMarkerThatCannotBeOpenedFailsAndGivesBackItsLock(): void
@@ -355,6 +367,11 @@ final class AsyncDeliveryLocksTest extends TestCase
     private function lockOf(string $deliveryId): string
     {
         return DeliveryLockProbe::lockIn($this->folder.'/locks', $deliveryId);
+    }
+
+    private function earlierReleaseLockOf(string $deliveryId): string
+    {
+        return DeliveryLockProbe::earlierReleaseLockIn($this->folder.'/locks', $deliveryId);
     }
 
     private function shiftingLocks(string $mode): AsyncDeliveryLocks

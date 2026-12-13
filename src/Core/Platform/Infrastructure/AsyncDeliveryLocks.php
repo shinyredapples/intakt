@@ -86,9 +86,10 @@ final readonly class AsyncDeliveryLocks
             && $this->clock->now() < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
     }
 
-    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote. A call that took the whole window empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's.
+    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote, and before the last monotonic reading, so a process suspended after reading it is caught by the window instead of writing a stale date. A call that took the whole window empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's.
     public function dateWithinTheWindow(HeldDelivery $held, DateTimeImmutable $transportAskedAt): bool
     {
+        $date = $this->clock->now();
         $answeredAt = $this->monotonicClock->now();
 
         if ($answeredAt < $transportAskedAt || $answeredAt >= $transportAskedAt->modify(sprintf('+%d seconds', self::TOUCH_WINDOW))) {
@@ -97,7 +98,7 @@ final readonly class AsyncDeliveryLocks
             return false;
         }
 
-        $held->writeDate($this->clock->now());
+        $held->writeDate($date);
 
         return true;
     }
