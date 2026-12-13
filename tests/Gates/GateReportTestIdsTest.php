@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GateReport::class)]
 #[CoversClass(TestIdsLine::class)]
-#[UsesClass(GateResult::class)]
+#[CoversClass(GateResult::class)]
 #[UsesClass(ProcessResult::class)]
 final class GateReportTestIdsTest extends TestCase
 {
@@ -53,6 +53,16 @@ final class GateReportTestIdsTest extends TestCase
         $passing = '{"gate":"cs","ok":true,"findings":[],"omitted":0}';
 
         self::assertFalse(GateReport::fromChild('cs', new ProcessResult(0, $passing."\n".'{"tests":[]}'."\n", ''))->isPassing());
+    }
+
+    public function testTestIdsChangeNeitherTheGateLineNorTheWholeResult(): void
+    {
+        $plain = GateResult::withFindings('tests', ['sqlite: SampleTest::testA: message']);
+
+        $withIds = $plain->withTests(['SampleTest::testA']);
+
+        self::assertSame([$plain->toJson(), $plain->toFullJson()], [$withIds->toJson(), $withIds->toFullJson()]);
+        self::assertSame('{"tests":["SampleTest::testA"]}', $withIds->toTestIdsJson());
     }
 
     public function testKeepingTheWholeResultKeepsTheTestIds(): void

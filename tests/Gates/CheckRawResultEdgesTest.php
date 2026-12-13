@@ -73,6 +73,26 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         self::assertTrue($removed);
     }
 
+    public function testWithoutTheVariableOrWithAnEmptyOneNoRawReportIsAskedForAndNothingIsRemoved(): void
+    {
+        $before = getenv(RawResult::VARIABLE);
+        $asked = [];
+        $removed = [];
+
+        try {
+            foreach ([RawResult::VARIABLE, RawResult::VARIABLE.'='] as $setting) {
+                putenv($setting);
+                $asked[] = RawResult::asked();
+                $removed[] = RawResult::removeEarlier();
+            }
+        } finally {
+            putenv(false === $before ? RawResult::VARIABLE : RawResult::VARIABLE.'='.$before);
+        }
+
+        self::assertSame([null, null], $asked);
+        self::assertSame([true, true], $removed);
+    }
+
     public function testAShortWriteLeavesNeitherAReportNorAPartialFile(): void
     {
         $folder = $this->emptySandbox();

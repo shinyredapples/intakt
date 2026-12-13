@@ -85,7 +85,7 @@ The parent then requires exactly that line, canonical JSON holding a list of str
 
 The raw report is never cut from `var/check/report-*.json`, which holds the assertion messages. The parent takes `INTAKT_CHECK_RESULT` out of every child's environment (`GateChildren`), so only the parent writes the file.
 
-Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` four times. A failing run replaces an earlier file with exactly the failed gates and the plain test ids and no message, while an earlier message holds `1) <later failed test id> extra text` and `TMPDIR` is inside the tree. An empty variable writes nothing, and the message stays in the output and the full report, which holds no test ids. A reused pass, recorded by one run and reused by the next, writes empty lists.
+Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` once. That failing run replaces an earlier file with exactly the failed gates and the plain test ids, while an earlier message holds `1) <later failed test id> extra text`, `TMPDIR` is inside the tree and the message stays in the output. `CheckRawResultEdgesTest` shows that an unset or empty variable asks for no raw report, and `GateReportTestIdsTest` that test ids change neither the gate line nor the full report. In `CheckReuseTest`, a reused pass writes empty lists.
 
 `tests/Gates/CheckRawResultEdgesTest.php` covers a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/JunitTestIdsTest.php` covers failed data-provider cases, an errored test, a message naming a passing test and a failure message over libxml's 10 MiB text limit, read from a JUnit log (`JunitTestIds` loads it with `LIBXML_PARSEHUGE`, so such a message never drops the other ids). `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
 
@@ -412,7 +412,7 @@ Tests in `tests/Gates/RegistrationGateTest.php`:
 
 It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
 
-Nothing calls it yet: no workflow runs it, and `bin/check` does not write the raw report yet. The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
+Nothing calls it yet: no workflow runs it. `bin/check` writes the raw report only when `INTAKT_CHECK_RESULT` names a file ([the raw report](#the-raw-report)). The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
 
 The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate order that `bin/check --static-gates` prints under `order`. The result holds only these fields:
 
