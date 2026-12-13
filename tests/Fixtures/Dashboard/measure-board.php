@@ -107,6 +107,7 @@ assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
 $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
+printf("placed cards %.0f ms\n", median(static fn (): mixed => $pages->cardReadOf($events)->board()));
 printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
 $board = $pages->cardBoardOf($events);
