@@ -12,6 +12,7 @@ use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopRule;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -52,6 +53,9 @@ final readonly class RunBuildJob
 
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
     public const string USAGE = 'usage.log';
+
+    // Apart from the usage, because build.sh writes it from the stream only after the session, so a job killed during it hands back usage without these figures.
+    public const string CONTEXT = 'context.log';
 
     // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
     public const string PROGRESS = 'progress';
@@ -242,7 +246,7 @@ final readonly class RunBuildJob
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
         $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
 
-        return $this->outcomeOf($result)->withUsage($usage)->observedAs($this->observer->observe($result->output, $usage, $clone));
+        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
@@ -311,5 +315,12 @@ final readonly class RunBuildJob
         } catch (QuestionRefused $refusal) {
             return new BuildJobOutcome(BuildVerdict::QuestionRefused, log: $log.'question refused: '.$refusal->getMessage()."\n");
         }
+    }
+
+    private function contextIn(JobOutput $output): ?ContextFigures
+    {
+        $context = $output->contents(self::CONTEXT);
+
+        return null === $context ? null : ContextFigures::fromHandedBack($context);
     }
 }
