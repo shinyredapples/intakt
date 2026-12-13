@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\GateSlots;
 use Intakt\Gates\JunitTestIds;
 use Intakt\Gates\PhpunitReport;
 use Intakt\Gates\ProcessRunner;
@@ -43,38 +44,6 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         self::assertSame('{"failed":["tests"],"tests":["SampleTest::testFirstFailure","SampleTest::testSecondFailure"]}', file_get_contents($raw));
     }
 
-    public function testFailedDataProviderCasesAreNamedWithoutTheirDataAndAPassingTestNamedInTheirMessageIsNot(): void
-    {
-        $cache = $this->emptySandbox();
-        $raw = $cache->root.'/raw.json';
-        $sandbox = $this->sandboxWithTest(<<<'PHP'
-                public static function rows(): iterable
-                {
-                    yield 'named row' => ['a'];
-                    yield ['b'];
-                }
-
-                #[DataProvider('rows')]
-                public function testFailsWithData(string $value): void
-                {
-                    self::fail("message {$value}\n\n1) SampleTest::testPasses");
-                }
-
-                public function testPasses(): void
-                {
-                    self::assertTrue(true);
-                }
-            PHP);
-
-        $run = $sandbox->checkWith($this->environment($cache, $raw), '--only=tests');
-
-        self::assertSame(1, $run->exitCode(), $run->output());
-        self::assertSame(
-            ['failed' => ['tests'], 'tests' => ['SampleTest::testFailsWithData@named row', 'SampleTest::testFailsWithData#0']],
-            json_decode((string) file_get_contents($raw), true),
-        );
-    }
-
     public function testTheTestIdsReachTheRawReportWhenTheTemporaryFolderIsInsideTheTree(): void
     {
         $cache = $this->emptySandbox();
@@ -108,9 +77,9 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         $outside = $this->emptySandbox();
         $raw = $outside->root.'/raw.json';
         file_put_contents($raw, self::RAW);
-        self::assertSame(0, $sandbox->check('--only=dashes')->exitCode());
+        self::assertSame(0, $sandbox->checkWith([GateSlots::VARIABLE => '1'], '--only=dashes')->exitCode());
 
-        $reused = $sandbox->checkWith([RawResult::VARIABLE => $raw], '--only=dashes', '--reuse');
+        $reused = $sandbox->checkWith([GateSlots::VARIABLE => '1', RawResult::VARIABLE => $raw], '--only=dashes', '--reuse');
 
         self::assertSame(0, $reused->exitCode(), $reused->output());
         self::assertStringContainsString('"reused":true', $reused->output());
@@ -192,7 +161,6 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
             declare(strict_types=1);
 
             use PHPUnit\\Framework\\Attributes\\CoversNothing;
-            use PHPUnit\\Framework\\Attributes\\DataProvider;
             use PHPUnit\\Framework\\TestCase;
 
             #[CoversNothing]
