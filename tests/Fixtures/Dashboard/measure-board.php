@@ -144,6 +144,7 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
         printf("build state with %d runs per task: %s\n", 1, $reading->describe());
         $builds->tasks(1, BUILD_RUNS);
         printf("build state with %d runs per task: %s\n", 1 + BUILD_RUNS, $reading->describe());
+        printf("%s\n", $reading->request());
     } finally {
         $connection->rollBack();
     }
@@ -438,15 +439,9 @@ final readonly class BuildReading
         $before = $this->ledger->readInOrder();
         $after = $this->ledger->readForBoard();
         $board = $this->pages->cardBoardOf($after);
-        $request = Request::create($this->address);
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $started = hrtime(true);
-        $response = $this->kernel->handle($request);
-        $elapsed = (hrtime(true) - $started) / 1e6;
-        $this->kernel->terminate($request, $response);
 
         return sprintf(
-            "events stored %d, build rows stored %d\n  before: build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d\n  after:  build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d, projects at rest %s, request %.0f ms (status %d)",
+            "events stored %d, build rows stored %d\n  before: build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d\n  after:  build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d, projects at rest %s",
             $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'),
             $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::BuildStepEnded->value]),
             $this->buildRowsIn($before),
@@ -458,11 +453,21 @@ final readonly class BuildReading
             median(fn (): mixed => $this->pages->cardBoardOf($after)),
             count($board->workingNow()),
             implode(',', $board->idleProjects()),
-            $elapsed,
-            $response->getStatusCode(),
         );
     }
 
+    // Last, because the kernel resets its services after the request, and with them the connection that holds the seeded rows.
+    public function request(): string
+    {
+        $request = Request::create($this->address);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $started = hrtime(true);
+        $response = $this->kernel->handle($request);
+        $elapsed = (hrtime(true) - $started) / 1e6;
+        $this->kernel->terminate($request, $response);
+
+        return sprintf('board request %.0f ms (status %d)', $elapsed, $response->getStatusCode());
+    }
 
     private function buildRowsIn(RecordedEvents $events): int
     {

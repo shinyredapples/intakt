@@ -73,6 +73,8 @@ A small map above a wide board names the columns in view; click one to jump to i
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
+A build's card under Working now comes from the last step of the task's newest build run, and the board reads only that step, so it stays as quick however many earlier runs a task had. Right after an upgrade, or while an older release runs, the board reads every build step until the next build step is stored: it shows the same cards, only a little more slowly.
+
 A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. These banners read only each pull request's latest lines.
 
 ## When the Status page says new work is paused
