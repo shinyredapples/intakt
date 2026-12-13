@@ -43,7 +43,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'a code name as the subject' => ['`Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'a qualified code name starting with an underscore as the subject' => ['`Shop\_Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'a code name with digits after its first letter as the subject' => ['`Http2Client` calls a missing class `Thing`.', 'Thing', 'class'];
-        yield 'a call marker the target carries' =>['`helper()` does not exist.', 'helper()', ''];
+        yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
         yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
