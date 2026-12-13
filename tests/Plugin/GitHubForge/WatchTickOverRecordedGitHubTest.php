@@ -151,6 +151,7 @@ use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
@@ -453,6 +454,20 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ round_queued \{[^}]*pull\\\\\/7/', $events));
     }
 
+    public function testATickRecordsAHeadWhoseOnlyRunWasCancelledAndNeverReplacedAsRedWithTheCancelledReason(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+        $commands = new RecordingCommandBus();
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $events = $this->recordedEvents();
+        self::assertSame(0, preg_match_all('/ head_pending /', $events));
+        self::assertSame(1, preg_match_all('/ head_red \{[^}]*pull\\\\\/7[^}]*"cause":"ci_cancelled","reason":"The CI run was cancelled and no newer run replaced it\."/', $events));
+        self::assertCount(1, $commands->started);
+        self::assertSame(self::GREEN, $commands->started[0]->head->hash);
+    }
+
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
     public function testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated(): void
     {
@@ -572,13 +587,13 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $installWide = new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $clock), $clock, $logger);
         $online = new ScriptedConnectivity();
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $online);
-        $decisions = new HeadDecisions(new AdmitHeads($reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $steering = $this->steering;
         if (!$steering instanceof ChangeLabels) {
             $steering = self::createStub(ChangeLabels::class);
             $steering->method('steeringOf')->willReturn(new Labels());
         }
-        $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class));
+        $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $reads);
         $admission = $lane->admission();
         $queue = $lane->queue();
         $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue);
@@ -653,7 +668,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
-            1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture($this->appAuthored ? 'pull_titled_by_app_writer.json' : 'pull_titled.json')),
+            1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
@@ -752,7 +767,19 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $mirror = $this->recordedMirror($fixture);
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
-        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
+        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
+    }
+
+    // From the listing's fixture, so the confirming read sees what the tick listed.
+    private function pullOfTheListing(int $number): MockResponse
+    {
+        $listed = json_decode($this->fixture('pulls_open.json'), true, flags: JSON_THROW_ON_ERROR);
+        $titled = json_decode($this->fixture($this->appAuthored ? 'pull_titled_by_app_writer.json' : 'pull_titled.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listed);
+        self::assertIsArray($titled);
+        $pull = array_find($listed, static fn (mixed $one): bool => is_array($one) && $number === ($one['number'] ?? null));
+
+        return is_array($pull) ? new MockResponse((string) json_encode($titled + $pull)) : new MockResponse('{}', ['http_code' => 404]);
     }
 
     // The tick's one queued start through the real round-start handler and the configured review, at a head of the checkout, because the recorded head is no commit of any repository; the task travels unchanged.

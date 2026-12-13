@@ -48,7 +48,7 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes, and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)).
 
-It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder, for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
+It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
 
 Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.
 

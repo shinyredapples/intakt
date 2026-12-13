@@ -10,6 +10,8 @@ final readonly class GateChildren
 {
     public const string FULL_RESULT_VARIABLE = 'INTAKT_GATE_FULL_RESULT';
 
+    public const string TEST_IDS_VARIABLE = 'INTAKT_GATE_TEST_IDS';
+
     private const string ENTRY = 'config/gates/run-gate.php';
 
     private const string SCRATCH_PREFIX = 'intakt-gate-results';
@@ -29,6 +31,7 @@ final readonly class GateChildren
         private ProcessRunner $runner = new ProcessRunner(),
         private Closure $afterEachStart = static function (RunningChild|ProcessResult $child): void {
         },
+        private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
     }
 
@@ -44,7 +47,7 @@ final readonly class GateChildren
         try {
             $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
 
-            return array_map(static fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate])), $gates);
+            return array_map(fn (string $gate): GateReport => $this->keptIn($scratch, GateReport::fromChild($gate, $results[$gate], $this->testIds)), $gates);
         } finally {
             $scratch?->discard();
         }
@@ -76,15 +79,19 @@ final readonly class GateChildren
         $children = [];
 
         foreach ($gates as $gate) {
-            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder.
-            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false];
+            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder, or ask for test ids this run does not read.
+            $handOff = [
+                self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $gate) : false,
+                self::TEST_IDS_VARIABLE => TestIdsLine::Asked === $this->testIds ? '1' : false,
+                RawResult::VARIABLE => false,
+            ];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
 
         return $children;
     }
 
-    private static function wholeResultFile(ScratchDirectory $scratch, string $gate): string
+    private function wholeResultFile(ScratchDirectory $scratch, string $gate): string
     {
         return $scratch->path.'/'.$gate.'.json';
     }
@@ -120,9 +127,9 @@ final readonly class GateChildren
         return $results;
     }
 
-    private static function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
+    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
     {
-        $file = $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $report->gate) : null;
+        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
 
         if (null === $file || !is_file($file) || !is_readable($file)) {
             return $report;

@@ -99,6 +99,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -243,6 +244,19 @@ final readonly class RoundFixture
         $target = new ReviewTarget(new ReviewSubject('alpha', $this->checkoutRoot, self::TASK, $diff), $command->target->identity);
 
         return $this->startWith(new RunReviewRound($target, $command->panel, $command->round), $this->bus);
+    }
+
+    // As startAtHead(), on a task and diff the test writes and onto the queue it hands in, so each head of a change can carry its own decisions and code.
+    public function startSubjectAtHead(ReviewSubject $subject, string $head, MessageBusInterface $queue): string
+    {
+        $panel = $this->panelOf(2);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $this->identityFor($subject->task, $head)), $panel, new RequestedRound(self::CHANGE)), $queue);
+    }
+
+    public function identityFor(string $task, string $head): VerdictIdentity
+    {
+        return SampleIdentity::of($task, $this->panelOf(2), $head);
     }
 
     // As startAtHead(), read from a repository, so the ledger holds the source a next round of the change starts from.
@@ -506,7 +520,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions());
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.

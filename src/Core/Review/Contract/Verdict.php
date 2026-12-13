@@ -50,6 +50,14 @@ final readonly class Verdict
         return clone ($this, ['findings' => $findings]);
     }
 
+    /**
+     * @param list<ResolvedFinding> $resolved
+     */
+    public function withResolved(array $resolved): self
+    {
+        return clone ($this, ['resolved' => $resolved]);
+    }
+
     // Refused for a dissent whose input was cut, because the split counts a proven dissent as an approval and a cut input must never approve.
     public function provedBy(ApprovalProof $proof): self
     {

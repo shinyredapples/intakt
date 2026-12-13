@@ -33,7 +33,7 @@ Before any gate starts, `CheckCommand` takes the fingerprint of every run but on
 - the SHA-256 of `git ls-files --stage -z`, because `--fast` takes its files from the index;
 - every file and folder under the checked folder, ignored or not, with its path, `lstat()` mode, size, times and inode, and the SHA-256 of a file's bytes (`TreeWalk`); a link counts with its target text and with what is behind it;
 - when the home of `bin/check` is another folder, the same for its `bin/check`, `config/gates/`, `composer.lock`, `vendor/`, `ratchet/` (the phpstan configuration includes a list there), `src/`, `migrations/` and `tests/` (its autoloader finds classes there);
-- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD` and `SHLVL`.
+- the options except `--reuse`, the PHP version, extensions and settings, and the environment except `_`, `OLDPWD`, `SHLVL` and `INTAKT_CHECK_RESULT`.
 
 #### What the walk leaves out
 
@@ -60,6 +60,38 @@ Only a run whose gates all passed and whose full report was written records one 
 A `--reuse` run stands on a record that holds exactly its own fingerprint and today's UTC day (the `reproductions` gate judges dates against today), both still true once the record is read. It starts only the `audit` gate, when selected, since a new advisory can hit an unchanged lock file, records nothing, and adds `"reused":true` to its result line.
 
 A gate child (`CheckCommand::runGate()`) never reads or writes the record.
+
+#### The raw report
+
+When the environment variable `INTAKT_CHECK_RESULT` names a file, `bin/check` first removes a file or link already at that path, before it even looks for the installed packages (`RawResult::removeEarlier()`, loaded by path so it works without them).
+
+When that removal fails (for example, the folder does not allow deletion), it prints `{"error":"cannot remove the earlier raw report"}` and exits with code 2 before anything else, so the old file never passes as this run's result. A run whose gates ran then writes `{"failed":[<gate names>],"tests":[<test ids>]}` there, as the last step of the summary, and nothing else (`RawResult::write()`; no trailing newline).
+
+It first writes a file with a short name of its own beside the target (`.raw-<12 hex>.partial`, created only if it does not exist yet, so a long target name never passes the filename limit). It renames that file over the target only once every byte is written, so a reader never sees a partial report. A failed write is silent and changes neither the verdict nor the exit code.
+
+A `--reuse` run that has no gate left to run writes `{"failed":[],"tests":[]}`. A run that stops with exit code 2 before its gates (missing packages, a refused option, an unknown gate, a missing tool) leaves no file, so a file from an earlier run never reads as this run's result.
+
+Only the error above leaves the earlier file in place, and its exit code 2 and error line say that no raw report was written. Unset or empty, nothing is removed or written, and the output, the gate lines and `var/check/report-*.json` are as without the feature.
+
+`failed` is the list the summary line prints. `tests` holds the test-name part of the `N) Class::method` header PHPUnit prints for each failed test, each id once, in the order of the run's JUnit logs. It is built from the JUnit log alone, never copied from console text: for each testcase with a `<failure>` or `<error>` element (`JunitTestIds::failedIn()`), the id is its `Class::method`.
+
+A data-provider case's JUnit `method with data set #0` or `method with data set "name"` becomes the header's `Class::method#0` or `Class::method@name` (`PhpunitReport::testIds()`). The ` with data (...)` values a header prints after that are provider data, not the name, and are never written. A numbered line inside an assertion message thus never adds a test that passed and never changes the id of a test that failed, even when it begins with that test's id.
+
+A runner warning, a risky test or a deprecation leaves no such element, so a failed `tests` gate can come with an empty `tests` list. The `tests` gate carries the ids on its result (`GateResult::withTests()`).
+
+Only when the parent writes a raw report does it set `INTAKT_GATE_TEST_IDS` for its children (`GateChildren::TEST_IDS_VARIABLE`, `TestIdsLine::Asked`). A child that has it takes it out of its own environment and prints a second stdout line after its gate line, `{"tests":[...]}` (`GateResult::toTestIdsJson()`). Its output is then those two lines, each followed by one newline, instead of the one line described above.
+
+Only a `tests` gate in such a child reads the JUnit logs for failed testcases (`TestsGate::askingForTestIds()`). Without the variable, the gate parses no log for ids and its result carries an empty `tests` list, so an ordinary check does no extra work.
+
+The parent then requires exactly that line, canonical JSON holding a list of strings and nothing else, or fails the gate as for any invalid output (`TestIdsLine::splitFrom()`, `GateReport::$tests`). A child not asked that prints it fails its gate as before. The ids thus reach the parent also without the scratch folder for whole results (`TMPDIR` inside the checked tree), and neither the gate line nor the whole result changes.
+
+The raw report is never cut from `var/check/report-*.json`, which holds the assertion messages. The parent takes `INTAKT_CHECK_RESULT` out of every child's environment (`GateChildren`), so only the parent writes the file.
+
+Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` once. That failing run replaces an earlier file with exactly the failed gates and the plain test ids, while an earlier message holds `1) <later failed test id> extra text`, `TMPDIR` is inside the tree and the message stays in the output.
+
+`CheckRawResultEdgesTest` shows that an unset or empty variable asks for no raw report, and `GateReportTestIdsTest` that test ids change neither the gate line nor the full report. `TestsGateTestIdsTest` runs the `tests` gate in process and shows it names failed ids only when asked. In `CheckReuseTest`, a reused pass writes empty lists.
+
+`tests/Gates/CheckRawResultEdgesTest.php` covers a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/JunitTestIdsTest.php` covers failed data-provider cases, an errored test, a message naming a passing test and a failure message over libxml's 10 MiB text limit, read from a JUnit log (`JunitTestIds` loads it with `LIBXML_PARSEHUGE`, so such a message never drops the other ids). `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
 
 #### Tests
 
@@ -105,6 +137,8 @@ Options: `--fast` (changed PHP files only; every PHP file when the change touche
 Two more options: `--reuse` (see [Reusing and recording a pass](#reusing-and-recording-a-pass); refused beside `--journeys`) and `--test-merge=<merge>:<head>` (see the `commits` gate).
 
 `bin/check --static-gates` (no other argument) prints `{"static":[...],"order":[...]}` and runs no gate: `static` names the gates that do not implement `RunsTheChangesCode`, `order` names every gate in gate order (the order of `CheckCommand::gates()`), both from `CheckCommand`, so a caller keeps no list of its own. A run of `bin/check` itself still starts its static gates before the gates that run the change's code.
+
+The one exception is `config/gates/gate-names.txt`, the gate list of `bin/check-result`, which runs without PHP ([The check result for CI](#the-check-result-for-ci)): it repeats `order`, one name per line, and `tests/Gates/GateNamesFileTest.php` fails when the two differ, so a new gate also appends its name there.
 
 The `tests` gate also guards the [parity record](parity.md): `tests/Application/Parity/ParityRecordTest.php` (with its reader `ParityRecord`, the name reader `IntaktTestNames` and the lookup `TestClassIndex`) fails when a done item (`- [x]` or `- [X]`) of `docs/architecture/parity.md` names no Intakt test after `Intakt:`, names a test class that no `*Test.php` file under `tests/` declares (files under a `Fixtures/` folder do not count, and a short name two files share is reported), or names a method that class lacks or does not declare public, or names an abstract class or one that does not extend PHPUnit's `TestCase` (PHPUnit cannot run it). A bare `testName` belongs to the class named last before it on the same line. A backticked token after `Intakt:` that contains a word ending in `Test` or starting with `test` but is not exactly `SomeTest::testName` or `testName` (a typo, trailing parentheses, `SomeTest:testName`, `SomeTest->testName`, `SomeTest.testName`) is reported too, in single or multiple backticks, so a valid name cannot hide a bad one. A backslash-escaped backtick outside a span is literal text and opens no span; a backtick after `Intakt:` that is never closed is reported. A done item is one line: a non-blank line directly after it that is not a list item or a heading (one to six `#`, then whitespace or the line end, so a line starting with an issue number such as `#3101` is no heading) is reported as "a done item must stay on one line". The reader handles the Markdown `parity.md` uses; it is no CommonMark parser. It is in the application suite, not the gate tests, so a change to `parity.md` alone still runs it. Under every heading of the record, `Intake and shaping`, `Build and hand-back`, `CI`, `Reviews`, `Planning and budget`, `Merge and protection` and `Operations` (the list `ParityRecord::JUDGED_SECTIONS`; a heading of one or two `#` starts a section, a deeper one does not) every item is judged, open (`- [ ]`) or done: any other list item there (a `*`, `+` or numbered item, or one without a checkbox) is reported, and an open item is reported when it does not say after `Intakt:` `not built yet (<what>, T<n>)` or `not built yet: <what>, T<n>` (either at the start with no `)` after it, or inside a remark in parentheses, right after its `(` or after a `; ` in it, with exactly that remark's `)` after the marker; parentheses before the marker, nested to any depth, count when each one closes, so a link target such as `(parity(test).md)` may stand there; no parenthesis in `<what>`, a task such as `T56` or `T56 and T57`, and the marker ending the line, so a sentence that merely contains the words, an unclosed marker or remark, a stray `)` or a remark after it does not count), when a test it names fails the checks above, or when a line continues it ("an open item of a judged section must stay on one line"). `ParityRecord::notBuiltItems()` maps each open item of those sections by its section, line number and first sentence (so two items that start alike stay apart) to its tasks; the test pins that list, checks that every judged section is a heading of the record and that the record's `##` headings are exactly the judged sections, so neither a renamed nor a new heading can switch judging off, and runs one case per item, named by it, that checks each of its tasks is a `### T<n>` task of `docs/plan.md`, so a run that lists its cases (`--testdox`) names every behavior not built yet. The `tests` gate reports nothing of a green PHPUnit run, so in `bin/check` those names show only in a failing case. A test that is planned but not written yet is named before `Intakt:`, where the gate does not read it, and its item stays open (#355).
 
@@ -328,7 +362,9 @@ These fail the gate:
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
 - a run that answers the imported classes without an `unnamed`, a `replaced` or an `unobserved` list.
 
-Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
+Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
+
+Each case boots the fixture's console several times. A route case declares no application command, so `RegistrationGateTestCase::routeSandbox()` makes its console print an empty listing for the two `debug:container --tag=console.command` runs instead of building the container twice more. The command cases (`RegistrationGateCommandsTest`) and the whole-gate case on attribute routes keep the real listings. The route cases:
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
@@ -370,11 +406,51 @@ Command service "x" of <Class> is tagged console.command with a command name tha
 
 A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
 
-Tests in `tests/Gates/RegistrationGateTest.php`:
+Tests in `tests/Gates/RegistrationGateCommandsTest.php`, on the fixture's real command listings:
 
 - rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, and an integer or float `command`, each with a matching string alias on the attribute;
 - failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by its exit code alone, without the file, line or message of the thrown error;
 - passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with a numeric alias written as a string) and a vendor command tagged in config (also with a `command` that is a bool).
+
+### The check result for CI
+
+`bin/check-result` turns a check run's raw report into a result a CI job can publish. The raw report is a JSON object with two lists, `{"failed":[<gate names>],"tests":[<test ids>]}`. A run of untrusted code writes it, so the script keeps only values it can check. It is POSIX `sh` and calls `jq` (1.7 or later), `iconv`, `wc`, `tr`, `mkdir` and `rm`, and no PHP. Downloaded values only pass through `jq` as data: no `eval`, no `source`.
+
+It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
+
+Nothing calls it yet: no workflow runs it. `bin/check` writes the raw report only when `INTAKT_CHECK_RESULT` names a file ([the raw report](#the-raw-report)). The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
+
+The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate order that `bin/check --static-gates` prints under `order`. The result holds only these fields:
+
+- `schema`: 1;
+- `run_id`, `run_attempt`, `head_sha` and `head_tree`: from the metadata (`id`, `run_attempt`, `head_sha`, `head_commit.tree_id`), never from the report;
+- `failed_gates`: the report's gate names that are in the gate list, each once, the first 5 at most;
+- `failed_tests`: the report's test ids of the form `Class::method`, each part made of letters, digits, `_`, `\`, `.`, `/` and `-`, at most 160 characters, holding none of the credential markers below, each once, the first 20 at most;
+- `truncated`: true when valid gates or test ids past those limits were left out;
+- `unparsed`: true when the report dropped anything else: a value that fails its check, a key beside the two lists, or the whole report.
+
+A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists.
+
+So does a report that `iconv` finds is not valid UTF-8 (`jq` would replace an invalid byte with U+FFFD), a report with any text outside strict JSON tokens (`jq` itself reads `NaN`, `Infinity`, `01`, `.5` and `+1`), and a report with the same key twice (`jq` keeps only the last; the colons outside strings must equal the keys it parsed).
+
+In valid JSON, an entry of the wrong kind is dropped like any other invalid value: a number, or a string holding U+FFFD, written as the character or as `\ufffd`. The allowlisted entries beside it are kept, and `unparsed` is true.
+
+The id shape cannot tell a token from a method name, so a test id that contains one of these fixed, case-sensitive markers is dropped the same way: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxp-`, `AKIA`, `sk-`. A marker in another case or without its separator (`Ghp`, `akia`, `Sk`) does not drop the id.
+
+Invalid values are dropped before the limits apply, so they take no valid value's place. A repeated gate name or test id is kept once, in the report's order, also before the limits apply; a repeat alone sets neither flag. No log line, message, file content, URL or other free text reaches either file.
+
+Metadata without a positive integer `id` and `run_attempt` (written as at most 16 digits, so `2.000000000000000000001` is refused) and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, a missing `iconv`, an empty output folder argument, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
+
+Called with four arguments and a non-empty output folder, it removes the `check-result.json` and `summary.md` of an earlier run in the output folder before the metadata and gate list checks, so a run stopped by one of them never leaves one behind. Called with another number of arguments or an empty output folder, it stops before it removes anything. A relative path that starts with `-` gets a leading `./`, so no tool reads it as an option.
+
+Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the gate order. `tests/Gates/CheckResultScriptTest.php` runs the script on the fixtures in `tests/Gates/Fixtures/check-result/` and on reports built from them:
+
+- kept: a well-formed report, whole, and its summary; a 160-character id; an id with a marker in another case or without its separator; 5 gates and 20 ids; a repeated gate and id, once each; both files in a relative output folder named `-out`;
+- dropped with `unparsed`: a log line, a credential-shaped string, a valid-shape id holding a credential marker, an unknown gate, a 161-character id, an id without a method, with a space or a second line, an extra key, a number among the gates or the ids, and U+FFFD as the character or escaped; invalid values take no valid value's slot;
+- cut with `truncated`: 6 gates and 21 ids, to 5 and 20;
+- `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
+- `unparsed` with empty lists, lenient JSON: `NaN`, `Infinity`, `01`, `+1`, `.5`, `1.`, `NaN` or `01` under an earlier key of the same name, the same key twice, a trailing comma, a second JSON value, a byte order mark, a raw line break in a string, an invalid UTF-8 byte (also beside a valid id) and a cut UTF-8 sequence;
+- exit code 2: metadata that names no run (also a fractional `id` or `run_attempt`), a missing gate list, no `iconv` on the `PATH`, a wrong argument count, an empty output folder (no file is removed); a missing gate list or metadata after a successful run in the same folder leaves neither earlier file.
 
 ## The test time budget (planned)
 
