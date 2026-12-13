@@ -153,7 +153,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; marking blockers is a later part.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. `failedGatesOnBranch()` is called by the Lanes step that marks blockers from main's own CI ([Blocker marks](#blocker-marks)); `failedGatesOfChange()` has no caller yet (part 3 of #4882).
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
@@ -174,9 +174,19 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
-On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
+On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin. Blocker marking counts only a failure on main's pinned head from a run with no pull request and no pull request event; part 3 of #4882 decides how much weight evidence from a pull request's head gets.
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+
+### Blocker marks
+
+Issue #4892 (part 2 of #4882) adds two Forge contracts for [blockers](../design/05-architecture/08-merge.md#blockers), both implemented by `GitHubForge` only.
+
+- **`DefaultBranches::pinnedOf(project)`:** the default branch at its current head as a `ForgeBranch`, or null for a project without a `github` repository. `GitHubDefaultBranches` reads `GET /repos/{owner}/{repo}` for `default_branch` and then `GET .../branches/{name}`; an answer for another branch name (a redirect after a rename) or a head that is no commit id is `ForgeReadFailed`. It does not list every branch, as `ForgeBranches::branches()` would.
+- **`BlockerMarks::claimsOf(project, task)`:** the gates the open issue's `fixes:<gate>` labels name, as `FixClaim` values (task, gate, and whether the issue already holds `blocker`). `GitHubBlockerMarks` reads the issue (`IssueReads::readOpen()`); only when it holds a `fixes:` label does it read its history (`IssueHistories::of()` at the listed update time) and ask `SteeringAccounts::steers()` for the account that applied each such label last. A label that account cannot steer with is dropped; a trust check that cannot answer is `ForgeReadFailed`.
+- **`BlockerMarks::mark(project, Blocker)`:** adds the label `blocker` through `GitHubLabelWrites`, first to the pull request (its issue path), then to the issue. A pull request of another repository is `ForgeWriteFailed` with nothing written. The issue's mark comes last, so a failed pull request write leaves the issue unmarked and the next tick writes both again.
+
+Tests: `tests/Plugin/GitHubForge/MainCiBlockersOnSqliteTest.php`, on the SQLite test install's container with every GitHub answer scripted in `MockHttpClient`.
 
 ### Forge budget
 

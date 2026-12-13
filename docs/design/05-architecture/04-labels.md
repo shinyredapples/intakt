@@ -17,6 +17,8 @@ Default families (names are configurable per project; one value per family, exce
 | `review:` | `full`, or a specialist such as `security` | `full`: the full panel of Code reviewers (formerly the review panel) on every round, even for small diffs; a specialist such as `review:security`: adds that specialist to the panel, a setting of the panel and not a role of the team (see [Reviews](07-reviews.md)) |
 | driver (two independent labels, not one value family) | `hands-off`, `take-over` | who drives an item. `hands-off`: a person drives it, on any issue or pull request, Intakt's own included. `take-over`: Intakt drives an item it did not create (see "Who drives an item" below) |
 | keep | `keep` | on a closed, unmerged pull request: its branch is not deleted (see [Branch cleanup](08-merge.md#branch-cleanup)) |
+| `fixes:` | a gate name, for example `fixes:audit` | on an issue: the gate it fixes; several may be set. When main's own CI fails that gate, Intakt marks the issue and its pull request as a [blocker](08-merge.md#blockers) |
+| blocker (Intakt only) | `blocker` | written by Intakt on an issue and its pull request whose claimed gate fails on main's own CI; it sits beside the `status:` label, not in its place |
 | `status:` (Intakt only) | `queued`, `building`, `in-review`, `waiting-on-you`, `parked`, `blocked`, `merged` | mirror of the row; exactly one at a time |
 
 Rules:

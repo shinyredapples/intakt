@@ -27,12 +27,15 @@ flowchart LR
 | `review:full` | all the Code reviewers, specialists included, on every round, even for small changes (not the Technical writer) |
 | `review:<role>` | adds a specialist reviewer, for example `review:security` |
 | `keep` | on a closed pull request: don't delete its branch |
+| `fixes:<check>`, for example `fixes:audit` | on an issue: the check this task fixes. When that check fails on main itself, Intakt marks the issue and its pull request `blocker` |
 | `hands-off` | you work on this issue or pull request yourself: Intakt stays off it |
 | `take-over` | Intakt works on an issue or pull request it did not create |
 
 To park an idea, label the issue `idea`; to turn it into work, remove `idea` and add the project's eligibility label (`intakt` unless the project names another).
 
 Intakt also writes `status:` labels (`queued`, `building`, `in-review`, `waiting-on-you`, ...) so the issue list shows where each task stands. Those are for reading only: changing one does nothing, and Intakt puts it back.
+
+Intakt writes `blocker` too, beside the status. It means the check this task fixes fails on main's own run, so every other change fails it as well until this one lands. A label you put on yourself does nothing; Intakt adds it only after main's run confirms the `fixes:` label.
 
 ## Taking an item over by hand and giving it back
 
