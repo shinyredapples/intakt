@@ -32,7 +32,7 @@ final readonly class HeadsWithoutRound
     public function settled(string $project, HeadDecision $decision): void
     {
         // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red head stays due in the lane, whose own look sends it back; a failed boot has green CI, which a lane look would mark finished again.
-        if (HeadAdmission::Red === $decision->admission) {
+        if (in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             $this->reviewLane->clearFinishedMarkOfRedHead($project, $decision->change->id, $decision->change->head);
         } elseif ($decision->goesBack()) {
             $this->reviewLane->clearFinishedMark($project, $decision->change->id, $decision->change->head);
