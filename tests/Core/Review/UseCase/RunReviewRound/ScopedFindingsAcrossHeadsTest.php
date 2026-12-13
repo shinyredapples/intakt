@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Domain\FindingLedger;
+use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\TrackedFinding;
@@ -93,6 +94,18 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->repeatedClaim('F1', 14)]));
 
         self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD));
+        self::assertSame([Severity::P3], array_map(static fn (Finding $finding): Severity => $finding->severity, $this->fixture->findingStore()->reportedIn($this->fixture->round($roundId))));
+    }
+
+    public function testAMovedClaimRepeatedUnderItsOpenIdClosesThatIdAndStaysAsAFollowUp(): void
+    {
+        $this->recordTheClaimAtHead(SampleIdentity::HEAD);
+
+        $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->repeatedClaim('F1', 14)]));
+
+        $stored = $this->fixture->storedFindings(RoundFixture::CHANGE);
+        self::assertSame([FindingStatus::Resolved, FindingStatus::Open], array_map(static fn (TrackedFinding $tracked): FindingStatus => $tracked->status, $stored));
+        self::assertSame(Severity::P3, $stored[1]->latest->severity);
     }
 
     public function testAClaimResolvedOnAnEarlierHeadAndRaisedAgainStaysAFollowUp(): void

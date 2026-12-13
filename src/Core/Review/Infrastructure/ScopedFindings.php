@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -51,10 +52,41 @@ final readonly class ScopedFindings
             return $verdict;
         }
 
-        return $verdict->withFindings(array_map(
-            fn (Finding $finding): Finding => in_array($this->keys->missingCallerClaimOf($finding), $claims, true) ? $finding->withSeverity(Severity::P3) : $finding,
-            $verdict->findings,
-        ));
+        $closed = $this->openIdsRepeatedAsMoved($brief, $verdict, $claims);
+        $findings = array_map(fn (Finding $finding): Finding => $this->asFollowUp($finding, $claims, $closed), $verdict->findings);
+
+        return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $closed)]);
+    }
+
+    // Resolved and started again as a P3, because the ledger keeps the severity an open finding was first stored with, and the counted vote reads the ledger's. Not an id the verdict also resolves, so the id check still refuses the contradiction, and never an id that was not open, which the id check refuses as well.
+    /**
+     * @param list<string> $claims
+     *
+     * @return list<string>
+     */
+    private function openIdsRepeatedAsMoved(ReviewBrief $brief, Verdict $verdict, array $claims): array
+    {
+        $open = array_map(static fn (Finding $finding): string => $finding->id, $brief->open);
+        $resolved = array_map(static fn (ResolvedFinding $finding): string => $finding->id, $verdict->resolved);
+        $repeated = array_filter($verdict->findings, fn (Finding $finding): bool => $finding->repeat && in_array($this->keys->missingCallerClaimOf($finding), $claims, true));
+        $ids = array_map(static fn (Finding $finding): string => $finding->id, $repeated);
+
+        return array_values(array_unique(array_diff(array_intersect($ids, $open), $resolved)));
+    }
+
+    /**
+     * @param list<string> $claims
+     * @param list<string> $closed
+     */
+    private function asFollowUp(Finding $finding, array $claims, array $closed): Finding
+    {
+        if (!in_array($this->keys->missingCallerClaimOf($finding), $claims, true)) {
+            return $finding;
+        }
+
+        $lowered = $finding->withSeverity(Severity::P3);
+
+        return $finding->repeat && in_array($finding->id, $closed, true) ? $lowered->asNewFinding() : $lowered;
     }
 
     // Each item of every Decisions section that names an issue by number, because a decision that names no successor moves nothing.

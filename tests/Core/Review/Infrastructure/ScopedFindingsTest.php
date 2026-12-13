@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -129,6 +130,29 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
     }
 
+    public function testARepeatOfTheOpenClaimResolvesItsIdAndStartsAgainAsNew(): void
+    {
+        $verdict = new ScopedFindings()->lowered($this->briefWithOpen($this->claim('Cart::total')->withId('F1')), $this->changes($this->repeated('F1')));
+
+        self::assertSame([['F1'], false, Severity::P3], [array_map(static fn (ResolvedFinding $resolved): string => $resolved->id, $verdict->resolved), $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testARepeatTheVerdictAlsoResolvesStaysARepeatForTheIdCheckToRefuse(): void
+    {
+        $answer = new Verdict(Decision::Changes, [$this->repeated('F1')], [new ResolvedFinding('F1')], []);
+
+        $verdict = new ScopedFindings()->lowered($this->briefWithOpen($this->claim('Cart::total')->withId('F1')), $answer);
+
+        self::assertSame([1, true], [count($verdict->resolved), $verdict->findings[0]->repeat]);
+    }
+
+    public function testARepeatOfAnIdThatWasNotOpenStaysARepeatForTheIdCheckToRefuse(): void
+    {
+        $verdict = new ScopedFindings()->lowered($this->brief([$this->claim('Cart::total')]), $this->changes($this->repeated('F7')));
+
+        self::assertSame([[], true], [$verdict->resolved, $verdict->findings[0]->repeat]);
+    }
+
     public function testTheVendorCountsTheMovedClaimAsTheRoundStoresIt(): void
     {
         $verdict = new OpenFindingIds()->asTheRoundCounts($this->brief([$this->claim('Cart::total')]), $this->changes($this->claim('Cart::total')));
@@ -162,6 +186,16 @@ final class ScopedFindingsTest extends TestCase
     private function brief(array $scoped): ReviewBrief
     {
         return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [], 2, scoped: $scoped);
+    }
+
+    private function briefWithOpen(Finding $open): ReviewBrief
+    {
+        return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$open], 2, scoped: [$open]);
+    }
+
+    private function repeated(string $id): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null);
     }
 
     private function changes(Finding $finding): Verdict
