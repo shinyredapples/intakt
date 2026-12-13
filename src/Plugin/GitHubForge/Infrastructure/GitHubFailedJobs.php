@@ -87,11 +87,8 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $origin = $this->origins->workflowOriginOf($repository, $run);
         $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
-        // Only under a cancelled cause, because the failed jobs of a newer failed run agree with ci_failed.
-        if ([] === $held && CiRunState::Cancelled === $ci->decidingState()) {
-            throw new ForgeReadFailed(sprintf('GitHub lists run %d, which the lane did not read.', $this->positive($run, 'id')));
-        }
-        if ([] !== $held && new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
+        // An origin the lane did not read is refused only under a cancelled cause, because a newer failed run's jobs agree with ci_failed.
+        if ([] === $held ? CiRunState::Cancelled === $ci->decidingState() : new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
             throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
         }
     }
