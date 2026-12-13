@@ -162,7 +162,7 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         $this->log = new BufferingLogger();
     }
 
-    // The quieter project's reviews are all older than more than two pages of the busier project's, and its oldest running review is older than every other one in In review.
+    // Every quieter review is older than two pages of busier ones, because only then does a page over all projects leave the quieter project's cards out.
     private function pushBehindABusierProject(): Crawler
     {
         $live = new PublishedLiveEvents();
