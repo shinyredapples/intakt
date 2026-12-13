@@ -27,7 +27,9 @@ How `bin/probe` works:
 
 ## How a probe runs at a commit
 
-`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left. `RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
+`RunProbe` (in `src/Core/Review/Contract/`) asks for one probe at one commit: a `BootAt`, the harness commit (main's), a `ProbeFile`, whose name `bin/probe` must accept (letters, digits, `_`, `.` and `-`, ending in `.php`, not starting with `.` or `-`; anything else throws before any snapshot), and the `ProbeBudget` its review has left, and optionally `withinSeconds`, one limit for the install and the run together (a review job's probe sets it to the job's time left).
+
+`RunProbeHandler` in the local git forge answers it with `UseCase/RunProbe/ProbeRun`, which never throws: every failure of the step is an outcome.
 
 1. A budget with no run or no second left is `out_of_budget`, before any snapshot.
 2. It reads `bin/instance` and `bin/probe` at the harness commit, each of which must be a regular file there (mode `100644` or `100755`; a link, a folder, a gitlink, a missing or a binary file is `path_broken`, because the content read of a link is only the path it points to), and `composer.json` and `composer.lock` at the probed commit and at the harness commit.
