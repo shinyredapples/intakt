@@ -86,6 +86,15 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
     }
 
+    // Without the pull request, so the order GitHub lists them in does not matter.
+    /**
+     * @param array<mixed> $run
+     */
+    private function workflowAndEventRunOf(array $run): CiRun
+    {
+        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
+    }
+
     /**
      * @param array<mixed> $entry
      * @param list<string> $passed
@@ -135,15 +144,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private function decidingRunOf(CommitId $head, array $group): array
     {
         return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))]['run'];
-    }
-
-    // Without the pull request, so the order GitHub lists them in does not matter.
-    /**
-     * @param array<mixed> $run
-     */
-    private function workflowAndEventRunOf(array $run): CiRun
-    {
-        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
     }
 
     /**
