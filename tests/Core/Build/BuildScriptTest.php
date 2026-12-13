@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
-use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\CommandShape;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\RecentToolSteps;
 use Intakt\Core\Build\Domain\SessionLog;

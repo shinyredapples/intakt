@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
-use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\SessionUsage;
 
 // Untrusted, because the builder wrote both: the hand-back check reads the bundle before anything trusts it.

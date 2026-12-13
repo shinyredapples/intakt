@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\Domain;
 
-use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\CommandShape;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\ToolLabel;
 use PHPUnit\Framework\Attributes\CoversClass;
