@@ -10,14 +10,14 @@ enum TourStage: string
     case ChangeArrives = 'change-arrives';
     case ReviewersRead = 'reviewers-read';
     case FindingsArrive = 'findings-arrive';
-    case JudgeWeighs = 'judge-weighs';
+    case VerdictStepWeighs = 'judge-weighs';
     case RoundEnds = 'round-ends';
 
     public static function of(Review $review): self
     {
         $latest = $review->latest();
 
-        if ($latest->isJudged()) {
+        if ($latest->isChecked()) {
             return self::RoundEnds;
         }
 
@@ -30,7 +30,7 @@ enum TourStage: string
             self::ChangeArrives => 'A change arrives, and Intakt starts its review.',
             self::ReviewersRead => 'The reviewers read the change.',
             self::FindingsArrive => 'Findings arrive as each reviewer answers.',
-            self::JudgeWeighs => "The Code reviewers' verdict step checks every finding.",
+            self::VerdictStepWeighs => "The Code reviewers' verdict step checks every finding.",
             self::RoundEnds => 'Checked: To fix lists what still needs changing.',
         };
     }
@@ -62,7 +62,7 @@ enum TourStage: string
         $reading = count($round->outcomes) < $round->reviewers || array_any($round->outcomes, static fn (ReviewerOutcome $outcome): bool => ReviewerProgress::Running === $outcome->progress);
 
         if (!$reading) {
-            return self::JudgeWeighs;
+            return self::VerdictStepWeighs;
         }
 
         return $answered ? self::FindingsArrive : self::ReviewersRead;

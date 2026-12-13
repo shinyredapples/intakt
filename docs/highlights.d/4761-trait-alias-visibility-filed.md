@@ -1,0 +1,2 @@
+## Found in the beta
+| PHPStan (BetterReflection): a trait method that one `use` both aliases and changes the visibility of gets the wrong visibility, under its own name and under an alias | in progress | #4099, #4761, `upstream/phpstan-trait-alias-drops-visibility/` | filed as issue [phpstan/phpstan#16010](https://github.com/phpstan/phpstan/issues/16010) on 2026-12-11; fails at `phpstan/phpstan` 2.4.0 |
