@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use Intakt\Core\Review\Domain\MissingNameClaim;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The class-like a finding claims is missing, or the member of one, kept as the finding spells it, so a search can resolve it in the cited file and accept only a declaration of that very kind; excluded, because it is built per search, not by the container; only the tests build it until the verdict step uses it (issue #4848).
+// The class-like, function or constant a finding claims is missing, or the member of a class-like, kept as the finding spells it, so a search can resolve it in the cited file and accept only a declaration of that very kind; excluded, because it is built per search, not by the container; only the tests build it until the verdict step uses it (issue #4848).
 #[Exclude]
 final readonly class SoughtName
 {
@@ -18,7 +18,8 @@ final readonly class SoughtName
     private const string ANY_KIND = '';
     private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
-    private const array MEMBER_KINDS = ['method', 'function', 'constant'];
+    private const array MEMBER_KINDS = ['method'];
+    private const array STANDALONE_KINDS = ['function', 'constant'];
     // A call marker names a callable, which a constant declaration cannot disprove.
     private const array NEVER_CALLED_KINDS = ['constant'];
     // Because they stand for the class a call is made from, they name no declaration of their own, with a leading separator too (`\self`).
@@ -45,11 +46,16 @@ final readonly class SoughtName
         // Because "`DEBUG` is undefined" with no kind word may mean a function or a constant, which a class of that name does not disprove.
         $isUnmarkedName = self::ANY_KIND === $claim->kind && null === $member && !$call;
 
-        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member) || $isUnmarkedMember || $isUnmarkedName || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
+        if (!self::isClassLikeName($classLike) || ($call && null === $member && 'function' !== $claim->kind) || !self::fits($claim->kind, $member) || $isUnmarkedMember || $isUnmarkedName || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
             return null;
         }
 
         return new self($classLike, $member, $call, $claim->kind);
+    }
+
+    public function isStandalone(): bool
+    {
+        return null === $this->member && in_array($this->kind, self::STANDALONE_KINDS, true);
     }
 
     private static function isClassLikeName(string $name): bool
@@ -62,6 +68,7 @@ final readonly class SoughtName
         return match (true) {
             self::ANY_KIND === $kind => true,
             self::ANY_CLASS_LIKE === $kind, in_array($kind, self::CLASS_LIKE_KINDS, true) => null === $member,
+            in_array($kind, self::STANDALONE_KINDS, true) => true,
             in_array($kind, self::MEMBER_KINDS, true) => null !== $member,
             default => false,
         };
