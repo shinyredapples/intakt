@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -17,6 +18,7 @@ use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\DecisionReadings;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Tests\Core\Budget\CeilingOverridesInMemory;
 use Intakt\Tests\Core\Budget\ClockMovingOnEachRead;
@@ -32,7 +34,9 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(StartDecision::class)]
 #[CoversClass(ActiveCeilingOverrides::class)]
 #[CoversClass(NoCeilingOverrides::class)]
+#[CoversClass(DecisionReadings::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(ConfiguredAccounts::class)]
 #[UsesClass(AccountRoom::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(Usage::class)]
@@ -511,6 +515,83 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->decidedAroundTheReleaseOf($room));
     }
 
+    // With a weekly ceiling of 84 the pace is exactly 14.5 for the week resetting in six days and 26.5 for the one resetting in five, so 30 and 11 are 15.5 ahead and 15.5 behind: a mean gap of zero.
+    public function testTwoAccountsWhoseMeanGapIsZeroLeaveTheShortCeilingUnchanged(): void
+    {
+        $this->readPooled(30.0, 11.0);
+
+        self::assertSame(StartDecision::Start, $this->pooledGuard(['five-hour' => 90.0, 'weekly' => 84.0])->decide($this->account(), 0));
+    }
+
+    // 11.5 puts the mean half a point ahead, so the short ceiling drops to 90 * 41 / 41.5, about 88.9.
+    public function testTwoAccountsWhoseMeanGapIsAheadOfPaceLowerTheShortCeiling(): void
+    {
+        $this->readPooled(30.0, 11.5);
+
+        self::assertSame(StartDecision::AtCeiling, $this->pooledGuard(['five-hour' => 90.0, 'weekly' => 84.0])->decide($this->account(), 0));
+    }
+
+    public function testAnAccountAheadOfItsPaceIsNotSlowedWhileAnotherAccountBehindOffsetsItsGap(): void
+    {
+        $this->readPooled(31.0, 10.0);
+
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], [$this->decide(0), $this->pooledGuard()->decide($this->account(), 0)]);
+    }
+
+    public function testAnHourOldReadingWithoutUseCannotOffsetAFreshPeerFarAheadOfPace(): void
+    {
+        $this->read(50.0, 0.0);
+        $this->clock->sleep(3600);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(60.0, $this->weekResets)));
+
+        self::assertSame(StartDecision::AtCeiling, $this->pooledGuard()->decide($this->account(), 0));
+    }
+
+    // About 46.7 is the short ceiling the account's own 31% allows an hour later, while the old peer at 0% would have pulled the mean behind its pace.
+    public function testWithNoTrustedReadingInThePoolTheAccountIsPacedAloneOnItsOwnReading(): void
+    {
+        $this->read(50.0, 31.0);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(0.0, $this->weekResets)));
+        $this->clock->sleep(3600);
+
+        self::assertSame(StartDecision::AtCeiling, $this->pooledGuard()->decide($this->account(), 0));
+    }
+
+    public function testAPeerReadingExactlyAtItsTrustLimitStillCountsWhenTheClockMovesOnEachRead(): void
+    {
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(60.0, $this->weekResets)));
+        $this->clock->sleep(CeilingStartGuard::TRUSTED_FOR_SECONDS);
+        $this->read(50.0, 0.0);
+
+        $atTheLimit = $this->pooledGuardOn(new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1))->decide($this->account(), 0);
+        $this->clock->sleep(1);
+
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], [$atTheLimit, $this->pooledGuardOn(new ClockMovingOnEachRead(new MockClock($this->clock->now()), 1))->decide($this->account(), 0)]);
+    }
+
+    // 1801 s, because the weekly reset at 600 s ends the hard hold, the fresh peer far ahead of pace then holds the short window, and only its trust loss one second past 1800 s frees it.
+    public function testTheOwnWeeklyResetHandsTheHoldToThePoolsPaceUntilThePeersReadingLeavesItsTrust(): void
+    {
+        $this->readWindow(UsageWindow::Weekly, 95.0, $this->clock->now()->modify('+10 minutes'));
+        $this->readWindow(UsageWindow::FiveHour, 50.0, $this->fiveHourReset());
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(60.0, $this->weekResets)));
+        $room = $this->pooledGuard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 1801], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
+    public function testARisingPoolPaceIsHeldOneSecondBeforeTheReportedReleaseAndStartsAtIt(): void
+    {
+        $this->read(70.5, 20.0);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(20.0, $this->weekResets)));
+        $room = $this->pooledGuard()->roomOf($this->account());
+
+        self::assertSame(UsageWindow::FiveHour, $room->atCeiling);
+        self::assertLessThan(CeilingStartGuard::TRUSTED_FOR_SECONDS, $this->secondsUntil($room->resetsAt));
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
     public function testOnlyAStartDecisionAdmits(): void
     {
         $admitting = array_filter(StartDecision::cases(), static fn (StartDecision $decision): bool => $decision->admits());
@@ -590,6 +671,49 @@ final class CeilingStartGuardTest extends TestCase
         $this->clock->sleep(1);
 
         return [$before, $this->decide(0)];
+    }
+
+    // The peer's week resets a day before the account's, so its pace is a day further on.
+    private function readPooled(float $weekly, float $peerWeekly): void
+    {
+        $this->read(89.9, $weekly);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage($peerWeekly, $this->clock->now()->modify('+5 days'))));
+    }
+
+    /**
+     * @param array<string, float> $ceilings
+     */
+    private function pooledGuard(array $ceilings = ['five-hour' => 90.0, 'weekly' => 90.0]): CeilingStartGuard
+    {
+        return new CeilingStartGuard($this->readings, $this->clock, $ceilings, $this->overrides, $this->pool());
+    }
+
+    private function pooledGuardOn(ClockInterface $clock): CeilingStartGuard
+    {
+        return new CeilingStartGuard($this->readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0], $this->overrides, $this->pool());
+    }
+
+    private function pool(): ConfiguredAccounts
+    {
+        return new ConfiguredAccounts(['claude_code' => ['main', 'team'], 'codex' => ['default']]);
+    }
+
+    private function peer(): Account
+    {
+        return new Account(Provider::ClaudeCode, 'team');
+    }
+
+    /**
+     * @return list<StartDecision>
+     */
+    private function pooledDecisionsAroundTheReleaseOf(AccountRoom $room): array
+    {
+        self::assertInstanceOf(DateTimeImmutable::class, $room->resetsAt);
+        $this->clock->sleep((int) $this->secondsUntil($room->resetsAt) - 1);
+        $before = $this->pooledGuard()->decide($this->account(), 0);
+        $this->clock->sleep(1);
+
+        return [$before, $this->pooledGuard()->decide($this->account(), 0)];
     }
 
     private function readWindow(UsageWindow $window, float $percent, ?DateTimeImmutable $resetsAt): void

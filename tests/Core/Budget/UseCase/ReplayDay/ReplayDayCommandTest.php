@@ -9,11 +9,13 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\DecisionReadings;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\NoCeilingOverrides;
 use Intakt\Core\Budget\Domain\OutageWatch;
@@ -48,6 +50,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\BlockingStoreInterface;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // Through the kernel and the Doctrine stores, because the evidence of the guard is this command on a running install.
 #[Group('persistence')]
@@ -70,6 +73,8 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(DoctrineCeilingOverrides::class)]
 #[UsesClass(CeilingOverrideRecord::class)]
 #[UsesClass(ActiveCeilingOverrides::class)]
+#[UsesClass(DecisionReadings::class)]
+#[UsesClass(ConfiguredAccounts::class)]
 final class ReplayDayCommandTest extends KernelTestCase
 {
     private CommandTester $command;
@@ -293,7 +298,7 @@ final class ReplayDayCommandTest extends KernelTestCase
         $store->method('waitAndSave')->willReturnCallback(static function () use (&$waits): void {
             ++$waits;
         });
-        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides());
+        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts([]));
 
         $replay->replay([
             ScriptedStep::parse('2026-11-02T08:00 read claude_code.probe five-hour 12 2026-11-02T13:00'),
@@ -301,6 +306,28 @@ final class ReplayDayCommandTest extends KernelTestCase
         ], new NullLogger(), static function (string $line): void {});
 
         self::assertSame(0, $waits);
+    }
+
+    // At 08:00 main is 15 points ahead of its pace of 45 and team 20 behind its pace of 30, so the pool is behind and 82% starts; team at 29 puts the mean 7 points ahead and the short ceiling drops to about 75.9.
+    public function testAReplayPacesTheWeekOverTheConfiguredPool(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $replay = new RolledBackReplay($entities, new LockFactory(new InMemoryStore()), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts(['claude_code' => ['main', 'team']]));
+        $lines = [];
+
+        $replay->replay(array_map(ScriptedStep::parse(...), [
+            '2026-11-02T08:00 read claude_code.main five-hour 82 2026-11-02T13:00',
+            '2026-11-02T08:00 read claude_code.main weekly 60 2026-11-06T01:00',
+            '2026-11-02T08:00 read claude_code.team weekly 10 2026-11-07T05:00',
+            '2026-11-02T08:00 start claude_code.main 0',
+            '2026-11-02T08:01 read claude_code.team weekly 29 2026-11-07T05:00',
+            '2026-11-02T08:01 start claude_code.main 0',
+        ]), new NullLogger(), static function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+
+        self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start', '2026-11-02T08:01 start claude_code.main 0: at-ceiling'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
     }
 
     protected function setUp(): void
