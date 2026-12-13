@@ -43,7 +43,7 @@ final readonly class AdmitHeads
 
         $admission = $this->decision->admissionOf($ci);
 
-        // A push after the listing cancels this head's run and starts its replacement on the new head, out of this read's sight.
+        // Confirmed, because a push after the listing cancels this head's run and starts its replacement on the new head, out of this read's sight.
         if (HeadAdmission::CiCancelled === $admission && !$this->isStillTheHeadOf($project, $change)) {
             $admission = HeadAdmission::Pending;
             $this->logger->info('A cancelled head moved on since the listing, so it waits for the next listing.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
