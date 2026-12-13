@@ -41,7 +41,7 @@ final readonly class DeclaredNames
 
     private static function declarationsOf(Checkout $checkout, string $path): ?PhpDeclarations
     {
-        $source = str_ends_with($path, self::PHP_EXTENSION) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
+        $source = self::isPhp($path) ? CheckedOutFile::contentBehindNoLinkOf($checkout, $path) : null;
 
         return null === $source ? null : PhpDeclarations::of($source);
     }
@@ -85,12 +85,18 @@ final readonly class DeclaredNames
         $paths = [];
 
         foreach ($fileNames->namesOfFiles() as $name) {
-            if (str_ends_with(strtolower($name), self::PHP_EXTENSION)) {
+            if (self::isPhp($name)) {
                 array_push($paths, ...$fileNames->pathsNamed($name));
             }
         }
 
         return $paths;
+    }
+
+    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
+    private static function isPhp(string $path): bool
+    {
+        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
     }
 
     // Only the resolved name's last part is looked for, because an import may rename the name the finding spells.
@@ -114,11 +120,11 @@ final readonly class DeclaredNames
             static fn (PhpDeclaration $declaration): bool => null === $declaration->member && self::sameGroup($declaration, $sought) && $declaration->isNamed($candidate),
         ));
 
-        // Two declarations of one name mean a conditional or a broken checkout, so neither proves anything.
         if ([] === $named) {
             return DeclarationSearch::NotFound;
         }
 
+        // Two declarations of one name mean a conditional or a broken checkout, so neither proves anything.
         if (count($named) > 1 || !$named[0]->certain) {
             return DeclarationSearch::Uncertain;
         }

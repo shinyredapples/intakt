@@ -41,16 +41,151 @@ final class DeclaredNamesTest extends TestCase
 {
     private string $root;
 
+    private const string UNCHANGED_FILE = "<?php\n\ndeclare(strict_types=1);\n\nnamespace Shop;\n\nuse Shop\\Money as Cash;\n\nfinal class Cart\n{\n    public const CURRENCY = 'EUR';\n\n    public function total(): int\n    {\n        return 1;\n    }\n}\n\nfunction helper(): void\n{\n}\n\nconst DEBUG = false;\n";
+
     public function testAClassAFunctionAndAConstantInAnUnchangedFileAreFound(): void
     {
-        $this->write('src/Cart.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Shop;\n\nuse Shop\\Money as Cash;\n\nfinal class Cart\n{\n    public const CURRENCY = 'EUR';\n\n    public function total(): int\n    {\n        return 1;\n    }\n}\n\nfunction helper(): void\n{\n}\n\nconst DEBUG = false;\n");
+        $this->write('src/Cart.php', self::UNCHANGED_FILE);
 
         self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class'));
         self::assertSame(DeclarationSearch::Declared, $this->search('helper', 'function'));
         self::assertSame(DeclarationSearch::Declared, $this->search('DEBUG', 'constant'));
+    }
+
+    public function testAMethodAndAClassConstantInAnUnchangedFileAreFoundButAnAbsentMethodIsNot(): void
+    {
+        $this->write('src/Cart.php', self::UNCHANGED_FILE);
+
         self::assertSame(DeclarationSearch::Declared, $this->search('Cart::total()', 'method'));
         self::assertSame(DeclarationSearch::Declared, $this->search('Cart::CURRENCY', 'constant'));
         self::assertSame(DeclarationSearch::NotFound, $this->search('Cart::refund()', 'method'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nestedClassDeclarations(): iterable
+    {
+        yield 'in a function body' => ["function boot(): void\n{\n    class Cart\n    {\n    }\n}\n"];
+        yield 'in a method body' => ["class Holder\n{\n    public function boot(): void\n    {\n        class Cart\n        {\n        }\n    }\n}\n"];
+        yield 'in a method after top-level code' => ["\$ready = true;\nclass Holder\n{\n    public function boot(): void\n    {\n        class Cart\n        {\n        }\n    }\n}\n"];
+    }
+
+    #[DataProvider('nestedClassDeclarations')]
+    public function testAClassOnlyDeclaredInsideABodyIsUncertain(string $source): void
+    {
+        $this->write('src/Boot.php', "<?php\nnamespace Shop;\n".$source);
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testASecondDeclarationInsideAFunctionBodyMakesTheNameUncertain(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\n");
+        $this->write('src/Boot.php', "<?php\nnamespace Shop;\nfunction boot(): void\n{\n    class Cart\n    {\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testASecondDeclarationInsideABodyOfTheSameFileMakesTheNameUncertain(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\nfunction start(): void\n{\n    class Cart\n    {\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testAClosingTagEndsTheStatementBeforeAReturn(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nconst FLAG = true ?><?php return;\nclass Cart\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testAClosingTagFollowedByMoreDeclarationsKeepsThemCertain(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nconst FLAG = true ?>\n<?php\nclass Cart\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function filesPhpCannotParse(): iterable
+    {
+        yield 'an unclosed class' => ["<?php\nnamespace Shop;\nclass Cart {\n"];
+        yield 'a stray closing brace' => ["<?php\nnamespace Shop;\nclass Cart {}\n}\n"];
+    }
+
+    #[DataProvider('filesPhpCannotParse')]
+    public function testADeclarationInAFilePhpCannotParseIsUncertain(string $source): void
+    {
+        $this->write('src/Cart.php', $source);
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function functionNamesThatAreNoFunctionAfterCode(): iterable
+    {
+        yield 'a method' => ["class Holder\n{\n    public function helper(): void\n    {\n    }\n}\n"];
+        yield 'a method of an anonymous class' => ["\$holder = new class {\n    public function helper(): void\n    {\n    }\n};\n"];
+        yield 'a function import' => ["use function Other\\helper;\n"];
+        yield 'a mixed group import' => ["use Other\\{function helper, const LIMIT};\n"];
+    }
+
+    #[DataProvider('functionNamesThatAreNoFunctionAfterCode')]
+    public function testAFunctionNameAfterTopLevelCodeThatDeclaresNoFunctionIsNotFound(string $source): void
+    {
+        $this->write('src/Holder.php', "<?php\nnamespace Shop;\nreturn;\n".$source);
+
+        self::assertSame(DeclarationSearch::NotFound, $this->search('\\Shop\\helper', 'function'));
+    }
+
+    public function testATraitImportAfterTopLevelCodeLeavesTheScopeCertain(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\n\$ready = true;\nclass Holder\n{\n    use Shared;\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class'));
+    }
+
+    public function testTheNamespaceOperatorResolvesInTheCitedNamespaceOnly(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\nfunction helper(): void\n{\n}\n");
+        $this->write('src/global.php', "<?php\nfunction slug(): void\n{\n}\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\nuse Other\\Cart;\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('namespace\\Cart', 'class'));
+        self::assertSame(DeclarationSearch::Declared, $this->search('namespace\\helper', 'function'));
+        self::assertSame(DeclarationSearch::NotFound, $this->search('namespace\\slug', 'function'));
+    }
+
+    public function testAnImportWrittenInUpperCaseResolvesItsAlias(): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\nfunction helper(): void\n{\n}\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Other;\nUSE Shop\\Cart AS Basket;\nUSE FUNCTION Shop\\helper AS help;\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('Basket', 'class'));
+        self::assertSame(DeclarationSearch::Declared, $this->search('help', 'function'));
+    }
+
+    public function testAConstantIsFoundWhateverTheLetterCaseOfItsNamespace(): void
+    {
+        $this->write('src/Flags.php', "<?php\nnamespace Shop;\nconst FLAG = 1;\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('\\shop\\FLAG', 'constant'));
+        self::assertSame(DeclarationSearch::NotFound, $this->search('\\Shop\\flag', 'constant'));
+    }
+
+    public function testACitedFileWithAnUpperCaseExtensionGivesItsScope(): void
+    {
+        $this->write('src/Source.PHP', "<?php\nnamespace Shop;\nclass Cart\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('\\Shop\\Cart', 'class', 'src/Source.PHP'));
+        self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class', 'src/Source.PHP'));
     }
 
     /**
@@ -202,7 +337,7 @@ final class DeclaredNamesTest extends TestCase
 
     public function testAMethodNamedInsideABodyOfAnotherMethodIsNoMember(): void
     {
-        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n    public function total(): void\n    {\n        \$f = function inner() {};\n        \$o = new class {\n            public function nested(): void\n            {\n            }\n        };\n    }\n}\n");
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n    public function total(): void\n    {\n        \$f = function () {};\n        \$o = new class {\n            public function nested(): void\n            {\n            }\n        };\n    }\n}\n");
 
         self::assertSame(DeclarationSearch::NotFound, $this->search('Cart::nested()', 'method'));
     }

@@ -10,6 +10,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class PhpNameScope
 {
+    private const string RELATIVE = '/^namespace\\\\(.+)$/i';
+
     private function __construct(private ?PhpDeclarations $citedFile)
     {
     }
@@ -32,6 +34,11 @@ final readonly class PhpNameScope
 
         if (!$this->citedFile instanceof PhpDeclarations || !$this->citedFile->hasOneScope()) {
             return null;
+        }
+
+        // `namespace\Cart` names the current namespace itself, past every import and without a global fallback.
+        if (1 === preg_match(self::RELATIVE, $sought->classLike, $relative)) {
+            return [$this->qualified($relative[1])];
         }
 
         return $sought->isStandalone() ? $this->standalone($sought) : [$this->classLike($sought->classLike)];

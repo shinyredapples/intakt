@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use ParseError;
 use PhpToken;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -16,19 +17,44 @@ final readonly class PhpTokens
     private const array OPENERS = ['(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE];
     private const array CLOSERS = [')', ']', '}'];
 
+    private const string STATEMENT_END = ';';
+
     /**
      * @param list<PhpToken> $tokens
      */
-    private function __construct(private array $tokens)
+    private function __construct(private array $tokens, public bool $compiles)
     {
     }
 
+    // A file PHP cannot parse is still tokenized, but marked, because none of its declarations would ever be loaded.
     public static function of(string $source): self
     {
-        return new self(array_values(array_filter(
-            PhpToken::tokenize($source),
-            static fn (PhpToken $token): bool => !$token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG]),
-        )));
+        try {
+            return new self(self::significant(PhpToken::tokenize($source, TOKEN_PARSE)), true);
+        } catch (ParseError) {
+            return new self(self::significant(PhpToken::tokenize($source)), false);
+        }
+    }
+
+    // A closing tag ends the statement before it as a `;` does, so it is kept as one.
+    /**
+     * @param list<PhpToken> $tokens
+     *
+     * @return list<PhpToken>
+     */
+    private static function significant(array $tokens): array
+    {
+        $kept = [];
+
+        foreach ($tokens as $token) {
+            if ($token->is(T_CLOSE_TAG)) {
+                $kept[] = new PhpToken(ord(self::STATEMENT_END), self::STATEMENT_END, $token->line, $token->pos);
+            } elseif (!$token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG])) {
+                $kept[] = $token;
+            }
+        }
+
+        return $kept;
     }
 
     public function count(): int

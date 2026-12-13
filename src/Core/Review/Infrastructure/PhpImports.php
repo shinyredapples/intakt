@@ -62,11 +62,11 @@ final readonly class PhpImports
      */
     private function partsOf(string $statement): array
     {
-        if (1 !== preg_match('/^(?<type>function |const )?(?<prefix>[^{]*)\{(?<items>.*)\}$/', trim($statement), $parts)) {
+        if (1 !== preg_match('/^(?<type>function |const )?(?<prefix>[^{]*)\{(?<items>.*)\}$/i', trim($statement), $parts)) {
             return [$statement, '', ''];
         }
 
-        return [$parts['items'], $parts['prefix'], trim($parts['type'])];
+        return [$parts['items'], $parts['prefix'], strtolower(trim($parts['type']))];
     }
 
     /**
@@ -74,11 +74,12 @@ final readonly class PhpImports
      */
     private function entryOf(string $item, string $prefix, string $groupType): ?array
     {
-        if (1 !== preg_match('/^(?<type>function |const )?(?<name>\S+)(?: as (?<alias>\S+))?$/', $item, $parts)) {
+        // Without letter case, because PHP reads `USE FUNCTION A\b AS c` as it reads the lower-case form.
+        if (1 !== preg_match('/^(?<type>function |const )?(?<name>\S+)(?: as (?<alias>\S+))?$/i', $item, $parts)) {
             return null;
         }
 
-        $type = trim($parts['type']);
+        $type = strtolower(trim($parts['type']));
         $name = ltrim($prefix.$parts['name'], '\\');
         $last = preg_replace('/^.*\\\\/', '', $name) ?? $name;
 

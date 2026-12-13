@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The declarations of one PHP file, read from its tokens and never run. A declaration is certain only while every top-level statement before it is a namespace, declare, import or another declaration; the first other statement (a return, goto, label, block or expression) turns every later declaration uncertain, so no flow analysis is needed. Excluded, because it is built per file, not by the container.
+// The declarations of one PHP file, read from its tokens and never run. A declaration is certain only while every top-level statement before it is a namespace, declare, import or another declaration; the first other statement (a return, goto, label, block or expression) turns every later declaration uncertain, and so does a body around it, so no flow analysis is needed. Excluded, because it is built per file, not by the container.
 #[Exclude]
 final class PhpDeclarations
 {
@@ -23,9 +23,11 @@ final class PhpDeclarations
     private array $declarations = [];
     private PhpImports $imports;
 
+    // A file PHP cannot parse proves nothing, so its scan starts loose.
     private function __construct(private readonly PhpTokens $tokens)
     {
         $this->imports = PhpImports::none();
+        $this->clean = $tokens->compiles;
     }
 
     public static function of(string $source): self
@@ -49,10 +51,10 @@ final class PhpDeclarations
         return $this->namespace;
     }
 
-    // A file with two namespaces gives one name two meanings, and an import below code may not apply, so a name is resolved only in a file with neither.
+    // A file with two namespaces gives one name two meanings, an import below code may not apply, and a file PHP cannot parse has no scope, so a name is resolved only in a file with none of them.
     public function hasOneScope(): bool
     {
-        return $this->namespaces <= 1 && !$this->lateImport;
+        return $this->tokens->compiles && $this->namespaces <= 1 && !$this->lateImport;
     }
 
     public function importedAs(string $type, string $alias): ?string
@@ -70,6 +72,7 @@ final class PhpDeclarations
     private function statement(): void
     {
         match (true) {
+            $this->tokens->is($this->position, ';') => $this->emptyStatement(),
             $this->braced && $this->tokens->is($this->position, '}') => $this->closeNamespace(),
             $this->tokens->is($this->position, T_NAMESPACE) && $this->tokens->is($this->position + 1, [T_STRING, T_NAME_QUALIFIED, '{', ';']) => $this->namespaceStatement(),
             $this->tokens->is($this->position, T_DECLARE) => $this->declareStatement(),
@@ -87,6 +90,12 @@ final class PhpDeclarations
         $this->namespaces += $loose->namespaces;
         $this->lateImport = $this->lateImport || $loose->lateImport;
         $this->position = $this->tokens->count();
+    }
+
+    // An empty statement runs nothing; a closing tag before more PHP code leaves one behind.
+    private function emptyStatement(): void
+    {
+        ++$this->position;
     }
 
     private function closeNamespace(): void
@@ -174,6 +183,7 @@ final class PhpDeclarations
         $name = $this->qualified($this->tokens->text($keyword + 1));
         $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
         array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
+        array_push($this->declarations, ...PhpLooseScan::nestedIn($this->tokens, $open, $this->namespace, true));
         $this->position = $end;
     }
 
@@ -189,6 +199,7 @@ final class PhpDeclarations
         }
 
         $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
+        array_push($this->declarations, ...PhpLooseScan::nestedIn($this->tokens, $open, $this->namespace, false));
         $this->position = $this->tokens->endOfGroup($open);
     }
 
