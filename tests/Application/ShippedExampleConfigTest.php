@@ -35,11 +35,17 @@ final class ShippedExampleConfigTest extends TestCase
         $example = $this->example();
         $sample = $this->sample();
 
-        foreach (['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] as $model) {
+        foreach (['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] as $model) {
             self::assertSame($this->at($sample, 'prices', $model), $this->at($example, 'budget', 'prices', $model), $model);
         }
-        self::assertSame(['input' => 2, 'output' => 10], $this->at($example, 'budget', 'prices', 'gpt-6.2-sol'));
+        self::assertSame(['input' => 8, 'output' => 40, 'cache_read' => 0.4], $this->at($example, 'budget', 'prices', 'gpt-6.3-astra'));
+        self::assertSame(['input' => 2, 'output' => 10, 'cache_read' => 0.1], $this->at($example, 'budget', 'prices', 'gpt-6.2-sol'));
         self::assertSame(['input' => 1, 'output' => 5], $this->at($example, 'budget', 'prices', 'gpt-6.1-terra'));
+    }
+
+    public function testTheSampleProjectMapsTheOpenAiStrongTierToGpt63Astra(): void
+    {
+        self::assertSame('gpt-6.3-astra', $this->at($this->sample(), 'models', 'openai', 'strong'));
     }
 
     public function testTheShippedExampleMapsTheBetaLightTierToGpt6LunaOnOpenAi(): void
@@ -64,13 +70,13 @@ final class ShippedExampleConfigTest extends TestCase
         );
         self::assertSame(
             [
-                'strong' => ['provider' => 'openai', 'model' => 'gpt-6.2-sol'],
+                'strong' => ['provider' => 'openai', 'model' => 'gpt-6.3-astra'],
                 'standard' => ['provider' => 'openai', 'model' => 'gpt-6.1-terra'],
                 'light' => ['provider' => 'openai', 'model' => 'gpt-6-luna'],
             ],
             $this->at($config, 'projects', 'beta', 'tiers'),
         );
-        self::assertSame('gpt-6.2-sol', $this->at($config, 'codex', 'model'));
+        self::assertSame('gpt-6.3-astra', $this->at($config, 'codex', 'model'));
     }
 
     public function testTheShippedExampleAndTheSampleProjectCarryTheSamePriceDate(): void

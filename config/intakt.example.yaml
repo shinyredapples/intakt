@@ -17,7 +17,9 @@ budget:
         claude-opus-5-5: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 }
         claude-haiku-5-5: { input: 1, output: 5, cache_read: 0.1, cache_write: 1.25 }
         claude-sonnet-5-5: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 }
-        gpt-6.2-sol: { input: 2, output: 10 }
+        # gpt-6.3-astra at its standard price for up to 272K input tokens; a longer prompt costs more than this estimate shows.
+        gpt-6.3-astra: { input: 8, output: 40, cache_read: 0.4 }
+        gpt-6.2-sol: { input: 2, output: 10, cache_read: 0.1 }
         gpt-6.1-terra: { input: 1, output: 5 }
         gpt-6-luna: { input: 0.1, output: 0.5 }
 # Optional: which new Composer packages are routine for every project (`php bin/console intakt:dependencies:decide alpha <head>`).
@@ -31,8 +33,8 @@ composer_policy:
 github:
     reserve_percent: 20
 # Optional: the model and reasoning effort (minimal, low, medium, high or xhigh) every call on a Codex subscription login uses.
-# A tier on provider codex must name this model: { provider: codex, model: gpt-6.2-sol }.
-codex: { model: gpt-6.2-sol, effort: high }
+# A tier on provider codex must name this model: { provider: codex, model: gpt-6.3-astra }.
+codex: { model: gpt-6.3-astra, effort: high }
 # Optional: how many days a reviewer conversation (the prompts with the reviewed code and the replies) is kept after its last message, a whole number from 1 to 36500 (default 30), or forever to delete nothing.
 # A scheduled task deletes older ones every ten minutes, never one whose review round is still open (a round whose judging failed, or whose upper wait ran out, counts as finished); the ledger is never touched.
 retention:
@@ -94,6 +96,6 @@ projects:
         # (a commit status and a comment); live is the default.
         mode: reviewer-for-loop
         tiers:
-            strong: { provider: openai, model: gpt-6.2-sol }
+            strong: { provider: openai, model: gpt-6.3-astra }
             standard: { provider: openai, model: gpt-6.1-terra }
             light: { provider: openai, model: gpt-6-luna }

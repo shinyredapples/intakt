@@ -7,7 +7,7 @@
         <p class="status-row"><span class="dot {{ project.status.dot }}"></span><span class="state{{ project.failing ? ' failing' : '' }}">{{ project.status.words }}{% if project.problem is not null %}: {{ project.problem }}{% endif %}</span></p>
         <dl class="kv">
             <dt>Running</dt><dd>{{ project.running }}</dd>
-            <dt>Checked</dt><dd>{{ project.judged }}</dd>
+            <dt>Checked</dt><dd>{{ project.checked }}</dd>
             <dt>Failing</dt><dd>{{ project.failing }}</dd>
         </dl>
         {%- set pulls = project.openPullRequests %}

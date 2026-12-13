@@ -54,9 +54,10 @@ final readonly class ChangedHeads
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
         $this->pending->enqueue($project, $changed);
-        $this->recordForgotten($project, $this->pending->forgetClosed($project));
-        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry.
-        $this->closedHeads->forgetClosed($project, array_map(static fn (OpenChange $change): ChangeId => $change->id, $open));
+        $forgotten = $this->pending->forgetClosed($project);
+        $this->recordForgotten($project, $forgotten);
+        // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
+        $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
@@ -68,6 +69,16 @@ final readonly class ChangedHeads
         foreach ($closed as $head) {
             $this->ledger->headForgotten($project, $head);
         }
+    }
+
+    /**
+     * @param list<OpenChange> $changes
+     *
+     * @return list<ChangeId>
+     */
+    private function idsOf(array $changes): array
+    {
+        return array_map(static fn (OpenChange $change): ChangeId => $change->id, $changes);
     }
 
     // Every head the lane has not taken, not only this listing's, so a head whose queue write failed or whose worker stopped is queued by a later tick; a title or label edit leaves the head as queued and is not a push.

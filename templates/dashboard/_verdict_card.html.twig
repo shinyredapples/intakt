@@ -4,9 +4,9 @@
 {%- set needs = outcome is same as(outcomes.ChangesRequested) -%}
 {%- set urgencies = enum_cases('Intakt\\Core\\Dashboard\\Domain\\FindingUrgency') -%}
 <section class="verdict-card{% if needs %} needs{% elseif outcome is same as(outcomes.Approved) %} good{% endif %}" id="review-verdict" data-round="{{ latest.round }}" aria-labelledby="verdict-title">
-    {{ include('dashboard/components/character.html.twig', {character: constant('Intakt\\Core\\Dashboard\\Domain\\Character::Judge'), size: 48}, with_context = false) }}
+    {{ include('dashboard/components/character.html.twig', {character: constant('Intakt\\Core\\Dashboard\\Domain\\Character::VerdictStep'), size: 48}, with_context = false) }}
     <div class="verdict-text">
-        <p class="kicker">{{ latest.number is null ? 'Pass' : 'Pass ' ~ latest.number }}{% if latest.isJudged %} · Checked{% endif %}
+        <p class="kicker">{{ latest.number is null ? 'Pass' : 'Pass ' ~ latest.number }}{% if latest.isChecked %} · Checked{% endif %}
             {%- if latest.isReplay %} {{ include('dashboard/components/chip.html.twig', {label: 'Replay', on_page: true, extra: 'verdict-replay'}, with_context = false) }}{% endif -%}
         </p>
         <h2 class="verdict-words" id="verdict-title">
@@ -23,7 +23,7 @@
             {%- endif -%}
         </h2>
         {#- The count on every judged pass, zeros included, so an Approved pass reads 0 to fix; a pass that ended without a verdict has no count to give. The bar has one segment per finding, grouped in the legend's order, and the legend's shapes and counts in words carry the meaning, because color alone must not; a finding without a recorded urgency gets its own segment and line, so the words add up to the count. #}
-        {% if latest.isJudged %}
+        {% if latest.isChecked %}
         {%- set unranked = open|filter(f => f.urgency is null)|length -%}
         <p class="verdict-count"><span class="figure">{{ open|length }}</span> to fix</p>
         <div class="urgency-bar" style="--n:{{ open|length }}" aria-hidden="true">
@@ -49,7 +49,7 @@
         {% endif %}
     </div>
     {#- One meerkat per reviewer, always the code reviewer, because the role is the same and the lab is what tells the two apart. #}
-    {% if latest.isJudged and latest.outcomes is not empty %}
+    {% if latest.isChecked and latest.outcomes is not empty %}
     <div class="verdict-reviewers">
         <ul class="reviewer-faces">
             {%- for reviewer in latest.outcomes -%}

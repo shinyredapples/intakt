@@ -23,16 +23,19 @@ final class StepLineSelection
     // Taken out before a line is classified, because a colour code hides a word or a marker; ECMA-48 byte ranges end it at its own final byte (`~` too) and never span an `ESC`, so the scan stays linear.
     private const string ANSI_ESCAPE = '/\e\[[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]/';
 
-    /** @var list<string> */
+    // Each line is kept with whether a private key block was open before it, because only the first kept line decides whether the selection goes out.
+    /** @var list<array{string, bool}> */
     private array $last = [];
-    /** @var list<string>|null */
+    /** @var list<array{string, bool}>|null */
     private ?array $excerpt = null;
     private bool $inCommandEcho = false;
     private bool $inTheStartSecond = false;
+    private readonly PrivateKeyBlock $keyBlock;
 
     // Takes from the caller whether an earlier step can have printed in the start second, and where an earlier step's output ended exactly, because only the job's step list shows it.
     public function __construct(private readonly LogMoment $start, private readonly StartSecond $startSecond, private readonly ?LogMoment $earlierEnd)
     {
+        $this->keyBlock = new PrivateKeyBlock();
     }
 
     // Not yet while a later echo of a shared start second can still come, because each such echo drops what came before it.
@@ -45,14 +48,23 @@ final class StepLineSelection
     /**
      * @throws ForgeReadFailed
      */
+    public function readBeforeTheStep(string $text): void
+    {
+        $this->keyBlock->startsInside($this->visible($text));
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     */
     public function take(LogMoment $moment, string $text): void
     {
+        $visible = $this->visible($text);
+        $inKeyBlock = $this->keyBlock->startsInside($visible);
         // Left out, because a line at or before an earlier step's exact completion is that step's output, echo or not.
         if ($this->earlierEnd instanceof LogMoment && !$this->earlierEnd->isBefore($moment)) {
             return;
         }
 
-        $visible = preg_replace(self::ANSI_ESCAPE, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its colour codes from.');
         $echo = str_starts_with($visible, self::COMMAND_ECHO);
         $this->inCommandEcho = $echo || ($this->inCommandEcho && !str_starts_with($visible, self::GROUP_END));
         $this->inTheStartSecond = $moment->sharesTheWholeSecondOf($this->start);
@@ -61,28 +73,45 @@ final class StepLineSelection
             [$this->last, $this->excerpt] = [[], null];
         }
 
-        $this->last = array_slice([...$this->last, $text], -self::MAX_LINES);
-        $this->excerpt = $this->excerptWith($text, $visible);
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function lines(): array
-    {
-        return $this->excerpt ?? $this->last;
+        $line = [$text, $inKeyBlock];
+        $this->last = array_slice([...$this->last, $line], -self::MAX_LINES);
+        $this->excerpt = $this->excerptWith($line, $visible);
     }
 
     /**
      * @return list<string>|null
      */
-    private function excerptWith(string $text, string $visible): ?array
+    public function lines(): ?array
     {
-        if (null === $this->excerpt) {
-            return $this->namesAFailure($visible) ? [$text] : null;
+        $selection = $this->excerpt ?? $this->last;
+        // Withheld, because redaction finds a key block by its begin line, and such a selection leaves that line out.
+        if ($selection[0][1] ?? false) {
+            return null;
         }
 
-        return count($this->excerpt) < self::MAX_LINES ? [...$this->excerpt, $text] : $this->excerpt;
+        return array_map(static fn (array $line): string => $line[0], $selection);
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function visible(string $text): string
+    {
+        return preg_replace(self::ANSI_ESCAPE, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its colour codes from.');
+    }
+
+    /**
+     * @param array{string, bool} $line
+     *
+     * @return list<array{string, bool}>|null
+     */
+    private function excerptWith(array $line, string $visible): ?array
+    {
+        if (null === $this->excerpt) {
+            return $this->namesAFailure($visible) ? [$line] : null;
+        }
+
+        return count($this->excerpt) < self::MAX_LINES ? [...$this->excerpt, $line] : $this->excerpt;
     }
 
     // An error marker counts inside a `Run ` group too, because only the runner writes it and a group the workflow opens with `Run ` in its title looks like an echo.

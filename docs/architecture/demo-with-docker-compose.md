@@ -18,7 +18,7 @@ The `image` job of `.github/workflows/ci.yml` ([CI](ci.md)) runs `docker/verify-
 
   Otherwise it maps the tiers `strong` and `light` to the first keyed provider and `standard` to the last (one key: all three on it; two or three keys: `standard` on the last of them).
 
-  Each gets the model the data file names for that provider and tier (shipped: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`; `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`; `moonshotai/Kimi-K3.1-Pro:deepinfra` for every router tier), except `standard` when `strong` is on the router too, which gets the file's `second_lab` (`deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra`), so a panel on the token alone still has models of two AI labs.
+  Each gets the model the data file names for that provider and tier (shipped: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`; `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna`; `moonshotai/Kimi-K3.1-Pro:deepinfra` for every router tier), except `standard` when `strong` is on the router too, which gets the file's `second_lab` (`deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra`), so a panel on the token alone still has models of two AI labs.
 
   A tier whose model the data file's `fallbacks` maps (shipped: `moonshotai/Kimi-K3.1-Pro:deepinfra` to `moonshotai/Kimi-K3.1-Pro:together`, `deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra` to `deepseek-ai/DeepSeek-V4-Pro-0813:novita`) gets that model as its one `substitutes` entry on the same provider, so every router tier, the judge's `light` tier among them, has a pinned fallback that reviews at once while the first router provider is rate-limited (issue #2816, see [AI providers](ai-providers.md) for the failover); an Anthropic or OpenAI tier has none.
 
