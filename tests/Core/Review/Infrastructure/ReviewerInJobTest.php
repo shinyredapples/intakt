@@ -984,14 +984,14 @@ final class ReviewerInJobTest extends TestCase
         return $this->jobVerdictOf($runner)->verdict();
     }
 
-    private function reviewWithProbes(JobRunner $runner, JobProbes $probes): Verdict
-    {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class), JobReview::LONGEST_SECONDS, $probes), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->verdict();
-    }
-
     private function findingCiting(string $probe, string $output): string
     {
         return json_encode(['verdict' => 'changes', 'findings' => [['id' => 'F1', 'severity' => 'P1', 'file' => null, 'line' => null, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => $probe, 'output' => $output], 'regression' => false, 'title' => 'The total is wrong', 'kind' => 'logic']], 'resolved' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR);
+    }
+
+    private function reviewWithProbes(JobRunner $runner, JobProbes $probes): Verdict
+    {
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class), JobReview::LONGEST_SECONDS, $probes), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->verdict();
     }
 
     // Shaped as Claude Code's stream-json output shows them, because the job counts only those events as a read.

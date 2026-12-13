@@ -138,7 +138,7 @@ final class ProbeRequestsTest extends TestCase
 
     public function testARequestAfterTheJobsDeadlineIsRefusedForWantOfTime(): void
     {
-        $this->watcher($this->review(), new DateTimeImmutable(self::NOW))->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
+        $this->watcher($this->review(), new MockClock(self::NOW)->now())->shouldWindDown(OutputFiles::of(['probe-1.json' => $this->request('Late.php')]));
 
         self::assertSame([], $this->ran);
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $this->answer(1));
@@ -173,11 +173,17 @@ final class ProbeRequestsTest extends TestCase
         new Filesystem()->remove($this->answers);
     }
 
+    private function review(): JobProbes
+    {
+        return new JobProbes(new ProbeTarget(new BootAt('demo', new ChangeSource('/repositories/demo', 'main'), new CommitId(str_repeat('a', 40)), ''), new CommitId(str_repeat('b', 40))));
+    }
+
     private function watcher(JobProbes $review, ?DateTimeImmutable $deadline = null): ProbeRequests
     {
         $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [$this->answered(...)]]))]);
+        $clock = new MockClock(self::NOW);
 
-        return new ProbeRequests(new ReviewProbes($bus), $review, $this->answers, $deadline ?? new DateTimeImmutable(self::NOW)->modify('+900 seconds'), new MockClock(self::NOW));
+        return new ProbeRequests(new ReviewProbes($bus), $review, $this->answers, $deadline ?? $clock->now()->modify('+900 seconds'), $clock);
     }
 
     private function answered(RunProbe $run): ProbeOutcome
@@ -185,11 +191,6 @@ final class ProbeRequestsTest extends TestCase
         $this->ran[] = $run->probe->name;
 
         return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, 'total: 3', 1.0);
-    }
-
-    private function review(): JobProbes
-    {
-        return new JobProbes(new ProbeTarget(new BootAt('demo', new ChangeSource('/repositories/demo', 'main'), new CommitId(str_repeat('a', 40)), ''), new CommitId(str_repeat('b', 40))));
     }
 
     private function request(string $name): string

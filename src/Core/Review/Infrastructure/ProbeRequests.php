@@ -10,7 +10,6 @@ use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeFile;
-use InvalidArgumentException;
 use JsonException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -39,7 +38,7 @@ final readonly class ProbeRequests implements JobWatcher
     ) {
     }
 
-    // Never winds the job down: the look only serves the probe tool, and the job's time limit ends it.
+    // Never winds the job down, because the look only serves the probe tool and the job's time limit ends it.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         foreach ($this->openRequestsIn($soFar) as $number => $request) {
@@ -88,30 +87,27 @@ final readonly class ProbeRequests implements JobWatcher
     {
         try {
             $probe = $this->probeIn($request);
-        } catch (JsonException|InvalidArgumentException $refused) {
-            return sprintf(self::REFUSED, $refused->getMessage());
+        } catch (JsonException $unreadable) {
+            return sprintf(self::REFUSED, $unreadable->getMessage());
         }
 
-        return $this->probes->answer($this->review, $probe, $this->secondsLeft());
+        return $probe instanceof ProbeFile ? $this->probes->answer($this->review, $probe, $this->secondsLeft()) : sprintf(self::REFUSED, $probe);
     }
 
+    // A refusal is text and not an exception, because the request is the job's untrusted text, where a bad one is expected.
     /**
      * @throws JsonException
-     * @throws InvalidArgumentException
      */
-    private function probeIn(string $request): ProbeFile
+    private function probeIn(string $request): ProbeFile|string
     {
         $fields = json_decode($request, true, 2, JSON_THROW_ON_ERROR);
 
-        if (!is_array($fields) || 2 !== count($fields) || !is_string($fields['name'] ?? null) || !is_string($fields['content'] ?? null)) {
-            throw new InvalidArgumentException('it must be a JSON object of a name and a content, both text.');
-        }
-
-        if (strlen($fields['content']) > self::LONGEST_CONTENT_BYTES) {
-            throw new InvalidArgumentException(sprintf('the content is over %d bytes.', self::LONGEST_CONTENT_BYTES));
-        }
-
-        return new ProbeFile($fields['name'], $fields['content']);
+        return match (true) {
+            !is_array($fields) || 2 !== count($fields) || !is_string($fields['name'] ?? null) || !is_string($fields['content'] ?? null) => 'it must be a JSON object of a name and a content, both text.',
+            strlen($fields['content']) > self::LONGEST_CONTENT_BYTES => sprintf('the content is over %d bytes.', self::LONGEST_CONTENT_BYTES),
+            !ProbeFile::accepts($fields['name']) => sprintf('"%s" is no probe name bin/probe accepts.', $fields['name']),
+            default => new ProbeFile($fields['name'], $fields['content']),
+        };
     }
 
     private function secondsLeft(): int

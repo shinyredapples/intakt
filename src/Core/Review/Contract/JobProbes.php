@@ -29,7 +29,7 @@ final class JobProbes
         return $this->budget;
     }
 
-    // Null until the first probe of the review asked for it.
+    // Null until the first probe of the review asked for it, because a review whose reviewer runs no probe pays no canary.
     public function canary(): ?ProbeOutcome
     {
         return $this->canary;

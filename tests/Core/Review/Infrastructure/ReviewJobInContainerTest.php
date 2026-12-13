@@ -40,6 +40,7 @@ use Intakt\Core\Review\Contract\ProbeTarget;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Contract\RunProbe;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
+use Intakt\Core\Review\Infrastructure\ProbeFolder;
 use Intakt\Core\Review\Infrastructure\ProbeRequests;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
@@ -84,6 +85,7 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(OrphanedJobs::class)]
 #[UsesClass(StartCheckLog::class)]
 #[UsesClass(ProbeRequests::class)]
+#[UsesClass(ProbeFolder::class)]
 #[UsesClass(ReviewProbes::class)]
 #[UsesClass(ReviewJobFailure::class)]
 #[UsesClass(JobProbes::class)]
@@ -121,6 +123,14 @@ final class ReviewJobInContainerTest extends TestCase
 
     /** @var array<string, mixed> */
     private array $networkWhileRunning = [];
+
+    private MessageBus $probeBus;
+
+    // The files a job that runs until its time limit writes into its output; none for a job that exits.
+    /** @var array<string, string> */
+    private array $hangWriting = [];
+
+    private ?string $answered = null;
 
     public function testTheReviewerGetsTheCheckoutOfTheHeadAsAReadOnlyMount(): void
     {
@@ -169,45 +179,40 @@ final class ReviewJobInContainerTest extends TestCase
         self::assertNotNull($this->ran);
         self::assertSame(['api.anthropic.com'], [...$this->ran->egress->hosts]);
         self::assertTrue($this->networkWhileRunning['Internal']);
-        $squid = $this->engine->proxyDefinitionOf($this->ran->id->value)['Env'][0] ?? null;
+        $proxy = $this->engine->proxyDefinitionOf($this->ran->id->value);
+        self::assertIsArray($proxy['Env']);
+        $squid = $proxy['Env'][0];
         self::assertIsString($squid);
         self::assertStringContainsString("\nacl intakt_allowed dstdomain -n api.anthropic.com\n", $squid);
         $mounts = $this->hostConfig()['Mounts'];
         self::assertIsArray($mounts);
-        $probes = array_find($mounts, static fn (array $mount): bool => ReviewJob::PROBES === $mount['Target']);
-        self::assertIsArray($probes);
-        self::assertTrue($probes['ReadOnly']);
-        self::assertContains(['Type' => 'bind', 'Source' => $this->folder.'/checkout', 'Target' => ReviewJob::CHECKOUT, 'ReadOnly' => true], $mounts);
         self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ReviewJob::PROBES, JobSpec::OUTPUT_DIRECTORY], array_column($mounts, 'Target'));
+        self::assertCount(1, array_filter($mounts, static fn (mixed $mount): bool => is_array($mount) && ReviewJob::PROBES === ($mount['Target'] ?? null) && true === ($mount['ReadOnly'] ?? null)));
+        self::assertContains(['Type' => 'bind', 'Source' => $this->folder.'/checkout', 'Target' => ReviewJob::CHECKOUT, 'ReadOnly' => true], $mounts);
     }
 
     // The job runs on until its time limit, as a CLI waiting for its tool does, so the runner's looks read the request it wrote and hand it to the sandbox's query.
     public function testAProbeTheRunningJobAsksForIsHandedToTheSandboxAndAnsweredInItsProbeFolder(): void
     {
         $asked = [];
-        $answered = null;
-        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [static function (RunProbe $run) use (&$asked): ProbeOutcome {
+        $this->probeBus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunProbe::class => [static function (RunProbe $run) use (&$asked): ProbeOutcome {
             $asked[] = $run->probe->name;
 
             return ProbeCanary::NAME === $run->probe->name ? ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0) : ProbeOutcome::ran(0, "total: 3\n", 1.0);
         }]]))]);
+        $this->hangWriting = ['probe-1.json' => json_encode(['name' => 'CartProbe.php', 'content' => "<?php\necho 3;\n"], JSON_THROW_ON_ERROR)];
         $target = new ProbeTarget(new BootAt('demo', new ChangeSource($this->folder.'/repository', 'main'), new CommitId(self::HEAD), ''), new CommitId(str_repeat('b', 40)));
 
         try {
-            $this->reviewInContainer(
-                probes: new JobProbes($target),
-                bus: $bus,
-                hangWriting: ['probe-1.json' => json_encode(['name' => 'CartProbe.php', 'content' => "<?php\necho 3;\n"], JSON_THROW_ON_ERROR)],
-                answered: $answered,
-            );
+            $this->reviewInContainer(probes: new JobProbes($target));
         } catch (ReviewJobFailure) {
             // Ended by its time limit, because the scripted job never exits by itself.
         }
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], $asked);
-        self::assertIsString($answered);
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $answered);
-        self::assertSame([], glob($this->folder.'/prompts/probes-*') ?: []);
+        self::assertIsString($this->answered);
+        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $this->answered);
+        self::assertSame([], (array) glob($this->folder.'/prompts/probes-*'));
     }
 
     protected function setUp(): void
@@ -216,6 +221,7 @@ final class ReviewJobInContainerTest extends TestCase
         new Filesystem()->mkdir($this->folder.'/checkout');
         $this->engine = new FakeDockerEngine();
         $this->ledger = new InMemoryLedger();
+        $this->probeBus = new MessageBus();
     }
 
     protected function tearDown(): void
@@ -223,42 +229,54 @@ final class ReviewJobInContainerTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    /**
-     * @param array<string, string> $hangWriting the files a job that runs until its time limit writes into its output
-     */
-    private function reviewInContainer(string $proxyLog = '', ?JobProbes $probes = null, MessageBus $bus = new MessageBus(), array $hangWriting = [], ?string &$answered = null): ReviewJobAnswer
+    private function reviewInContainer(string $proxyLog = '', ?JobProbes $probes = null): ReviewJobAnswer
     {
         $container = $this->containerRunner();
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher = null) use ($container, $proxyLog, $hangWriting, &$answered) {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher = null) use ($container, $proxyLog) {
             $this->ran = $spec;
             $this->engine->proxyLogs($spec->id->value, $proxyLog);
-            if ([] !== $hangWriting) {
-                $this->engine->hang($spec->id->value);
-            }
-            $this->engine->behaveAs($spec->id->value, function (string $output) use ($spec, $hangWriting): array {
-                $this->networkWhileRunning = $this->engine->networkOf('intakt-job-'.$spec->id->value);
-                foreach ($hangWriting as $name => $contents) {
-                    file_put_contents($output.'/'.$name, $contents);
-                }
-                file_put_contents($output.'/'.ReviewJob::ANSWER, '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}');
-                file_put_contents($output.'/'.ReviewJob::LOG, "claude_code exited with 0\n");
-
-                return [0, false];
-            });
+            $this->scriptJob($spec);
 
             try {
                 return $container->run($spec, $watcher);
             } finally {
-                $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ReviewJob::PROBES === $input->containerPath)?->hostPath;
-                $answer = null === $folder ? false : @file_get_contents($folder.'/answer-1.json');
-                $answered = false === $answer ? null : (string) json_decode($answer, true, flags: JSON_THROW_ON_ERROR)['text'];
+                $this->answered = $this->firstProbeAnswerOf($spec);
             }
         });
 
-        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), $this->engine->clock, self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes($bus));
+        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), $this->engine->clock, self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes($this->probeBus));
 
         return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', probes: $probes));
+    }
+
+    private function scriptJob(JobSpec $spec): void
+    {
+        if ([] !== $this->hangWriting) {
+            $this->engine->hang($spec->id->value);
+        }
+        $this->engine->behaveAs($spec->id->value, function (string $output) use ($spec): array {
+            $this->networkWhileRunning = $this->engine->networkOf('intakt-job-'.$spec->id->value);
+            foreach ($this->hangWriting as $name => $contents) {
+                file_put_contents($output.'/'.$name, $contents);
+            }
+            file_put_contents($output.'/'.ReviewJob::ANSWER, '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}');
+            file_put_contents($output.'/'.ReviewJob::LOG, "claude_code exited with 0\n");
+
+            return [0, false];
+        });
+    }
+
+    // Read before the job's inputs are removed, because the folder goes with them.
+    private function firstProbeAnswerOf(JobSpec $spec): ?string
+    {
+        $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ReviewJob::PROBES === $input->containerPath)?->hostPath;
+        if (null === $folder || !is_file($folder.'/answer-1.json')) {
+            return null;
+        }
+        $answer = json_decode(new Filesystem()->readFile($folder.'/answer-1.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return is_array($answer) && is_string($answer['text'] ?? null) ? $answer['text'] : null;
     }
 
     /**

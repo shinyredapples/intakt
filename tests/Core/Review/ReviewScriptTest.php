@@ -43,6 +43,8 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROBE_TOOL = __DIR__.'/../../../docker/job/run-review-probe.mjs';
 
+    private const array MODEL_OF = ['claude_code' => 'claude-opus-5-5', 'codex' => 'gpt-5.5'];
+
     private const string PROBE = "<?php\necho 'total: ', 3 - 1, \"\\n\";\n";
 
     private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
@@ -862,7 +864,7 @@ final class ReviewScriptTest extends TestCase
         self::assertSame($this->disabledCodexFeatures(), $this->valuesOf('--disable', $this->recordedLines('arguments')));
     }
 
-    // Each is a way a steered model could try to hand Intakt something else than one probe: a path as its name, a missing or extra field, a probe over the limit, another tool.
+    // Each call is one, because each is a way a steered model could try to hand Intakt something else than one probe: a path as its name, a missing or extra field, a probe over the limit, another tool.
     public function testTheProbeToolRefusesEveryCallThatIsNotOneProbeWithinItsLimitAndHandsNothingOver(): void
     {
         $this->givenACodexThatCalls([
@@ -890,7 +892,11 @@ final class ReviewScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame([['type' => 'text', 'text' => 'ran']], $this->mcpSession('intakt_probe')['calls'][0]['result']['content'] ?? null);
-        self::assertSame(65536, strlen((string) json_decode($this->outputFile('probe-1.json'), true, flags: JSON_THROW_ON_ERROR)['content']));
+        $request = json_decode($this->outputFile('probe-1.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($request);
+        $content = $request['content'] ?? null;
+        self::assertIsString($content);
+        self::assertSame(65536, strlen($content));
     }
 
     public function testAClaudeCodeReviewWithADiffFileAndAProbeFolderGetsBoth(): void
@@ -1728,7 +1734,7 @@ final class ReviewScriptTest extends TestCase
         return $recorded['sessions'][$server];
     }
 
-    // A copy of the real tool in a folder of its own, as ReviewJob mounts it.
+    // A copy of the real tool in a folder of its own, because ReviewJob mounts it so and the script runs the copy it finds there.
     private function probeFolder(): string
     {
         $folder = $this->folder.'/probes';
@@ -1737,12 +1743,13 @@ final class ReviewScriptTest extends TestCase
         return $folder;
     }
 
+    // Before the folder come the login, diff file name and diff reader slots, because the script reads its arguments by position.
     /**
-     * @param list<string> $before the login, diff file name and diff reader slots
+     * @param list<string> $before
      */
     private function whenTheReviewRunsWithTheProbeFolder(string $provider, string $folder, array $before = ['', '', '']): Process
     {
-        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'claude_code' === $provider ? 'claude-opus-5-5' : 'gpt-5.5', ...$before, $folder], []);
+        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, self::MODEL_OF[$provider], ...$before, $folder], []);
     }
 
     /**

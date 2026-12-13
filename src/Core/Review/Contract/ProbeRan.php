@@ -13,7 +13,7 @@ final readonly class ProbeRan
     ) {
     }
 
-    // Only a probe that ran, to its end or to its limit, shows something about the head; a broken path or a failed install shows the tools.
+    // Only a probe that ran, to its end or to its limit, because a broken path or a failed install shows the tools and not the head.
     public function showsTheHead(): bool
     {
         return in_array($this->outcome->state, [ProbeState::Ran, ProbeState::TimedOut], true);
