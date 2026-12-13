@@ -32,7 +32,7 @@ Last, it runs `frankenphp validate --config Caddyfile --adapter caddyfile` (so a
 
 `.dockerignore` keeps `.git`, `var/`, `vendor/`, `.env.local`, `.env.local.php`, every `.env.*.local` and `intakt.env` out of the context, and the [development setup](development-setup.md)'s `compose.dev.yaml`, `docker/dev/` and `templates/dashboard/dev/` too.
 
-SQLite and the hub's Bolt file are in `/app/var/data`, which every documented run mounts as a volume; the image declares no `VOLUME`, because it is also Intakt's own job image and the job runner refuses an image that declares one ([Job images](job-images.md#limits)).
+SQLite, the hub's Bolt file and the queue's delivery locks ([Queue recovery](queue-recovery.md)) are in `/app/var/data`, which every documented run mounts as a volume; the image declares no `VOLUME`, because it is also Intakt's own job image and the job runner refuses an image that declares one ([Job images](job-images.md#limits)).
 
 - **Workers:** the Caddyfile's `php_server` declares `app` (`public/index.php`) and `mcp` (`public/mcp.php`, `match /mcp/*`, `max_threads`). Both set `FRANKENPHP_WORKER=1`, which makes Symfony Runtime pick `FrankenPhpWorkerRunner`. `public/mcp.php` only returns `public/index.php`, because FrankenPHP refuses two workers on one file.
 - **Per-worker limits:** FrankenPHP 1.13.4 has `max_wait_time` only in the global `frankenphp` block, so it is shared by both workers; `num` and `max_threads` are the mcp worker's own. A `match` worker can only be declared inside `php_server`.
