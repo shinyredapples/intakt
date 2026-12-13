@@ -20,14 +20,12 @@ final class SoughtNameTest extends TestCase
      */
     public static function phpNames(): iterable
     {
-        yield 'a bare class' => ['Cart', '', ['Cart', null, false]];
         yield 'a qualified class' => ['Shop\Cart\Cart', 'class', ['Shop\Cart\Cart', null, false]];
         yield 'a fully qualified class' => ['\Shop\Cart\Cart', 'type', ['\Shop\Cart\Cart', null, false]];
         yield 'an interface' => ['Priced', 'interface', ['Priced', null, false]];
         yield 'a member call' => ['Cart::total()', 'method', ['Cart', 'total', true]];
         yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', ['\Shop\Cart\Cart', 'total', true]];
         yield 'a constant' => ['Cart::CURRENCY', 'constant', ['Cart', 'CURRENCY', false]];
-        yield 'an enum case' => ['Status::Closed', 'case', ['Status', 'Closed', false]];
         yield 'surrounding spaces' => [' Cart::total ', 'function', ['Cart', 'total', false]];
     }
 
@@ -47,7 +45,8 @@ final class SoughtNameTest extends TestCase
         yield 'any type on a member' => ['Cart::save', 'type'];
         yield 'a member kind on a class' => ['Cart', 'method'];
         yield 'a constant called like a method' => ['Cart::CURRENCY()', 'constant'];
-        yield 'an enum case called like a method' => ['Status::Closed()', 'case'];
+        yield 'a bare name with no kind word' => ['Cart', ''];
+        yield 'an enum case word, which no claim carries' => ['Status::Closed', 'case'];
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
         yield 'a member of the parent class' => ['parent::__construct()', ''];
         yield 'a member of the class itself' => ['self::total()', 'method'];

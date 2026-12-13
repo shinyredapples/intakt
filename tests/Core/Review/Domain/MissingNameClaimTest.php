@@ -25,14 +25,11 @@ final class MissingNameClaimTest extends TestCase
      */
     public static function claimsThatTheNameIsAbsent(): iterable
     {
-        yield 'does not exist' => ['`Thing` does not exist.', 'Thing', ''];
-        yield 'a plain qualified name without a kind' => ['App\Thing does not exist.', 'App\Thing', ''];
         yield 'not declared, with the kind after the name' => ['The `Thing` class is not declared.', 'Thing', 'class'];
         yield 'missing from the head' => ['The class `Thing` is missing from the head.', 'Thing', 'class'];
         yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'no class named' => ['There is no class named Thing.', 'Thing', 'class'];
         yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
-        yield 'fully qualified as the target' => ['`\App\Thing` is undefined.', '\App\Thing', ''];
         yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
         yield 'instantiating a missing type means a class' => ['The handler instantiates a missing type `Thing`.', 'Thing', 'class'];
         yield 'instantiating a missing name means a class' => ['The handler instantiates a missing `Thing`.', 'Thing', 'class'];
@@ -135,6 +132,10 @@ final class MissingNameClaimTest extends TestCase
         yield 'a short owner in plain words the target qualifies' => ['The call to Cart uses a missing method `save`.', 'Shop\Cart::save()'];
         yield 'a bare capitalized word without a kind' => ['Order does not exist.', 'Order'];
         yield 'a bare capitalized word with a call marker' => ['Helper() does not exist.', 'Helper()'];
+        yield 'a code name without a kind word, as for a function or constant' => ['`Thing` does not exist.', 'Thing'];
+        yield 'a qualified name without a kind word' => ['App\Thing does not exist.', 'App\Thing'];
+        yield 'a fully qualified code name without a kind word' => ['`\App\Thing` is undefined.', '\App\Thing'];
+        yield 'an uppercase constant name without a kind word' => ['`DEBUG` is undefined.', 'DEBUG'];
         yield 'an instantiated interface' => ['The handler instantiates a missing interface `Thing`.', 'Thing'];
         yield 'an instantiated trait' => ['The handler instantiates a missing trait `Thing`.', 'Thing'];
         yield 'an instantiated enum' => ['The handler instantiates a missing enum `Thing`.', 'Thing'];

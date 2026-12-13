@@ -18,9 +18,9 @@ final readonly class SoughtName
     private const string ANY_KIND = '';
     private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
-    private const array MEMBER_KINDS = ['method', 'function', 'constant', 'case'];
-    // A call marker names a callable, which a constant or an enum case declaration cannot disprove.
-    private const array NEVER_CALLED_KINDS = ['constant', 'case'];
+    private const array MEMBER_KINDS = ['method', 'function', 'constant'];
+    // A call marker names a callable, which a constant declaration cannot disprove.
+    private const array NEVER_CALLED_KINDS = ['constant'];
     // Because they stand for the class a call is made from, they name no declaration of their own.
     private const array RELATIVE_CLASS_LIKES = ['self', 'parent', 'static'];
 
@@ -42,8 +42,10 @@ final readonly class SoughtName
 
         // Because "`Cart::STATUS` is undefined" with no kind word and no call marker may mean a constant, which a method of that name does not disprove.
         $isUnmarkedMember = self::ANY_KIND === $claim->kind && null !== $member && !$call;
+        // Because "`DEBUG` is undefined" with no kind word may mean a function or a constant, which a class of that name does not disprove.
+        $isUnmarkedName = self::ANY_KIND === $claim->kind && null === $member && !$call;
 
-        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member) || $isUnmarkedMember || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
+        if (!self::isClassLikeName($classLike) || ($call && null === $member) || !self::fits($claim->kind, $member) || $isUnmarkedMember || $isUnmarkedName || ($call && in_array($claim->kind, self::NEVER_CALLED_KINDS, true))) {
             return null;
         }
 

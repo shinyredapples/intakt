@@ -248,19 +248,13 @@ final readonly class MissingNameClaim
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
-    // Only a class can be instantiated, so an instantiated name is a class claim, and one the text calls an interface, trait, enum or member is no claim, because no declaration of that kind could disprove it. Otherwise a bare lowercase word with no kind or call marker ("order", "helper") is as likely a plain word or a function as a class, so a class declaration could not settle it.
+    // Only a class can be instantiated, so an instantiated name is a class claim, and one the text calls an interface, trait, enum or member is no claim, because no declaration of that kind could disprove it. Otherwise a name with no kind word and no call marker ("`Thing` does not exist", "`DEBUG` is undefined") may be a function or a constant as well as a class, so no class-like declaration could settle it.
     private static function claim(string $target, string $kind, string $clause): ?self
     {
         if (1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?(?:type\s+)?$/i', $clause)) {
             return in_array($kind, ['', 'type', 'class'], true) ? new self($target, 'class') : null;
         }
 
-        return '' === $kind && ((!str_ends_with($target, '()') && self::callsTheName($clause)) || 1 === preg_match('/^[a-z_]\w*$/', $target)) ? null : new self($target, $kind);
-    }
-
-    // A call to a name with no kind word and no call marker ("calls a missing `Helper`", "calls a missing `Cart::save`") may mean a function or a method, so a class or constant declaration could not settle it.
-    private static function callsTheName(string $clause): bool
-    {
-        return 1 === preg_match('/\bcalls?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?$/i', $clause);
+        return '' === $kind && !str_ends_with($target, '()') ? null : new self($target, $kind);
     }
 }
