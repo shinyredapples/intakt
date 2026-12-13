@@ -24,6 +24,7 @@ use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -129,7 +130,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
 
         $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, SampleIdentity::HEAD);
         self::assertInstanceOf(ReviewRound::class, $round);
-        $this->fixture->transactions()->recordPublication($round);
+        $this->fixture->transactions()->recordPublication($round, HeadStatus::Failure);
 
         self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
     }
@@ -261,7 +262,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
         $this->judgedUnpublishedAt($head, $verdict);
         $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, $head);
         self::assertInstanceOf(ReviewRound::class, $round);
-        $this->fixture->transactions()->recordPublication($round);
+        $this->fixture->transactions()->recordPublication($round, Decision::Approve === $verdict->verdict ? HeadStatus::Success : HeadStatus::Failure);
     }
 
     private function judgedUnpublishedAt(string $head, Verdict $verdict): void

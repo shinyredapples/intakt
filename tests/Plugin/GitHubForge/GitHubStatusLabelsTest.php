@@ -468,6 +468,11 @@ final class GitHubStatusLabelsTest extends TestCase
 
                 return $status instanceof RoundStatusLabel ? ReviewStatus::from(substr($status->value, strlen(RoundStatusLabel::FAMILY_PREFIX))) : null;
             }
+
+            public function ofRound(string $project, string $change, string $round): ?ReviewStatus
+            {
+                return $this->of($project, $change);
+            }
         };
     }
 

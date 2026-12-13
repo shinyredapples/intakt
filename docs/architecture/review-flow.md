@@ -318,6 +318,18 @@ A class, method, option, column or extension point the change adds without a pro
 
 A whole task, and a split part whose task names no such part, keep the rule, also when the task only promises the caller for later. The task reaches the reviewer fenced as always, so the exception reads it as data. The follow-up note takes the path of any reviewer's follow-up item: it is no finding, so it never reaches the act list. The quorum and the reviewers' roles are unchanged. Test: `ReviewerPromptWiringTest`.
 
+## Scope a decision moves to a successor
+
+The task's recorded decisions extend the same exception (#4990, part 1 of #4935). When a Decisions section of the task text moves a piece of work out of the task to a successor issue it names by number, the code lane's instructions call that work the successor's accepted scope: the reviewer leaves its absence out of `findings` and writes a `follow_ups` note naming the successor issue and the work.
+
+A decision that names no successor issue, or only promises the work for later, moves nothing. The exception covers only missing work: a defect in the code the change adds or touches (a bug, a security or data-loss risk) stays a finding until the code is fixed, also when a decision defers its fix.
+
+When the diff changes that boundary (it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor), the exception ends: the reviewer judges that work by the ordinary rules and reports only the problems that remain, so a caller the diff adds answers the missing-caller rule.
+
+From round two, an open finding only about moved work goes under `resolved` with the same note while the boundary holds; an open finding about a defect stays open until the code is fixed.
+
+Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Plain code does not parse them, so no decision of the round depends on them. Matching a repeated finding across heads by claim and symbol, and suppressing a blocking repeat, are part 2 of #4935. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+
 ## The review size limit
 
 A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
@@ -798,13 +810,41 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The record sets the round's `published_at` column to the clock's moment, under the round's row lock (migration `Version20261125100000`, nullable, with no backfill). A later write for the same round, such as a stale mark's withdrawal, sets it again. Rounds decided before the migration read as not published.
+The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment, and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
+
+A later write for the same round, such as a stale mark's withdrawal, sets all three again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one; nothing rebuilds it.
+
+The three columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before this migration updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
+
+That release reads `published_at` only as set or not, so the marker keeps its rounds published.
+
+A round whose `verdicts_stale` is set keeps its stored status until the withdrawal is published, because the forge still shows that status until then; the withdrawal's publication stores `failure` in its place. So a published owner ask stays waiting on the owner, and an approval stays approved, while the withdrawal is queued or refused (test `StoredLatestRoundStatusTest`).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
-`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (`Infrastructure/StoredLatestRoundStatus`, newest first as `ReviewRounds::ofEverySpelling()` lists them, refreshed from the database so a round the entity manager already holds shows what other workers committed since). A change with no round has none (`null`). A decided round with a `published_at` is `ReviewStatus::WaitingOnYou`. Every other round, whether queued, running, complete or decided but not yet published, is `ReviewStatus::InReview`.
+`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at` and `published_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
 
-`Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request, which every watcher tick reconciles, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
+`LatestRoundStatus::ofRound(project, change, round)` gives the same status only when `round` is the id of that latest round, and `null` otherwise (also for a value that is no round id), so the dashboard never shows a newer round's status on a card read from an older ledger snapshot. For a decided round:
+
+- `success` (a published approval, which waits for CI or the merge) is `ReviewStatus::Approved`;
+- `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
+- `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
+
+<a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
+
+It reads the pull request's `head_pending`, `head_red` and `round_queued` lines and the round's own `review_started` line in append order (every spelling, compared canonically). It skips a `head_red` with a `cause` (a failed boot, no CI result) and takes the newest of the rest: it must be `head_red` and appended after that `review_started` line.
+
+The ledger keeps a line's time to the second, so only append order tells a red line just before the opening from one just after it. A round without its `review_started` line (the opening writes it in the round's transaction) gets no red CI.
+
+So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
+
+Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
+
+Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
+
+`Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
+
+After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -812,13 +852,25 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time; a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
-`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published one, a publication another worker commits after the reader loaded the round, a new round after a published one, another project.
+In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
-It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is the scoped one of `ReviewRounds::ofEverySpelling()` described above.
+`tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
-`tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back.
+The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
+
+It also keeps a published owner ask and a published approval after the stale mark, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, or with a clock a second behind, as in review.
+
+For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, and counts a red line from the round's opening second, one naming another spelling, one appended after a pending line, and one followed by a failed boot.
+
+It leaves an approval approved for a red line before the opening (a second before, or in the opening's second), a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`.
+
+`PublishVerdictTest` also checks that a recorded owner ask announces `VerdictPublished` with its round while its stored status already reads waiting on you, and that a publication the forge is never asked for announces nothing.
+
+It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
+
+`tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back. `tests/Application/ReviewRoundPublishedStatusMigrationTest.php` checks the same three for `published_status` and `published_status_at`, and that the release before, publishing a kept round again, replaces the marker in `published_at` and leaves `published_status_at`. On the way back the migration first copies `published_status_at` into `published_at` on every row whose `published_at` holds the marker and whose `published_status_at` is set, so the release before reads the real publication time (`testTheWayBackGivesAKeptPublicationItsRealTimeAgain`).
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 

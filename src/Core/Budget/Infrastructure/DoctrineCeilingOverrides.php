@@ -13,7 +13,9 @@ use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
+use NoDiscard;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Throwable;
 
@@ -22,6 +24,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
 {
     public function __construct(
         private EntityManagerInterface $entities,
+        private ClockInterface $clock,
     ) {
     }
 
@@ -53,15 +56,20 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     /**
      * @param list<int> $positions
      */
-    // One transaction of the connection, so an end that fails rolls the override back too and the back-off stays; a budget back-off whose position was not read rests on a reading the owner's decision never saw, so it stays, and every other hold is left as it is.
-    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): void
+    // One transaction, so an end that fails or comes too late rolls back and the back-off stays.
+    #[NoDiscard]
+    public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): bool
     {
+        // Writes already waiting are stored first, outside the transaction, so an expiry rollback cannot undo them.
+        $this->entities->flush();
+
         try {
-            $this->entities->getConnection()->transactional(function () use ($override, $positions): void {
-                $this->entities->persist($override);
-                $this->entities->flush();
-                $this->endBudgetBackOffs($positions, $override->placedAt);
-            });
+            $ended = $this->entities->getConnection()->transactional(fn (): bool => $this->insertEndingBudgetBackOffs($override, $positions));
+        } catch (CeilingOverrideExpiredDuringWrite) {
+            $this->entities->detach($override);
+            $this->record($this->freshCopyOf($override));
+
+            return false;
             // Boundary: detaches the rolled-back override on any failure and rethrows it, because the database may give its position to the next override, which the entity manager then refuses as a second object of one identity.
         } catch (Throwable $failure) {
             $this->entities->detach($override);
@@ -70,6 +78,8 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         }
 
         $this->entities->detach($override);
+
+        return $ended;
     }
 
     // Every placement still in force, not only the newest of each window, because the guard's forecast needs the older one that takes over when a newer one expires.
@@ -91,17 +101,35 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         return new ActiveCeilingOverrides(array_map(static fn (array $row): array => ['window' => $row['usageWindow'], 'ceiling' => (float) $row['ceiling'], 'until' => $row['until']], $rows));
     }
 
+    /**
+     * @param list<int> $positions
+     *
+     * @throws CeilingOverrideExpiredDuringWrite
+     */
+    private function insertEndingBudgetBackOffs(CeilingOverrideRecord $override, array $positions): bool
+    {
+        $this->entities->persist($override);
+        $this->entities->flush();
+        $ended = $this->endBudgetBackOffs($positions, $override->placedAt);
+        // One read and no restore after the commit, because only a write stalled past the caller's margin can still expire after it, an accepted limit.
+        if ($this->clock->now() >= $override->until) {
+            throw CeilingOverrideExpiredDuringWrite::rollBack();
+        }
+
+        return $ended;
+    }
+
     // Only a back-off still running at the placement, so one that already ended keeps its own end.
     /**
      * @param list<int> $positions
      */
-    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): void
+    private function endBudgetBackOffs(array $positions, DateTimeImmutable $placedAt): bool
     {
         if ([] === $positions) {
-            return;
+            return false;
         }
 
-        $this->entities->createQuery(
+        $changed = $this->entities->createQuery(
             'UPDATE '.SharedHoldRecord::class.' h SET h.until = :placedAt'
             .' WHERE h.hold = :hold AND h.position IN (:positions) AND h.until > :placedAt',
         )
@@ -109,5 +137,13 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
             ->setParameter('hold', SharedHold::BudgetBackOff)
             ->setParameter('positions', $positions)
             ->execute();
+
+        return is_numeric($changed) && $changed > 0;
+    }
+
+    // A new object, because the rolled-back one keeps the position the database handed out and never stored.
+    private function freshCopyOf(CeilingOverrideRecord $override): CeilingOverrideRecord
+    {
+        return new CeilingOverrideRecord(new Account($override->provider, $override->account), $override->usageWindow, $override->ceiling, $override->until, $override->placedAt);
     }
 }
