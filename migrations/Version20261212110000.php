@@ -32,6 +32,8 @@ final class Version20261212110000 extends AbstractMigration
     public function down(Schema $schema): void
     {
         $table = $schema->getTable('review_round');
+        // Before the drop, because the release before reads published_at as the publication time, and on a kept round it holds the KeptPublication marker while published_status_at holds the time.
+        $this->addSql("UPDATE review_round SET published_at = published_status_at WHERE published_at = '1970-01-01 00:00:00' AND published_status_at IS NOT NULL");
 
         foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_status'), $table->getColumn('published_status_at')])) as $sql) {
             $this->addSql($sql);
