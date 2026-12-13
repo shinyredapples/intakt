@@ -24,11 +24,14 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\PublicationHolds;
+use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
@@ -113,8 +116,14 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustedPullRequestLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
+use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\LocalChangeReview;
+use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -163,6 +172,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private ?LatestRoundStatus $latest = null;
 
     private bool $appAuthored = false;
+
+    private string $repository = 'repo';
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
@@ -286,17 +297,28 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(["fix: keep the watched title in the task\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
     }
 
-    // Evidence of #4967 over the real author check: GitHub names an App with write access as #8's author, so the boot gate lets its head boot and the queued task holds its title and description.
-    public function testATickQueuesTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(): void
+    // Evidence of #4967 over the real author check: GitHub names an App with write access as #8's author, so the boot gate lets its head boot and the stored round's task holds its title and description.
+    public function testATickStoresTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(): void
     {
         $this->appAuthored = true;
+        $checkout = new TemporaryRepository();
+        $checkout->commitFile('README.md', "base\n");
+        $checkout->checkoutNewBranch('feature');
+        $head = $checkout->commitFile('src/Part.php', "<?php\n");
+        $checkout->checkout('main');
+        $this->repository = $checkout->path;
         $commands = new RecordingCommandBus();
 
-        $this->handler($commands)(new WatchPullRequests('alpha'));
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+            $queued = $this->startRoundOf($commands->started, $head);
+            $tasks = $this->entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round');
+            new LocalGitForge(LocalRepository::existingAt($checkout->path, 'main'), new NameStatusParser())->removeSnapshot($queued->checkoutRoot);
+        } finally {
+            $checkout->remove();
+        }
 
-        self::assertSame(["fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
-        $stored = $this->entities->getRepository(StartedRound::class)->findOneBy(['change' => self::GREEN_PULL]);
-        self::assertInstanceOf(StartedRound::class, $stored);
+        self::assertSame(["fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it."], $tasks);
         self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
     }
 
@@ -448,7 +470,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)));
         $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts), $starts, $backOff);
-        $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
+        $projects = new WatchedProjects(['alpha' => ['repository' => $this->repository, 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
 
         $latest = $this->latest;
         if (!$latest instanceof LatestRoundStatus) {
@@ -584,6 +606,22 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
         return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
+    }
+
+    /**
+     * The tick's one queued start through the real round-start handler and the configured review, at a head of the checkout, because the recorded head is no commit of any repository; the task travels unchanged.
+     *
+     * @param list<StartReviewAtHead> $started
+     */
+    private function startRoundOf(array $started, string $head): QueuedRound
+    {
+        self::assertCount(1, $started);
+        $reviews = self::getContainer()->get(ChangeReviews::class);
+        self::assertInstanceOf(ChangeReviews::class, $reviews);
+        $panels = self::createStub(Panels::class);
+        $panels->method('panelForChange')->willReturn($this->panel());
+
+        return new StartReviewAtHeadHandler(new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head)));
     }
 
     private function fixture(string $name): string
