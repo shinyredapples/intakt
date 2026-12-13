@@ -91,7 +91,7 @@ final class LedgerReviewPagesTest extends TestCase
         self::assertSame(['r1', 'r2'], array_map(static fn (ReviewedRound $round): string => $round->round, $review->rounds));
         self::assertSame(1200, $review->rounds[0]->tokens->total());
         self::assertCount(1, $review->rounds[0]->outcomes);
-        self::assertTrue($review->rounds[0]->isJudged());
+        self::assertTrue($review->rounds[0]->isChecked());
     }
 
     public function testATokenRowNamingBothItsRoundAndItsCallIsCountedOnce(): void

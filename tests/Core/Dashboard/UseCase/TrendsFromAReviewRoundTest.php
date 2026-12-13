@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
+use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -28,7 +28,7 @@ use Symfony\Component\DomCrawler\Crawler;
 
 // Rows the Review module wrote itself, through a round run with the stand-in vendor the use-case tests use, because evidence from rows written by hand proves nothing about what a round records (#2981, decision 9).
 #[CoversClass(ReviewerCatches::class)]
-#[CoversClass(JudgeOutcomes::class)]
+#[CoversClass(FindingDispositionCounts::class)]
 final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 {
     use DownloadedScriptStandIns;

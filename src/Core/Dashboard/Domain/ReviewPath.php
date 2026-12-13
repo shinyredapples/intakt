@@ -18,7 +18,7 @@ final readonly class ReviewPath
         $latest = $review->latest();
         $number = $latest->number;
 
-        if (!$latest->isJudged() && !$latest->hasEnded()) {
+        if (!$latest->isChecked() && !$latest->hasEnded()) {
             return [...self::before($review), self::pass($number, PathStepState::Now, StepRole::CodeReviewer), new PathStep(self::MERGE, PathStepState::Next)];
         }
 
