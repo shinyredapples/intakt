@@ -20,6 +20,18 @@ final readonly class RawResult
         return is_string($file) && '' !== $file ? new self($file) : null;
     }
 
+    // Because a run that stops before its gates writes no raw report, a file an earlier run left there must go first, and a consumer could read it as this run's result when it cannot.
+    public static function removeEarlier(): bool
+    {
+        $file = getenv(self::VARIABLE);
+
+        if (!is_string($file) || '' === $file || (!is_file($file) && !is_link($file))) {
+            return true;
+        }
+
+        return @unlink($file);
+    }
+
     /**
      * @param list<string>     $failed
      * @param list<GateReport> $reports

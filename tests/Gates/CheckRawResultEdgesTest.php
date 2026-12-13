@@ -29,15 +29,48 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
 
     public function testARunWithoutItsPackagesLeavesNoEarlierRawReport(): void
     {
-        $home = $this->emptySandbox();
-        $home->write('bin/check', (string) file_get_contents(dirname(__DIR__, 2).'/bin/check'));
+        $home = $this->checkWithoutPackages();
         $raw = $this->emptySandbox()->root.'/raw.json';
         file_put_contents($raw, self::RAW);
 
         $run = new ProcessRunner()->run([PHP_BINARY, $home->root.'/bin/check'], $home->root, [RawResult::VARIABLE => $raw]);
 
         self::assertSame(2, $run->exitCode, $run->output);
+        self::assertSame('{"error":"run composer install first"}'."\n", $run->output);
         self::assertFileDoesNotExist($raw);
+    }
+
+    public function testAnEarlierRawReportThatCannotBeRemovedStopsTheRunWithAnError(): void
+    {
+        $home = $this->checkWithoutPackages();
+        $locked = $this->emptySandbox();
+        $raw = $locked->root.'/raw.json';
+        file_put_contents($raw, self::RAW);
+        chmod($locked->root, 0o555);
+
+        try {
+            $run = new ProcessRunner()->run([PHP_BINARY, $home->root.'/bin/check'], $home->root, [RawResult::VARIABLE => $raw]);
+        } finally {
+            chmod($locked->root, 0o755);
+        }
+
+        self::assertSame(2, $run->exitCode, $run->output);
+        self::assertSame('{"error":"cannot remove the earlier raw report"}'."\n", $run->output);
+    }
+
+    public function testNoEarlierRawReportLetsTheRunGoOn(): void
+    {
+        $raw = $this->emptySandbox()->root.'/raw.json';
+        $before = getenv(RawResult::VARIABLE);
+        putenv(RawResult::VARIABLE.'='.$raw);
+
+        try {
+            $removed = RawResult::removeEarlier();
+        } finally {
+            putenv(false === $before ? RawResult::VARIABLE : RawResult::VARIABLE.'='.$before);
+        }
+
+        self::assertTrue($removed);
     }
 
     public function testAShortWriteLeavesNeitherAReportNorAPartialFile(): void
@@ -79,5 +112,14 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
         self::assertFileExists($raw);
         self::assertSame('{"failed":["tests"],"tests":[]}', file_get_contents($raw));
         self::assertSame([basename($raw)], array_values(array_diff((array) scandir($folder->root), ['.', '..'])));
+    }
+
+    private function checkWithoutPackages(): Sandbox
+    {
+        $home = $this->emptySandbox();
+        $home->write('bin/check', (string) file_get_contents(dirname(__DIR__, 2).'/bin/check'));
+        $home->write('config/gates/src/RawResult.php', (string) file_get_contents(dirname(__DIR__, 2).'/config/gates/src/RawResult.php'));
+
+        return $home;
     }
 }

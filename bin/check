@@ -4,12 +4,14 @@
 declare(strict_types=1);
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\RawResult;
 
-// Because a run that stops before its gates writes no raw report, a file an earlier run left at RawResult::VARIABLE must go before the first way out, and without the packages no class can name the variable here.
-$rawResult = getenv('INTAKT_CHECK_RESULT');
+// Because the earlier raw report must go before the first way out, its class is loaded without the packages, which may be missing.
+require_once __DIR__.'/../config/gates/src/RawResult.php';
 
-if (is_string($rawResult) && '' !== $rawResult && (is_file($rawResult) || is_link($rawResult))) {
-    @unlink($rawResult);
+if (!RawResult::removeEarlier()) {
+    fwrite(STDOUT, '{"error":"cannot remove the earlier raw report"}'."\n");
+    exit(2);
 }
 
 $autoload = __DIR__.'/../vendor/autoload.php';
