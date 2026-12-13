@@ -46,6 +46,20 @@ final readonly class SteeringTrustCheck
         return $this->trustOfIdentity($repository, $login, $identity);
     }
 
+    // Apart from check(), because only a pull request's author is trusted for the write access GitHub reports for its App, while a foreign App's labels and comments keep not steering: docs/design/05-architecture/14-threat-model.md
+    /**
+     * @throws TrustNotChecked
+     */
+    #[NoDiscard('an App author nobody looks at may run code on the host')]
+    public function canAppWrite(string $repository, string $login, int $account): bool
+    {
+        $this->refuseMalformed($repository, $login);
+        $permission = $this->permissionOf($repository, $login);
+
+        // The account id and not the login, because a login freed by a deleted App can be taken by another one.
+        return $permission['bot'] && $permission['writes'] && $account === $permission['account'];
+    }
+
     private function refuseMalformed(string $repository, string $login): void
     {
         if (1 !== preg_match(self::REPOSITORY, $repository)) {
@@ -85,7 +99,7 @@ final readonly class SteeringTrustCheck
     }
 
     /**
-     * @return array{writes: bool, bot: bool}
+     * @return array{writes: bool, bot: bool, account: ?int}
      */
     private function permissionOf(string $repository, string $login): array
     {
@@ -108,7 +122,7 @@ final readonly class SteeringTrustCheck
     /**
      * @param array<mixed> $answer
      *
-     * @return array{writes: bool, bot: bool}
+     * @return array{writes: bool, bot: bool, account: ?int}
      */
     private function permissionFrom(array $answer, string $login): array
     {
@@ -116,10 +130,11 @@ final readonly class SteeringTrustCheck
         $user = $answer['user'] ?? null;
         $answeredLogin = is_array($user) ? ($user['login'] ?? null) : null;
         $type = is_array($user) ? ($user['type'] ?? null) : null;
+        $account = is_array($user) ? ($user['id'] ?? null) : null;
         if (!is_string($level) || !isset(self::LEVELS[$level]) || !is_string($answeredLogin) || !is_string($type) || strtolower($answeredLogin) !== strtolower($login)) {
             throw TrustNotChecked::becauseTheAnswerIsInvalid();
         }
 
-        return ['writes' => self::LEVELS[$level], 'bot' => 'Bot' === $type];
+        return ['writes' => self::LEVELS[$level], 'bot' => 'Bot' === $type, 'account' => is_int($account) ? $account : null];
     }
 }

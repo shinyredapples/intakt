@@ -7,9 +7,11 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Intakt\Core\Review\Contract\ReadAnswer;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
+use Intakt\Core\Review\Contract\VerdictPublished;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
 use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Uid\Uuid;
 
 // Only a start and a round change move the headline and the cards, because those are the events that add or remove a lane or a card; a tool call or a text changes neither.
@@ -71,5 +73,12 @@ final readonly class BoardHeadlineRoundUpdates implements RoundUpdates
     {
         $this->round->reviewerStarted($round, $reviewer);
         $this->headline->publishLatest($round);
+    }
+
+    // A publication moves a judged card too, because its column follows the status the forge took, and that is stored after the judged update already pushed the board.
+    #[AsEventListener]
+    public function verdictPublished(VerdictPublished $published): void
+    {
+        $this->headline->publishLatest(Uuid::fromString($published->roundId));
     }
 }

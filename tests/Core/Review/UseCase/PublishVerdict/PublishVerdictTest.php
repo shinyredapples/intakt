@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReplayProject;
@@ -81,6 +82,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
@@ -127,6 +129,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[UsesClass(StoredLatestRoundStatus::class)]
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
+#[UsesClass(VerdictPublished::class)]
 final class PublishVerdictTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -143,6 +146,8 @@ final class PublishVerdictTest extends KernelTestCase
     private ProtectedChanges $protectedChanges;
 
     private RecordingStatusLabels $labels;
+
+    private EventDispatcher $events;
 
     public function testAPullRequestHandedToIntaktInALiveProjectGetsTheReviewPostedWithTheRoundsToken(): void
     {
@@ -357,6 +362,15 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertEquals(new DateTimeImmutable('2026-10-30 12:00:00', new DateTimeZone('UTC')), $this->fixture->transactions()->stored($roundId)->publishedAt());
     }
 
+    public function testAVerdictTheForgePublishedIsRecordedOnTheRoundWithTheStatusTheForgeTook(): void
+    {
+        $this->handOver('alpha', self::PULL);
+
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+
+        self::assertSame(HeadStatus::Success, $this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null);
+    }
+
     public function testAVerdictTheForgeDidNotPublishLeavesTheRoundUnpublished(): void
     {
         $this->handOver('alpha', self::PULL);
@@ -424,9 +438,23 @@ final class PublishVerdictTest extends KernelTestCase
         }
     }
 
-    public function testAPublishedVerdictReconcilesTheStatusLabelToWaitingOnYou(): void
+    public function testAPublishedApprovalKeepsTheStatusLabelInReview(): void
     {
         $this->publishRoundJudgedOn([]);
+
+        self::assertSame([['status:in-review'], ['[status:in-review] -> [status:in-review]']], [$this->labels->labels, $this->labels->passes]);
+    }
+
+    public function testAPublishedRequestForChangesKeepsTheStatusLabelInReview(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, 'The thing breaks.'))]);
+
+        self::assertSame([['failure'], ['status:in-review']], [array_column(array_column($this->github->writes, 1), 'state'), $this->labels->labels]);
+    }
+
+    public function testAnOwnerAskOnAProtectedHeadReconcilesTheStatusLabelToWaitingOnYou(): void
+    {
+        $this->publishOwnerAsk();
 
         self::assertSame(['status:waiting-on-you'], $this->labels->labels);
     }
@@ -444,15 +472,15 @@ final class PublishVerdictTest extends KernelTestCase
         }
     }
 
-    // The order is forced from inside the queue writer's reads: the publication commits while the writer holds the lock, so its own reconcile is skipped and the writer puts back the round state it read before.
+    // The order is forced from inside the queue writer's reads: the publication commits while the writer holds the lock, so its own reconcile is skipped and the writer puts back the round state it read before. On an owner ask, because only a publication that waits on the owner changes the label.
     public function testAPublicationWhileTheQueueWriterHoldsTheLockLeavesOnlyTheStoredRoundsStatusAfterTheNextReconcile(): void
     {
+        $this->handOver('alpha', self::PULL);
+        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
         $roundId = $this->judgedRound(self::PULL, []);
-        $handler = $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
-        $this->labels->whileReading(function () use ($handler, $roundId): void {
-            foreach ($this->publicationsOf($roundId) as $publication) {
-                $handler($publication);
-            }
+        $handler = $this->handler(new ConfiguredProjectModes([]));
+        $this->labels->whileReading(static function () use ($handler, $roundId): void {
+            $handler(new PublishVerdict($roundId));
         });
         $change = new ChangeId(self::PULL);
 
@@ -466,7 +494,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     public function testAPublicationThatCommitsBeforeTheQueueWritersReconcileLeavesTheStoredRoundsStatus(): void
     {
-        $this->publishRoundJudgedOn([]);
+        $this->publishOwnerAsk();
 
         $this->mirror()->reconcile('alpha', new ChangeId(self::PULL));
 
@@ -1157,6 +1185,35 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([], array_filter($this->github->writes, static fn (array $write): bool => str_starts_with($write[0], 'PATCH ')));
     }
 
+    // The status is read while the announcement is dispatched, so a board that reads it then already finds the owner ask stored.
+    public function testARecordedOwnerAskIsAnnouncedWithItsRoundOnceItsStatusIsStored(): void
+    {
+        $announced = [];
+        $this->events->addListener(VerdictPublished::class, function (VerdictPublished $published) use (&$announced): void {
+            $announced[] = [$published->roundId, $this->fixture->latestStatus()->of('alpha', self::PULL)];
+        });
+        $this->handOver('alpha', self::PULL);
+        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $roundId = $this->judgedRound(self::PULL, []);
+
+        $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
+
+        self::assertSame([[$roundId, ReviewStatus::WaitingOnYou]], $announced);
+    }
+
+    public function testAPublicationTheForgeIsNeverAskedForAnnouncesNothing(): void
+    {
+        $announced = 0;
+        $this->events->addListener(VerdictPublished::class, static function () use (&$announced): void {
+            ++$announced;
+        });
+        $this->handOver('beta', self::PULL);
+
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+
+        self::assertSame([[], 0], [$this->github->writes, $announced]);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
@@ -1164,6 +1221,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->locks = new LockFactory(new InMemoryStore());
         $this->protectedChanges = ProtectedChanges::touching(new Paths());
         $this->labels = new RecordingStatusLabels(['status:in-review']);
+        $this->events = new EventDispatcher();
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.
@@ -1182,7 +1240,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(['error'], array_slice(array_column(array_column($this->github->writes, 1), 'state'), -1));
         self::assertNull($round->publishedAt());
-        self::assertSame(ReviewStatus::InReview, new StoredLatestRoundStatus($this->fixture->transactions())->of($round->project(), $round->change()));
+        self::assertSame(ReviewStatus::InReview, $this->fixture->latestStatus()->of($round->project(), $round->change()));
     }
 
     /**
@@ -1298,7 +1356,7 @@ final class PublishVerdictTest extends KernelTestCase
         $handed = new HandedOverChanges($this->fixture->ledger());
         $asks = new OwnerAsks($handed, $this->protectedHeads(), $askLedger ?? $this->fixture->ledger());
 
-        return new PublishVerdictHandler($this->fixture->transactions(), $modes, $handed, $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log);
+        return new PublishVerdictHandler($this->fixture->transactions(), $modes, $handed, $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events);
     }
 
     private function protectedHeads(): ProtectedHeads
@@ -1312,6 +1370,15 @@ final class PublishVerdictTest extends KernelTestCase
     private function handOver(string $project, string $change): void
     {
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, json_encode(['project' => $project, 'change' => $change, 'head' => SampleIdentity::HEAD], JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    private function publishOwnerAsk(): void
+    {
+        $this->handOver('alpha', self::PULL);
+        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $roundId = $this->judgedRound(self::PULL, []);
+
+        $this->handler(new ConfiguredProjectModes([]))(new PublishVerdict($roundId));
     }
 
     /**
@@ -1412,7 +1479,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function mirror(): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($this->fixture->transactions()), $this->locks, new NullLogger(), $this->labels);
+        return new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), $this->labels);
     }
 
     private function recognizer(): ChangesHandedToIntakt

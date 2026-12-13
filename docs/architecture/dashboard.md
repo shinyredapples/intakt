@@ -117,27 +117,63 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 - Cost: `LedgerRounds` hands the `usage_recorded` rows it was fed to `Review/Contract/RoundCosts::costsIn()` once per read, for the costs of all the rounds it completes, so a page reads no usage rows beside the ones it counts its tokens from (tests `LedgerRoundsTest`, `ListProjectsControllerTest`; only the rounds of the review asked for on a review page and in a judged round's live update, every round on the board, the Projects page and the Trends page, none for the lists: tests `MercureRoundUpdatesTest`, `LedgerReviewsTest`), the same value `intakt:review` prints (see [Round cost](round-cost.md)), so the dashboard computes nothing of its own. Pricing a review page's rounds scans the usage rows once, decoding and pricing one call's ending at a time and skipping the endings of calls no asked round started (test `RoundLedgerReadingTest`); the token totals (`LedgerTokens`) come from the same rows, and the session summary (`StoredSessionSummaries`, through `costOf()`) does its own read. `ReviewedRound::$cost` is shown in the round's token table; `Review::cost()` adds the rounds with `Cost::plus()` for the header's meta line. Both read through `Cost::reading()`, the one wording: `0.0459 USD`, `less than 0.0001 USD`, or `unknown, no price for <models>` when a call's model has no price (`unknown` when a call's usage has no input tokens), never 0 ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md)); a figure is followed by its price date, and the `estimated` label sits once on the table's `Cost` head (see Figure kinds on the review page below). Model names come from the ledger and go through Twig's escaping. `tests/Core/Dashboard/UseCase/DashboardCostMatchesConsoleTest.php` proves the page shows the console's whole cost line, label and price date included, for a priced round, and the same unknown for an unpriced one.
 - **Board model (#1469, part 1 of #1466, decisions D3 and D4):** `Domain/BoardColumn` is the backed enum of the design's nine columns in their order (`Waiting on you`, `Backlog`, `Ready`, `Planned`, `Building`, `Checking`, `In review`, `Merging`, `Done`).
 
-  Coming next (#3154, part 1 of #3143): `BoardColumn::foldsIntoComingNext(int $count)` is true for `Backlog`, `Ready`, `Planned`, `Building`, `Checking` and `Merging` at a count of 0 only, the columns whose feature puts no card in them yet (a `Review` is in `In review` or `Done` only).
+  Coming next (#3154, part 1 of #3143): `BoardColumn::foldsIntoComingNext(int $count)` is true for `Backlog`, `Ready`, `Planned`, `Building`, `Checking` and `Merging` at a count of 0 only, the columns whose feature puts no card in them yet (a `Review` is in `Waiting on you`, `In review` or `Done` only).
 
   `Board::shownColumns()` gives every other column and `Board::comingNext()` those, both in the enum's order and from `Board::countOf()`, the count over every project, so the project filter never hides or shows a column, and a column that holds a card is shown again in its place on the next render. Both come from one private split, so no column is in both lists.
 
   `BoardComingNextTemplateTest` renders `board.html.twig` with `Building` in `columns` at its enum position and left out of `coming_next`: Building renders between Waiting on you and In review, and the line no longer names it; it does the same with `Planned` (#3155), which renders between Waiting on you and In review with its `h3` head and count, while the line names the other five.
 
-  No install can show that state yet, because a `Review` lands only in In review or Done. `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
+  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask), In review or Done ([Shared status](#shared-status-of-a-published-review)).
+
+  `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
 
   The board page and its pushed columns read `cardBoard()` and `cardBoardOf(events)` instead (#4836, part 1 of #4833): `LedgerRounds::cards()` groups, sorts, decides, prices and marks the same reviews with the same rules, so the columns, counts and Working now match the complete board (test `LedgerReviewPagesTest`).
 
   A card's rounds hold no findings, dropped findings, reporters or tokens, which no card shows. `LedgerRounds` keeps a `judge_done` row's marks on arrival and reads its findings, the `reviewer_findings_recorded` rows (through `Infrastructure/LedgerReporters`) and the usage rows' tokens only when a review page completes a round. Opening a card reads its review with `reviewOf()` (test `BoardCardsOnSqliteTest`).
 
-  A review is a card: `Review::latest()` is its latest round (its id is the card's link target `dashboard_show_review`, with its `number` and `reviewers`), `Review::column()` is `In review` while that round is `in progress` and `Done` once it is judged, `Review::$project` is the card's project, `Review::cost()` its cost, and each round carries its own replay mark (`ReviewedRound::$mark`, see Replay mark below).
+  A review is a card: `Review::latest()` is its latest round (its id is the card's link target `dashboard_show_review`, with its `number` and `reviewers`), `Review::column()` places the card by the status the `status:` label reads (issue #4932, see [Shared status](#shared-status-of-a-published-review) below), `Review::$project` is the card's project, `Review::cost()` its cost, and each round carries its own replay mark (`ReviewedRound::$mark`, see Replay mark below).
 
-  The replay mark is the Review module's one-column query per round (`ReplayMarkOfRound`), so the board selects no stored diff (test `BoardCardsOnSqliteTest`).
+  The replay mark is the Review module's one-column query per round (`ReplayMarkOfRound`), and the shared status (below) reads only the id, change, state, `published_status`, `published_status_at` and `published_at` columns of a change's rounds, once per current review, and writes nothing, also for a round published before its status was kept, so no board read selects a stored diff (test `BoardCardsOnSqliteTest`, which counts each kind of read).
+
+  For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
 
   `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran, then times `cardBoardOf()` and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services), then prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
 
   With `--verify-project-pages`, after the measurement it adds 14 judged rounds of a quieter project `gadgets`, all older than the seeded ones, requests `/?board=1&project=gadgets` and follows its Done column's Show more link, printing the cards and links each page shows, inside a transaction it rolls back, so the install keeps the measured data.
 
-  Rounds come from every readable `review_started`, so the watcher's rounds are cards like the console's. `Board::cardsIn(column)` lists a column's cards, newest latest round start first; `Board::countOf(column)` counts every card of every project in it. The other seven columns are empty: Waiting on you until a module places cards there (outages and hand-overs show on Waiting on you and the Needs you card), the six flow columns until intake (T47) and the build lane (T56) place tasks there.
+  Rounds come from every readable `review_started`, so the watcher's rounds are cards like the console's. `Board::cardsIn(column)` lists a column's cards, newest latest round start first; `Board::countOf(column)` counts every card of every project in it. Waiting on you holds only review cards whose status waits on the owner (outages and hand-overs show on the Waiting on you page and the Needs you card). The six flow columns stay empty until intake (T47) and the build lane (T56) place tasks there.
+
+  <a id="shared-status-of-a-published-review"></a>**Shared status of a published review (#4932, part 1 of #4919):** `LedgerReviewPages` takes `Review\Contract\LatestRoundStatus` (autowired, `null` in tests that build it by hand) and hands it to each `LedgerRounds`. That reads it once per review of the current timeline (`Timeline::Current`; history kept apart gets none) in both `reviewOn()` and `cardOn()`, through `ofRound()` with the id of the review's latest round, so the board, its cards and a review page place a review by the same status.
+
+  A review page does not read the watcher's close lines (below), so it does not apply the closed rule.
+
+  A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
+
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head) to Waiting on you.
+
+  <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
+
+  While the latest round in the read is not judged, the card is In review whatever the status, because a round is published only after it is judged, so a status read after the ledger can belong to a publication the read does not show yet (test `BoardCardsOnSqliteTest::testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished`).
+
+  `InReview` or no status (a local branch, a replay, a round not yet published, a round published before its status was kept, [Review flow](review-flow.md#a-published-verdict)) keeps the judge's rule: In review until the latest round is judged, then Done. Until such a round is published again it is in Done, as every judged review was before this change.
+
+  A judged review whose pull request closed or merged (`Domain/ChangeState::Closed`) is in Done, whatever its status. `LedgerRounds` hands each watcher `head_forgotten` line (`ChangedHeads`) to `Infrastructure/LedgerClosedChanges`, which compares project and canonical change and counts a close only when the line comes after the start of the review's latest round in the read's order, so a pull request reopened with a new round is not closed. A running round stays in In review.
+
+  A pull request closed while a release without the close lines runs gets no close line, and its card keeps the column of its status.
+
+  A `head_reopened` line after the close undoes it, so a pull request reopened at the same head (which starts no round) is open again.
+
+  The watcher writes one `head_forgotten` line for every pull request a listing no longer names, in the listing's transaction (`Watcher/UseCase/WatchPullRequests/ChangedHeads`): the pending head `PendingHeads::forgetClosed()` removed, else the last seen head of the `watcher_seen_change` row `SeenListings` removed. So a pull request closed or merged after its round started counts as closed too (`WatchTickOverRecordedGitHubTest`, a request for changes and an owner ask). The review page reads no `head_forgotten` line.
+
+  In the same transaction the watcher writes `head_reopened` for each open pull request whose newest `head_forgotten` line no `head_reopened` line names yet (`WatcherLedger::reopenedAmong()`; the reopening carries the close's id as `close`), also on an unchanged listing, so a reopening the release before listed after a rollback is recorded too, and a pull request listed for the first time gets none (`WatchTickOverRecordedGitHubTest`).
+
+  The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
+
+  `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
+
+  All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+
+  A request for changes published before its status was kept is in Done, read with only the replay mark and status reads. A closed request for changes and a merged owner ask are in Done, a pull request reopened with a new round is not closed, and a board read from a snapshot without the stored latest round ignores its status (cards and full board).
 
   `Board::pageOf(column, project, page)` selects a bounded page of a column from the same cards (#4874, part 1 of #4861): the first `Board::PAGE_LIMIT` (12) across every project, plus each project's own first 12, so a quieter project keeps its cards while a busy one fills the first 12. Each card appears once, in `cardsIn()` order.
 
@@ -234,7 +270,11 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A build step publishes nothing, so a build card comes and goes only on a reload or the next review push. The id is not `working`, because the Status page holds `#working` and listens to the same shell topic.
 
-  Columns (#2219, part 1 of #2207): the same publish also pushes the board's In review and Done columns as `replace` streams of the targets `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (In review and Done are always shown).
+  Columns (#2219, part 1 of #2207): the same publish also pushes the board's Waiting on you, In review and Done columns as `replace` streams of the targets `col-waiting-on-you`, `col-in-review` and `col-done`, each rendered by `templates/dashboard/_board_column.html.twig`, the partial `board.html.twig` renders every column it shows with (all three are always shown). Waiting on you joined with #4933, because a publication or red CI moves a judged card into or out of it.
+
+  Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards.
+
+  Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
 
   A pushed column is rendered from `Board::cardsIn()` and not from the column's page: the stream passes `pushed: true`, with which the partial renders at most `Board::PAGE_LIMIT` (12) cards, the first 12 across every project, each with the scopes `''` and its project and none off the page, so the project filter alone picks among them, also under a chosen project (paging the pushed columns by project is a later part of #4861).
 
@@ -295,7 +335,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Pinned Waiting on you (#1674, part 1 of #1671, decisions D1, D3 and D4): the first column, `Waiting on you`, also carries the class `col-needs`, which `components.css` gives a larger share of the width and a wider minimum (`.board .col.col-needs`: `flex-grow: 1.25`, `min-width: 224px`, the mock's values), and its empty line says "What only you can decide appears here when Intakt asks you".
 
-  It is meant for cards that wait for the owner, and since no module places a card there yet (the Waiting on you page lists the owner notices and the handed-over tasks, which are no card), it holds no card, its count is 0 and never amber, and the mock's "Also waiting" line above its cards is not rendered.
+  It holds the cards that wait for the owner: a review whose status is `WaitingOnYou` (see Shared status above). The Waiting on you page lists the owner notices and the handed-over tasks, which are no card. With no such review its count is 0 and not amber, and the mock's "Also waiting" line above its cards is not rendered.
 
   While `coming_next` is not empty, `board.html.twig` renders above the `div.board-wrap` one `p.coming-next`, plain text with no control: the Chip component (`on_page`) with "Coming next", then the names of `coming_next` joined with commas and a final "and".
 
@@ -1394,7 +1434,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `ShowBoardControllerTest`: `/` is the board with Waiting on you, In review and Done, and one Coming next line without a control naming the other six columns. Review cards sit in In review and Done with their project, link, round, reviewers and cost, and the counts are true.
 
-  Once a review has run, every empty column shows its `BoardColumn::emptyLine()`, and a column with a card keeps it hidden until no card is shown. Waiting on you is pinned first as the only `col-needs` column, with its empty line and a 0 count without amber. The board links to the review list and refuses a foreign host.
+  Once a review has run, every empty column shows its `BoardColumn::emptyLine()`, and a column with a card keeps it hidden until no card is shown. With no review waiting on the owner, Waiting on you is pinned first as the only `col-needs` column, with its empty line and a 0 count without amber. The board links to the review list and refuses a foreign host.
 
   `TemplateRouteNamesTest`: no template spells a `dashboard_` route name; links take it from `DashboardRoutes`. `FailedReviewerPageTest` runs a round through `ReviewChange` with a scripted vendor that stops one reviewer at the output limit. The page shows it `failed` with `stopped at its output limit`, the outcome `intakt:review` reports, and no class name.
 
