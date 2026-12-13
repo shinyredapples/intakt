@@ -85,34 +85,20 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::HeadForgotten, ['project' => $project, 'change' => $closed->id->value, 'head' => $closed->head->hash], $this->subjectOf($project, $closed->id->value));
     }
 
-    // Not a state line, because a reopened pull request's head is read again as a new one, and its own state line follows.
-    public function headReopened(string $project, OpenChange $reopened): void
-    {
-        $this->append(LedgerEventKind::HeadReopened, ['project' => $project, 'change' => $reopened->id->value, 'head' => $reopened->head->hash], $this->subjectOf($project, $reopened->id->value));
-    }
-
-    // Those whose last close or reopening line is a close, read in one query in append order, because the two kinds' newest lines fetched one after another carry no order between them; narrowed to the open pull requests' own lines, so the read does not grow with every pull request the project ever closed.
+    // For each open pull request whose newest close no reopening names yet, so a close written after a reopening is a new one to undo. Not a state line, because a reopened pull request's head is read again as a new one, and its own state line follows. Two rows per pull request through the kind and subject index, so the check does not grow with the ledger's history; the newest rows of two kinds carry no order between them, which is why the reopening names its close instead.
     /**
      * @param list<OpenChange> $open
-     *
-     * @return list<OpenChange>
      */
-    public function stillForgottenAmong(string $project, array $open): array
+    public function reopenedAmong(string $project, array $open): void
     {
-        if ([] === $open) {
-            return [];
-        }
+        foreach ($open as $change) {
+            $subject = $this->subjectOf($project, $change->id->value);
+            $close = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadForgotten, $subject);
 
-        $mentions = new Mentions(...array_map(static fn (OpenChange $change): string => '"change":'.json_encode($change->id->value, JSON_THROW_ON_ERROR), $open));
-        $forgotten = [];
-
-        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened) as $line) {
-            if ($line->event->subject === $this->subjectOf($project, (string) PayloadFields::of($line)->text('change'))) {
-                $forgotten[$line->event->subject] = LedgerEventKind::HeadForgotten === $line->event->kind;
+            if ($close instanceof RecordedEvent && $close->id->toRfc4122() !== $this->closeNamedBy($this->ledger->newestOfKindAbout(LedgerEventKind::HeadReopened, $subject))) {
+                $this->append(LedgerEventKind::HeadReopened, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'close' => $close->id->toRfc4122()], $subject);
             }
         }
-
-        return array_values(array_filter($open, fn (OpenChange $change): bool => $forgotten[$this->subjectOf($project, $change->id->value)] ?? false));
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void
@@ -312,6 +298,11 @@ final readonly class WatcherLedger
     private function subjectOf(string $project, string $change): string
     {
         return 'watch:'.strlen($project).':'.$project.':'.$change;
+    }
+
+    private function closeNamedBy(?RecordedEvent $reopened): ?string
+    {
+        return $reopened instanceof RecordedEvent ? PayloadFields::of($reopened)->text('close') : null;
     }
 
     private function outageNamedBy(?RecordedEvent $ended): ?string

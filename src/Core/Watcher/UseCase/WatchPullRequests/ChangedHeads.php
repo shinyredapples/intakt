@@ -56,7 +56,8 @@ final readonly class ChangedHeads
         $this->pending->enqueue($project, $recorded->changed);
         $forgotten = $this->pending->forgetClosed($project);
         $this->recordForgotten($project, $this->closedOnce($forgotten, $recorded->closed));
-        $this->recordReopened($project, $open);
+        // Over every open pull request, not only the ones without a seen row before this listing, because the release before records a reopened pull request's seen row without the line (after a rollback), and an unchanged listing records no rows at all; the board reads the line to undo a close, and a reopening at the same head starts no round that would.
+        $this->ledger->reopenedAmong($project, $open);
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
         $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
     }
@@ -83,17 +84,6 @@ final readonly class ChangedHeads
     {
         foreach ($closed as $head) {
             $this->ledger->headForgotten($project, $head);
-        }
-    }
-
-    // Over every open pull request, not only the ones without a seen row before this listing, because the release before records a reopened pull request's seen row without the line (after a rollback), and an unchanged listing records no rows at all; the board reads the line to undo a close, and a reopening at the same head starts no round that would.
-    /**
-     * @param list<OpenChange> $open
-     */
-    private function recordReopened(string $project, array $open): void
-    {
-        foreach ($this->ledger->stillForgottenAmong($project, $open) as $head) {
-            $this->ledger->headReopened($project, $head);
         }
     }
 

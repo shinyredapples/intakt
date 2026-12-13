@@ -245,7 +245,7 @@ An outside app that adds its first check run only after that is not waited for. 
 
 A closed pull request without a pending head (one whose round started) gets its `head_forgotten` line too: `SeenListings::record()` returns each `watcher_seen_change` row it removed at its last seen head, and `ChangedHeads` appends a line for every one that the pending heads did not already cover, in the same transaction. The dashboard reads these lines to put a judged review of a closed or merged pull request in Done ([Dashboard](dashboard.md)).
 
-A pull request listed again after its `head_forgotten` line (reopened) gets a `head_reopened` line in the same transaction. `ChangedHeads` writes it for each open pull request whose last close or reopening line is `head_forgotten` (`WatcherLedger::stillForgottenAmong()`, one ledger read in append order over the open pull requests' own lines).
+A pull request listed again after its `head_forgotten` line (reopened) gets a `head_reopened` line in the same transaction. `ChangedHeads` writes it for each open pull request whose newest `head_forgotten` line no `head_reopened` line names yet (`WatcherLedger::reopenedAmong()`). The reopening carries the id of the close it undoes as `close`, so the check reads only the newest line of each kind about the pull request, through the kind and subject index, and does not grow with the ledger's history.
 
 It does so on every listing, so a reopening the release before recorded only as a seen row is caught on the next tick. The dashboard reads it to take such a review out of Done again, also when the head did not move.
 
