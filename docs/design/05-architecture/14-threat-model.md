@@ -80,7 +80,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Accepted scope in the task's decisions (#4990): the code lane's instructions tell the reviewer to treat work that a Decisions section of the task text moves to a named successor issue as that issue's scope, and to apply the ordinary rules again when the diff changes that boundary. The decisions and the successor's number are no new input: they arrive only inside the one task fence, as task text.
 
-  Plain code reads them for one thing only (#4991): it lowers to P3 a repeated missing-caller claim on a symbol an earlier round recorded, while a decision naming that symbol names an issue by number and the diff adds no production caller. A steered task text can at most turn such a claim into a P3 follow-up; it cannot lower a defect, a tagged risk or any other finding.
+  Plain code reads them for one thing only (#4991): it lowers to P3 a repeated missing-caller claim on a symbol an earlier round recorded, while a decision moves that symbol's caller to an issue by number and the diff adds no production caller. A decision that keeps the work, names another class's symbol or says it ambiguously moves nothing. A steered task text can at most turn such a claim into a P3 follow-up; it cannot lower a defect, a tagged risk or any other finding.
 
   A steered Decisions section can at most talk a reviewer out of a finding about missing work into a follow-up note, as any task text can; the instructions keep a defect in the code, such as a security or data-loss risk, a finding until it is fixed, whatever a decision defers; tasks count only from people with write access, and the quorum, the verdict step's plain-code rules and green CI still hold.
 

@@ -336,17 +336,19 @@ Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2
 
 A recorded finding stays out of scope when all three hold:
 
-1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a word about calling (or `unused`) in the text, a symbol, no risk tag, and a kind other than `logic`.
-2. An item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) names an issue by number (`#12`) and the symbol's last part as a whole word.
-3. No line the diff adds outside `tests/`, `docs/` and `.md` files mentions that name, except in a comment or its own declaration.
+1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, wording that says nothing calls the symbol ("nothing calls", "no production caller", "never called", "is unused"), no word about a parameter, argument, variable, property, import or option, a symbol, no risk tag, and a kind other than `logic`. "Cart::total calls an adapter" is no such claim.
+2. `SuccessorDecisions::moveTheCallerOf()`: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) names the symbol in its qualified form (`Cart::total`, `App\Cart->total()`), a caller (caller, call site, wiring, usage) and a transfer to an issue by number ("moves to #12", "is deferred to #12"), with no word that keeps the work (not, never, keep, retain). `Invoice::total`, a bare `total()` or "keep it here, as #12 requires" move nothing.
+3. `ProductionCallers::addedFor()`: no line the diff adds outside `tests/`, `docs/` and `.md` files mentions the symbol's last part once its comments and its own declaration are cut out of the line; a same-name method that forwards to it is a caller.
 
-`ScopedFindings::lowered()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
+`ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
 
-A `repeat` of an open id becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it; a repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+A `repeat` of an open id counts only when the open finding under that id has the same claim key, so a reviewer that repeats an open defect's id in a moved claim's words leaves the defect open and blocking. Such a repeat of an open finding stored at P1 or P2 becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it.
+
+A repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
-A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
+A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. Such claims go into `ReviewBrief::$backInScope` instead. A P1 or P2 repeat of an open claim stored at P3 then starts again under a new id at the reviewer's severity, its old id resolved, when a recorded finding of the same claim had P1 or P2; a claim a reviewer graded P3 by itself keeps it. A claim no earlier round recorded is left to the prompt. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 

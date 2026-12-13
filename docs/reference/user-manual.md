@@ -2254,7 +2254,7 @@ A bug or a security or data-loss risk in the code under review stays a finding u
 
 When the change crosses that line (it does part of the moved work, adds the caller left to the successor, or removes the link to it), the reviewer judges that work by the ordinary rules again and reports only the problems that remain.
 
-Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line. That holds while a decision naming that symbol still names the successor issue by number and the change adds no caller of it outside tests and docs. When either changes, the finding counts at the severity the reviewer gave.
+Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line. That holds while a decision still moves that symbol's caller to the successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, the finding counts at the severity the reviewer gave.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 

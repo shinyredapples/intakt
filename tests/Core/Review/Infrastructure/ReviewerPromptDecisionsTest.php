@@ -87,7 +87,7 @@ final class ReviewerPromptDecisionsTest extends TestCase
     {
         $system = $this->systemOf($this->promptFor(self::TASK));
 
-        self::assertStringContainsString('Intakt itself lowers to P3 a missing-caller finding on a symbol an earlier round recorded that claim for, under any id and at any line, while the decision still names the successor and the diff adds no production caller.', $system);
+        self::assertStringContainsString('Intakt itself lowers to P3 a missing-caller finding on a symbol an earlier round recorded that claim for, under a new id or the open id of that claim and at any line, while a decision still moves the caller of that symbol to the successor and the diff adds no production caller.', $system);
     }
 
     private function promptFor(string $task): MessageBag
