@@ -16,5 +16,5 @@ interface FailedJobs
      * @throws ForgeRateLimited
      */
     #[NoDiscard('a count nobody reads sends a red head back without its failed jobs')]
-    public function countOf(string $project, ChangeId $change, CommitId $head): int;
+    public function countOf(string $project, ChangeId $change, CiState $ci): int;
 }

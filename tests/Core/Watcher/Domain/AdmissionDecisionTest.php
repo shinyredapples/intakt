@@ -50,9 +50,9 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame(HeadAdmission::Red, $this->admission(CiRunState::Unfinished, CiRunState::Failed));
     }
 
-    public function testACancelledRunNothingReplacedIsPendingNotRed(): void
+    public function testACancelledRunNothingReplacedMakesTheHeadCancelledRed(): void
     {
-        self::assertSame(HeadAdmission::Pending, $this->admission(CiRunState::Cancelled));
+        self::assertSame(HeadAdmission::CiCancelled, $this->admission(CiRunState::Cancelled));
     }
 
     public function testACancelledRunIsIgnoredWhenANewerRunOfTheSameOriginReplacedIt(): void
@@ -62,30 +62,30 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame(HeadAdmission::Green, $this->admissionOfRuns(...$runs));
     }
 
-    public function testACancelledRunNewerThanTheSucceededOneIsPending(): void
+    public function testACancelledRunNewerThanTheSucceededOneMakesTheHeadCancelledRed(): void
     {
-        self::assertSame(HeadAdmission::Pending, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 5), $this->ciRun(CiRunState::Succeeded, 0)));
+        self::assertSame(HeadAdmission::CiCancelled, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 5), $this->ciRun(CiRunState::Succeeded, 0)));
     }
 
     public function testACancelledRunOfAnotherNameIsNotReplaced(): void
     {
         $lint = new CiRunOrigin('lint', 'pull_request', new ChangeId('7'));
 
-        self::assertSame(HeadAdmission::Pending, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $lint)));
+        self::assertSame(HeadAdmission::CiCancelled, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $lint)));
     }
 
     public function testACancelledRunIsNotReplacedByANewerRunOfAnotherEvent(): void
     {
         $push = new CiRunOrigin('ci', 'push', new ChangeId('7'));
 
-        self::assertSame(HeadAdmission::Pending, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $push)));
+        self::assertSame(HeadAdmission::CiCancelled, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $push)));
     }
 
     public function testACancelledRunIsNotReplacedByANewerRunForAnotherPullRequest(): void
     {
         $other = new CiRunOrigin('ci', 'pull_request', new ChangeId('8'));
 
-        self::assertSame(HeadAdmission::Pending, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $other)));
+        self::assertSame(HeadAdmission::CiCancelled, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $other)));
     }
 
     public function testARunThatNeverStartedIsIgnoredWhenANewerGreenRunOfTheSameOriginExists(): void
