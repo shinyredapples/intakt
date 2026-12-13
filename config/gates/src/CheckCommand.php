@@ -251,7 +251,14 @@ final readonly class CheckCommand
 
         $runningTheChangesCode = array_map(static fn (Gate $gate): string => $gate->name(), array_values(array_filter($toRun, static fn (Gate $gate): bool => $gate instanceof RunsTheChangesCode)));
 
-        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode, afterEachEnd: $this->printLineOf(...), testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked);
+        $children = new GateChildren(
+            $this->home,
+            $root,
+            $slots,
+            $runningTheChangesCode,
+            afterEachEnd: $this->printLineOf(...),
+            testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked,
+        );
         $scratch = $children->scratchOutsideTheTree();
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
