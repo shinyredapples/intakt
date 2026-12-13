@@ -410,10 +410,10 @@
             option.defaultSelected = false;
         });
         const address = new URL(location.href);
-        // assets/column-more.js shows the board's linked scope on a phone, so a choice leaves it every project's, or narrowing the window would bring back a later page the reader left.
+        // assets/column-more.js shows the board's linked scope on a phone, so a choice leaves it every project's, or narrowing the window would bring back a later page the reader left. The option of a project the picker lists only for this board is the board's scope again when chosen, or a phone would show other projects' cards.
         const board = document.querySelector('.board[data-scope]');
         if (board) {
-            board.dataset.scope = '';
+            board.dataset.scope = 'boardOption' in (projectFilter.selectedOptions[0]?.dataset ?? {}) ? projectFilter.value : '';
         }
         // The later page a link opened belongs to the choice it named, so a new choice, even back to that one, shows first pages (assets/column-more.js).
         document.querySelectorAll('.col-cards[data-paged-scope]').forEach((cards) => {

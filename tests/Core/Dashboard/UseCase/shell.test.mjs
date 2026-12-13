@@ -442,6 +442,23 @@ test('choosing a project the picker does not list again after All projects keeps
     assert.deepEqual([left, first.address, reloaded.projectFilter.value, reloaded.shownRows()], ['http://localhost/?board=1#col-done', 'http://localhost/?board=1&project=quiet#col-done', 'quiet', ['quiet']]);
 });
 
+// A phone shows the board's linked scope, so choosing the linked project again after All projects must make it the board's scope again, or a narrow window shows another project's cards.
+test('choosing a project the picker does not list again after All projects shows only its cards at every width', () => {
+    let phone = false;
+    globalThis.matchMedia = () => ({ matches: phone });
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['busy'], rows: ['quiet', 'busy'], cardScopes: [['quiet'], ['', 'busy']] });
+    const page = browser.open();
+    showMoreCards(page.document);
+    page.chooseProject('');
+    page.chooseProject('quiet');
+    const desktop = page.shownCards();
+
+    phone = true;
+    page.resize(true);
+
+    assert.deepEqual([desktop, page.shownCards(), page.boardScope()], [['quiet'], ['quiet'], 'quiet']);
+});
+
 test('a board link to a listed project still chooses its project over the stored one', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
     browser.storage.set('intakt-project', 'alpha');
