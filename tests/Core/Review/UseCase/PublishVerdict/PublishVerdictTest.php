@@ -452,6 +452,20 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([['failure'], ['status:in-review']], [array_column(array_column($this->github->writes, 1), 'state'), $this->labels->labels]);
     }
 
+    public function testAPublishedRequestForChangesWhoseOnlyFindingIsAnOwnerP1ReconcilesTheStatusLabelToWaitingOnYou(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(new Finding('F1', Severity::P1, null, null, null, 'The dependency policy requires owner approval.', FixableBy::Owner, false, null, null))]);
+
+        self::assertSame([['failure'], ['status:waiting-on-you']], [array_column(array_column($this->github->writes, 1), 'state'), $this->labels->labels]);
+    }
+
+    public function testAPublishedRequestForChangesWithAnOwnerP2BesideADeveloperP1ReconcilesTheStatusLabelToWaitingOnYou(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, 'The thing breaks.'), new Finding('F2', Severity::P2, 'composer.json', 3, null, 'The new package needs the owner.', FixableBy::Owner, false, null, null))]);
+
+        self::assertSame(['status:waiting-on-you'], $this->labels->labels);
+    }
+
     public function testAnOwnerAskOnAProtectedHeadReconcilesTheStatusLabelToWaitingOnYou(): void
     {
         $this->publishOwnerAsk();

@@ -65,6 +65,18 @@ final class BoardWatcherUpdatesTest extends KernelTestCase
         self::assertSame(['In review 1 task', 'Done 0 tasks'], [$this->switchIn(0, 'in-review'), $this->switchIn(0, 'done')]);
     }
 
+    public function testAWatchTickThatRecordedTheOwnersApprovalPushesTheBoardOnlyOnceTheWorkerIsDone(): void
+    {
+        $this->status = ReviewStatus::WithBuilder;
+
+        $this->updates->noted(new WatcherLineRecorded(LedgerEventKind::OwnerApprovedHead));
+        $pushedBefore = count($this->live->events);
+        $this->updates->published();
+
+        self::assertSame([0, 1], [$pushedBefore, count($this->live->events)]);
+        self::assertSame(['In review 1 task', 'Done 0 tasks'], [$this->switchIn(0, 'in-review'), $this->switchIn(0, 'done')]);
+    }
+
     public function testTheNextTickWithoutAStateLinePushesNothingAgain(): void
     {
         $this->updates->noted(new WatcherLineRecorded(LedgerEventKind::HeadPending));

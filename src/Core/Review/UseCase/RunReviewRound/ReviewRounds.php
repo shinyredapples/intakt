@@ -15,10 +15,13 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
+use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\KeptPublication;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
@@ -163,15 +166,21 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, head: ?string, ownerFindings: OwnerFindings}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt', $project, $change)->getArrayResult();
+        /** @var list<array{id: Uuid, change: string, state: RoundState, identity: string, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.identity AS identity, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings', $project, $change)->getArrayResult();
         $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
+        if (null === $latest) {
+            return null;
+        }
+
+        $kept = $this->keptPublicationOf($latest);
+
+        return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'head' => $this->headIn($latest['identity']), 'ownerFindings' => $kept->ownerFindings()];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
@@ -210,9 +219,9 @@ final readonly class ReviewRounds
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
-    public function recordPublication(ReviewRound $round, HeadStatus $status): void
+    public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings = OwnerFindings::None): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status));
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
     }
 
     /**
@@ -254,11 +263,21 @@ final readonly class ReviewRounds
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
     /**
-     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable} $row
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings} $row
      */
-    private function keptStatusOf(array $row): ?HeadStatus
+    private function keptPublicationOf(array $row): KeptPublication
     {
-        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'])->status();
+        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'], $row['ownerFindings']);
+    }
+
+    // None for a round stored without an identity or with a malformed one, because its head cannot be named, so nothing the owner approves can be matched to it.
+    private function headIn(string $identity): ?string
+    {
+        try {
+            return VerdictIdentity::fromRecorded($identity)->commits->head->hash;
+        } catch (RecordedIdentityMalformed) {
+            return null;
+        }
     }
 
     // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.

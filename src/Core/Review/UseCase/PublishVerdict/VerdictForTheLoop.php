@@ -8,9 +8,11 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
@@ -66,6 +68,18 @@ final readonly class VerdictForTheLoop
         return Decision::Approve === $comment->verdict()
             ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
+    }
+
+    // Only a request for changes with its comment, because only that verdict holds an act list the owner can be asked to settle (a withdrawal carries no comment); a P3 never, because it blocks nothing and an owner's P3 is a proposal the builder never acts on.
+    public function ownerFindingsOf(ReviewRound $round, PublishedVerdict $published): OwnerFindings
+    {
+        if (HeadStatus::Failure !== $published->status || null === $published->comment) {
+            return OwnerFindings::None;
+        }
+
+        $act = $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
+
+        return array_any($act, static fn (Finding $entry): bool => FixableBy::Owner === $entry->fixable_by && Severity::P3 !== $entry->severity) ? OwnerFindings::Open : OwnerFindings::None;
     }
 
     // The status alone, because a comment that would leak a secret must not reach the forge in any form.

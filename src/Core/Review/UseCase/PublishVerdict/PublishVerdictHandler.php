@@ -103,7 +103,7 @@ final readonly class PublishVerdictHandler
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
         if ($published && HeadStatus::Error !== $verdict->status) {
-            $this->recordPublication($round, $verdict->status);
+            $this->recordPublication($round, $verdict);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
@@ -115,9 +115,9 @@ final readonly class PublishVerdictHandler
     }
 
     // Announced after the record's own transaction committed, so a board read on the announcement already holds the new status, also when the publication comes after the judged update.
-    private function recordPublication(ReviewRound $round, HeadStatus $status): void
+    private function recordPublication(ReviewRound $round, PublishedVerdict $verdict): void
     {
-        $this->rounds->recordPublication($round, $status);
+        $this->rounds->recordPublication($round, $verdict->status, $this->verdicts->ownerFindingsOf($round, $verdict));
         $this->events->dispatch(new VerdictPublished($round->id()->toRfc4122()));
     }
 }

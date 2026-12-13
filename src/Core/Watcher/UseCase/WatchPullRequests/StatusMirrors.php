@@ -19,6 +19,7 @@ final readonly class StatusMirrors
         private StartedRounds $rounds,
         private RoundStatusMirror $mirror,
         private LoggerInterface $logger,
+        private OwnerApprovedHeads $ownerApprovals,
     ) {
     }
 
@@ -70,17 +71,36 @@ final readonly class StatusMirrors
         }
     }
 
+    // The owner's approval first, so the label written after it already shows the status moving on, on the same head and without a new round.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
     {
         try {
-            if ($this->rounds->hasRoundOf($project, $change)) {
-                $this->mirror->reconcileOrThrow($project, $change->id);
+            if (!$this->rounds->hasRoundOf($project, $change)) {
+                return null;
             }
 
-            return null;
+            $unread = $this->recordOwnerApproval($project, $change);
+            $this->mirror->reconcileOrThrow($project, $change->id);
+
+            return $unread;
             // Boundary: kept and returned, so the pass goes on with the next pull request and rethrows it once all were tried.
         } catch (Throwable $failure) {
             $this->logger->error('The status label of {change} of {project} was not reconciled: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // A failed read leaves the findings open until a later pass reads the approval, and still lets the label follow the stored status now.
+    private function recordOwnerApproval(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->ownerApprovals->recordFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned, so the label is still reconciled and the tick reports the failed read.
+        } catch (Throwable $failure) {
+            $this->logger->error('The owner\'s approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

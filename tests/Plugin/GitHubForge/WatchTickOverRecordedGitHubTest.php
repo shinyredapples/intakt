@@ -81,6 +81,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -101,6 +102,7 @@ use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
+use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust;
@@ -111,6 +113,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
@@ -166,6 +169,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private const string GREEN = '2222222222222222222222222222222222222222';
 
     private const string GREEN_PULL = 'https://github.com/acme/widgets/pull/8';
+
+    private const string OWNER = 'acme-owner';
 
     private EntityManagerInterface $entities;
 
@@ -286,6 +291,106 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
 
         self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+    }
+
+    // Evidence E1 of #4920: an open owner finding on the listed head, through the real publication, the watcher's pass over a scripted GitHub and the board of the SQLite install.
+    public function testAnOpenOwnerFindingOnTheListedHeadPutsThePullRequestInWaitingOnYouOnTheLabelAndTheBoard(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedOwnerFinding($fixture, self::GREEN);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([['status:waiting-on-you'], 1, 0, 1], [$this->status->labels, $cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::InReview), $this->status->commentReads]);
+        self::assertStringNotContainsString('owner_approved_head', $this->recordedEvents());
+    }
+
+    // Evidence E1 of #4920: the owner's approval of that same head moves the label and the card on at the next pass over an unchanged listing, with no new head and no new round.
+    public function testTheOwnersApprovalOfTheListedHeadMovesTheLabelAndTheCardOnAtTheNextPassWithoutANewRound(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $roundId = $this->publishedOwnerFinding($fixture, self::GREEN);
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou)];
+        $this->status->commented(self::OWNER, 'approve '.self::GREEN);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        $latest = $fixture->transactions()->latestPublicationOf('alpha', self::GREEN_PULL);
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1], [$waiting, $this->status->labels, $cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::InReview)]);
+        self::assertSame([2, 1, $roundId, self::GREEN], [$this->status->commentReads, count($commands->started), $latest['id']->toRfc4122() ?? null, $latest['head'] ?? null]);
+        self::assertSame(1, preg_match_all('/ owner_approved_head \{[^}]*pull\\\\\/8[^}]*"head":"'.self::GREEN.'"/', $this->recordedEvents()));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function approvalsThatDoNotSettle(): iterable
+    {
+        yield 'another account' => ['someone-else', 'approve '.self::GREEN];
+        yield 'a short commit id' => [self::OWNER, 'approve 2222222'];
+        yield 'another head' => [self::OWNER, 'approve '.str_repeat('3', 40)];
+        yield 'other words around it' => [self::OWNER, 'I approve '.self::GREEN];
+    }
+
+    #[DataProvider('approvalsThatDoNotSettle')]
+    public function testAnApprovalThatIsNotTheOwnersOwnForTheListedHeadLeavesTheOwnerFindingWaitingOnYou(string $author, string $body): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedOwnerFinding($fixture, self::GREEN);
+        $this->status->commented($author, $body);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame([['status:waiting-on-you'], 1], [$this->status->labels, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou)]);
+        self::assertStringNotContainsString('owner_approved_head', $this->recordedEvents());
+    }
+
+    public function testAFailedReadOfTheOwnersApprovalLeavesTheOwnerFindingWaitingOnYouUntilTheNextPassReadsIt(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedOwnerFinding($fixture, self::GREEN);
+        $this->status->commented(self::OWNER, 'approve '.self::GREEN);
+        $this->status->commentReadsToFail = 1;
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+            self::fail('The failed read of the comments was swallowed.');
+        } catch (ForgeReadFailed) {
+            $afterTheFailure = $this->status->labels;
+        }
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame([['status:waiting-on-you'], ['status:in-review']], [$afterTheFailure, $this->status->labels]);
+    }
+
+    // The round reviewed a head the pull request has since moved past, so its owner finding asks nothing of the head that is there now.
+    public function testAnOwnerFindingOfAHeadThePullRequestMovedPastLeavesTheListedHeadOutOfWaitingOnYou(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->publishedOwnerFinding($fixture, str_repeat('a', 40));
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([['status:in-review'], 0, 1, 0], [$this->status->labels, $cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::InReview), $this->status->commentReads]);
     }
 
     // The close comes from the watcher's own listing, because the round started (so #8 has no pending head any more) before the pull request was closed or merged (#4932).
@@ -597,9 +702,27 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $latest = self::createStub(LatestRoundStatus::class);
             $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         }
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger, new OwnerApprovedHeads($latest, $ledger, $this->ownerApprovals()));
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $online);
+    }
+
+    // Through the real publication handler, so the stored round keeps the owner findings its request for changes leaves open as a publication does.
+    private function publishedOwnerFinding(RoundFixture $fixture, string $head): string
+    {
+        $verdict = new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, null, null, null, 'The dependency policy needs the owner to accept the new package.', FixableBy::Owner, false, null, null)], [], []);
+        $vendor = new VerdictPerRole(['Look at part 1.' => $verdict]);
+        $roundId = $fixture->startAtHead(self::GREEN_PULL, $head);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+
+        $this->publicationHandler($fixture)(new PublishVerdict($roundId));
+
+        return $roundId;
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
@@ -701,8 +824,25 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return new GitHubChangeReads(new PullRequestReads(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $trust, new NullLogger());
     }
 
-    // Both #7 and #8 are recorded, because a tick that queues #7's round reconciles its labels too; Intakt's own identity comes from the answers recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
     private function statusLabels(): GitHubStatusLabels
+    {
+        $wiring = $this->pullRequestWiring();
+        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
+
+        return new GitHubStatusLabels(new GitHubStatusReads($wiring->calls, $wiring->tokens), $repositories, $wiring->identities, new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubLabelWrites($wiring->calls, $wiring->tokens));
+    }
+
+    // The real reader of the owner's approval over the same recorded pull request, so a person's comment there decides as it would on GitHub.
+    private function ownerApprovals(): GitHubOwnerApprovals
+    {
+        $wiring = $this->pullRequestWiring();
+        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
+
+        return new GitHubOwnerApprovals(new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), $repositories, new PushApproval(), self::OWNER);
+    }
+
+    // Both #7 and #8 are recorded, because a tick that queues #7's round reconciles its labels too; Intakt's own identity comes from the answers recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
+    private function pullRequestWiring(): TrustWiring
     {
         $identity = new RecordedTrust(TrustChecks::clock())->client();
         $pulls = [$this->status, new RecordedStatusOfPullRequest('/repos/acme/widgets/issues/7', RecordedTrust::OWN_IDENTITY)];
@@ -714,10 +854,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
                 ? $pull->answer($method, $path, is_string($options['body'] ?? null) ? $options['body'] : '')
                 : $identity->request($method, str_replace('/repos/acme/widgets/', '/repos/acme/widget/', $url), $options);
         }, 'https://api.github.com');
-        $wiring = TrustChecks::wiring($http);
-        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
 
-        return new GitHubStatusLabels(new GitHubStatusReads($wiring->calls, $wiring->tokens), $repositories, $wiring->identities, new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubLabelWrites($wiring->calls, $wiring->tokens));
+        return TrustChecks::wiring($http);
     }
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror

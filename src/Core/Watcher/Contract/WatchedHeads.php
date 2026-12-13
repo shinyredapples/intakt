@@ -45,6 +45,32 @@ final readonly class WatchedHeads
         return $red;
     }
 
+    // Open until a watcher line records the owner's approval of this exact head, and closed once the pull request's newest CI line names another head, because the owner's approval settles only the head it names and a head pushed over has no findings left to settle. A failed boot counts here, because its line still names the head the pull request is at.
+    public function ownerFindingsOpenAt(string $project, string $change, string $head): bool
+    {
+        $approved = false;
+        $movedOn = false;
+
+        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead, ...self::CI_LINES) as $line) {
+            if (!$this->names($line, $project, $change)) {
+                continue;
+            }
+
+            $named = PayloadFields::of($line)->text('head');
+            $same = null !== $named && 0 === strcasecmp($named, $head);
+
+            if (LedgerEventKind::OwnerApprovedHead === $line->event->kind) {
+                $approved = $approved || $same;
+
+                continue;
+            }
+
+            $movedOn = null !== $named && !$same;
+        }
+
+        return !$approved && !$movedOn;
+    }
+
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
     private function mentionOf(string $change): Mentions
     {
