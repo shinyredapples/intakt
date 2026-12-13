@@ -387,14 +387,19 @@ final class AsyncDeliveryLocksTest extends TestCase
         return new AsyncDeliveryLocks($directory, $this->clock, 5400, $this->clock);
     }
 
+    private function holdWith(AsyncDeliveryLocks $locks, string $deliveryId): HeldDelivery
+    {
+        return $locks->hold($deliveryId, $locks->transportAskedAt());
+    }
+
     private function hold(string $deliveryId): HeldDelivery
     {
         return $this->holdWith($this->locks(), $deliveryId);
     }
 
-    private function holdWith(AsyncDeliveryLocks $locks, string $deliveryId): HeldDelivery
+    private function locks(): AsyncDeliveryLocks
     {
-        return $locks->hold($deliveryId, $locks->transportAskedAt());
+        return $this->locksIn($this->folder.'/locks');
     }
 
     private function markerOf(string $deliveryId): string
@@ -412,18 +417,13 @@ final class AsyncDeliveryLocksTest extends TestCase
         return DeliveryLockProbe::earlierReleaseLockIn($this->folder.'/locks', $deliveryId);
     }
 
-    private function shiftingLocks(string $mode): AsyncDeliveryLocks
-    {
-        return $this->locksIn(ShiftingLockFiles::directory($mode, $this->folder));
-    }
-
     private function heldInShifting(string $mode): HeldDelivery
     {
         return $this->holdWith($this->shiftingLocks($mode), '7');
     }
 
-    private function locks(): AsyncDeliveryLocks
+    private function shiftingLocks(string $mode): AsyncDeliveryLocks
     {
-        return $this->locksIn($this->folder.'/locks');
+        return $this->locksIn(ShiftingLockFiles::directory($mode, $this->folder));
     }
 }
