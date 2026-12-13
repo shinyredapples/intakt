@@ -66,11 +66,12 @@ To see what Intakt reads from a finished build, run `intakt:build:run -v`. It pr
 
 ## What a build spent
 
-A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+A Claude subscription does not tell Intakt, but the build hands back a small file, `usage.log`: only the token counts of each of its messages. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
 
-1. After each build, Intakt reads that file in a separate, locked-down process and writes the token counts into the build's ledger line.
-2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
-3. To check a kept file yourself, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
+1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
+2. The file is the build's to write, so a file too big, or with no counts or broken ones, gets a reason instead of a number, never a zero.
+3. To check a kept file, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
+4. Its `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
 ## When a provider says "slow down"
 

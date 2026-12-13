@@ -31,7 +31,7 @@ final readonly class FindChangedPullRequests
      */
     public function __invoke(string $project): array
     {
-        return $this->seen->whileListing($project, fn (): array => $this->recordListing($project, $this->fetchListing($project)));
+        return $this->seen->whileListing($project, fn (): array => $this->recordListing($project, $this->fetchListing($project))->changed);
     }
 
     // The work is given the listing to run and holds the listing's lock until it returns, so what the work decides from the listing and records, committed included, is not decided again by an overlapping listing.
@@ -88,22 +88,20 @@ final readonly class FindChangedPullRequests
         return $this->forge->listOpen($project, $this->seen->validatorOf($project));
     }
 
-    /**
-     * @return list<OpenChange>
-     */
-    public function recordListing(string $project, OpenChangeListing $listing): array
+    // With the pull requests the listing closed, because a closed one is never listed again and the caller records the close in the same transaction.
+    public function recordListing(string $project, OpenChangeListing $listing): RecordedListing
     {
         if ($listing->isUnchanged()) {
             $this->logger->info('Listed the open pull requests: unchanged.', ['project' => $project, 'status' => 304, 'changed' => 0]);
 
-            return [];
+            return RecordedListing::unchanged();
         }
 
         $changed = $this->seen->changedAmong($project, $listing->changes());
         // Recorded only after the list is complete, so a failure before this leaves the old validator and the next listing is a full one.
-        $this->seen->record($project, $listing->changes(), $listing->validator);
+        $closed = $this->seen->record($project, $listing->changes(), $listing->validator);
         $this->logger->info('Listed the open pull requests.', ['project' => $project, 'status' => 200, 'open' => count($listing->changes()), 'changed' => count($changed)]);
 
-        return $changed;
+        return new RecordedListing($changed, $closed);
     }
 }

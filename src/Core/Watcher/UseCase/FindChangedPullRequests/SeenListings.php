@@ -83,12 +83,15 @@ final readonly class SeenListings
         return array_map(static fn (SeenChange $seen): OpenChange => $seen->asOpenChange(), $this->entities->getRepository(SeenChange::class)->findBy(['project' => $project], ['change' => 'ASC']));
     }
 
+    // The pull requests forgotten as closed are returned at the head last seen, so the caller can record each close.
     /**
      * @param list<OpenChange> $open
+     *
+     * @return list<OpenChange>
      */
-    public function record(string $project, array $open, ?string $validator): void
+    public function record(string $project, array $open, ?string $validator): array
     {
-        $this->forgetClosed($project, $open);
+        $closed = $this->forgetClosed($project, $open);
 
         foreach ($open as $change) {
             $this->recordSeen($project, $change);
@@ -96,6 +99,8 @@ final readonly class SeenListings
 
         $this->recordValidator($project, $validator);
         $this->entities->flush();
+
+        return $closed;
     }
 
     /**
@@ -146,17 +151,23 @@ final readonly class SeenListings
 
     /**
      * @param list<OpenChange> $open
+     *
+     * @return list<OpenChange>
      */
-    private function forgetClosed(string $project, array $open): void
+    private function forgetClosed(string $project, array $open): array
     {
         // Forgotten so a pull request that is closed and opened again is looked at as new, and the table does not grow with every pull request ever listed.
         $stillOpen = array_map(static fn (OpenChange $change): string => $change->id->value, $open);
+        $closed = [];
 
-        foreach ($this->entities->getRepository(SeenChange::class)->findBy(['project' => $project]) as $seen) {
+        foreach ($this->entities->getRepository(SeenChange::class)->findBy(['project' => $project], ['change' => 'ASC']) as $seen) {
             if (!in_array($seen->change(), $stillOpen, true)) {
+                $closed[] = $seen->asOpenChange();
                 $this->entities->remove($seen);
             }
         }
+
+        return $closed;
     }
 
     private function recordSeen(string $project, OpenChange $change): void
