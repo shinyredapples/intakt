@@ -234,6 +234,15 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven(CiRunState::Cancelled);
     }
 
+    public function testAFailedReplacementOfTheCancelledRunFailsTheReadEvenWhenANewerSharedRunPassed(): void
+    {
+        $shared = ['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(704, 10, 'success');
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$shared, $this->workflowRun(703, 9, 'failure'), $this->workflowRun(702, 8, 'cancelled')])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
+    }
+
     public function testANewerPassedRunThatGitHubListsFirstForAnotherPullRequestStillReplacesThisPullRequestsOlderFailure(): void
     {
         $this->answers = ['runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'failure')])];

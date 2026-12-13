@@ -38,10 +38,12 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $repository = $this->repositories->addressOf($project);
         $runs = $this->listing->runsOfChange($repository, $change, $head);
         $deciding = $this->decidingRunOfEachOrigin($repository, $head, $runs);
+        // Before the settled filter, because a newer shared run would hide a replacement of the cancel.
         foreach ($deciding as $run) {
             $this->checkLaneSaw($repository, $ci, $run);
         }
-        $failedRuns = array_filter($deciding, fn (array $run): bool => $this->failed($run, self::PASSED));
+        $byWorkflowAndEvent = array_map($this->workflowAndEventRunOf(...), $runs);
+        $failedRuns = array_filter($deciding, fn (array $run): bool => $this->failed($run, self::PASSED) && !DecidingWorkflowRun::isSettledFailure($this->workflowAndEventRunOf($run), $byWorkflowAndEvent));
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
     }
@@ -59,10 +61,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             $groups[json_encode([$origin->name, $origin->event, $origin->change?->value], JSON_THROW_ON_ERROR)][] = ['origin' => $origin, 'run' => $run];
         }
 
-        $deciding = array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups);
-        $byWorkflowAndEvent = array_map($this->workflowAndEventRunOf(...), $runs);
-
-        return array_values(array_filter($deciding, fn (array $run): bool => !DecidingWorkflowRun::isSettledFailure($this->workflowAndEventRunOf($run), $byWorkflowAndEvent)));
+        return array_values(array_map(fn (array $group): array => $this->decidingRunOf($head, $group), $groups));
     }
 
     // A run newer than the lane's read would pair its cause with unseen jobs.
