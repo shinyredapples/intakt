@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
+use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Symfony\Component\Uid\Uuid;
 
 final class DashboardLedger implements Ledger
@@ -421,6 +422,13 @@ final class DashboardLedger implements Ledger
     public function awaitHead(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00', 'cause' => HeadPendingCause::HeadNotFetched->value]);
+    }
+
+    // Under the watcher's subject and at its own time with its own next try, as a wait that goes on is written once a minute.
+    public function awaitHeadAt(string $change, DateTimeImmutable $at, string $readAgainAt): void
+    {
+        $payload = ['project' => 'alpha', 'change' => $change, 'head' => 'b', 'read_again_at' => $readAgainAt, 'cause' => HeadPendingCause::HeadNotFetched->value];
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::HeadPending, json_encode($payload, JSON_THROW_ON_ERROR), WatcherLineSubject::of('alpha', $change)), $at);
     }
 
     public function recordRedHead(string $project, string $change, string $head): void

@@ -22,7 +22,7 @@ final readonly class LedgerFailingHeads
     public const array SETTLED = [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued, LedgerEventKind::HeadForgotten];
 
     // A round or a closed pull request ends the item, while a pending or red read is recorded before the stale check, which may fail again and keeps the failure count.
-    private const array ENDED = [LedgerEventKind::RoundQueued, LedgerEventKind::HeadForgotten];
+    public const array ENDED =[LedgerEventKind::RoundQueued, LedgerEventKind::HeadForgotten];
 
     public function __construct(private Ledger $ledger)
     {

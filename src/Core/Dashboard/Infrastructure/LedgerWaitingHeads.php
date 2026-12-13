@@ -55,11 +55,16 @@ final readonly class LedgerWaitingHeads
         $heads = [];
 
         foreach ($events as $recorded) {
+            // The kind first, because only a watcher line's payload is worth decoding.
+            if (!in_array($recorded->event->kind, WatcherLines::ALL, true)) {
+                continue;
+            }
+
             $payload = PayloadFields::of($recorded);
             $project = $payload->text('project');
             $change = $payload->text('change');
 
-            if (in_array($recorded->event->kind, WatcherLines::ALL, true) && null !== $project && null !== $change) {
+            if (null !== $project && null !== $change) {
                 $key = json_encode([$project, $change], JSON_THROW_ON_ERROR);
                 $runs = $this->notFetched($recorded->event->kind, $payload->text('cause')) ? [...$runs, $key => [
                     'project' => $project,
