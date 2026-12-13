@@ -114,7 +114,7 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
-    // The seconds left are asked before the canary, for it and after it; the first probe's job runs out during the canary's install, the second has a fresh limit.
+    // Three readings for the first probe, because the seconds left are asked before the canary, for it and after it; the second probe stands for a retry job with a fresh limit.
     public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
     {
         $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 3 seconds the probe was given, so the probe did not run.');

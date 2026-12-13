@@ -72,7 +72,7 @@ final class ReviewProbeToolTest extends TestCase
     /**
      * @param list<string> $lines
      *
-     * @return array<int, array<string, mixed>>
+     * @return array<int, array{id: int, result?: array<string, mixed>, error?: mixed}>
      */
     private function answerTo(array $lines): array
     {
@@ -103,32 +103,32 @@ final class ReviewProbeToolTest extends TestCase
         return $this->answersIn($tool->getOutput());
     }
 
-    // As Intakt does, once a request is in the output folder.
-    private function answerEveryNewRequest(): void
-    {
-        foreach (glob($this->output.'/probe-*.json') ?: [] as $request) {
-            $answer = $this->answers.'/answer-'.substr(basename($request, '.json'), strlen('probe-')).'.json';
-
-            if (!file_exists($answer)) {
-                file_put_contents($answer, '{"text":"the answer to this probe"}');
-            }
-        }
-    }
-
     /**
-     * @return array<int, array<string, mixed>>
+     * @return array<int, array{id: int, result?: array<string, mixed>, error?: mixed}>
      */
     private function answersIn(string $output): array
     {
         $answers = [];
 
-        foreach (array_filter(explode("\n", $output)) as $line) {
-            /** @var array<string, mixed> $answer */
+        foreach (array_filter(explode("\n", $output), static fn (string $line): bool => '' !== $line) as $line) {
+            /** @var array{id: int, result?: array<string, mixed>, error?: mixed} $answer */
             $answer = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-            $answers[(int) $answer['id']] = $answer;
+            $answers[$answer['id']] = $answer;
         }
 
         return $answers;
+    }
+
+    // Only once a request is there, because the tool skips a number whose answer already exists.
+    private function answerEveryNewRequest(): void
+    {
+        foreach ($this->namesIn($this->output) as $name) {
+            $answer = 1 === preg_match('/\Aprobe-([0-9]+)\.json\z/', $name, $number) ? $this->answers.'/answer-'.$number[1].'.json' : null;
+
+            if (null !== $answer && !file_exists($answer)) {
+                file_put_contents($answer, '{"text":"the answer to this probe"}');
+            }
+        }
     }
 
     /**
@@ -136,7 +136,8 @@ final class ReviewProbeToolTest extends TestCase
      */
     private function namesIn(string $folder): array
     {
-        $names = array_values(array_diff((array) scandir($folder), ['.', '..']));
+        $names = is_dir($folder) ? scandir($folder) : [];
+        $names = array_values(array_diff(false === $names ? [] : $names, ['.', '..']));
         sort($names);
 
         return $names;
