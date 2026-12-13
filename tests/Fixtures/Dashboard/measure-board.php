@@ -133,18 +133,17 @@ if (in_array('--verify-project-pages', (array) ($_SERVER['argv'] ?? []), true)) 
     }
 }
 
-// Opt-in and after the measurement, so the default run keeps its baseline: active and ended tasks, then many more old steps of the same tasks. The board's build read must not grow with them. Rolled back, so a later measurement reads the same data.
+// Opt-in and after the measurement, so the default run keeps its baseline: active and ended tasks, then many more old steps of the same tasks. The board's build read must not grow with them. Rolled back, so a later measurement reads the same data; without a board request, because the kernel resets the connection that holds the seeded rows after a request.
 if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
     $connection->beginTransaction();
 
     try {
         $builds = new BuildSeed($ledger);
-        $reading = new BuildReading($ledger, $pages, $kernel, 'http://localhost:'.$port.'/?board', $connection);
+        $reading = new BuildReading($ledger, $pages, $connection);
         $builds->tasks(0, 1);
         printf("build state with %d runs per task: %s\n", 1, $reading->describe());
         $builds->tasks(1, BUILD_RUNS);
         printf("build state with %d runs per task: %s\n", 1 + BUILD_RUNS, $reading->describe());
-        printf("%s\n", $reading->request());
     } finally {
         $connection->rollBack();
     }
@@ -426,18 +425,15 @@ final readonly class BuildReading
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $pages,
-        private Kernel $kernel,
-        private string $address,
         private Connection $connection,
     ) {
     }
 
-    // Before is the read the board took until #4834 (every row), after is the one it takes now, on the same rows; the stored rows are counted in SQL, apart from both reads.
+    // Before is the read the board took until #4834 (every row), after is the one it takes now, on the same rows; the stored rows are counted in SQL, apart from both reads. On a release before #4834 both are every row, so this script measures the same data there too.
     public function describe(): string
     {
-        assert($this->ledger instanceof BoardLedger);
         $before = $this->ledger->readInOrder();
-        $after = $this->ledger->readForBoard();
+        $after = $this->boardRead();
         $board = $this->pages->cardBoardOf($after);
 
         return sprintf(
@@ -449,24 +445,16 @@ final readonly class BuildReading
             median(fn (): mixed => $this->pages->cardBoardOf($before)),
             count($this->pages->cardBoardOf($before)->workingNow()),
             $this->buildRowsIn($after),
-            median(fn (): mixed => $this->ledger instanceof BoardLedger ? $this->ledger->readForBoard() : null),
+            median($this->boardRead(...)),
             median(fn (): mixed => $this->pages->cardBoardOf($after)),
             count($board->workingNow()),
             implode(',', $board->idleProjects()),
         );
     }
 
-    // Last, because the kernel resets its services after the request, and with them the connection that holds the seeded rows.
-    public function request(): string
+    private function boardRead(): RecordedEvents
     {
-        $request = Request::create($this->address);
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $started = hrtime(true);
-        $response = $this->kernel->handle($request);
-        $elapsed = (hrtime(true) - $started) / 1e6;
-        $this->kernel->terminate($request, $response);
-
-        return sprintf('board request %.0f ms (status %d)', $elapsed, $response->getStatusCode());
+        return $this->ledger instanceof BoardLedger ? $this->ledger->readForBoard() : $this->ledger->readInOrder();
     }
 
     private function buildRowsIn(RecordedEvents $events): int
