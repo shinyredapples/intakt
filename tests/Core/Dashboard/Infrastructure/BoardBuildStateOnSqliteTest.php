@@ -20,18 +20,22 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\CurrentBuildStep;
 use Intakt\Core\Ledger\Infrastructure\AnnouncedLedger;
+use Intakt\Core\Ledger\Infrastructure\CurrentBuildSteps;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Clock\MockClock;
 
 // On the stored ledger, because only its own queries show which build rows a board read selects.
 #[Group('persistence')]
 #[CoversClass(DoctrineLedger::class)]
 #[CoversClass(AnnouncedLedger::class)]
 #[CoversClass(CurrentBuildStep::class)]
+#[CoversClass(CurrentBuildSteps::class)]
 #[CoversClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerBuildSteps::class)]
 #[UsesClass(LatestBuildRun::class)]
@@ -126,6 +130,92 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
         self::assertSame(16, $this->buildRowsOf($this->board()->readForBoard()));
     }
 
+    // A release before the table, or one rolled back to, appends without keeping a row; an append of another task afterwards must not hide what it stored.
+    public function testStepsAReleaseWithoutTheTableStoredStayOnTheBoardAfterAnAppendOfAnotherTask(): void
+    {
+        $older = new DoctrineLedger(self::getContainer()->get('doctrine'), new MockClock());
+        $this->step('42', 'task', self::NEWER);
+        $this->step('43', 'task', self::OLDER);
+
+        foreach (array_slice(self::STEPS, 1) as $step) {
+            $this->rowThrough($older, ['project' => 'alpha', 'task' => '43', 'step' => $step, 'outcome' => 'passed', 'run' => self::OLDER] + ('push' === $step ? ['next' => 'pull_request'] : []));
+        }
+
+        $this->step('42', 'mirror', self::NEWER);
+
+        self::assertEquals($this->replayedBoard()->workingNow(), $this->pages()->cardBoardOf($this->board()->readForBoard())->workingNow());
+        self::assertSame(2, $this->buildRowsOf($this->board()->readForBoard()));
+    }
+
+    public function testATaskAReleaseWithoutTheTableStoredIsReadWholeUntilTheNextAppendKeepsIt(): void
+    {
+        $older = new DoctrineLedger(self::getContainer()->get('doctrine'), new MockClock());
+        $this->step('41', 'task', self::NEWER);
+        $this->rowThrough($older, ['project' => 'alpha', 'task' => '42', 'step' => 'task', 'outcome' => 'passed', 'run' => self::OLDER]);
+        $this->rowThrough($older, ['project' => 'alpha', 'task' => '42', 'step' => 'mirror', 'outcome' => 'passed', 'run' => self::OLDER]);
+
+        $whileRolledBack = $this->buildRowsOf($this->board()->readForBoard());
+        $this->step('43', 'task', self::NEWER);
+
+        self::assertSame([3, 3], [$whileRolledBack, $this->buildRowsOf($this->board()->readForBoard())]);
+        self::assertSame(['43', '42', '41'], $this->shownTasksOf($this->board()->readForBoard()));
+        self::assertSame($this->shownTasksOf($this->ledger()->readInOrder()), $this->shownTasksOf($this->board()->readForBoard()));
+    }
+
+    // The entity manager still holds what the rolled-back append wrote, so the kept rows must be the stored ones. The rolled-back position is taken by another row first, because SQLite would give it to the retry and the manager refuses a second record there.
+    public function testAnAppendAfterARolledBackOneKeepsOneRowForItsTask(): void
+    {
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        $connection->beginTransaction();
+        $this->step('42', 'task', self::NEWER);
+        $record = $connection->fetchAssociative('SELECT * FROM ledger_event');
+        $connection->rollBack();
+        self::assertIsArray($record);
+        $connection->insert('ledger_event', ['kind' => LedgerEventKind::ReviewStarted->value] + $record);
+
+        $this->step('42', 'task', self::NEWER);
+
+        self::assertSame(1, (int) $connection->fetchOne("SELECT COUNT(*) FROM ledger_current_build_step WHERE task_key <> ''"));
+        self::assertSame('task', $this->shownStepOf($this->board()->readForBoard()));
+    }
+
+    public function testAStepWhosePayloadHasSpacesShowsItsTask(): void
+    {
+        self::assertNotNull($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project": "alpha", "task": "42", "step": "task", "outcome": "passed"}'))->id);
+        self::assertNotNull($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project": "alpha", "task": "42", "step": "mirror", "outcome": "passed"}'))->id);
+
+        self::assertSame('mirror', $this->shownStepOf($this->board()->readForBoard()));
+        self::assertEquals($this->replayedBoard()->workingNow(), $this->pages()->cardBoardOf($this->board()->readForBoard())->workingNow());
+    }
+
+    // Forces the order of two concurrent appends: the later position commits first and moves the mark past the earlier one, which must still keep its own task.
+    public function testAStepStoredBehindTheMarkStillShowsItsTask(): void
+    {
+        $this->step('41', 'task', self::NEWER);
+        self::getContainer()->get('doctrine.dbal.default_connection')->executeStatement("UPDATE ledger_current_build_step SET position = 1000 WHERE task_key = ''");
+
+        $this->step('42', 'task', self::NEWER);
+
+        self::assertSame(['42', '41'], $this->shownTasksOf($this->board()->readForBoard()));
+    }
+
+    public function testTheBoardReadReachesTheLedgerThroughItsIndexesAndNeverScansIt(): void
+    {
+        $this->taskRuns('42', 2);
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $this->board()->readForBoard();
+
+        $logged = array_merge(...array_values($queries->getData()));
+        self::assertCount(1, $logged);
+        $plan = array_column(self::getContainer()->get('doctrine.dbal.default_connection')->fetchAllAssociative('EXPLAIN QUERY PLAN '.$logged[0]['sql'], $logged[0]['params']), 'detail');
+        self::assertContains('SEARCH ledger_event USING INDEX ledger_event_kind_position (kind<?)', $plan);
+        // The kept rows are one per task, so only their table may be scanned.
+        self::assertSame([], array_values(array_filter($plan, static fn (mixed $detail): bool => is_string($detail) && str_starts_with($detail, 'SCAN ') && 'SCAN shown' !== $detail)), implode("\n", array_map(strval(...), $plan)));
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -145,7 +235,15 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
      */
     private function row(array $payload): void
     {
-        self::assertNotNull($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->id);
+        $this->rowThrough($this->ledger(), $payload);
+    }
+
+    /**
+     * @param array<string, string> $payload
+     */
+    private function rowThrough(Ledger $ledger, array $payload): void
+    {
+        self::assertNotNull($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->id);
     }
 
     private function pages(): LedgerReviewPages
@@ -186,6 +284,15 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
     private function ledger(): Ledger
     {
         return self::getContainer()->get(Ledger::class);
+    }
+
+    // In the order the board lists them, newest shown step first.
+    /**
+     * @return list<string>
+     */
+    private function shownTasksOf(RecordedEvents $events): array
+    {
+        return array_column(new LedgerBuildSteps()->in($events), 'task');
     }
 
     private function shownStepOf(RecordedEvents $events): ?string

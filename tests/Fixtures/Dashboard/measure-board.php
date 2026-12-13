@@ -139,7 +139,7 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
     try {
         $builds = new BuildSeed($ledger);
-        $reading = new BuildReading($ledger, $pages, $kernel, 'http://localhost:'.$port.'/?board');
+        $reading = new BuildReading($ledger, $pages, $kernel, 'http://localhost:'.$port.'/?board', $connection);
         $builds->tasks(0, 1);
         printf("build state with %d runs per task: %s\n", 1, $reading->describe());
         $builds->tasks(1, BUILD_RUNS);
@@ -427,13 +427,17 @@ final readonly class BuildReading
         private LedgerReviewPages $pages,
         private Kernel $kernel,
         private string $address,
+        private Connection $connection,
     ) {
     }
 
+    // Before is the read the board took until #4834 (every row), after is the one it takes now, on the same rows; the stored rows are counted in SQL, apart from both reads.
     public function describe(): string
     {
-        $events = $this->ledger instanceof BoardLedger ? $this->ledger->readForBoard() : $this->ledger->readInOrder();
-        $board = $this->pages->cardBoardOf($events);
+        assert($this->ledger instanceof BoardLedger);
+        $before = $this->ledger->readInOrder();
+        $after = $this->ledger->readForBoard();
+        $board = $this->pages->cardBoardOf($after);
         $request = Request::create($this->address);
         $request->setSession(new Session(new MockArraySessionStorage()));
         $started = hrtime(true);
@@ -441,8 +445,24 @@ final readonly class BuildReading
         $elapsed = (hrtime(true) - $started) / 1e6;
         $this->kernel->terminate($request, $response);
 
-        return sprintf('build rows stored %d, read by the board %d, working now %d, projects at rest %s, request %.0f ms (status %d)', $this->buildRowsIn($this->ledger->readInOrder()), $this->buildRowsIn($events), count($board->workingNow()), implode(',', $board->idleProjects()), $elapsed, $response->getStatusCode());
+        return sprintf(
+            "events stored %d, build rows stored %d\n  before: build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d\n  after:  build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d, projects at rest %s, request %.0f ms (status %d)",
+            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'),
+            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::BuildStepEnded->value]),
+            $this->buildRowsIn($before),
+            median(fn (): mixed => $this->ledger->readInOrder()),
+            median(fn (): mixed => $this->pages->cardBoardOf($before)),
+            count($this->pages->cardBoardOf($before)->workingNow()),
+            $this->buildRowsIn($after),
+            median(fn (): mixed => $this->ledger instanceof BoardLedger ? $this->ledger->readForBoard() : null),
+            median(fn (): mixed => $this->pages->cardBoardOf($after)),
+            count($board->workingNow()),
+            implode(',', $board->idleProjects()),
+            $elapsed,
+            $response->getStatusCode(),
+        );
     }
+
 
     private function buildRowsIn(RecordedEvents $events): int
     {
