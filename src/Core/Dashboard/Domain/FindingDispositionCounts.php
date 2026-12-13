@@ -9,7 +9,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Counted over the judged rounds that recorded every finding the judge saw and marked, all of them readable, and that recorded the judge's own marks (not the fallback for an answer that cannot be read), because a round kept only as the judge's marks, or one with an unmarked P3, cannot tell a rejected finding from one never recorded or never judged.
 #[Exclude]
-final readonly class JudgeOutcomes
+final readonly class FindingDispositionCounts
 {
     private function __construct(
         public int $kept,
@@ -24,17 +24,17 @@ final readonly class JudgeOutcomes
      */
     public static function of(array $rounds): ?self
     {
-        $counted = array_values(array_filter($rounds, static fn (ReviewedRound $round): bool => $round->judgedAt instanceof DateTimeImmutable && $round->findingTextRecorded && $round->everyFindingRecorded && false === $round->judgeFellBack));
+        $counted = array_values(array_filter($rounds, static fn (ReviewedRound $round): bool => $round->checkedAt instanceof DateTimeImmutable && $round->findingTextRecorded && $round->everyFindingRecorded && false === $round->verdictStepFellBack));
 
         if ([] === $counted) {
             return null;
         }
 
         return new self(
-            self::called(JudgeCall::Act, $counted),
+            self::called(FindingDisposition::Act, $counted),
             array_sum(array_map(self::mergedIn(...), $counted)),
-            self::called(JudgeCall::FollowUp, $counted),
-            self::called(JudgeCall::NotActedOn, $counted),
+            self::called(FindingDisposition::FollowUp, $counted),
+            self::called(FindingDisposition::NotActedOn, $counted),
         );
     }
 
@@ -73,7 +73,7 @@ final readonly class JudgeOutcomes
     /**
      * @param list<ReviewedRound> $rounds
      */
-    private static function called(JudgeCall $call, array $rounds): int
+    private static function called(FindingDisposition $call, array $rounds): int
     {
         return array_sum(array_map(static fn (ReviewedRound $round): int => count(array_filter($round->findings, static fn (RoundFinding $finding): bool => $call === $finding->call)), $rounds));
     }
