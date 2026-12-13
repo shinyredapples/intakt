@@ -1896,7 +1896,7 @@ A `review_job` section without an `image` stops Intakt from starting. The same i
 
 A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs for Claude Code and Codex reviewers; a reviewer on an API key reviews inside Intakt.
 
-A Codex reviewer in a review job reads no files: it is given the diff of the change in its prompt and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
+A Codex reviewer in a review job reads no file of the checkout: it is given the diff of the change in its prompt (and, when that diff is cut, the diff reader below) and answers with a `cited` list of the lines it read, each as a file, a line number and a side: `added` (the number in the changed file) or `removed` (the number in the old file).
 
 Its `approve` (or `changes` with only P3 findings) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
@@ -1929,9 +1929,9 @@ The checks need git 2.40 or later in the review image: Debian 12 and Ubuntu 22.0
 
 If any check fails, the reviewer never starts, and the job's `review.log` says why, for example `refused: the checkout differs from the head`. Only when `review.log` itself cannot be opened does the job end with exit 1 and no reason.
 
-When the diff of a Claude Code reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file.
+When the diff of a Claude Code or Codex reviewer's lane is over 100000 bytes, its prompt shows the first 100000 bytes and Intakt writes the whole diff, inside the same untrusted-text markers as the prompt, into a file at the root of the clone, named `intakt-diff-` plus 32 hex digits plus `.diff`. The cut notice after the diff names that file.
 
-Intakt does not yet give such a file to a Codex reviewer, or to a review whose task alone is cut.
+Intakt gives no such file to a review whose task alone is cut.
 
 The script allows that one regular file, with exactly that name, for Claude Code, which reads it with its own `Read` tool, and for Codex when it is also given the diff reader.
 
@@ -1939,9 +1939,18 @@ It refuses another name (`the diff file name is not one Intakt gives`), a missin
 
 Codex has its file tools off, so a Codex job given a diff file gets the diff reader instead: `docker/job/read-review-diff.mjs`, which Intakt mounts read-only into that job alone and Codex starts with the review image's `node` as its only MCP server. Its one tool, `read_diff`, takes no argument and returns that one file whole; another tool or any argument, such as a path, is refused.
 
+The Codex prompt names the file and tells the reviewer to read the part left out with `read_diff`; it still answers with its `cited` list.
+
 The job is refused before Codex starts when the reader is missing (`a diff file for codex needs the diff reader`), unreadable (`the diff reader cannot be read`) or the image has no `node` (`the image has no node`).
 
-An `approve` of a review whose diff was cut counts only when the job's own record (the Claude Code CLI's result for the `Read` call, never the model's text) shows one whole, uncut read of that file: the result must show the file from its first line through its last, and partial reads never add up. Without that read, for a Codex reviewer, or when the task was cut too, it stays `blocked` with `cut-approval`.
+An `approve` of a review whose diff was cut counts only when the job's own record (never the model's text) shows one whole, uncut read of that file, and partial reads never add up:
+
+- for Claude Code, the CLI's result for the `Read` call must show the file from its first line through its last;
+- for Codex, the CLI's event for a completed `read_diff` call of the `intakt_diff` server, without an error, must hold one text that is byte for byte the file Intakt wrote, and come before the answer. A started or failed call, a result marked as an error, cut short or split into several parts, a call after the answer, and lines the answer cites do not count.
+
+The job raises Codex's limit on a tool result in the model's context (`tool_output_token_limit`) so that a result the log holds whole reached the model whole; a diff over 1 MiB is logged cut and stays refused.
+
+Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`. A Codex approval that passes this check still needs a cited changed line, as above.
 
 ### The review size limit
 
@@ -2309,7 +2318,7 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **The proof of an approval** follows the decision in parentheses when a check counted the reviewer's approval (or its changes of only P3 findings, which can count as one): `read the checkout` when the reviewer's own events show it read a file of the change, `cited the change` when its answer cited a line the change adds or removes. Which proof a reviewer gives depends on its kind:
   - A `claude_code` reviewer in a review job, and a `claude_code` or `codex` reviewer inside Intakt (through the review server): `read the checkout`.
   - `read the checkout` needs one successful read, which may show only part of a file (in a review job; an in-process reviewer's cut answer still blocks an approval). A review job also records which of its reads its CLI showed as a whole file, uncut; for a cut diff, that record decides whether the approval counts (see `cut-approval`), but it never replaces this read of the checkout.
-  - A `codex` reviewer in a review job, which has no tool that reads a file: `cited the change`.
+  - A `codex` reviewer in a review job, which has no tool that reads a file of the checkout: `cited the change`. Its whole read of a cut diff through the diff reader decides only `cut-approval`, never this proof.
   - An API-key reviewer reads the checkout through its own tools and no check counts its approval, so its line names no proof; neither does a verdict recorded before Intakt kept proofs.
 
   The JSON names the proof as `proof` on the verdict's row (`checkout-read` or `change-cited`), and the review page shows the same words under the reviewer's face on the verdict card, beside its outcome in the round's Reviewers table and in the Now box.
