@@ -36,27 +36,6 @@ final readonly class PhpTokens
         }
     }
 
-    // A closing tag ends the statement before it as a `;` does, so it is kept as one.
-    /**
-     * @param list<PhpToken> $tokens
-     *
-     * @return list<PhpToken>
-     */
-    private static function significant(array $tokens): array
-    {
-        $kept = [];
-
-        foreach ($tokens as $token) {
-            if ($token->is(T_CLOSE_TAG)) {
-                $kept[] = new PhpToken(ord(self::STATEMENT_END), self::STATEMENT_END, $token->line, $token->pos);
-            } elseif (!$token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG])) {
-                $kept[] = $token;
-            }
-        }
-
-        return $kept;
-    }
-
     public function count(): int
     {
         return count($this->tokens);
@@ -171,5 +150,26 @@ final readonly class PhpTokens
     public function textBetween(int $from, int $end): string
     {
         return implode(' ', array_map(static fn (PhpToken $token): string => $token->text, array_slice($this->tokens, $from, $end - $from)));
+    }
+
+    // A closing tag ends the statement before it as a `;` does, so it is kept as one.
+    /**
+     * @param list<PhpToken> $tokens
+     *
+     * @return list<PhpToken>
+     */
+    private static function significant(array $tokens): array
+    {
+        $kept = [];
+
+        foreach ($tokens as $token) {
+            if ($token->is(T_CLOSE_TAG)) {
+                $kept[] = new PhpToken(ord(self::STATEMENT_END[0]), self::STATEMENT_END, $token->line, $token->pos);
+            } elseif (!$token->is([T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG])) {
+                $kept[] = $token;
+            }
+        }
+
+        return $kept;
     }
 }

@@ -17,7 +17,7 @@ final class PhpDeclarations
     private string $namespace = '';
     private int $namespaces = 0;
     private bool $braced = false;
-    private bool $clean = true;
+    private bool $clean;
     private bool $lateImport = false;
     /** @var list<PhpDeclaration> */
     private array $declarations = [];

@@ -39,9 +39,8 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(CheckoutFileNames::class)]
 final class DeclaredNamesTest extends TestCase
 {
-    private string $root;
-
     private const string UNCHANGED_FILE = "<?php\n\ndeclare(strict_types=1);\n\nnamespace Shop;\n\nuse Shop\\Money as Cash;\n\nfinal class Cart\n{\n    public const CURRENCY = 'EUR';\n\n    public function total(): int\n    {\n        return 1;\n    }\n}\n\nfunction helper(): void\n{\n}\n\nconst DEBUG = false;\n";
+    private string $root;
 
     public function testAClassAFunctionAndAConstantInAnUnchangedFileAreFound(): void
     {
