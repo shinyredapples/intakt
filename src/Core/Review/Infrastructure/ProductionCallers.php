@@ -70,6 +70,30 @@ final readonly class ProductionCallers
      */
     private function codeOfAddedLines(string $hunk): array
     {
+        [$source, $added] = $this->newSideOf($hunk);
+        $code = [];
+        $at = 1;
+
+        foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
+            [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
+            $line = $this->isClosedComment($token) ? null : $this->firstAddedLine($added, $at, $at + substr_count($text, "\n"));
+
+            if (null !== $line) {
+                $code[$line] = ($code[$line] ?? '').$text;
+            }
+
+            $at += substr_count($text, "\n");
+        }
+
+        return array_values($code);
+    }
+
+    // Context and added lines in order, and which of them were added, by the tokenizer's line number (the opening tag takes line 1).
+    /**
+     * @return array{list<string>, array<int, bool>}
+     */
+    private function newSideOf(string $hunk): array
+    {
         $source = [];
         $added = [];
 
@@ -80,21 +104,7 @@ final readonly class ProductionCallers
             }
         }
 
-        $code = [];
-        $at = 1;
-
-        foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
-            [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
-            $line = $this->firstAddedLine($added, $at, $at + substr_count($text, "\n"));
-
-            if (null !== $line && !$this->isClosedComment($token)) {
-                $code[$line] = ($code[$line] ?? '').$text;
-            }
-
-            $at += substr_count($text, "\n");
-        }
-
-        return array_values($code);
+        return [$source, $added];
     }
 
     /**
