@@ -169,7 +169,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->github($trust, $method, $url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->labelWrite($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
@@ -182,11 +182,11 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     /**
      * @param array<mixed> $options
      */
-    private function github(RecordedTrust $trust, string $method, string $url, array $options): ResponseInterface
+    private function labelWrite(string $method, string $url, array $options): ?ResponseInterface
     {
         $path = new Uri($url)->getPath();
         if (1 !== preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue)) {
-            return $trust->answer($url, $options);
+            return null;
         }
 
         $body = is_string($options['body'] ?? null) ? $options['body'] : '';
