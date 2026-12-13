@@ -350,7 +350,7 @@ The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds:
 
 A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
 
-`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::ofChange()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope. A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 a reviewer gave by itself, or one whose first round is no longer stored, keeps it. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
+`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewOf()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope. A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 a reviewer gave by itself, or one whose first round is no longer stored, keeps it. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 
