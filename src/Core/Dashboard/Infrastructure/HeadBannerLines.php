@@ -19,7 +19,7 @@ final readonly class HeadBannerLines
         $lines = [...$events];
         /** @var array<string, HeadBannerChain> $chains */
         $chains = [];
-        /** @var array<array-key, list<array{int, string}>> $firsts */
+        /** @var array<array-key, non-empty-list<array{int, string}>> $firsts */
         $firsts = [];
 
         for ($at = count($lines) - 1; $at >= 0; --$at) {

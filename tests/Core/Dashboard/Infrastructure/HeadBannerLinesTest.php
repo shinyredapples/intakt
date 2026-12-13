@@ -72,20 +72,6 @@ final class HeadBannerLinesTest extends TestCase
         self::assertLessThan(20 * $oneRead, $picking);
     }
 
-    public function testAProjectsFirstLineIsTheFirstThatNamesItsPullRequest(): void
-    {
-        $this->record(LedgerEventKind::HeadForgotten, [], WatcherLineSubject::of('alpha', '1'));
-        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '2') + ['head' => 'a']);
-        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '1') + $this->failure('a'));
-        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '1') + ['head' => 'a']);
-        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '3') + $this->failure('a'));
-
-        $lines = new HeadBannerLines()->of($this->ledger());
-
-        self::assertEquals($this->failing($this->ledger()), $this->failing($lines));
-        self::assertSame(['alpha', 'beta'], array_map(static fn (FailingHead $head): string => $head->project, $this->failing($lines)));
-    }
-
     public function testAHandOverOfAnotherHeadBeforeTheFailureIsNotCarriedOn(): void
     {
         $this->line(LedgerEventKind::HeadHandedOver, $this->failure('a'));
@@ -108,6 +94,20 @@ final class HeadBannerLinesTest extends TestCase
 
         self::assertCount(1, $this->notFetched($lines));
         self::assertEquals($this->notFetched($this->ledger()), $this->notFetched($lines));
+    }
+
+    public function testAProjectsFirstLineIsTheFirstThatNamesItsPullRequest(): void
+    {
+        $this->record(LedgerEventKind::HeadForgotten, [], WatcherLineSubject::of('alpha', '1'));
+        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '2') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '1') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '3') + $this->failure('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertEquals($this->failing($this->ledger()), $this->failing($lines));
+        self::assertSame(['alpha', 'beta'], array_map(static fn (FailingHead $head): string => $head->project, $this->failing($lines)));
     }
 
     public function testTheBannersKeepTheirOrderAcrossProjects(): void
