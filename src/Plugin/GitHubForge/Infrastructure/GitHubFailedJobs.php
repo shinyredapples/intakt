@@ -98,8 +98,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): int
     {
         $id = $this->positive($run, 'id');
-        // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
-        $jobs = $this->listing->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        $jobs = $this->listing->jobsOf($repository, $id);
         // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
