@@ -8,9 +8,9 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 
+// Because only a testcase with a failure or an error in the JUnit log failed, a numbered line in an assertion message that names a passing test never counts.
 final class JunitTestIds
 {
-    // Because only a testcase with a failure or an error in the JUnit log failed, a numbered line in an assertion message that names a passing test never counts.
     /**
      * @param list<string> $reports
      *

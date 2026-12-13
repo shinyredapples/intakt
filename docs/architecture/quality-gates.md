@@ -81,13 +81,15 @@ A runner warning, a risky test or a deprecation leaves no such element, so a fai
 
 Only when the parent writes a raw report does it set `INTAKT_GATE_TEST_IDS` for its children (`GateChildren::TEST_IDS_VARIABLE`, `TestIdsLine::Asked`). A child that has it takes it out of its own environment and prints a second stdout line after its gate line, `{"tests":[...]}` (`GateResult::toTestIdsJson()`). Its output is then those two lines, each followed by one newline, instead of the one line described above.
 
+Only a `tests` gate in such a child reads the JUnit logs for failed testcases (`TestsGate::askingForTestIds()`). Without the variable, the gate parses no log for ids and its result carries an empty `tests` list, so an ordinary check does no extra work.
+
 The parent then requires exactly that line, canonical JSON holding a list of strings and nothing else, or fails the gate as for any invalid output (`TestIdsLine::splitFrom()`, `GateReport::$tests`). A child not asked that prints it fails its gate as before. The ids thus reach the parent also without the scratch folder for whole results (`TMPDIR` inside the checked tree), and neither the gate line nor the whole result changes.
 
 The raw report is never cut from `var/check/report-*.json`, which holds the assertion messages. The parent takes `INTAKT_CHECK_RESULT` out of every child's environment (`GateChildren`), so only the parent writes the file.
 
 Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` once. That failing run replaces an earlier file with exactly the failed gates and the plain test ids, while an earlier message holds `1) <later failed test id> extra text`, `TMPDIR` is inside the tree and the message stays in the output.
 
-`CheckRawResultEdgesTest` shows that an unset or empty variable asks for no raw report, and `GateReportTestIdsTest` that test ids change neither the gate line nor the full report. In `CheckReuseTest`, a reused pass writes empty lists.
+`CheckRawResultEdgesTest` shows that an unset or empty variable asks for no raw report, and `GateReportTestIdsTest` that test ids change neither the gate line nor the full report. `TestsGateTestIdsTest` runs the `tests` gate in process and shows it names failed ids only when asked. In `CheckReuseTest`, a reused pass writes empty lists.
 
 `tests/Gates/CheckRawResultEdgesTest.php` covers a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/JunitTestIdsTest.php` covers failed data-provider cases, an errored test, a message naming a passing test and a failure message over libxml's 10 MiB text limit, read from a JUnit log (`JunitTestIds` loads it with `LIBXML_PARSEHUGE`, so such a message never drops the other ids). `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
 

@@ -86,6 +86,10 @@ final readonly class CheckCommand
         putenv(GateChildren::TEST_IDS_VARIABLE);
         unset($_ENV[GateChildren::TEST_IDS_VARIABLE], $_SERVER[GateChildren::TEST_IDS_VARIABLE]);
 
+        if ($withTestIds && $gate instanceof TestsGate) {
+            $gate = $gate->askingForTestIds();
+        }
+
         $result = $this->resultOf($gate, new Workspace($options->root ?? $this->home, $this->home, $options->mode, $options->base));
         fwrite(STDOUT, $result->toJson()."\n");
 

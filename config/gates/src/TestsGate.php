@@ -26,7 +26,14 @@ final readonly class TestsGate implements RunsTheChangesCode
     public function __construct(
         private int|float $fileTimeoutSeconds = self::FILE_TIMEOUT_SECONDS,
         private int|float $passTimeoutSeconds = self::PASS_TIMEOUT_SECONDS,
+        private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
+    }
+
+    // Because the ids mean parsing every JUnit log once more, only a run whose parent asked for them pays for it.
+    public function askingForTestIds(): self
+    {
+        return new self($this->fileTimeoutSeconds, $this->passTimeoutSeconds, TestIdsLine::Asked);
     }
 
     public function name(): string
@@ -174,7 +181,7 @@ final readonly class TestsGate implements RunsTheChangesCode
             $findings = [...$findings, ...$this->findingsOf($results)];
         }
 
-        return [$findings, PhpunitReport::testIds(JunitTestIds::failedIn($workers->junitReports()))];
+        return [$findings, TestIdsLine::Asked === $this->testIds ? PhpunitReport::testIds(JunitTestIds::failedIn($workers->junitReports())) : []];
     }
 
     /**
