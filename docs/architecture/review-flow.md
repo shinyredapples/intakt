@@ -118,7 +118,9 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
 
-Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as). A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`, except for a `claude_code` job whose cut diff is only the diff and whose own events show a whole read of the diff file (`ReviewerInJob::stillCut()`).
+Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
+
+A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. The exception is a review job whose cut input is only the diff and whose own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A cut task still gets `cut-approval`.
 
 Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 

@@ -77,21 +77,21 @@ This is built (tasks #578 and #580).
 
 ### A reviewer on a Claude or Codex subscription
 
-A reviewer can run on a Claude or Codex subscription instead of an API key, through the company's command-line tool (`claude` or `codex`). Neither tool gets a shell or web search.
+A reviewer can run on a Claude or Codex subscription instead of an API key, through its command-line tool (`claude` or `codex`). Neither tool gets a shell or web search.
 
-Inside Intakt, both connect to the other reviewers' read-only server, for their round only, with its three reading tools (read a file, list a folder, search); the server still checks every request. Their approval counts only when the tool reports reading something through that server (the Claude tool must also report connecting).
+Inside Intakt, both connect to the other reviewers' read-only server, for their round only, with its three reading tools (file, folder, search); the server still checks every request. Their approval counts only when the tool reports reading something through that server (the Claude tool must also report connecting).
 
 In a review job there is no review server:
 
 - a Claude reviewer's approval counts only when its tool reports reading a file of the version under review;
-- a Codex reviewer reads no files, so its approval counts only when it names a changed line, which Intakt checks.
+- a Codex reviewer's approval counts only when it names a changed line, which Intakt checks, and, for a change too long to show, when it read all of it.
 
 Without that proof, a reviewer **cannot vouch for a change**:
 
-- if it answers **approve**, Intakt turns that into **blocked** (held for a person, not passed); a Claude or job reviewer is first asked again;
+- if it answers **approve**, Intakt turns that into **blocked** (held for a person); a Claude or job reviewer is first asked again;
 - if it answers **changes**, that stays **changes**.
 
-So such a reviewer can ask for more work, but it can never pass a change on its own. The exact rules are in the user docs ([Claude](../reference/user-manual.md#a-reviewer-on-a-claude-subscription), [Codex](../reference/user-manual.md#a-reviewer-on-a-codex-subscription)) and the [threat model](../design/05-architecture/14-threat-model.md).
+So such a reviewer can ask for more work but never pass a change on its own. The exact rules are in the user docs ([Claude](../reference/user-manual.md#a-reviewer-on-a-claude-subscription), [Codex](../reference/user-manual.md#a-reviewer-on-a-codex-subscription)) and the [threat model](../design/05-architecture/14-threat-model.md).
 
 ## Layer 5: the rules protect themselves
 
