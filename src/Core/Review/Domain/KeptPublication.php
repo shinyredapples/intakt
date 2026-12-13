@@ -25,13 +25,16 @@ final class KeptPublication
         // The time the status was taken, because published_at holds the marker while the status counts.
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
+        // Written with the status, because the people on the pull request read both from the same publication; null for a round published before migration Version20261213100000.
+        #[ORM\Column(name: 'published_owner_findings', length: 8, nullable: true, enumType: OwnerFindings::class)]
+        private ?OwnerFindings $ownerFindings = null,
     ) {
     }
 
-    public static function taken(DateTimeImmutable $at, HeadStatus $status): self
+    public static function taken(DateTimeImmutable $at, HeadStatus $status, OwnerFindings $ownerFindings): self
     {
         // A literal, not self::MARK, because the clock gate accepts only a literal moment here; a taken publication reads back as kept, which KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts pins.
-        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at);
+        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at, $ownerFindings);
     }
 
     public function at(): ?DateTimeImmutable
@@ -43,6 +46,12 @@ final class KeptPublication
     public function status(): ?HeadStatus
     {
         return $this->isKept() ? $this->status : null;
+    }
+
+    // Behind the same marker as the status, because a publication by the release before replaces the forge's state without writing this column.
+    public function ownerFindings(): ?OwnerFindings
+    {
+        return $this->isKept() ? $this->ownerFindings : null;
     }
 
     // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).

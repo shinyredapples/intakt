@@ -29,6 +29,7 @@ use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
@@ -292,7 +293,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
             $rounds = $fixture->transactions();
             $round = $rounds->stored($roundId);
             $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-            $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+            $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
         };
     }
 

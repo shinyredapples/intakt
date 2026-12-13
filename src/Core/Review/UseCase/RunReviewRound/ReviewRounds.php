@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\KeptPublication;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
@@ -212,9 +213,9 @@ final readonly class ReviewRounds
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
-    public function recordPublication(ReviewRound $round, HeadStatus $status): void
+    public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status));
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
     }
 
     /**

@@ -138,6 +138,7 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
@@ -904,7 +905,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $judged = $this->statusLabels->on(RoundFixture::CHANGE);
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
 
         $this->tick();
 

@@ -30,6 +30,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
@@ -46,6 +47,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfDecidedRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
+use Intakt\Core\Review\UseCase\PublishVerdict\LoopPublication;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -98,6 +100,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[CoversClass(PublicationBusy::class)]
 #[CoversClass(QueuePublicationOfDecidedRound::class)]
 #[CoversClass(VerdictForTheLoop::class)]
+#[CoversClass(LoopPublication::class)]
 #[CoversClass(LoopReviewComment::class)]
 #[CoversClass(OwnerAsks::class)]
 #[CoversClass(OwnerAsk::class)]
@@ -130,6 +133,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
 #[UsesClass(VerdictPublished::class)]
+#[UsesClass(OwnerFindings::class)]
 final class PublishVerdictTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -369,6 +373,68 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         self::assertSame(HeadStatus::Success, $this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null);
+    }
+
+    public function testASplitApprovalThatLeavesAnOwnerOnlyP2OpenRecordsOpenOwnerFindingsWithItsSuccess(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+
+        self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
+    }
+
+    public function testAPublishedOwnerP1RecordsOpenOwnerFindingsWithItsFailure(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->forTheOwner(Severity::P1))]);
+
+        self::assertSame([HeadStatus::Failure, OwnerFindings::Open], $this->recordedPublication($roundId));
+    }
+
+    public function testAPublishedOwnerP3AloneRecordsNoOpenOwnerFindings(): void
+    {
+        $verdicts = ['Look at part 1.' => $this->approval($this->forTheOwner(Severity::P3))];
+        $roundId = $this->reviewedRound(self::PULL, $verdicts);
+        foreach ($this->fixture->judgings() as $judging) {
+            $this->fixture->judge(new ActOnEveryFindingStep(new VerdictPerRole($verdicts)))($judging);
+        }
+        foreach ($this->publicationsOf($roundId) as $publication) {
+            $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
+        }
+
+        self::assertStringContainsString('"findings":[{"id":"F1","severity":"P3","fixable_by":"owner"}]', $this->commentBody());
+        self::assertSame([HeadStatus::Success, OwnerFindings::None], $this->recordedPublication($roundId));
+    }
+
+    public function testAPublishedDeveloperP1RecordsNoOpenOwnerFindings(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, 'The thing breaks.'))]);
+
+        self::assertSame([HeadStatus::Failure, OwnerFindings::None], $this->recordedPublication($roundId));
+    }
+
+    // In the order the issue names (publication, stale mark, refused withdrawal, accepted withdrawal), each read back from the database, so only the write the forge took clears what the pull request showed.
+    public function testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+        $alreadyHandled = count($this->publicationsOf($roundId));
+
+        $this->markStale($roundId);
+        $afterTheMark = $this->recordedPublication($roundId);
+        $withdrawal = array_first(array_slice($this->publicationsOf($roundId), $alreadyHandled)) ?? self::fail('The stale mark queued no withdrawal.');
+
+        $this->github->refuseOnce('/statuses/'.SampleIdentity::NEW_HEAD, 422);
+        try {
+            $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($withdrawal);
+            self::fail('The refused withdrawal was not reported.');
+        } catch (ForgeWriteFailed) {
+            $afterTheRefusal = $this->recordedPublication($roundId);
+        }
+
+        $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($withdrawal);
+
+        self::assertSame(
+            [[HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Failure, OwnerFindings::None]],
+            [$afterTheMark, $afterTheRefusal, $this->recordedPublication($roundId)],
+        );
     }
 
     public function testAVerdictTheForgeDidNotPublishLeavesTheRoundUnpublished(): void
@@ -1586,6 +1652,29 @@ final class PublishVerdictTest extends KernelTestCase
     private function split(string $p2): array
     {
         return ['Look at part 2.' => $this->changes(new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, $p2, FixableBy::Developer, false, 'The task asks for the discount.', null))->provedBy(ApprovalProof::CheckoutRead)];
+    }
+
+    // A second reviewed head, because only there does a split vote approve; its dissent is the owner's P2.
+    private function splitApprovalLeavingAnOwnerP2Open(): string
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+        $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
+
+        return $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($this->forTheOwner(Severity::P2))->provedBy(ApprovalProof::CheckoutRead)]);
+    }
+
+    private function forTheOwner(Severity $severity): Finding
+    {
+        return new Finding('O1', $severity, 'src/Thing.php', 3, null, 'The dependency policy requires owner approval.', FixableBy::Owner, false, 'The task asks for the discount.', null);
+    }
+
+    // Read back from the database, as the board and the label read it.
+    /**
+     * @return array{?HeadStatus, ?OwnerFindings}
+     */
+    private function recordedPublication(string $roundId): array
+    {
+        return [$this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null, $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()];
     }
 
     private function openP2Section(string ...$lines): string

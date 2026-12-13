@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Domain;
 
 use DateTimeImmutable;
 use Intakt\Core\Review\Domain\KeptPublication;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -15,12 +16,27 @@ final class KeptPublicationTest extends TestCase
 {
     public function testAStatusTakenWithTheLatestPublicationCounts(): void
     {
-        self::assertSame(HeadStatus::Success, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->status());
+        self::assertSame(HeadStatus::Success, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success, OwnerFindings::None)->status());
     }
 
     public function testAKeptPublicationTellsTheTimeItWasTaken(): void
     {
-        self::assertEquals(new DateTimeImmutable('2026-12-12 10:00:00'), KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success)->at());
+        self::assertEquals(new DateTimeImmutable('2026-12-12 10:00:00'), KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success, OwnerFindings::None)->at());
+    }
+
+    public function testATakenPublicationKeepsItsOpenOwnerFindings(): void
+    {
+        self::assertSame(OwnerFindings::Open, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success, OwnerFindings::Open)->ownerFindings());
+    }
+
+    public function testAPublicationWrittenBeforeTheOwnerFindingsColumnHasUnknownOwnerFindings(): void
+    {
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+    }
+
+    public function testOwnerFindingsAnOlderReleasePublishedOverDoNotCount(): void
+    {
+        self::assertNull(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open)->ownerFindings());
     }
 
     public function testAStatusReadBackFromTheColumnsCounts(): void
@@ -71,6 +87,6 @@ final class KeptPublicationTest extends TestCase
 
     public function testATakenPublicationKeepsItsOwnerAsk(): void
     {
-        self::assertSame(HeadStatus::Pending, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Pending)->status());
+        self::assertSame(HeadStatus::Pending, KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Pending, OwnerFindings::None)->status());
     }
 }

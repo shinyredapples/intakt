@@ -95,6 +95,7 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
@@ -262,7 +263,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $judged = $this->status->labels;
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
@@ -633,7 +634,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $rounds = $fixture->transactions();
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
     }
 
     private function pages(): LedgerReviewPages
