@@ -45,7 +45,7 @@ final class KeptPublication
         return $this->isKept() ? $this->status : null;
     }
 
-    // Compared as written, without a time zone, because the column holds the text the writer formatted.
+    // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).
     private function isKept(): bool
     {
         return self::MARK === $this->at?->format('Y-m-d H:i:s') && $this->statusAt instanceof DateTimeImmutable;

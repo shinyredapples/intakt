@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -122,8 +123,11 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     {
         $this->publishedRound(HeadStatus::Success);
 
-        // One second before the status time, because a worker of the release before whose clock is a second behind writes that over the approval.
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = datetime(published_status_at, '-1 second')");
+        // One second before the status time, because a worker of the release before whose clock is a second behind writes that over the approval. Computed here, because each engine names its date arithmetic differently and the persistence group runs on all of them.
+        $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $statusAt = $connection->fetchOne('SELECT published_status_at FROM review_round');
+        self::assertIsString($statusAt);
+        $connection->executeStatement('UPDATE review_round SET published_at = ?', [new DateTimeImmutable($statusAt)->modify('-1 second')->format('Y-m-d H:i:s')]);
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
