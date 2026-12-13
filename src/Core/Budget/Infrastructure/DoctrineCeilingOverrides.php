@@ -60,8 +60,11 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
     #[NoDiscard]
     public function recordEndingBudgetBackOff(CeilingOverrideRecord $override, array $positions): bool
     {
+        // Writes already waiting are stored first, outside the transaction, so an expiry rollback cannot undo them.
+        $this->entities->flush();
+
         try {
-            $ended = $this->entities->getConnection()->transactional(fn (): bool => $this->insertEndingBudgetBackOffs($override, $positions));
+            $ended =$this->entities->getConnection()->transactional(fn (): bool => $this->insertEndingBudgetBackOffs($override, $positions));
         } catch (CeilingOverrideExpiredDuringWrite) {
             $this->entities->detach($override);
             $this->record($this->freshCopyOf($override));

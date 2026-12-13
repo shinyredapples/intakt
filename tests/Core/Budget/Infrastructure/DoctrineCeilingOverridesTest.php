@@ -240,6 +240,21 @@ final class DoctrineCeilingOverridesTest extends KernelTestCase
         self::assertSame([['five-hour', '2026-12-08 10:10:00', '2026-12-08 10:00:00'], ['weekly', '2026-12-09 10:10:00', '2026-12-08 10:10:00']], $this->storedOverrides());
     }
 
+    public function testAWriteWaitingInTheEntityManagerSurvivesAnOverrideThatExpiresDuringTheWrite(): void
+    {
+        $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
+        $entities = $this->ownEntityManager(new Configuration()->setMiddlewares([new TimePassesAfterTheBudgetBackOffEnd(fn () => $this->clock->sleep(600))]));
+        $slow = new DoctrineCeilingOverrides($entities, $this->clock);
+        $readBefore = $slow->budgetBackOffPositions($this->clock->now());
+        $entities->persist(new SharedHoldRecord(SharedHold::FailureBackOff, $this->at('+1 day'), $this->clock->now()));
+
+        $ended = $slow->recordEndingBudgetBackOff($this->main(UsageWindow::FiveHour, 95.0, [self::NOW, '+10 minutes']), $readBefore);
+        $entities->flush();
+
+        self::assertFalse($ended);
+        self::assertSame([['budget-back-off', '2026-12-08 12:00:00'], ['failure-back-off', '2026-12-09 10:00:00']], $this->storedHolds());
+    }
+
     public function testAFailedEndOfTheBudgetBackOffRollsTheOverrideBackAndLeavesTheBackOffInEffect(): void
     {
         $this->holds()->hold(SharedHold::BudgetBackOff, $this->at('+2 hours'));
