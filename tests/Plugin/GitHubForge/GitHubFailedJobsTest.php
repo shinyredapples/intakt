@@ -225,6 +225,7 @@ final class GitHubFailedJobsTest extends TestCase
     #[TestWith([['status' => 'queued', 'conclusion' => null]], 'queued')]
     #[TestWith([['conclusion' => 'success']], 'success')]
     #[TestWith([['conclusion' => 'cancelled']], 'cancelled')]
+    #[TestWith([['conclusion' => 'failure']], 'failure')]
     public function testARunThatReplacedTheCancelledRunAfterTheLaneReadFailsTheReadInsteadOfCountingForTheCancel(array $replacement): void
     {
         $this->answers = [
@@ -279,14 +280,6 @@ final class GitHubFailedJobsTest extends TestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another attempt than 1 for run 511.'));
         $this->countOfPullRequestSeven();
-    }
-
-    public function testARerunThatFailedAfterTheLaneReadTheRunAsCancelledFailsTheReadInsteadOfCountingItsJobs(): void
-    {
-        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'failure')])];
-
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 702 in another state than the lane read.'));
-        $this->countOfPullRequestSeven(CiRunState::Cancelled);
     }
 
     /**
