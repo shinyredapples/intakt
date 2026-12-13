@@ -507,6 +507,41 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'a block that is no text' => [self::diffRead(['result' => ['content' => [['type' => 'image', 'text' => self::WHOLE_DIFF]]]])];
         yield 'a result without content' => [self::diffRead(['result' => ['text' => self::WHOLE_DIFF]])];
         yield 'a model message claiming the read' => [['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => self::WHOLE_DIFF]]];
+        yield 'a result marked as an error' => [self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => self::WHOLE_DIFF]], 'isError' => true]])];
+        yield 'a result marked as an error in snake case' => [self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => self::WHOLE_DIFF]], 'is_error' => true]])];
+    }
+
+    public function testADiffReadLoggedAfterTheAnsweringMessageShowsNoWholeReadOfTheDiff(): void
+    {
+        $output = implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'looks fine']],
+            self::diffRead(),
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+        ]))."\n";
+
+        $answer = ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
+
+        self::assertSame('looks fine', $answer->text);
+        self::assertFalse($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    public function testADiffReadInAnEarlierTurnThanTheAnsweringMessageShowsAWholeReadOfTheDiff(): void
+    {
+        $output = implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [
+            ['type' => 'turn.started'],
+            self::diffRead(),
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'reading']],
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'looks fine']],
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+        ]))."\n";
+
+        $answer = ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
+
+        self::assertSame('looks fine', $answer->text);
+        self::assertTrue($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
     }
 
     /**
