@@ -73,7 +73,7 @@ A small map above a wide board names the columns in view; click one to jump to i
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed.
+A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. It shows when the wait on that commit began and when the next try is. A "failed" banner names the Maintainer while a head handed over stays on the same commit. These banners look only at each pull request's latest watcher lines, so a long history does not slow the board.
 
 ## When the Status page says new work is paused
 
