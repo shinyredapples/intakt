@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
@@ -33,6 +34,7 @@ final readonly class GitHubLabelWrites
     // Checked against the labels GitHub answers, because a 2xx alone does not show the object holds the label afterwards, and a mark the caller reports as made must be on the object.
     /**
      * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
      */
     public function addShown(string $issuePath, string $label): void
     {
@@ -55,6 +57,7 @@ final readonly class GitHubLabelWrites
      * @param array<string, mixed> $body
      *
      * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
      */
     private function write(string $method, string $path, array $body): ResponseInterface
     {
@@ -92,11 +95,25 @@ final readonly class GitHubLabelWrites
             $labels = null;
         }
 
-        if (!is_array($labels) || !array_is_list($labels) || !array_all($labels, static fn (mixed $entry): bool => is_array($entry) && is_string($entry['name'] ?? null))) {
-            throw new ForgeWriteFailed('GitHub answered a label write without a list of labels.');
+        if (!is_array($labels) || !array_is_list($labels)) {
+            throw $this->noLabelList();
         }
 
-        return array_column($labels, 'name');
+        $names = [];
+        foreach ($labels as $entry) {
+            $name = is_array($entry) ? $entry['name'] ?? null : null;
+            if (!is_string($name)) {
+                throw $this->noLabelList();
+            }
+            $names[] = $name;
+        }
+
+        return $names;
+    }
+
+    private function noLabelList(): ForgeWriteFailed
+    {
+        return new ForgeWriteFailed('GitHub answered a label write without a list of labels.');
     }
 
     /**

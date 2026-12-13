@@ -569,12 +569,21 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
 
         return match ($kind) {
             'logs' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$key]]),
-            'label' => in_array($key, $this->limitedWrites, true)
-                ? new MockResponse('{"message":"API rate limit exceeded"}', ['http_code' => 429, 'response_headers' => ['Retry-After' => '60']])
-                : new MockResponse(json_encode(in_array($key, $this->unlabeledWrites, true) ? [] : [['name' => 'intakt'], ['name' => 'blocker']], JSON_THROW_ON_ERROR), ['http_code' => in_array($key, $this->refusedWrites, true) ? 502 : 200]),
+            'label' => $this->labelAnswer($key),
             'issue' => new MockResponse($this->answers[$route] ?? '{"message":"Not Found"}', ['http_code' => isset($this->answers[$route]) ? 200 : 404]),
             default => new MockResponse($this->answers[$route] ?? throw new LogicException('No scripted answer for '.$route)),
         };
+    }
+
+    private function labelAnswer(string $issue): MockResponse
+    {
+        if (in_array($issue, $this->limitedWrites, true)) {
+            return new MockResponse('{"message":"API rate limit exceeded"}', ['http_code' => 429, 'response_headers' => ['Retry-After' => '60']]);
+        }
+
+        $labels = in_array($issue, $this->unlabeledWrites, true) ? [] : [['name' => 'intakt'], ['name' => 'blocker']];
+
+        return new MockResponse(json_encode($labels, JSON_THROW_ON_ERROR), ['http_code' => in_array($issue, $this->refusedWrites, true) ? 502 : 200]);
     }
 
     private function download(string $method, string $url): ResponseInterface

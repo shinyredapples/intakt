@@ -104,7 +104,7 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
 
     private function markTheConfirmedClaimsOf(string $project, OpenTask $task, MainCiFailures $failures): void
     {
-        // Only a task with a pull request can be a blocker, and its claims are not read without one.
+        // Checked before the claims are read, because a task without a pull request has nothing to mark and each claim read is a forge call.
         $change = array_first($task->changes);
         if (!$change instanceof TaskChange) {
             return;
