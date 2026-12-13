@@ -245,7 +245,9 @@ An outside app that adds its first check run only after that is not waited for. 
 
 A closed pull request without a pending head (one whose round started) gets its `head_forgotten` line too: `SeenListings::record()` returns each `watcher_seen_change` row it removed at its last seen head, and `ChangedHeads` appends a line for every one that the pending heads did not already cover, in the same transaction. The dashboard reads these lines to put a judged review of a closed or merged pull request in Done ([Dashboard](dashboard.md)).
 
-A pull request listed again after its `head_forgotten` line (reopened) gets a `head_reopened` line in the same transaction: `ChangedHeads` writes it for each open pull request whose last close or reopening line is `head_forgotten` (`WatcherLedger::stillForgottenAmong()`, one ledger read in append order over the open pull requests' own lines), on every listing, so a reopening the release before recorded only as a seen row is caught on the next tick. The dashboard reads it to take such a review out of Done again, also when the head did not move.
+A pull request listed again after its `head_forgotten` line (reopened) gets a `head_reopened` line in the same transaction. `ChangedHeads` writes it for each open pull request whose last close or reopening line is `head_forgotten` (`WatcherLedger::stillForgottenAmong()`, one ledger read in append order over the open pull requests' own lines).
+
+It does so on every listing, so a reopening the release before recorded only as a seen row is caught on the next tick. The dashboard reads it to take such a review out of Done again, also when the head did not move.
 
 Red CI is the exception to the removal above (#4780): `AdmitHeads` gives a red decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So a red head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
