@@ -2050,6 +2050,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
     }
 
+    public function testAHeadMarkedFinishedWhoseNextReadIsCancelledStaysDueForTheLanesLook(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-cancelled');
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertLessThanOrEqual($this->clock->now(), $this->queuedInTheReviewLane('7')->lookAgainAt);
+    }
+
     public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookUntilAPush(): void
     {
         $this->queueGreenHeadWhileTheForgeIsPaused();
