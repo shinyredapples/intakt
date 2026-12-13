@@ -200,6 +200,42 @@ final class BuildScriptTest extends TestCase
         self::assertSame(ContextReading::Read, ContextFigures::fromHandedBack($this->outputFile('context.log'))->reading);
     }
 
+    #[TestWith(['./git diff HEAD', 'git-diff'])]
+    #[TestWith(['/usr/bin/git diff HEAD', 'git-diff'])]
+    #[TestWith(['git status', 'git-status'])]
+    public function testAGitCommandWithAPathToTheProgramHasTheShapeOfItsSubcommand(string $command, string $shape): void
+    {
+        $this->givenTheCli($this->printed(
+            $this->calls('msg_01', ['input_tokens' => 1, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_a', 'Bash', ['command' => $command]]),
+            $this->results(['toolu_a', 'ok']),
+        ));
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("first_turn 1\nresults 1 4\nlargest 4 Bash {$shape}\n", $this->outputFile('context.log'));
+    }
+
+    public function testAContextFilterThatIsCutHandsBackNoContextFiguresAndLogsWhy(): void
+    {
+        $timeout = (string) new ExecutableFinder()->find('timeout');
+        $this->givenTheTimeout(<<<SH
+            case "\$*" in
+                *first_turn*) exit 124 ;;
+            esac
+            exec '{$timeout}' "\$@"
+            SH);
+        $this->givenTheCli($this->printed(
+            $this->calls('msg_01', ['input_tokens' => 1, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_a', 'Read', ['file_path' => 'x']]),
+        ));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/context.log');
+        self::assertFileExists($this->output.'/usage.log');
+        self::assertStringContainsString("no context figures are handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
     public function testASessionWithoutMessagesHandsBackEmptyContextFiguresInPlaceOfOnesItPlanted(): void
     {
         $this->givenTheCli('printf "first_turn 1\nresults 1 1\nlargest 1 Bash SYNTHETIC_PRIVATE\n" > "$INTAKT_JOB_OUTPUT/context.log"');

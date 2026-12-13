@@ -111,6 +111,14 @@ final readonly class ContextFigures
         $sorted = $sizes;
         rsort($sorted);
 
-        return $sizes === $sorted && count($largest) === min($results, self::LARGEST) && array_sum($sizes) <= $bytes;
+        if ($sizes !== $sorted || count($largest) !== min($results, self::LARGEST)) {
+            return false;
+        }
+
+        $omitted = $bytes - array_sum($sizes);
+        $omittedResults = $results - count($largest);
+
+        // Each result left out of the list is no larger than the smallest one listed.
+        return $omitted >= 0 && $omitted <= $omittedResults * (array_last($sizes) ?? 0);
     }
 }

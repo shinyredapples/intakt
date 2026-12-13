@@ -368,10 +368,7 @@ END {
     }
 }'
 # Writes the context figures of the stream after the session, so the context cost of a build can be read from its ledger row: what its first turn started with, and which tool results added the most.
-# Line one: first_turn and the input, cache read and cache creation tokens of the stream's first message, taken from its last record (the CLI writes one per content block), or - when that record lacks one of the three counts.
-# Line two: results, the number of tool results and their bytes. Then one largest line for each of the 5 largest tool results, largest first: its bytes, the tool of the call it answers and, for a Bash call, the command's shape.
-# The bytes of a result are those of its content as the stream holds it, JSON text with its quotes and escapes, since that is what stays in every later turn's context.
-# A result is matched to its call by the call's id, so an answer that comes in another order still gets its call's labels; one without a call is other -.
+# The format of the lines and the bytes counted are in docs/architecture/build-context.md.
 # Tools and shapes are fixed labels, a name outside the list being other, and the shape is the program a command starts with after any cd and variable assignments in front of it, because arguments, paths and the results themselves must not leave the job.
 # The line is split at its quotes, which awk does in one pass, because a tool result can be megabytes long and walking it a character at a time takes longer than the filter may run;
 # of a string only its first 4 KiB are kept, since a name, an id or the start of a command is all that is read, and joining a long string piece by piece takes time that grows with its square.
@@ -389,13 +386,13 @@ function shape(command,    rest, word) {
     }
     word = rest
     sub(/[ ;&|<>()].*$/, "", word)
+    rest = substr(rest, length(word) + 1)
     sub(/^\.\//, "", word)
     if (word ~ /^(bin\/check|bin\/console|vendor\/bin\/(phpunit|phpstan|php-cs-fixer|rector))$/) {
         return word
     }
     sub(/^.*\//, "", word)
     if (word == "git") {
-        rest = substr(rest, 4)
         sub(/^ +/, "", rest)
         sub(/[ ;&|<>()].*$/, "", rest)
         return rest ~ /^(add|commit|diff|grep|log|show|status)$/ ? "git-" rest : "git"
@@ -491,7 +488,7 @@ function walk(line,    n, p, k, at, len, inside, text, from, j, c, literal) {
         len = length(p[k])
         if (inside) {
             if (length(text) < 4096) {
-                text = text p[k]
+                text = text substr(p[k], 1, 4096 - length(text))
             }
             if (k < n && match(p[k], /\\+$/) && RLENGTH % 2 == 1) {
                 text = length(text) < 4096 ? text "\"" : text
