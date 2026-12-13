@@ -340,7 +340,9 @@ A recorded finding stays out of scope when all three hold:
 2. An item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) names an issue by number (`#12`) and the symbol's last part as a whole word.
 3. No line the diff adds outside `tests/`, `docs/` and `.md` files mentions that name, except in a comment or its own declaration.
 
-`ScopedFindings::lowered()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part. A `repeat` of an open id becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it; a repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+`ScopedFindings::lowered()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
+
+A `repeat` of an open id becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it; a repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
