@@ -56,24 +56,24 @@ final class TestsGateTestIdsTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('tests-clean');
         unlink($sandbox->root.'/tests/SampleTest.php');
-        $sandbox->write('tests/FailingTest.php', <<<'PHP'
-            <?php
-
-            declare(strict_types=1);
-
-            use PHPUnit\Framework\Attributes\CoversNothing;
-            use PHPUnit\Framework\TestCase;
-
-            #[CoversNothing]
-            final class FailingTest extends TestCase
+        $sandbox->write('tests/FailingTest.php', <<<'PHP_WRAP'
+        <?php
+        
+        declare(strict_types=1);
+        
+        use PHPUnit\Framework\Attributes\CoversNothing;
+        use PHPUnit\Framework\TestCase;
+        
+        #[CoversNothing]
+        final class FailingTest extends TestCase
+        {
+            public function testRuns(): void
             {
-                public function testRuns(): void
-                {
-                    self::fail('the forced failure');
-                }
+                self::fail('the forced failure');
             }
-
-            PHP);
+        }
+        
+        PHP_WRAP);
         $workers = getenv(TestWorkerCount::VARIABLE);
         putenv(TestWorkerCount::VARIABLE.'=1');
 
