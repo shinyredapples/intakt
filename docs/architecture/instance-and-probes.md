@@ -94,7 +94,7 @@ So neither a Composer plugin of the commit nor its probe reads the install's cre
 
 PHP and Composer must live outside those folders. The step gets `COMPOSER_ALLOW_SUPERUSER=1`, because the namespace maps the user to root and Composer would turn plugins off for root.
 
-**The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left.
+**The budget.** `ProbeBudget::forOneReview()` holds 10 runs and 300 seconds of probe time; the install is not counted, because it has its own limit. `after()` takes one run and the outcome's seconds, rounded up, so the next probe of the same review gets only what is left. `spent()` gives the one wording of a spent budget (`The review's probe budget is spent (<runs> runs and <seconds> seconds left).`), which the probe step's `out_of_budget` outcome and a review job's refusal both use.
 
 The watcher runs the probe canary through it after a boot ([Boot step](boot-step.md)), and the `probes:` line of `intakt:review` and `intakt:demo` reports that canary's result. A reviewer in a review job runs probes through it with its `run_probe` tool, after a canary of its own, within one `ProbeBudget::forOneReview()` per reviewer ([Review job](review-job.md#the-probe-tool), #4555); a reviewer in the app's own process has no probe tool.
 
