@@ -293,9 +293,9 @@ There the canary and the reviewer's probe run at the pinned head, the tool retur
 
 `ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file.
 
-`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command names it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
-A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's last argument, and a prompt that names `read_diff`.
+A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's argument before the probe folder's, and a prompt that names `read_diff`.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
