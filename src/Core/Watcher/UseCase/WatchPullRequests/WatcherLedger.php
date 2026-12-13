@@ -19,6 +19,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
+use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
@@ -83,6 +84,22 @@ final readonly class WatcherLedger
     public function headForgotten(string $project, OpenChange $closed): void
     {
         $this->append(LedgerEventKind::HeadForgotten, ['project' => $project, 'change' => $closed->id->value, 'head' => $closed->head->hash], $this->subjectOf($project, $closed->id->value));
+    }
+
+    // For each open pull request whose newest close no reopening names yet, so a close written after a reopening is a new one to undo. Not a state line, because a reopened pull request's head is read again as a new one, and its own state line follows. Two rows per pull request through the kind and subject index, so the check does not grow with the ledger's history; the newest rows of two kinds carry no order between them, which is why the reopening names its close instead.
+    /**
+     * @param list<OpenChange> $open
+     */
+    public function reopenedAmong(string $project, array $open): void
+    {
+        foreach ($open as $change) {
+            $subject = $this->subjectOf($project, $change->id->value);
+            $close = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadForgotten, $subject);
+
+            if ($close instanceof RecordedEvent && $close->id->toRfc4122() !== $this->closeNamedBy($this->ledger->newestOfKindAbout(LedgerEventKind::HeadReopened, $subject))) {
+                $this->append(LedgerEventKind::HeadReopened, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'close' => $close->id->toRfc4122()], $subject);
+            }
+        }
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void
@@ -278,10 +295,14 @@ final readonly class WatcherLedger
         return $decision->failedBoot instanceof FailedBoot ? ['cause' => FailedBoot::CAUSE, 'reason' => $decision->failedBoot->reason] : [];
     }
 
-    // Length-prefixed, so no project name can run into a change id.
     private function subjectOf(string $project, string $change): string
     {
-        return 'watch:'.strlen($project).':'.$project.':'.$change;
+        return WatcherLineSubject::of($project, $change);
+    }
+
+    private function closeNamedBy(?RecordedEvent $reopened): ?string
+    {
+        return $reopened instanceof RecordedEvent ? PayloadFields::of($reopened)->text('close') : null;
     }
 
     private function outageNamedBy(?RecordedEvent $ended): ?string

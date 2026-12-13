@@ -1,0 +1,15 @@
+{
+  "id": 4242,
+  "name": "CI",
+  "run_attempt": 2,
+  "head_branch": "feat/sample",
+  "head_sha": "0123456789abcdef0123456789abcdef01234567",
+  "head_commit": {
+    "id": "0123456789abcdef0123456789abcdef01234567",
+    "tree_id": "89abcdef0123456789abcdef0123456789abcdef",
+    "message": "fix(sample): a commit message is free text and stays out of the result"
+  },
+  "html_url": "https://github.com/example/intakt/actions/runs/4242",
+  "status": "completed",
+  "conclusion": "failure"
+}

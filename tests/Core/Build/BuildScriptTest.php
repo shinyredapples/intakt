@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build;
 
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\CommandShape;
+use Intakt\Core\Build\Domain\ContextFigures;
+use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\RecentToolSteps;
 use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\HandBack\Contract\HandBackRefusal;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -141,6 +146,113 @@ final class BuildScriptTest extends TestCase
             '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
             $this->outputFile('usage.log'),
         );
+    }
+
+    public function testTheContextFiguresHoldTheFirstMessagesContextOnceAndTheLargestToolResultsMatchedToTheirCallsByIdWithoutTheirText(): void
+    {
+        $read = [['type' => 'text', 'text' => 'SYNTHETIC_PRIVATE_RESULT '.str_repeat('r', 480)]];
+        $this->givenTheCli($this->printed(
+            ['type' => 'system', 'subtype' => 'init'],
+            $this->calls('msg_01', ['input_tokens' => 10, 'output_tokens' => 1, 'cache_read_input_tokens' => 100, 'cache_creation_input_tokens' => 1000], ['toolu_a', 'Bash', ['command' => 'cd /work/clone && bin/check --fast', 'description' => 'SYNTHETIC_PRIVATE_DESCRIPTION']]),
+            $this->calls('msg_01', ['input_tokens' => 20, 'output_tokens' => 5, 'cache_read_input_tokens' => 200, 'cache_creation_input_tokens' => 2000], ['toolu_b', 'Read', ['file_path' => '/work/clone/SYNTHETIC_PRIVATE_PATH']]),
+            $this->calls('msg_02', ['input_tokens' => 99999, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_c', 'Bash', ['command' => 'SYNTHETIC_PRIVATE_COMMAND --flag']], ['toolu_d', 'Bash', ['command' => 'git diff HEAD']], ['toolu_e', 'Grep', ['pattern' => 'SYNTHETIC_PRIVATE_PATTERN']], ['toolu_f', 'Bash', ['command' => 'APP_ENV=test vendor/bin/phpunit tests/SyntheticTest.php']]),
+            $this->results(['toolu_b', $read], ['toolu_zz', str_repeat('z', 8)], ['toolu_a', str_repeat('a', 600)]),
+            $this->results(['toolu_f', str_repeat('f', 700)], ['toolu_c', str_repeat('c', 48)], ['toolu_e', str_repeat('e', 300)], ['toolu_d', str_repeat('d', 400)]),
+        ));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        $readBytes = strlen(json_encode($read, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            sprintf("first_turn 2220\nresults 7 %d\nlargest 702 Bash vendor/bin/phpunit\nlargest 602 Bash bin/check\nlargest %d Read -\nlargest 402 Bash git-diff\nlargest 302 Grep -\n", 702 + 602 + $readBytes + 402 + 302 + 50 + 10, $readBytes),
+            $this->outputFile('context.log'),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>, string}>
+     */
+    public static function labelsTheLedgerAccepts(): iterable
+    {
+        foreach (array_filter(ToolLabel::cases(), static fn (ToolLabel $tool): bool => ToolLabel::Bash !== $tool) as $tool) {
+            yield $tool->value => [str_replace(ToolLabel::Other->value, 'mcp__synthetic', $tool->value), ['path' => 'x'], $tool->value.' -'];
+        }
+        foreach (CommandShape::cases() as $shape) {
+            yield 'Bash '.$shape->value => ['Bash', ['command' => str_replace(['git-', CommandShape::Other->value], ['git ', 'make'], $shape->value).' --x'], 'Bash '.$shape->value];
+        }
+    }
+
+    /**
+     * @param array<string, string> $input
+     */
+    #[DataProvider('labelsTheLedgerAccepts')]
+    public function testEveryToolAndCommandShapeTheLedgerAcceptsIsALabelTheScriptWrites(string $name, array $input, string $label): void
+    {
+        $this->givenTheCli($this->printed(
+            $this->calls('msg_01', ['input_tokens' => 1, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_a', $name, $input]),
+            $this->results(['toolu_a', 'ok']),
+        ));
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("first_turn 1\nresults 1 4\nlargest 4 {$label}\n", $this->outputFile('context.log'));
+        self::assertSame(ContextReading::Read, ContextFigures::fromHandedBack($this->outputFile('context.log'))->reading);
+    }
+
+    #[TestWith(['./git diff HEAD', 'git-diff'])]
+    #[TestWith(['/usr/bin/git diff HEAD', 'git-diff'])]
+    #[TestWith(['git status', 'git-status'])]
+    public function testAGitCommandWithAPathToTheProgramHasTheShapeOfItsSubcommand(string $command, string $shape): void
+    {
+        $this->givenTheCli($this->printed(
+            $this->calls('msg_01', ['input_tokens' => 1, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_a', 'Bash', ['command' => $command]]),
+            $this->results(['toolu_a', 'ok']),
+        ));
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("first_turn 1\nresults 1 4\nlargest 4 Bash {$shape}\n", $this->outputFile('context.log'));
+    }
+
+    public function testAContextFilterThatIsCutHandsBackNoContextFiguresAndLogsWhy(): void
+    {
+        $timeout = (string) new ExecutableFinder()->find('timeout');
+        $this->givenTheTimeout(<<<SH
+            case "\$*" in
+                *first_turn*) exit 124 ;;
+            esac
+            exec '{$timeout}' "\$@"
+            SH);
+        $this->givenTheCli($this->printed(
+            $this->calls('msg_01', ['input_tokens' => 1, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ['toolu_a', 'Read', ['file_path' => 'x']]),
+        ));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/context.log');
+        self::assertFileExists($this->output.'/usage.log');
+        self::assertStringContainsString("no context figures are handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
+    public function testASessionWithoutMessagesHandsBackEmptyContextFiguresInPlaceOfOnesItPlanted(): void
+    {
+        $this->givenTheCli('printf "first_turn 1\nresults 1 1\nlargest 1 Bash SYNTHETIC_PRIVATE\n" > "$INTAKT_JOB_OUTPUT/context.log"');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("first_turn -\nresults 0 0\n", $this->outputFile('context.log'));
+    }
+
+    public function testAFirstMessageWithoutItsCacheCountsHandsBackNoFirstTurnContext(): void
+    {
+        $this->givenTheCli($this->printed(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [], 'usage' => ['input_tokens' => 10, 'output_tokens' => 1]]]));
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("first_turn -\nresults 0 0\n", $this->outputFile('context.log'));
     }
 
     public function testAToolResultLargerThanTheReadersLineLimitStillLeavesTheUsageOfEveryMessage(): void
@@ -2358,6 +2470,40 @@ final class BuildScriptTest extends TestCase
     {
         file_put_contents($this->bin.'/claude', "#!/bin/sh\n".$script."\n");
         chmod($this->bin.'/claude', 0o755);
+    }
+
+    /**
+     * @param array<string, int>                          $usage
+     * @param array{string, string, array<string, mixed>} ...$calls
+     *
+     * @return array<string, mixed>
+     */
+    private function calls(string $id, array $usage, array ...$calls): array
+    {
+        $content = array_map(static fn (array $call): array => ['type' => 'tool_use', 'id' => $call[0], 'name' => $call[1], 'input' => $call[2]], $calls);
+
+        return ['type' => 'assistant', 'message' => ['id' => $id, 'type' => 'message', 'role' => 'assistant', 'content' => $content, 'usage' => $usage], 'session_id' => '5e55'];
+    }
+
+    /**
+     * @param array{string, mixed} ...$results
+     *
+     * @return array<string, mixed>
+     */
+    private function results(array ...$results): array
+    {
+        $content = array_map(static fn (array $result): array => ['tool_use_id' => $result[0], 'type' => 'tool_result', 'content' => $result[1], 'is_error' => false], $results);
+
+        return ['type' => 'user', 'message' => ['role' => 'user', 'content' => $content], 'session_id' => '5e55', 'tool_use_result' => ['stdout' => 'SYNTHETIC_PRIVATE_COPY']];
+    }
+
+    // One line of compact JSON with its type first and slashes unescaped for each record, because the filters read the stream as the CLI writes it.
+    /**
+     * @param array<string, mixed> ...$records
+     */
+    private function printed(array ...$records): string
+    {
+        return implode("\n", array_map(static fn (array $record): string => 'printf "%s\n" '.escapeshellarg(json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)), $records));
     }
 
     private function givenTheTimeout(string $script): void

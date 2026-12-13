@@ -258,7 +258,7 @@ final class FullReportTest extends SandboxTestCase
     {
         $real = dirname(__DIR__, 2);
         $home = $this->sandboxWith('locked-scratch');
-        $home->write('bin/check', (string) file_get_contents($real.'/bin/check'));
+        $home->copyCheckEntry();
         $home->symlink('vendor', $real.'/vendor');
 
         return $home;

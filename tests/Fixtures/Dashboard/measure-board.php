@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
+use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
+use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,6 +34,11 @@ const REVIEWERS = 5;
 const CALLS_PER_ROUND = 18;
 const DIFF_BYTES = 256 * 1024;
 const RUNS = 3;
+const QUIET_PROJECT = 'gadgets';
+// More than one page, so the quieter project has a next page to follow.
+const QUIET_CHANGES = 14;
+// Five watcher lines each, so the head banners are measured over 10,000 watcher lines on top of the board's own ledger.
+const WATCHED_CHANGES = 2000;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -99,6 +112,73 @@ $board = $pages->cardBoardOf($events);
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
+// Opt-in and after the measurement: a quieter project whose reviews are all older than the busy one's, then its first and next board pages as the browser gets them. Rolled back, so a later measurement on the same install reads the same data as this one.
+if (in_array('--verify-project-pages', (array) ($_SERVER['argv'] ?? []), true)) {
+    $connection->beginTransaction();
+
+    try {
+        $seed->quieterProject();
+        $first = shownDoneColumn($kernel, 'http://localhost:'.$port.'/?board=1&project='.QUIET_PROJECT);
+        printf("%s first page: %s\n", QUIET_PROJECT, $first['summary']);
+        $next = shownDoneColumn($kernel, 'http://localhost:'.$port.$first['next']);
+        printf("%s next page: %s\n", QUIET_PROJECT, $next['summary']);
+    } finally {
+        $connection->rollBack();
+    }
+}
+
+// Opt-in and after the measurement: settled watcher history of many pull requests and three that show a banner now, then the failure and fetch-wait banner reads over the whole ledger, as before #5020, and over the lines HeadBannerLines keeps, as the board reads them now. Rolled back, so the other measurements keep their baseline.
+if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) {
+    $connection->beginTransaction();
+
+    try {
+        $seed->headHistory();
+        measureHeadBanners($controller, $ledger->readInOrder());
+        $request = Request::create('http://localhost:'.$port.'/?board');
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
+        printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
+    } finally {
+        $connection->rollBack();
+    }
+}
+
+function measureHeadBanners(ShowBoardController $controller, RecordedEvents $events): void
+{
+    $failing = new ReflectionProperty($controller, 'failingHeads')->getValue($controller);
+    $waiting = new ReflectionProperty($controller, 'waitingHeads')->getValue($controller);
+    $lines = new ReflectionProperty($controller, 'headBannerLines')->getValue($controller);
+    assert($failing instanceof LedgerFailingHeads && $waiting instanceof LedgerWaitingHeads && $lines instanceof HeadBannerLines);
+    $kept = $lines->of($events);
+    $watched = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, WatcherLines::ALL, true)));
+    printf("events %d, watcher lines %d, lines the banners read now %d (%.1f ms to pick them)\n", count([...$events]), $watched, count([...$kept]), median(static fn (): mixed => $lines->of($events)));
+    printf("failing heads: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $failing->in($events)), count($failing->in($events)), median(static fn (): mixed => $failing->in($kept)), count($failing->in($kept)), serialize($failing->in($events)) === serialize($failing->in($kept)) ? 'yes' : 'no');
+    printf("fetch waits: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $waiting->notFetchedIn($events)), count($waiting->notFetchedIn($events)), median(static fn (): mixed => $waiting->notFetchedIn($kept)), count($waiting->notFetchedIn($kept)), serialize($waiting->notFetchedIn($events)) === serialize($waiting->notFetchedIn($kept)) ? 'yes' : 'no');
+}
+
+/**
+ * @return array{summary: string, next: string}
+ */
+// Only the cards and links not marked off the page, because those are what the project filter shows for the linked project.
+function shownDoneColumn(Kernel $kernel, string $address): array
+{
+    $request = Request::create($address);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $response = $kernel->handle($request);
+    $kernel->terminate($request, $response);
+    $column = new Crawler((string) $response->getContent())->filter('#col-done');
+    $cards = $column->filter('.col-cards > article:not([data-off-page])')->each(static fn (Crawler $card): string => $card->attr('data-project').' '.$card->filter('.title')->text());
+    $links = $column->filter('.col-cards > a.more-link:not([data-off-page])')->each(static fn (Crawler $link): array => [$link->text(), (string) $link->attr('href')]);
+    $more = array_values(array_filter($links, static fn (array $link): bool => str_ends_with($link[0], ' more')));
+
+    return [
+        'summary' => sprintf('status %d, count %s, %d cards shown (%s ... %s), links %s', $response->getStatusCode(), $column->filter('.col-head .count')->text(), count($cards), $cards[0] ?? '-', array_last($cards) ?? '-', implode('; ', array_map(static fn (array $link): string => $link[0].' -> '.$link[1], $links))),
+        'next' => $more[0][1] ?? '/?board=1',
+    ];
+}
+
 /**
  * @return list<array{string, float}>
  */
@@ -141,6 +221,8 @@ function median(Closure $read): float
 // Holds the time the next rows are recorded at, because every row of a round shares its round's minute and each round is a minute after the last.
 final class LedgerSeed
 {
+    private const array FAILURE = ['cause' => 'RuntimeException: commit a not fetched', 'failures' => 4, 'retry_at' => '2026-12-01T09:00:00+00:00'];
+
     private DateTimeImmutable $at;
 
     public function __construct(
@@ -170,6 +252,49 @@ final class LedgerSeed
         $this->connection->commit();
     }
 
+    // A day before the busy project's first round, so the first Done page across every project holds none of these.
+    public function quieterProject(): void
+    {
+        $this->at = new DateTimeImmutable('2026-11-30 08:00:00', new DateTimeZone('UTC'));
+
+        for ($change = 1; $change <= QUIET_CHANGES; ++$change) {
+            $this->at = $this->at->modify('+1 minute');
+            $id = Uuid::v7()->toRfc4122();
+            $this->append('review_started', ['round' => $id, 'project' => QUIET_PROJECT, 'reviewers' => REVIEWERS, 'change' => 'https://github.com/acme/'.QUIET_PROJECT.'/pull/'.$change, 'number' => 1, 'task' => 'Quiet task '.$change]);
+            $this->append('judge_done', ['round' => $id, 'act' => [], 'follow_ups' => [], 'findings' => [], 'dropped' => [], 'fallback' => false]);
+        }
+    }
+
+    // Settled history that shows no banner beside one of each banner, so the picked lines can be compared with the whole ledger; every third settled pull request has no subject, as lines written before 2026-12-10 have none.
+    public function headHistory(): void
+    {
+        for ($change = 1001; $change <= 1000 + WATCHED_CHANGES; ++$change) {
+            $about = ['project' => 'widgets', 'change' => (string) $change, 'head' => 'a'];
+            $subject = 0 === $change % 3 ? null : WatcherLineSubject::of('widgets', (string) $change);
+            $this->watcherLine('head_pending', $about + ['cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:00:00+00:00'], $subject);
+            $this->watcherLine('head_failed', $about + self::FAILURE, $subject);
+            $this->watcherLine('head_handed_over', $about + self::FAILURE, $subject);
+            $this->watcherLine('head_red', $about + ['read_again_at' => null], $subject);
+            $this->watcherLine(0 === $change % 2 ? 'round_queued' : 'head_forgotten', $about + ['round' => Uuid::v7()->toRfc4122()], $subject);
+        }
+
+        $this->watcherLine('head_handed_over', ['project' => 'widgets', 'change' => '1', 'head' => 'a'] + self::FAILURE, WatcherLineSubject::of('widgets', '1'));
+        $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '1', 'head' => 'a', 'read_again_at' => '2026-12-01T09:00:00+00:00'], WatcherLineSubject::of('widgets', '1'));
+        $this->watcherLine('head_failed', ['project' => 'widgets', 'change' => '1', 'head' => 'a'] + self::FAILURE, WatcherLineSubject::of('widgets', '1'));
+        $this->watcherLine('head_failed', ['project' => 'widgets', 'change' => '2', 'head' => 'a'] + self::FAILURE, WatcherLineSubject::of('widgets', '2'));
+        $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:00:00+00:00'], WatcherLineSubject::of('widgets', '3'));
+        $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:05:00+00:00'], WatcherLineSubject::of('widgets', '3'));
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function watcherLine(string $kind, array $payload, ?string $subject): void
+    {
+        $this->at = $this->at->modify('+1 minute');
+        $this->append($kind, $payload, $subject);
+    }
+
     // The last round of every tenth change stays unjudged, so In review holds cards too.
     private function round(int $change, int $number): void
     {
@@ -178,7 +303,7 @@ final class LedgerSeed
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;
-        $this->store($round, ['state' => $judged ? 'judged' : 'reviewing', 'change_ref' => $address, 'round_number' => $number]);
+        $this->store($round, ['state' => $judged ? 'judged' : 'collecting', 'change_ref' => $address, 'round_number' => $number]);
         $this->append('review_started', ['round' => $id, 'project' => 'widgets', 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/widgets', 'base' => 'main', 'quorum' => 'majority']);
         $this->reviewers($id);
         $this->calls($id);

@@ -15,17 +15,20 @@ final readonly class GateReport
         public string $line,
         private GateLine $origin,
         public ?string $kept = null,
+        /** @var list<string> */
+        public array $tests = [],
     ) {
     }
 
-    // Because a child that crashes, times out or prints anything but its own gate's line must fail that gate, never pass it.
-    public static function fromChild(string $gate, ProcessResult $child): self
+    // Because a child that crashes, times out or prints anything but its own gate's line (and, when asked for them, its test ids on a second line) must fail that gate, never pass it.
+    public static function fromChild(string $gate, ProcessResult $child, TestIdsLine $testIds = TestIdsLine::NotAsked): self
     {
-        $line = str_ends_with($child->output, "\n") ? substr($child->output, 0, -1) : null;
+        [$output, $tests] = $testIds->splitFrom($child->output);
+        $line = null !== $output && str_ends_with($output, "\n") ? substr($output, 0, -1) : null;
         $passing = null === $line ? null : self::verdictOf($gate, $line);
 
         if (null !== $passing && $child->exitCode === ($passing ? 0 : 1)) {
-            return new self($gate, $line, GateLine::Printed);
+            return new self($gate, $line, GateLine::Printed, null, $tests);
         }
 
         $reason = 'gate process ended with exit code '.$child->exitCode.' and no valid result line: ';
@@ -58,7 +61,7 @@ final readonly class GateReport
         $recut = $this->shownOf(GateResult::withFindings($this->gate, $strings)->toJson());
         $shown = $this->shownOf($this->line);
 
-        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept) : $this;
+        return [$recut['findings'], $recut['omitted']] === [$shown['findings'], $shown['omitted']] ? new self($this->gate, $this->line, $this->origin, $kept, $this->tests) : $this;
     }
 
     public function lineIsCut(): bool

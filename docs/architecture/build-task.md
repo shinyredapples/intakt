@@ -113,11 +113,12 @@ Each step appends one `LedgerEventKind::BuildStepEnded` (`build_step_ended`) eve
 - `stop_cause`: for the `build_job` step of a job whose session was stopped, the `Build/Domain/BuildStopCause` value from `BuildJobOutcome::$stopCause`, or from `BuildJobEndFailed::$stopCause` for a job-end failure, whether the step passed, failed or was `asked`; otherwise null (see [When a build over its allowance stops](build-allowance.md#the-ledger-names-the-cause)).
 - `cause`: only in a row that records why the outcome is not a merge, an `OutcomeCause` value (see [Outcome causes](outcome-causes.md)); absent otherwise, so readers treat a missing key as no cause.
 - `usage`: for the `build_job` step of a job the runner ran, `reading` and the four token counts from `BuildJobOutcome::$usage`, read from `usage.log` in a separate process, whether the step passed, failed or was `asked`; otherwise null (see [Build usage](build-usage.md#where-it-goes)).
+- `context`: only for the `build_job` step of a job that handed back `context.log`, whether the step passed, failed or was `asked`: `reading` (`read` or `malformed`) and, when read, `first_turn_tokens`, `tool_results`, `tool_result_bytes` and `largest` (each with `tool`, `shape` and `bytes`) from `BuildJobOutcome::$context`; absent otherwise (see [Build context](build-context.md#where-it-goes)).
 - `check_seconds`: only in a `pre_push_check` row whose check job ran, passed or failed: the whole seconds `RunCheckJob` measured around the job alone, carried as `PrePushResult::$checkSeconds`. It stays when the step failed after the job: the text round, an unrecorded job event written after the container ended, a bundle file that could not be removed. A step that failed before the job started, or in another exception during it, has none (see [Full check runs per task](check-runs.md)).
 - `change`: only in a passed `pull_request` row: the id of the pull request the step opened or updated (`ChangeId::$value`, for GitHub the pull request's address), which [a second run](#a-second-run) reads.
 - `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below; a rework run's push row has none, because the run ends there), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
 
-`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head and outcome cause one row records (`EndedStep::ofBuildJob()` takes the stop cause and usage from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
+`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head, outcome cause and context figures one row records (`EndedStep::ofBuildJob()` takes the stop cause, usage and context figures from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
 
 `EndedStep::ofFailedChecks()` and `EndedStep::ofConflict()` give a failed step its [outcome cause](outcome-causes.md). A `MainConflicts` outcome of the push makes `PushStep::outcomeOf()` return such an `EndedStep`, with the conflict cause, in place of the failure text.
 
@@ -186,13 +187,15 @@ The `async` transport hands a message out again after its `redeliver_timeout` (5
 
 So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the length-prefixed project and the issue>` for the whole run, taken without waiting on the shared file lock store.
 
-A copy handed out while the build still runs finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
+A copy handed out while the build still runs usually never reaches the handler: the consumers take messages through `Platform`'s `TrackedAsyncReceiver`, whose `holdOrSkip()` skips a row whose delivery lock the original consumer still holds, and whose `stillQueued()` skips a row that consumer settled during the fetch ([Queue recovery](queue-recovery.md)).
+
+The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
 
 A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, kept across cache clears) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so its returning copy builds once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; an unreadable ledger counts as started, and the failure names its read error.
 
 Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the task is still eligible by the pick's rule; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
 
-Tests: `BuildClaimedTaskHandlerTest` covers each case above.
+Tests: `BuildClaimedTaskHandlerTest` covers each case of the handler above; `AsyncDeliveryRecoveryOnSqliteTest` covers the receiver's skips.
 
 ## The door
 

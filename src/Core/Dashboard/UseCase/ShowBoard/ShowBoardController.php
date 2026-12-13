@@ -6,10 +6,13 @@ namespace Intakt\Core\Dashboard\UseCase\ShowBoard;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\SetupStep;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
@@ -47,15 +50,17 @@ final readonly class ShowBoardController
         private ServerStatus $server,
         private RememberedForgeVerdict $forge,
         private LedgerWaitingHeads $waitingHeads,
+        private HeadBannerLines $headBannerLines,
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments.
+    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request banners take only the lines they show from it.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
         $events = $this->ledger->readInOrder();
         $board = $this->reviewPages->cardBoardOf($events);
+        $headLines = $this->headBannerLines->of($events);
 
         // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.
         if ($board->hasNoReview() && $this->sample->hasRepository()) {
@@ -69,12 +74,17 @@ final readonly class ShowBoardController
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
+        $project = $this->knownProject($board, $request->query->getString('project'));
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
-            'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
+            'pages' => $this->columnPagesOf($board, $project, $request),
+            'scope' => $project ?? '',
+            'paged_column' => $request->query->getString('column'),
+            'linked_project' => $project,
+            'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
-            'not_fetched' => $this->waitingHeads->notFetchedIn($events),
+            'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
             'handed_over' => $handedOver,
@@ -120,6 +130,36 @@ final readonly class ShowBoardController
         }
 
         return $this->redirectTo(DashboardRoutes::SHOW_REVIEW, ['round' => $newest->latest()->round]);
+    }
+
+    // A link to a project with no card on the board shows every project, because a scope no card carries would show no card at all.
+    private function knownProject(Board $board, string $project): ?string
+    {
+        // No project is named '', and an ordinary board request names none, so it skips the scan of every column.
+        if ('' === $project) {
+            return null;
+        }
+        $known = array_any(BoardColumn::cases(), static fn (BoardColumn $column): bool => array_any($board->cardsIn($column), static fn (Review $card): bool => $card->project === $project));
+
+        return $known ? $project : null;
+    }
+
+    // Only the column a Show more link names gets its later page, because a link pages one column (#4875); it is named by the slug its id carries.
+    /**
+     * @return array<string, BoardColumnPage>
+     */
+    private function columnPagesOf(Board $board, ?string $project, Request $request): array
+    {
+        $paged = $request->query->getString('column');
+        // Read before the columns, so a malformed page answers 400 whichever column the link names.
+        $page = $request->query->getInt('page', 1);
+        $pages = [];
+
+        foreach ($board->shownColumns() as $column) {
+            $pages[$column->value] = $board->pageOf($column, $project, $column->slug() === $paged ? $page : 1);
+        }
+
+        return $pages;
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.

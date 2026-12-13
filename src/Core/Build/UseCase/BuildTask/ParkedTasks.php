@@ -126,7 +126,15 @@ final readonly class ParkedTasks
      */
     private function endedWithTheEvents(BuildRun $run, ?BuildJobOutcome $job): bool
     {
-        if (!$this->appended(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, $job?->stopCause, $job?->usage, cause: OutcomeCause::Question))))) {
+        if (!$this->appended(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep(
+            BuildStep::BuildJob,
+            BuildStepOutcome::Asked,
+            null,
+            $job?->stopCause,
+            $job?->usage,
+            cause: OutcomeCause::Question,
+            context: $job?->context,
+        ))))) {
             return false;
         }
 

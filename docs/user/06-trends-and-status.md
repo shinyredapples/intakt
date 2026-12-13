@@ -36,7 +36,7 @@ When you have played the demo run, a **Demo review** toggle sits at the top. Pre
 
 ## Up next: the rounds going on now
 
-At the bottom of Trends, **Up next** lists the review rounds the board shows under In review, also before the first review and with the demo left out.
+At the bottom of Trends, **Up next** lists the open review rounds, also before the first review and with the demo left out.
 
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".
@@ -57,7 +57,7 @@ Add `?project=` and a project name to the address to open the page with that pro
 
 While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
 
-A change made while the live updates are down, or one the page misses, shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
+A change the page missed shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-When the board is wider than its window, a small map above the columns names those in view; click a segment to jump to its column. A phone shows one column at a time: tap a name in the row above it, or swipe.
+A small map above a wide board names the columns in view; click one to jump to it. A phone shows one column: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -73,7 +73,7 @@ When the board is wider than its window, a small map above the columns names tho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed.
+A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. These banners read only each pull request's latest lines.
 
 ## When the Status page says new work is paused
 
