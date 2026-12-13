@@ -1800,7 +1800,7 @@ The test environment appends `_test` to the database name, so tests against `int
 
 When that check fails, the CI run fails rather than skipping them, and a full push run on main runs them. A push whose commit already passed as the head of a pull request into main skips them, and the nightly full run on main (or the next direct push or release commit) catches what the filter misses. SQLite runs on every change.
 
-Each engine's log in the `persistence` job ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
+Each engine's log, in its own `persistence (<engine>)` job, ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
 
 Stored events cannot be changed or removed. Intakt refuses to update or delete one with a `LedgerEventsAreAppendOnly` error, and on SQLite the same migration adds database triggers that abort any `UPDATE` or `DELETE` on the table, and any insert that would replace a stored event (for example `INSERT OR REPLACE` with the position or id of an existing event), even from another tool. On other database engines only the refusal inside Intakt applies.
 

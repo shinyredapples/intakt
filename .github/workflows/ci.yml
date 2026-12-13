@@ -426,102 +426,102 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # The persistence group on each supported engine; bin/check keeps running it on SQLite. One job runs all three engines
-  # (a service each), in parallel inside one step: on an ephemeral self-hosted runner every job is a full machine reset,
-  # so a matrix of three jobs would cost three resets and three runners per run, while one after another took about 13
-  # minutes (MySQL 7, MariaDB 4.5, PostgreSQL 2). Each engine's data directory is a tmpfs: the databases are throwaway,
-  # so their disk syncs only cost time. The tests run in the CI image as uid 1000 on the
-  # network the runner creates for the job's services, and reach each database by its service name; no port is published
-  # and there is no job container, so no Docker socket inside. The databases take no password (throwaway, never published).
-  # The job's if is the fork guard behind a status check (a skipped main job must not skip it on a pull request, and a
-  # changes job skipped on main skips it too), so the changes job's answer gates the steps and the database services instead:
-  # when the change does not touch persistence, no service starts (an empty image) and every step is skipped.
-  # The services take no Docker Hub credentials: an empty secret there is a template error that fails the job, so
-  # their images pull anonymously; the steps log in like the other jobs. A changes
-  # job that fails skips the engines and fails the run. Every engine runs to its end even when another fails, so the run
-  # reports every engine, each in its own log group.
-  persistence:
+  # The persistence group on each supported engine; bin/check keeps running it on SQLite. One job per engine (a matrix,
+  # fail-fast off), each with only its own database service, so the engines stop competing for one runner: in one job
+  # running all three at once (run 48974588347, 2,728 tests per engine) MySQL took 11:05, PostgreSQL 10:54 and MariaDB
+  # 6:35, though one after another they had taken about 13 minutes in all. Each job also reports how long its schema
+  # rebuilds took. The database's data directory is a tmpfs: the databases are throwaway, so their disk syncs only cost
+  # time. The tests run in the CI image as uid 1000 on the network the runner creates for the job's service, and reach
+  # the database by the service name `database`; no port is published and there is no job container, so no Docker socket
+  # inside. The databases take no password (throwaway, never published). The job's if is the fork guard behind a status
+  # check, like the other jobs, and starts no engine when the changes job answers that the change does not touch
+  # persistence. The service takes no Docker Hub credentials: an empty secret there is a template error that fails the
+  # job, so its image pulls anonymously; the steps log in like the other jobs. Every engine runs to its end even when
+  # another fails, so the run reports every engine, each in its own job and log group.
+  persistence-engine:
+    name: persistence (${{ matrix.engine }})
     needs: [changes, ref]
-    if: ${{ !cancelled() && !failure() && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
+    if: ${{ !cancelled() && !failure() && needs.changes.result == 'success' && needs.changes.outputs.persistence == 'true' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 20
-    env:
-      ENGINES: ${{ needs.changes.outputs.persistence }}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, mariadb, postgresql]
     services:
-      mysql:
-        image: ${{ needs.changes.outputs.persistence == 'true' && needs.changes.outputs.mysql || '' }} # zizmor: ignore[unpinned-images] tag only until digests come, docs/architecture/README.md
+      # Each image reads only its own variables, so one list serves all three; the data directory and the health check
+      # are the engine's own.
+      database:
+        image: ${{ needs.changes.outputs[matrix.engine] }} # zizmor: ignore[unpinned-images] tag only until digests come, docs/architecture/README.md
         env:
           MYSQL_DATABASE: intakt_test
           MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-        options: >-
-          --tmpfs /var/lib/mysql
-          --health-cmd "mysqladmin ping --silent"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mariadb:
-        image: ${{ needs.changes.outputs.persistence == 'true' && needs.changes.outputs.mariadb || '' }} # zizmor: ignore[unpinned-images] tag only until digests come, docs/architecture/README.md
-        env:
           MARIADB_DATABASE: intakt_test
           MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
-        options: >-
-          --tmpfs /var/lib/mysql
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      postgresql:
-        image: ${{ needs.changes.outputs.persistence == 'true' && needs.changes.outputs.postgresql || '' }} # zizmor: ignore[unpinned-images] tag only until digests come, docs/architecture/README.md
-        env:
           POSTGRES_DB: intakt_test
           POSTGRES_HOST_AUTH_METHOD: trust
         options: >-
-          --tmpfs /var/lib/postgresql/data
-          --health-cmd "pg_isready --username=postgres"
+          --tmpfs ${{ matrix.engine == 'postgresql' && '/var/lib/postgresql/data' || '/var/lib/mysql' }}
+          --health-cmd "${{ matrix.engine == 'mysql' && 'mysqladmin ping --silent' || matrix.engine == 'mariadb' && 'healthcheck.sh --connect --innodb_initialized' || 'pg_isready --username=postgres' }}"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.ENGINES == 'true'
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
-        if: env.ENGINES == 'true'
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: .github/ci/docker-hub-login.sh
       - name: Build or restore the CI image
         id: image
-        if: env.ENGINES == 'true'
         uses: $/.github/actions/ci-image
       # The check job's Composer cache (same key), restored only: the engines mount it read-only and this job never saves,
       # so only a push to main's check job writes the entry, and a pull request cannot plant an archive in it.
       - name: Restore Composer's cache
-        if: env.ENGINES == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/composer-cache
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
           restore-keys: composer-${{ runner.os }}-
-      # The test environment appends _test to the database name of the URL, so each service creates intakt_test and the URL names intakt.
-      # The three engines run at once (.github/ci/persistence-engines.sh); the step fails when any fails.
-      - name: Run the persistence group on each database image
-        if: env.ENGINES == 'true' && !cancelled() && steps.image.outcome == 'success'
+      # The test environment appends _test to the database name of the URL, so the service creates intakt_test and the URL names intakt.
+      - name: Run the persistence group on the engine's database image
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         env:
-          MYSQL_IMAGE: ${{ needs.changes.outputs.mysql }}
-          MARIADB_IMAGE: ${{ needs.changes.outputs.mariadb }}
-          POSTGRESQL_IMAGE: ${{ needs.changes.outputs.postgresql }}
-          MYSQL_NETWORK: ${{ job.services.mysql.network }}
-          MARIADB_NETWORK: ${{ job.services.mariadb.network }}
-          POSTGRESQL_NETWORK: ${{ job.services.postgresql.network }}
+          ENGINE: ${{ matrix.engine }}
+          IMAGE: ${{ needs.changes.outputs[matrix.engine] }}
+          NETWORK: ${{ job.services.database.network }}
+          URL: ${{ matrix.engine == 'postgresql' && 'postgresql://postgres@database:5432/intakt' || 'mysql://root@database:3306/intakt' }}
           COMPOSER_CACHE: ${{ runner.temp }}/composer-cache
-        run: >-
-          .github/ci/persistence-engines.sh
-          "mysql|$MYSQL_IMAGE|$MYSQL_NETWORK|mysql://root@mysql:3306/intakt"
-          "mariadb|$MARIADB_IMAGE|$MARIADB_NETWORK|mysql://root@mariadb:3306/intakt"
-          "postgresql|$POSTGRESQL_IMAGE|$POSTGRESQL_NETWORK|postgresql://postgres@postgresql:5432/intakt"
+        run: .github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"
+  # The one required status of the engines. Its if is the one the single engine job had, with the failed main and ref
+  # jobs named instead of failure(), which would count a failed engine job and skip this one (a skipped required check
+  # reads as green). So it is skipped exactly when that job was, passes as a no-op when the changes job answers that the
+  # change does not touch persistence, and otherwise fails unless every engine job succeeded.
+  persistence:
+    needs: [main, changes, ref, persistence-engine]
+    if: ${{ !cancelled() && needs.main.result != 'failure' && needs.ref.result != 'failure' && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
+    # Reads two results and runs no code of the change, so a GitHub runner serves it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every engine job to succeed
+        id: engines
+        env:
+          NEEDED: ${{ needs.changes.outputs.persistence }}
+          ENGINES: ${{ needs.persistence-engine.result }}
+        run: |
+          if [ "$NEEDED" != true ]; then
+            echo "persistence engines not needed"
+            exit 0
+          fi
+          if [ "$ENGINES" != success ]; then
+            echo "::error::an engine job did not succeed ($ENGINES)"
+            exit 1
+          fi
+          echo "every engine job succeeded"
   # The app image, built once here and never pushed, then docker/smoke-test.sh, docker/verify-first-start.sh and, when
   # needed, docker/verify-upgrade.sh on it; every check is in the scripts. One job, because each job on an ephemeral runner
   # is a full machine reset and a build. The full history is fetched for the upgrade check's base commit.

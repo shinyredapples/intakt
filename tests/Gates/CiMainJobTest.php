@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 /**
  * @phpstan-type Step array{name?: string, id?: string, if?: string, run?: string, env?: array<string, string|int>, uses?: string, with?: array<string, string|int>}
- * @phpstan-type Job array{if?: string, needs?: string|list<string>, 'timeout-minutes'?: int, permissions?: array<string, string>, steps?: list<Step>}
+ * @phpstan-type Job array{if?: string, needs?: string|list<string>, 'timeout-minutes'?: int, permissions?: array<string, string>, strategy?: array<string, mixed>, services?: array<string, mixed>, steps?: list<Step>}
  * @phpstan-type WorkflowFile array{permissions: array<string, string>, jobs: array<string, Job>}
  */
 #[CoversNothing]
@@ -117,12 +118,45 @@ final class CiMainJobTest extends SandboxTestCase
         ], $conditions);
     }
 
-    public function testThePersistenceJobRunsBehindAStatusCheckOnASucceededChangesJob(): void
+    public function testEachPersistenceEngineRunsInAJobOfItsOwnBehindAStatusCheckOnASucceededChangesJob(): void
+    {
+        $job = $this->job('persistence-engine');
+
+        self::assertSame(['changes', 'ref'], $job['needs'] ?? null);
+        self::assertSame("\${{ !cancelled() && !failure() && needs.changes.result == 'success' && needs.changes.outputs.persistence == 'true' && ".self::GUARD.' }}', $job['if'] ?? null);
+        self::assertSame(['fail-fast' => false, 'matrix' => ['engine' => ['mysql', 'mariadb', 'postgresql']]], $job['strategy'] ?? null);
+        self::assertSame(['database'], array_keys($job['services'] ?? []));
+        self::assertSame('.github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"', $this->stepNamed('persistence-engine', "Run the persistence group on the engine's database image")['run'] ?? null);
+    }
+
+    // The single engine job's if, with the failed main and ref jobs named: failure() would count a failed engine job and skip the required status.
+    public function testTheRequiredPersistenceStatusWaitsForEveryEngineAndIsSkippedWhereTheSingleJobWas(): void
     {
         $job = $this->job('persistence');
 
-        self::assertSame(['changes', 'ref'], $job['needs'] ?? null);
-        self::assertSame("\${{ !cancelled() && !failure() && needs.changes.result == 'success' && ".self::GUARD.' }}', $job['if'] ?? null);
+        self::assertSame(['main', 'changes', 'ref', 'persistence-engine'], $job['needs'] ?? null);
+        self::assertSame("\${{ !cancelled() && needs.main.result != 'failure' && needs.ref.result != 'failure' && needs.changes.result == 'success' && ".self::GUARD.' }}', $job['if'] ?? null);
+        self::assertSame(['${{ needs.changes.outputs.persistence }}', '${{ needs.persistence-engine.result }}'], array_values($this->step('persistence', 'engines')['env'] ?? []));
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function engineResults(): iterable
+    {
+        yield 'every engine succeeded' => ['true', 'success', 'every engine job succeeded'];
+        // fail-fast is off, so one engine failing first leaves the others running to their end; the matrix result is then failure.
+        yield 'one engine failed while the others still ran' => ['true', 'failure', '::error::an engine job did not succeed (failure)'];
+        yield 'an engine job was cancelled' => ['true', 'cancelled', '::error::an engine job did not succeed (cancelled)'];
+        yield 'the engines were needed but never ran' => ['true', 'skipped', '::error::an engine job did not succeed (skipped)'];
+        yield 'the change does not touch persistence' => ['false', 'skipped', 'persistence engines not needed'];
+    }
+
+    #[DataProvider('engineResults')]
+    public function testTheRequiredPersistenceStatusFailsUnlessEveryNeededEngineJobSucceeded(string $needed, string $engines, string $printed): void
+    {
+        $process = new Process(['bash', '-e', '-c', $this->step('persistence', 'engines')['run'] ?? 'exit 9'], dirname(__DIR__, 2), ['NEEDED' => $needed, 'ENGINES' => $engines, 'PATH' => (string) getenv('PATH')], timeout: 10);
+
+        self::assertSame(str_starts_with($printed, '::error::') ? 1 : 0, $process->run(), $process->getOutput().$process->getErrorOutput());
+        self::assertStringContainsString($printed, $process->getOutput());
     }
 
     public function testEveryOtherJobRunsBehindAStatusCheckUnlessMainSkippedTheFullRun(): void
@@ -186,6 +220,20 @@ final class CiMainJobTest extends SandboxTestCase
         }
 
         self::fail(sprintf('The %s job has no step %s.', $job, $id));
+    }
+
+    /**
+     * @return Step
+     */
+    private function stepNamed(string $job, string $name): array
+    {
+        foreach ($this->job($job)['steps'] ?? [] as $step) {
+            if ($name === ($step['name'] ?? null)) {
+                return $step;
+            }
+        }
+
+        self::fail(sprintf('The %s job has no step named %s.', $job, $name));
     }
 
     /**
