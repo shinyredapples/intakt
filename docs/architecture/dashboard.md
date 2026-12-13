@@ -149,7 +149,11 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on an approved protected head, or a published request for changes whose findings only the owner settles) to Waiting on you.
+
+  <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#4920, part 2 of #4889):** a request for changes whose act list holds a P1 or P2 with `fixable_by: owner` is `WaitingOnYou` until the watcher records the owner's approval of that head (`owner_approved_head`) or the pull request moves to another head; then it is `WithBuilder`, in In review ([Review flow](review-flow.md#owner-findings)).
+
+  The label and the card read that one status, so both move on at the next watcher pass, without a new head or round. `BoardWatcherUpdates` also pushes the board after a tick that wrote an `owner_approved_head` line.
 
   <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 

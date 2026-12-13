@@ -822,13 +822,17 @@ A round whose `verdicts_stale` is set keeps its stored status until the withdraw
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
-`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at` and `published_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
+`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `verdict_identity` (for the reviewed head), `published_status`, `published_status_at`, `published_at` and `published_owner_findings` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
 
 `LatestRoundStatus::ofRound(project, change, round)` gives the same status only when `round` is the id of that latest round, and `null` otherwise (also for a value that is no round id), so the dashboard never shows a newer round's status on a card read from an older ledger snapshot. For a decided round:
 
 - `success` (a published approval, which waits for CI or the merge) is `ReviewStatus::Approved`;
-- `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
+- `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`, except while it leaves owner findings open (below);
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
+
+<a id="owner-findings"></a>Owner findings (issue #4920): when `PublishVerdictHandler` records a `failure` that carries the review comment, `VerdictForTheLoop::ownerFindingsOf()` keeps `published_owner_findings` `open` if the act list holds a P1 or P2 with `fixable_by: owner`, and `none` otherwise (a P3, a withdrawal, an approval or an owner ask). Migration `Version20261213100000` adds the nullable column; null, or a publication that no longer counts, reads as `none`.
+
+Such a round is `ReviewStatus::WaitingOnYou` while `WatchedHeads::ownerFindingsOpenAt()` holds: no `owner_approved_head` line names its head (case-insensitively) and the pull request's newest `head_pending`, `head_red` or `round_queued` line names no other head. Red CI still comes first. Once the owner approved the head, or the pull request moved on, it is `WithBuilder`. `LatestRoundStatus::headAwaitingOwner()` names that head while it waits, for the watcher's read of the approval ([Forge contract](forge-contract.md#the-owners-approval-of-a-head)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
@@ -852,11 +856,13 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head, or a request for changes with an owner P1 (alone, or an owner P2 beside a developer's P1), moves it to `status:waiting-on-you`.
 
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
+
+The same test covers open owner findings: Waiting on you until an approval of the same head, kept by an approval of another head, pull request or project and by a CI line of the same head, ended by a line of another head, red CI or a publication the release before wrote over; and `headAwaitingOwner()` for each.
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 
