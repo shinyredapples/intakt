@@ -381,7 +381,7 @@ final class LedgerReviewPagesTest extends TestCase
         self::assertSame($this->shownOn($pages->board()), $this->shownOn($pages->cardBoard()));
     }
 
-    // Every round of a shown review is priced and marked, the latest and the earlier one, while an off-page review is placed but neither priced nor marked.
+    // Two rounds on the shown review, so a batch that priced only its latest round would cost 0.5, and an off-page review, so a card left off the page proves it stays unpriced and unmarked.
     public function testOnlyTheShownCardsArePricedAndMarkedWhileEveryCardIsPlaced(): void
     {
         $ledger = new DashboardLedger();

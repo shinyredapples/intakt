@@ -133,7 +133,7 @@ final readonly class LedgerReviewPages
         return $this->cardReadOf($this->ledger->readInOrder());
     }
 
-    // The read the board page and its pushed columns use: every card placed from one snapshot, and only the cards they show priced and marked afterwards (#4858).
+    // Placed from one snapshot first and priced after, so Working now and the counts see every card while only the cards the board page or its push shows are priced and marked (#4858).
     public function cardReadOf(RecordedEvents $events): BoardCardRead
     {
         $rounds = $this->rounds($events);
