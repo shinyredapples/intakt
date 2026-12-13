@@ -115,8 +115,11 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         }
 
         $listed = $this->listed->headOf($project, $change);
+        $awaited = new AwaitedOwnerApproval(new CommitId($head), new ReviewToken($latest['id']->toRfc4122()));
 
-        return (null === $listed || 0 === strcasecmp($listed, $head))
-            && $this->heads->ownerFindingsOpenAt($project, $change, new AwaitedOwnerApproval(new CommitId($head), new ReviewToken($latest['id']->toRfc4122())));
+        // The listing decides the move alone while it holds a head, because it is newer than any CI line.
+        return null === $listed
+            ? $this->heads->ownerFindingsOpenAt($project, $change, $awaited)
+            : 0 === strcasecmp($listed, $head) && !$this->heads->ownerApproved($project, $change, $awaited);
     }
 }

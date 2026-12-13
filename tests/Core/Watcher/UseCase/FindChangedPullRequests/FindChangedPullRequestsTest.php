@@ -11,6 +11,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
+use Intakt\Core\Watcher\Contract\ListedHeadsMoved;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -37,6 +39,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(SeenChange::class)]
 #[CoversClass(ListingValidator::class)]
 #[CoversClass(ListingInProgress::class)]
+#[CoversClass(ListedHeadsMoved::class)]
 #[UsesClass(QueuePushedHead::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(PushedHead::class)]
@@ -50,6 +53,8 @@ final class FindChangedPullRequestsTest extends KernelTestCase
     private EntityManagerInterface $entities;
     private LockFactory $locks;
     private RecordingLogger $log;
+    /** @var list<string> */
+    private array $moves = [];
 
     public function testAPullRequestSeenForTheFirstTimeIsReturned(): void
     {
@@ -111,6 +116,24 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $this->forge->opens('alpha', RecordedForge::change('7', 'b', '2026-11-01T10:00:00Z'));
 
         self::assertSame(['7'], $this->ids($this->find('alpha')));
+    }
+
+    // Because a moved head alone can end a wait the board shows with no watcher line written for it, while a new comment moves nothing the board reads from the heads.
+    public function testOnlyAListingThatMovedAHeadOrClosedAPullRequestTellsTheViews(): void
+    {
+        $this->forge->opens('alpha', RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z'));
+        $this->find('alpha');
+        $this->moves = [];
+        $this->forge->opens('alpha', RecordedForge::change('7', 'a', '2026-11-01T10:05:00Z'));
+        $this->find('alpha');
+        $afterComment = $this->moves;
+        $this->forge->opens('alpha', RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z'));
+        $this->find('alpha');
+        $afterPush = $this->moves;
+        $this->forge->opens('alpha');
+        $this->find('alpha');
+
+        self::assertSame([[], ['alpha'], ['alpha', 'alpha']], [$afterComment, $afterPush, $this->moves]);
     }
 
     public function testAPullRequestWhoseUpdateTimeChangedIsReturned(): void
@@ -305,7 +328,12 @@ final class FindChangedPullRequestsTest extends KernelTestCase
 
     private function use(OpenChanges $forge, ?EntityManagerInterface $entities = null): FindChangedPullRequests
     {
-        return new FindChangedPullRequests($forge, new SeenListings($entities ?? $this->entities, $this->locks), $this->log);
+        $events = new EventDispatcher();
+        $events->addListener(ListedHeadsMoved::class, function (ListedHeadsMoved $moved): void {
+            $this->moves[] = $moved->project;
+        });
+
+        return new FindChangedPullRequests($forge, new SeenListings($entities ?? $this->entities, $this->locks), $this->log, $events);
     }
 
     /**

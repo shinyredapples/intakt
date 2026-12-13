@@ -529,6 +529,20 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
+    // The listing is newer than any CI line, so a push away and back to the reviewed head waits on the owner again although CI last named the head in between.
+    public function testOwnerFindingsOfAHeadTheListingReturnedToWaitOnYouOverACiLineOfTheHeadInBetween(): void
+    {
+        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $between = str_repeat('b', 40);
+        $this->listedAt($between);
+        $this->watcherLine(LedgerEventKind::HeadPending, more: ['head' => $between]);
+        $away = $this->latestStatus()->of('alpha', RoundFixture::CHANGE);
+
+        $this->listedAt(SampleIdentity::HEAD);
+
+        self::assertSame([ReviewStatus::WithBuilder, ReviewStatus::WaitingOnYou], [$away, $this->latestStatus()->of('alpha', RoundFixture::CHANGE)]);
+    }
+
     // Published before migration Version20261213100000, so the column is null while the forge already shows the owner's finding.
     public function testARequestForChangesPublishedBeforeTheUpgradeWithAnOwnerP1IsWaitingOnYou(): void
     {
@@ -536,6 +550,18 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->publishAsTheRoundsVerdict();
 
         $this->forgetTheOwnerFindings();
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // As a round whose column is kept, which waits until its next publication, because the forge still shows the request for changes until the withdrawal reaches it.
+    public function testARequestForChangesPublishedBeforeTheUpgradeKeepsWaitingOnYouAfterTheStaleMarkUntilTheWithdrawalIsPublished(): void
+    {
+        $round = $this->judgedRound(['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, null, null, null, 'The dependency change needs the owner to accept it.', FixableBy::Owner, false, null, null)], [], [])]);
+        $this->publishAsTheRoundsVerdict();
+        $this->forgetTheOwnerFindings();
+
+        $this->fixture->transactions()->withLockedRound(Uuid::fromString($round), static fn (ReviewRound $locked) => $locked->markVerdictsStale());
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }

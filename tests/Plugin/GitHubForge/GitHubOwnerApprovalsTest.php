@@ -54,6 +54,18 @@ final class GitHubOwnerApprovalsTest extends TestCase
         self::assertFalse($this->approves(self::OWNER));
     }
 
+    // The publisher finds its verdict by the marker at the end, so an App comment that only quotes the marker shows the owner no verdict yet.
+    public function testAnAppCommentThatQuotesTheVerdictMarkerOpensNoApprovalWindow(): void
+    {
+        $this->pull->postedByTheApp('A note quoting '.sprintf(GitHubForge::VERDICT_MARKER, self::ROUND).' in its text.');
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->verdictOf(self::ROUND);
+        $early = $this->approves(self::OWNER);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+
+        self::assertSame([false, true], [$early, $this->approves(self::OWNER)]);
+    }
+
     // The approve answered an earlier round of the same head, so the owner never saw the findings of this one.
     public function testAnApproveLineAfterTheVerdictOfAnEarlierRoundOfTheSameHeadApprovesNothing(): void
     {

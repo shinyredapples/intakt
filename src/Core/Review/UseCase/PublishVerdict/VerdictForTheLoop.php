@@ -50,24 +50,7 @@ final readonly class VerdictForTheLoop
             return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.', null, $this->tokenOf($round));
         }
 
-        // Not reviewed, because only a judging that failed for good publishes a round before its judge transition, so the round has no act list.
-        if (RoundState::Judged !== $round->state()) {
-            return $this->unreviewed($round);
-        }
-
-        $votes = $this->decision->votesOf($round);
-        $decision = $this->decision->of($round, $votes);
-        if (Decision::Blocked === $decision) {
-            return $this->unreviewed($round);
-        }
-
-        $head = $round->identity()->commits->head;
-        $comment = $this->commentOf($round, $decision, $votes);
-
-        // From the comment's verdict, not the decision, so the status and the comment never tell the loop two outcomes.
-        return Decision::Approve === $comment->verdict()
-            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
-            : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
+        return $this->reviewed($round);
     }
 
     // Only a verdict with its comment, because only that one holds an act list the owner can be asked to settle (a withdrawal carries no comment): a request for changes by its P1 and P2, a split approval by the P2s it leaves open. A P3 never, because it blocks nothing and an owner's P3 is a proposal the builder never acts on.
@@ -86,10 +69,10 @@ final readonly class VerdictForTheLoop
         return array_any($blocking, static fn (Finding $entry): bool => FixableBy::Owner === $entry->fixable_by) ? OwnerFindings::Open : OwnerFindings::None;
     }
 
-    // Decided again only while the verdict still carries the status the forge took, because a round whose votes or act list changed since must not wait on the owner for findings the forge never showed.
+    // Decided again only while the verdict still carries the status the forge took, because a round whose votes or act list changed since must not wait on the owner for findings the forge never showed. A stale mark is left out, because until the withdrawal is published the forge still shows the verdict it took, as a round whose owner findings are kept waits until its next publication.
     public function ownerFindingsOfPublished(ReviewRound $round, HeadStatus $published): OwnerFindings
     {
-        $verdict = $this->of($round);
+        $verdict = ReplayMark::Replay === $round->replayMark() ? $this->of($round) : $this->reviewed($round);
 
         return $published === $verdict->status ? $this->ownerFindingsOf($round, $verdict) : OwnerFindings::None;
     }
@@ -104,6 +87,29 @@ final readonly class VerdictForTheLoop
     private function tokenOf(ReviewRound $round): ReviewToken
     {
         return new ReviewToken($round->id()->toRfc4122());
+    }
+
+    // A stale mark left out, because until the withdrawal reaches the forge it still shows the verdict the votes gave.
+    private function reviewed(ReviewRound $round): PublishedVerdict
+    {
+        // Not reviewed, because only a judging that failed for good publishes a round before its judge transition, so the round has no act list.
+        if (RoundState::Judged !== $round->state()) {
+            return $this->unreviewed($round);
+        }
+
+        $votes = $this->decision->votesOf($round);
+        $decision = $this->decision->of($round, $votes);
+        if (Decision::Blocked === $decision) {
+            return $this->unreviewed($round);
+        }
+
+        $head = $round->identity()->commits->head;
+        $comment = $this->commentOf($round, $decision, $votes);
+
+        // From the comment's verdict, not the decision, so the status and the comment never tell the loop two outcomes.
+        return Decision::Approve === $comment->verdict()
+            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
+            : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
     }
 
     private function unreviewed(ReviewRound $round): PublishedVerdict

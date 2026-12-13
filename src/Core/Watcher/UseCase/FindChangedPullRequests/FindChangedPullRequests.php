@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
 use Doctrine\DBAL\Exception;
+use Intakt\Core\Watcher\Contract\ListedHeadsMoved;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -13,6 +14,8 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 final readonly class FindChangedPullRequests
@@ -21,6 +24,7 @@ final readonly class FindChangedPullRequests
         private OpenChanges $forge,
         private SeenListings $seen,
         private LoggerInterface $logger,
+        private EventDispatcherInterface $events = new EventDispatcher(),
     ) {
     }
 
@@ -98,10 +102,30 @@ final readonly class FindChangedPullRequests
         }
 
         $changed = $this->seen->changedAmong($project, $listing->changes());
+        $before = $this->headsOf($this->seen->openOf($project));
         // Recorded only after the list is complete, so a failure before this leaves the old validator and the next listing is a full one.
         $closed = $this->seen->record($project, $listing->changes(), $listing->validator);
+
+        // Only for a moved head or a close, because a listing that saw a new comment changes nothing a view reads from the heads.
+        if ([] !== $closed || $this->headsOf($listing->changes()) !== $before) {
+            $this->events->dispatch(new ListedHeadsMoved($project));
+        }
+
         $this->logger->info('Listed the open pull requests.', ['project' => $project, 'status' => 200, 'open' => count($listing->changes()), 'changed' => count($changed)]);
 
         return new RecordedListing($changed, $closed);
+    }
+
+    /**
+     * @param list<OpenChange> $changes
+     *
+     * @return array<string, string>
+     */
+    private function headsOf(array $changes): array
+    {
+        $heads = array_combine(array_map(static fn (OpenChange $change): string => $change->id->value, $changes), array_map(static fn (OpenChange $change): string => $change->head->hash, $changes));
+        ksort($heads);
+
+        return $heads;
     }
 }

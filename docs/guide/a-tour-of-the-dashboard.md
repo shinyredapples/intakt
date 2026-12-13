@@ -205,7 +205,7 @@ Each round of a demo project, a recording played back rather than a real review 
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
 
-**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds only protected heads awaiting your approval and reviews with findings only you can fix, until you approve that version; the rest is on the Waiting on you page.
+**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds protected heads awaiting your approval and findings only you can fix; the rest is on the Waiting on you page.
 
 The board always shows **Waiting on you**, **In review** and **Done**. The other six (**Backlog**, **Ready**, **Planned**, **Building**, **Checking** and **Merging**) belong to parts of Intakt that do not run yet, so while one of them is empty it is left out, and a single line above the columns, with a small **Coming next** label in front, lists them instead: "Backlog, Ready, Planned, Building, Checking and Merging show here once a task is in one of them".
 
@@ -323,9 +323,9 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-This is the only column that needs you. It holds only protected heads awaiting your approval and pull requests whose reviewers left findings only you can settle (a P1 or P2 marked for the owner, also a P2 left open by an approval on a split vote). Such a card leaves the column on the next watcher pass after you comment `approve <sha>` with that version's full id on the pull request, below Intakt's review comment, or once a new version is pushed; an `approve` written before that review does not count, and a new review of the same version asks you again; the card and the `status:` label always agree. Other cards and phone notifications are planned, and the rest is on the Waiting on you page (below).
+This is the only column that needs you. It holds protected heads awaiting your approval and reviews whose P1 or P2 only you can settle, until you comment `approve <sha>` (the full id) below that review or a new version is pushed. The rest is on the Waiting on you page (below).
 
-Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
+Once they come, each card is also sent to your phone once, and says exactly what to do, with a link. Typical cards:
 - a question a Developer asked;
 - a plan to approve;
 - a change to the project's rules that only you may approve;

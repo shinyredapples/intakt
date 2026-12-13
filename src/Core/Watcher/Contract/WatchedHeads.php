@@ -62,6 +62,18 @@ final readonly class WatchedHeads
             && (null === $newestCi || null === PayloadFields::of($newestCi)->text('head') || self::isAt($newestCi, $head));
     }
 
+    // Whether a watcher line records the owner's approval of this exact head for this round, without the CI lines, for a caller whose listing holds the head: the listing is newer than any CI line, so a push away and back must not end the wait on the CI line of the head in between.
+    public function ownerApproved(string $project, string $change, AwaitedOwnerApproval $awaited): bool
+    {
+        $head = $awaited->head->hash;
+        $round = $awaited->round->value;
+
+        return array_any(
+            iterator_to_array($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead), false),
+            fn (RecordedEvent $line): bool => $this->names($line, $project, $change) && self::isAt($line, $head) && $round === PayloadFields::of($line)->text('round'),
+        );
+    }
+
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
     private function mentionOf(string $change): Mentions
     {
