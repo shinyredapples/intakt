@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project, or of all projects. When a live update shows a review starting or finishing, both In review and Done go back to the first page of the chosen project (or of all projects), keeping **Show more** when there is another page.
+A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project, or of all projects. When a live update arrives, Waiting on you, In review and Done go back to the first page of the chosen project (or of all projects), keeping **Show more** when there is another page.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
