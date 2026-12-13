@@ -147,8 +147,7 @@ final class PhpDeclarations
             $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $this->qualified($name), null, true);
         }
 
-        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position + 1, $end, $this->namespace));
-
+        $this->looseIn($this->position + 1, $end);
         $this->declaredInNamespace = true;
         $this->position = $end + 1;
     }
@@ -189,7 +188,7 @@ final class PhpDeclarations
         $name = $this->qualified($this->tokens->text($keyword + 1));
         $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
         array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
-        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position, $keyword, $this->namespace));
+        $this->looseIn($this->position, $keyword);
         array_push($this->declarations, ...PhpLooseScan::inClassLikeBody($this->tokens, $open, $this->namespace));
         $this->declaredInNamespace = true;
         $this->position = $end;
@@ -208,10 +207,15 @@ final class PhpDeclarations
 
         $end = $this->tokens->endOfGroup($open);
         $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
-        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position, $keyword, $this->namespace));
-        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $paramsOpen, $end - 1, $this->namespace));
+        $this->looseIn($this->position, $keyword);
+        $this->looseIn($paramsOpen, $end - 1);
         $this->declaredInNamespace = true;
         $this->position = $end;
+    }
+
+    private function looseIn(int $from, int $end): void
+    {
+        array_push($this->declarations, ...PhpLooseScan::within($this->tokens, $this->namespace)->declarationsIn($from, $end));
     }
 
     private function turnUncertain(): void

@@ -29,16 +29,20 @@ final class PhpLooseScan
         return $scan;
     }
 
-    // Code inside a certain statement, such as its attributes, parameter defaults, body or constant value, where a closure may hold a declaration of its own.
+    public static function within(PhpTokens $tokens, string $namespace): self
+    {
+        return new self($tokens, $namespace);
+    }
+
+    // Scanned for a certain statement's attributes, parameter defaults, body or constant value too, because a closure there may declare a function of its own.
     /**
      * @return list<PhpDeclaration>
      */
-    public static function inCode(PhpTokens $tokens, int $from, int $end, string $namespace): array
+    public function declarationsIn(int $from, int $end): array
     {
-        $scan = new self($tokens, $namespace);
-        $scan->code($from, $end);
+        $this->code($from, $end);
 
-        return $scan->declarations;
+        return $this->declarations;
     }
 
     /**
