@@ -330,7 +330,9 @@ These fail the gate:
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
 - a run that answers the imported classes without an `unnamed`, a `replaced` or an `unobserved` list.
 
-Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
+Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
+
+Each case boots the fixture's console several times. A route case declares no application command, so `RegistrationGateTestCase::routeSandbox()` makes its console print an empty listing for the two `debug:container --tag=console.command` runs instead of building the container twice more. The command cases (`RegistrationGateCommandsTest`) and the whole-gate case on attribute routes keep the real listings. The route cases:
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
@@ -372,7 +374,7 @@ Command service "x" of <Class> is tagged console.command with a command name tha
 
 A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code alone. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
 
-Tests in `tests/Gates/RegistrationGateTest.php`:
+Tests in `tests/Gates/RegistrationGateCommandsTest.php`, on the fixture's real command listings:
 
 - rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, and an integer or float `command`, each with a matching string alias on the attribute;
 - failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by its exit code alone, without the file, line or message of the thrown error;
