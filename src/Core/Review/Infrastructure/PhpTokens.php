@@ -49,7 +49,7 @@ final readonly class PhpTokens
      */
     public function is(int $index, int|string|array $kinds): bool
     {
-        return isset($this->tokens[$index]) && in_array($this->tokens[$index]->id, self::ids($kinds), true);
+        return isset($this->tokens[$index]) && in_array($this->tokens[$index]->id, $this->ids($kinds), true);
     }
 
     public function text(int $index): string
@@ -160,9 +160,9 @@ final readonly class PhpTokens
      *
      * @return list<int>
      */
-    private static function ids(int|string|array $kinds): array
+    private function ids(int|string|array $kinds): array
     {
-        return array_map(static fn (int|string $kind): int => is_int($kind) ? $kind : ord($kind), is_array($kinds) ? $kinds : [$kinds]);
+        return array_map(static fn (int|string $kind): int => is_int($kind) ? $kind : ord($kind[0]), is_array($kinds) ? $kinds : [$kinds]);
     }
 
     // A closing tag ends the statement before it as a `;` does, so it is kept as one.
