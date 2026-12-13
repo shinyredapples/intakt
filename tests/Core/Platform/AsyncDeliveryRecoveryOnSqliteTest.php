@@ -15,6 +15,7 @@ use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -107,13 +108,14 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame([], $this->probe()->markersOf($id));
     }
 
-    // Taken long ago and kept alive until now, so only the keepalive's touch lies within moments of the delivered_at that keepalive moved forward.
+    // Taken ten minutes ago and kept alive until now, so only the keepalive's touch lies within moments of the delivered_at that keepalive moved forward.
     public function testATrackedDeliveryKeptAliveAndThenLeftByAKilledConsumerIsGivenBack(): void
     {
         $id = $this->queued();
-        $this->takenByAKilledConsumer($this->clock, function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($id): void {
+        $clock = new MockClock(new NativeClock('UTC')->now()->modify('-600 seconds'));
+        $this->takenByAKilledConsumer($clock, function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($id, $clock): void {
             $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
-            array_map(static fn (string $marker): bool => touch($marker, new MockClock(self::DELIVERED_LONG_AGO)->now()->getTimestamp()), $this->probe()->markersOf($id));
+            $clock->sleep(600);
             $receiver->keepalive($envelope);
         });
         $keptAliveAt = $this->deliveredAt($id);
@@ -213,6 +215,74 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertTrue($retaken);
         self::assertSame(0, $given);
         self::assertSame($retakenAt, $this->deliveredAt($id));
+    }
+
+    // Killed after it created its lock file and before it dated it, once a consumer without locks took the row again, so a file of that moment would lie inside the retake's window.
+    public function testAConsumerKilledBeforeItDatedItsLockFileLeavesNoFileThatGivesBackALiveRetake(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $begunAt = new NativeClock('UTC')->now()->modify('-5460 seconds');
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$begunAt->format('Y-m-d H:i:s'), $id]);
+        $this->transport(new PhpSerializer())->get();
+        $retakenAt = $this->deliveredAt($id);
+        $consumer = SecondProcess::forked(function () use ($id, $begunAt): string {
+            new AsyncDeliveryLocks($this->folder.'/locks', new ClockThatKillsItsProcess())->hold($id, $begunAt);
+
+            return 'not killed';
+        });
+        $consumer->waitForItsEndAtMost(10);
+        $consumer->abandon();
+
+        $given = $this->recovery(new MockClock('+2 seconds', 'UTC'))->giveBack();
+
+        self::assertSame(0, $given);
+        self::assertSame($retakenAt, $this->deliveredAt($id));
+        self::assertSame([], $this->probe()->markersOf($id));
+    }
+
+    // The tracked consumer resumes past the timeout, after a consumer without locks took the row again, and keeps its old envelope alive: the transport refreshes the retake's row, so a touch would date the old file into its window.
+    public function testAKeepaliveThatComesPastTheTimeoutDoesNotGiveBackTheLiveRetakeOfAConsumerWithoutLocks(): void
+    {
+        $id = $this->queued();
+        $clock = new MockClock(new NativeClock('UTC')->now()->modify('-5461 seconds'));
+        $receiver = $this->receiver(new PhpSerializer(), $clock);
+        [$envelope] = $receiver->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$clock->now()->format('Y-m-d H:i:s'), $id]);
+        $clock->sleep(5461);
+        $this->transport(new PhpSerializer())->get();
+
+        $receiver->keepalive($envelope, 5);
+        $envelope->last(HeldDelivery::class)?->close();
+        $keptAliveAt = $this->deliveredAt($id);
+        $given = $this->recovery(new MockClock('+2 seconds', 'UTC'))->giveBack();
+
+        self::assertSame(0, $given);
+        self::assertSame($keptAliveAt, $this->deliveredAt($id));
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function keepaliveDelays(): iterable
+    {
+        yield 'a second inside the margin' => [TrackedAsyncReceiver::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS - 1, TrackedAsyncReceiver::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS - 1];
+        yield 'at the margin' => [TrackedAsyncReceiver::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS, 0];
+    }
+
+    #[DataProvider('keepaliveDelays')]
+    public function testAKeepaliveTouchesTheMarkerOnlyWhileItsLastTouchLiesWithinTheMarginOfTheTimeout(int $delay, int $moved): void
+    {
+        $id = $this->queued();
+        $clock = new MockClock('now', 'UTC');
+        $receiver = $this->receiver(new PhpSerializer(), $clock);
+        [$envelope] = $receiver->get();
+        $markedAtTheFetch = $this->markerTimeOf($id);
+        $clock->sleep($delay);
+
+        $receiver->keepalive($envelope);
+
+        self::assertSame($markedAtTheFetch + $moved, $this->markerTimeOf($id));
     }
 
     public function testADeliveryTimeWithANulByteLeavesThatRowAloneAndGivesBackTheRest(): void
@@ -607,6 +677,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     private function queue(Connection $connection): DoctrineQueue
     {
-        return new DoctrineQueue(['redeliver_timeout' => 5400, 'auto_setup' => false], $connection);
+        return new DoctrineQueue(['redeliver_timeout' => TrackedAsyncReceiver::REDELIVER_TIMEOUT_SECONDS, 'auto_setup' => false], $connection);
     }
 }

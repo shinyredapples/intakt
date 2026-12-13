@@ -31,6 +31,25 @@ final readonly class HeldDelivery implements NonSendableStampInterface
         }
     }
 
+    // Renamed with its lock and its time kept, because rename() moves the open file itself; the old name is gone, so a release removes the new one.
+    public function movedTo(string $marker): self
+    {
+        if (!@rename($this->marker, $marker)) {
+            throw DeliveryLockFailed::unreachable($marker);
+        }
+
+        return new self($marker, $this->handle);
+    }
+
+    // Whole seconds; a time that cannot be read, or one after the start (a clock that stepped back), counts as too old, so doubt stops the touches and leaves the row to redeliver_timeout.
+    public function touchedWithin(DateTimeImmutable $begunAt, int $seconds): bool
+    {
+        $stat = @fstat($this->handle);
+        $age = false === $stat ? -1 : $begunAt->getTimestamp() - $stat['mtime'];
+
+        return $age >= 0 && $age < $seconds;
+    }
+
     // Removed while still locked, so no probe that opens the name next takes a file nobody holds for a killed consumer's.
     public function release(): void
     {

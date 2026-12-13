@@ -52,6 +52,7 @@ final readonly class AsyncDeliveryLocks
 
         try {
             $held->touch($fetchBegunAt, $this->clock->now());
+            $held = $held->movedTo(sprintf('%s/%s-%s.lock', $this->directory, $deliveryId, bin2hex(random_bytes(8))));
             $this->refuseWhileHeldElsewhere($deliveryId, $held);
         } catch (DeliveryLockFailed $failure) {
             $held->release();
@@ -136,6 +137,7 @@ final readonly class AsyncDeliveryLocks
     }
 
     // Created exclusively (mode x) under a random name, and opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
+    // The leading dot keeps the file out of every listing until hold() has dated it and moved it to its marker name: a consumer killed in between leaves no file whose creation time could fall in the window of a later retake.
     private function newHold(string $deliveryId): HeldDelivery
     {
         if (1 !== preg_match('/^\d+$/', $deliveryId)) {
@@ -143,7 +145,7 @@ final readonly class AsyncDeliveryLocks
         }
 
         $this->makeDirectory();
-        $marker = sprintf('%s/%s-%s.lock', $this->directory, $deliveryId, bin2hex(random_bytes(8)));
+        $marker = sprintf('%s/.%s-%s.lock', $this->directory, $deliveryId, bin2hex(random_bytes(8)));
         $handle = @fopen($marker, 'xe');
 
         if (false === $handle) {

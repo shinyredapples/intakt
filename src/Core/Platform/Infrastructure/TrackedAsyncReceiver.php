@@ -19,6 +19,9 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
 {
     public const string TRANSPORT = 'messenger.transport.async';
 
+    // The async transport's redeliver_timeout, read by config/packages/messenger.yaml, so the keepalive margin follows it.
+    public const int REDELIVER_TIMEOUT_SECONDS = 5400;
+
     public function __construct(
         #[Autowire(service: self::TRANSPORT)]
         private ListableReceiverInterface&MessageCountAwareInterface $receiver,
@@ -62,15 +65,20 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; the test environment's in-memory transport has no keepalive.
+    // Only while the marker was touched less than the margin before this start: a consumer without locks retakes the row only once delivered_at is past redeliver_timeout, so a keepalive that comes later may refresh that consumer's live delivery, and its touch would date this marker into the retake's window.
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
         $begunAt = $this->clock->now();
+        $held = $envelope->last(HeldDelivery::class);
+        $stillOwn = $held?->touchedWithin($begunAt, self::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS) ?? false;
 
         if ($this->receiver instanceof KeepaliveReceiverInterface) {
             $this->receiver->keepalive($envelope, $seconds);
         }
 
-        $envelope->last(HeldDelivery::class)?->touch($begunAt, $this->clock->now());
+        if ($stillOwn && $held instanceof HeldDelivery) {
+            $held->touch($begunAt, $this->clock->now());
+        }
     }
 
     public function getMessageCount(): int
