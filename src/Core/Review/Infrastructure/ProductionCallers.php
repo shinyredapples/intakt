@@ -88,7 +88,7 @@ final readonly class ProductionCallers
         return array_values($code);
     }
 
-    // Context and added lines in order, and which of them were added, by the tokenizer's line number (the opening tag takes line 1).
+    // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.
     /**
      * @return array{list<string>, array<int, bool>}
      */
@@ -107,14 +107,6 @@ final readonly class ProductionCallers
         return [$source, $added];
     }
 
-    /**
-     * @param array<int, bool> $added
-     */
-    private function firstAddedLine(array $added, int $from, int $to): ?int
-    {
-        return array_find(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
-    }
-
     // A block comment the hunk leaves open counts as code, because the hunk may end before the comment does and a caller after it must not be hidden.
     /**
      * @param array{int, string, int}|string $token
@@ -126,5 +118,13 @@ final readonly class ProductionCallers
         }
 
         return !str_starts_with($token[1], '/*') || str_ends_with($token[1], '*/');
+    }
+
+    /**
+     * @param array<int, bool> $added
+     */
+    private function firstAddedLine(array $added, int $from, int $to): ?int
+    {
+        return array_find(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
     }
 }
