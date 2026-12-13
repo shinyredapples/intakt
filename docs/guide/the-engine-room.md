@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-If a queue worker is killed halfway, nothing is lost: after the redelivery wait (90 minutes today, counted from the job's latest delivery time, which can move forward when a worker fetches and skips the job), another worker takes its job, reads the slots from the database and finishes it. A built task keeps its slot for now: freeing a slot after its build is not built yet.
+A worker killed halfway loses nothing: after the redelivery wait (90 minutes today, counted from the job's latest delivery time), another worker takes its job, rereads the slots from the database and finishes it. A built task keeps its slot: freeing it after the build is not built yet.
 
 ## Time limits: one command and the whole session
 
