@@ -124,30 +124,26 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
 
     public function testAPushedDoneColumnKeepsTheQuieterProjectsFirstPageAndItsShowMoreLink(): void
     {
-        $live = new PublishedLiveEvents();
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"running","project":"quiet","reviewers":2,"change":"oldest-live","number":1}'))->succeeded());
-        $this->startRounds('quiet', Board::PAGE_LIMIT + 1);
-        $this->startRounds('busy', Board::PAGE_LIMIT + 1);
-        $this->judgeRounds('quiet', Board::PAGE_LIMIT + 3);
-        $this->judgeRounds('busy', Board::PAGE_LIMIT * 2 + 5);
+        $done = $this->pushedColumn($this->pushBehindABusierProject(), 'col-done');
 
-        $this->headline($live)->publishLatest(Uuid::v7());
-
-        $done = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="col-done"] section#col-done');
-        $quiet = $done->filter('article[data-project="quiet"]');
-        $more = $done->filter('a.more-link[data-scopes=\'["quiet"]\']');
-        self::assertSame(Board::PAGE_LIMIT, $quiet->count());
+        $quiet = $this->cardsOf($done, 'quiet');
+        $more = $this->showMoreLinkOf($done, 'quiet');
+        self::assertSame($this->quietFirstPageNewestFirst(), $this->roundsOf($quiet));
+        self::assertSame(['["quiet"]'], array_values(array_unique($quiet->each(static fn (Crawler $card): string => (string) $card->attr('data-scopes')))));
         self::assertSame(['Show 3 more', '/?board=1&project=quiet&column=done&page=2#col-done'], [$more->text(), $more->attr('href')]);
         self::assertSame((string) (Board::PAGE_LIMIT * 3 + 8), $done->filter('.col-head .count')->text());
         self::assertSame(Board::PAGE_LIMIT * 2, $done->filter('article[data-project]')->count());
-        $newestFirst = array_map(static fn (int $n): string => 'quiet-'.$n, range(Board::PAGE_LIMIT + 3, 4));
-        self::assertSame($newestFirst, $quiet->each(static fn (Crawler $card): string => 1 === preg_match('/quiet-\\d+/', $card->text(), $found) ? $found[0] : ''));
-        self::assertSame(['["quiet"]'], array_values(array_unique($quiet->each(static fn (Crawler $card): string => (string) $card->attr('data-scopes')))));
         self::assertSame(Board::PAGE_LIMIT, $done->filter('article[data-project="busy"][data-scopes=\'["","busy"]\']')->count());
-        $inReview = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="col-in-review"] section#col-in-review');
+    }
+
+    public function testARunningReviewOutsideThePushedInReviewPagesStaysInWorkingNow(): void
+    {
+        $stream = $this->pushBehindABusierProject();
+
+        $inReview = $this->pushedColumn($stream, 'col-in-review');
         self::assertSame(1, $inReview->count());
         self::assertSame(0, $inReview->filter('article:contains("oldest-live")')->count());
-        self::assertStringContainsString('oldest-live', new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="working-now"]')->text());
+        self::assertStringContainsString('oldest-live', $stream->filter('turbo-stream[target="working-now"]')->text());
     }
 
     protected function setUp(): void
@@ -164,6 +160,52 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r1","project":"alpha","reviewers":2,"change":"42","number":1}'))->succeeded());
         $this->hub = new MockHttpClient(static fn (): MockResponse => new MockResponse('urn:uuid:event'));
         $this->log = new BufferingLogger();
+    }
+
+    // The quieter project's reviews are all older than more than two pages of the busier project's, and its oldest running review is older than every other one in In review.
+    private function pushBehindABusierProject(): Crawler
+    {
+        $live = new PublishedLiveEvents();
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"running","project":"quiet","reviewers":2,"change":"oldest-live","number":1}'))->succeeded());
+        $this->startRounds('quiet', Board::PAGE_LIMIT + 1);
+        $this->startRounds('busy', Board::PAGE_LIMIT + 1);
+        $this->judgeRounds('quiet', Board::PAGE_LIMIT + 3);
+        $this->judgeRounds('busy', Board::PAGE_LIMIT * 2 + 5);
+
+        $this->headline($live)->publishLatest(Uuid::v7());
+
+        return new Crawler($live->events[0]->turboStream);
+    }
+
+    private function pushedColumn(Crawler $stream, string $id): Crawler
+    {
+        return $stream->filter(\sprintf('turbo-stream[target="%s"] section#%1$s', $id));
+    }
+
+    private function cardsOf(Crawler $column, string $project): Crawler
+    {
+        return $column->filter(\sprintf('article[data-project="%s"]', $project));
+    }
+
+    private function showMoreLinkOf(Crawler $column, string $project): Crawler
+    {
+        return $column->filter(\sprintf('a.more-link[data-scopes=\'["%s"]\']', $project));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function quietFirstPageNewestFirst(): array
+    {
+        return array_map(static fn (int $n): string => 'quiet-'.$n, range(Board::PAGE_LIMIT + 3, 4));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function roundsOf(Crawler $cards): array
+    {
+        return $cards->each(static fn (Crawler $card): string => 1 === preg_match('/quiet-\\d+/', $card->text(), $found) ? $found[0] : '');
     }
 
     private function startRounds(string $project, int $count): void
