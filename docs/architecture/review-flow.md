@@ -348,7 +348,9 @@ A repeat of an id that was not open, or that the verdict also resolves, stays as
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
-A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. Such claims go into `ReviewBrief::$backInScope` instead. A P1 or P2 repeat of an open claim stored at P3 then starts again under a new id at the reviewer's severity, its old id resolved, when a recorded finding of the same claim had P1 or P2; a claim a reviewer graded P3 by itself keeps it. A claim no earlier round recorded is left to the prompt. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
+A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
+
+Claims whose scope ended go into `ReviewBrief::$backInScope`. A P1 or P2 repeat of an open claim stored at P3 then starts again under a new id at the reviewer's severity, its old id resolved, when a recorded finding of the same claim had P1 or P2; a claim a reviewer graded P3 by itself keeps it. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 
