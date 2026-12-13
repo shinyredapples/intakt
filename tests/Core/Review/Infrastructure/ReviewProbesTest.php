@@ -114,6 +114,40 @@ final class ReviewProbesTest extends TestCase
         self::assertEquals(ProbeBudget::forOneReview(), $probes->budget());
     }
 
+    // The seconds left are asked before the canary, for it and after it; the first probe's job runs out during the canary's install, the second has a fresh limit.
+    public function testACanaryTheJobsTimeLimitCutShortDoesNotRefuseALaterProbeWithTimeLeft(): void
+    {
+        $this->outcomes[] = ProbeOutcome::pathBroken('The install took all of the 3 seconds the probe was given, so the probe did not run.');
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, "total: 3\n", 1.0);
+        $probes = $this->review();
+        $left = [3, 3, 0];
+
+        $starved = $this->probes()->answer($probes, $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(1800));
+
+        self::assertSame('Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. No probe ran, and there is no output.', $starved);
+        self::assertSame([ProbeCanary::NAME, ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $later);
+    }
+
+    public function testACanaryStoppedAtItsOwnLimitIsNotKeptAsAFailure(): void
+    {
+        $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 300 seconds.', 300.0);
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+        $probes = $this->review();
+
+        $stopped = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $later = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+
+        self::assertStringStartsWith('Intakt\'s canary probe was cut short', $stopped);
+        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $later);
+        self::assertEquals(ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0), $probes->canary());
+    }
+
     public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
     {
         $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));

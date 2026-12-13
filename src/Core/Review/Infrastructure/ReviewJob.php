@@ -76,8 +76,6 @@ final readonly class ReviewJob
     // Beside the script, because both are the job's own files under docker/job.
     private const string READER_FILE = 'read-review-diff.mjs';
 
-    public const string PROBES = ProbeFolder::MOUNTED_AT;
-
     public function __construct(
         private ReviewJobImages $images,
         private JobRunner $jobs,

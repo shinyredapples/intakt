@@ -54,7 +54,7 @@ final readonly class ProbeRun
     {
         // Before any snapshot, so a review that spent its budget pays no install either.
         if (!$run->budget->allowsARun()) {
-            return ProbeOutcome::outOfBudget(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $run->budget->runs, $run->budget->seconds));
+            return ProbeOutcome::outOfBudget($run->budget->spent());
         }
 
         $started = hrtime(true);

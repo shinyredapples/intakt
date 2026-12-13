@@ -24,15 +24,17 @@ use Throwable;
 // Answers a reviewer's probe in a review job: plain code decides whether it runs, and only through RunProbe, so it runs in the no-network sandbox within the review's budget or not at all; the answer is text for the reviewer, the probe's output fenced as untrusted.
 final readonly class ReviewProbes
 {
-    private const string UNAVAILABLE = 'Probes are unavailable in this review: %s No probe ran, and there is no output.';
+    public const string NOTHING_RAN = 'No probe ran, and there is no output.';
+
+    private const string UNAVAILABLE = 'Probes are unavailable in this review: %s '.self::NOTHING_RAN;
 
     private const string NO_TARGET = 'Intakt recorded no repository for this round to run them in.';
 
     private const string CANARY_FAILED = 'Intakt\'s canary probe failed at this head, so the probe path is broken.';
 
-    private const string SPENT = 'The review\'s probe budget is spent (%d runs and %d seconds left). No probe ran, and there is no output.';
+    private const string CANARY_CUT_SHORT = 'Intakt\'s canary probe was cut short by the job\'s time limit, so the next probe tries it again. '.self::NOTHING_RAN;
 
-    private const string NO_TIME = 'The review job has no time left for a probe. No probe ran, and there is no output.';
+    private const string NO_TIME = 'The review job has no time left for a probe. '.self::NOTHING_RAN;
 
     private const string CITE = 'This run is %1$s. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "%1$s", "output": ""}: Intakt replaces it with the probe and the output it recorded for this run.';
 
@@ -63,31 +65,35 @@ final readonly class ReviewProbes
         }
 
         if (!$budget->allowsARun()) {
-            return sprintf(self::SPENT, $budget->runs, $budget->seconds);
+            return $budget->spent().' '.self::NOTHING_RAN;
         }
 
         if ($secondsLeft() <= 0) {
             return self::NO_TIME;
         }
 
-        if (!$this->canaryPassed($probes, $target, $secondsLeft())) {
-            return sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
-        }
-
-        return $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $secondsLeft());
+        return $this->canaryRefusal($probes, $target, $secondsLeft) ?? $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $secondsLeft());
     }
 
-    // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer.
-    private function canaryPassed(JobProbes $probes, ProbeTarget $target, int $secondsLeft): bool
+    // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer. A failed canary is kept only when it was not stopped and the job still has time after it, because one cut short by the job's own limit says nothing about the path, and keeping it would refuse every later probe, also in a retry job with a fresh limit.
+    /**
+     * @param Closure(): int $secondsLeft
+     */
+    private function canaryRefusal(JobProbes $probes, ProbeTarget $target, Closure $secondsLeft): ?string
     {
         $canary = $probes->canary();
 
         if (!$canary instanceof ProbeOutcome) {
-            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $secondsLeft));
+            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $secondsLeft()));
+
+            if (null !== ProbeCanary::failureOf($canary) && (ProbeState::TimedOut === $canary->state || $secondsLeft() <= 0)) {
+                return self::CANARY_CUT_SHORT;
+            }
+
             $probes->keepCanary($canary);
         }
 
-        return null === ProbeCanary::failureOf($canary);
+        return null === ProbeCanary::failureOf($canary) ? null : sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
     }
 
     /**

@@ -54,6 +54,7 @@ use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
+use Intakt\Core\Review\Infrastructure\ProbeFolder;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitedLine;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
@@ -282,7 +283,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
         self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout, inside the same fence;', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testATechnicalWritersClaudeCodeJobFindsTheDocsDiffOfItsLaneInTheFile(): void
@@ -379,7 +380,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('The whole text is in the file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testAClaudeCodeJobWhoseTaskAloneIsCutGetsNoDiffFile(): void
@@ -402,7 +403,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout', $this->seen['prompt']);
         self::assertStringContainsString('Your one tool that reads the change is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file '.$this->seen['root'], $this->seen['prompt']);
         self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER."\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER."\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
         self::assertSame($this->seen['diffFile'], $this->mcpCalls()[0]['result']['content'][0]['text']);
     }
 
@@ -422,7 +423,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('read_diff', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
@@ -441,7 +442,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame($this->head, $this->seen['head']);
         self::assertSame($this->head, $this->seen['commits']);
         self::assertStringNotContainsString($this->folder, $this->seen['config']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\nclaude_code\nclaude-sonnet-5-5\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
     }
 
     public function testACodexReviewerRunsCodexInTheJobWithTheLoginOfItsAccount(): void
@@ -449,7 +450,7 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->codexJobVerdictOf($this->answeringAsCodex("Looks right.\n\n```json\n".self::CODEX_APPROVE."\n```", ['input_tokens' => 300, 'cached_input_tokens' => 100, 'output_tokens' => 40]));
 
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
-        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
+        self::assertSame("intakt-review\n".ReviewJob::CHECKOUT."\n".$this->head."\n".ReviewJob::PROMPT."\ncodex\ngpt-5.5\n".ReviewJob::LOGIN."\n\n\n".ProbeFolder::MOUNTED_AT, $this->seen['command']);
         self::assertSame([self::CODEX_LOGIN, self::CODEX_LOGIN], [$this->seen['login'], (string) file_get_contents($this->folder.'/token')]);
         self::assertStringNotContainsString('PLANT-codex', (string) file_get_contents($this->folder.'/arguments'));
         self::assertSame('codex.team', $answer->account?->key());

@@ -186,8 +186,8 @@ final class ReviewJobInContainerTest extends TestCase
         self::assertStringContainsString("\nacl intakt_allowed dstdomain -n api.anthropic.com\n", $squid);
         $mounts = $this->hostConfig()['Mounts'];
         self::assertIsArray($mounts);
-        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ReviewJob::PROBES, JobSpec::OUTPUT_DIRECTORY], array_column($mounts, 'Target'));
-        self::assertCount(1, array_filter($mounts, static fn (mixed $mount): bool => is_array($mount) && ReviewJob::PROBES === ($mount['Target'] ?? null) && true === ($mount['ReadOnly'] ?? null)));
+        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ProbeFolder::MOUNTED_AT, JobSpec::OUTPUT_DIRECTORY], array_column($mounts, 'Target'));
+        self::assertCount(1, array_filter($mounts, static fn (mixed $mount): bool => is_array($mount) && ProbeFolder::MOUNTED_AT === ($mount['Target'] ?? null) && true === ($mount['ReadOnly'] ?? null)));
         self::assertContains(['Type' => 'bind', 'Source' => $this->folder.'/checkout', 'Target' => ReviewJob::CHECKOUT, 'ReadOnly' => true], $mounts);
     }
 
@@ -304,7 +304,7 @@ final class ReviewJobInContainerTest extends TestCase
     // Read before the job's inputs are removed, because the folder goes with them.
     private function firstProbeAnswerOf(JobSpec $spec): ?string
     {
-        $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ReviewJob::PROBES === $input->containerPath)?->hostPath;
+        $folder = array_find($spec->inputs, static fn (JobInput $input): bool => ProbeFolder::MOUNTED_AT === $input->containerPath)?->hostPath;
         if (null === $folder || !is_file($folder.'/answer-1.json')) {
             return null;
         }

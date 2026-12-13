@@ -1,10 +1,10 @@
 // run_probe only hands a probe to Intakt and waits for its answer: the probe runs outside the job, in Intakt's no-network sandbox, so this server needs no network and runs nothing itself.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const TOOL = 'run_probe';
-// The newest first: a client asking for one of these gets it back, any other client gets the newest.
+// The older versions stay because the CLI in the job image may ask for any of them, and MCP lets a server answer a version it does not know with one of its own.
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 // The same limits Intakt checks again, so a request it would refuse is refused here without a round trip.
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.php$/;
@@ -12,9 +12,13 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
+// The highest request number Intakt reads.
+const LAST_NUMBER = 999999;
+
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
+const INTERNAL_ERROR = -32603;
 const PARSE_ERROR = -32700;
 
 const folders = process.argv.slice(2);
@@ -23,7 +27,7 @@ if (folders.length !== 2 || folders.some((folder) => folder === '')) {
     process.exit(2);
 }
 const [answers, output] = folders;
-let calls = 0;
+let lastClaimed = 0;
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 lines.on('line', (line) => {
@@ -55,10 +59,9 @@ async function answer(message) {
     try {
         send({ jsonrpc: '2.0', id, result: await resultOf(message.method, message.params) });
     } catch (refusal) {
-        if (!(refusal instanceof Refused)) {
-            throw refusal;
-        }
-        send({ jsonrpc: '2.0', id, error: { code: refusal.code, message: refusal.message } });
+        // Any other error gets a fixed text, so the server stays up for later calls and never shows the job's paths.
+        const error = refusal instanceof Refused ? refusal : new Refused(INTERNAL_ERROR, 'the probe tool failed, so no probe ran');
+        send({ jsonrpc: '2.0', id, error: { code: error.code, message: error.message } });
     }
 }
 
@@ -112,18 +115,51 @@ async function runTheProbe(params) {
     if (typeof probe.content !== 'string' || Buffer.byteLength(probe.content, 'utf8') > LONGEST_CONTENT_BYTES) {
         throw new Refused(INVALID_PARAMS, `the content must be text of at most ${LONGEST_CONTENT_BYTES} bytes`);
     }
-    calls += 1;
-    const number = calls;
-    handOver(number, probe);
+    let number;
+    try {
+        number = handOver(probe);
+    } catch {
+        throw new Refused(INTERNAL_ERROR, 'the probe could not be handed to Intakt, so no probe ran');
+    }
 
     return awaitTheAnswer(number);
 }
 
-// Renamed into place, so Intakt never reads a request that is half written.
-function handOver(number, probe) {
-    const part = join(output, `probe-${number}.part`);
+// Requests and answers stay for the whole job while the CLI may restart this server, so a number is free only when neither its request nor its answer exists; linked into place, so Intakt never reads a request that is half written and two servers never claim one number.
+function handOver(probe) {
+    const part = join(output, `probe-${process.pid}.part`);
     writeFileSync(part, JSON.stringify({ name: probe.name, content: probe.content }), { mode: 0o600 });
-    renameSync(part, join(output, `probe-${number}.json`));
+    try {
+        for (let number = lastClaimed + 1; number <= LAST_NUMBER; number += 1) {
+            if (claimed(part, number)) {
+                lastClaimed = number;
+
+                return number;
+            }
+        }
+        throw new Error('no request number is left');
+    } finally {
+        // Ignored, because a request once linked is handed over, and a part file left behind is never read as one.
+        try {
+            unlinkSync(part);
+        } catch {}
+    }
+}
+
+function claimed(part, number) {
+    if (existsSync(join(answers, `answer-${number}.json`))) {
+        return false;
+    }
+    try {
+        linkSync(part, join(output, `probe-${number}.json`));
+    } catch (taken) {
+        if (taken.code === 'EEXIST') {
+            return false;
+        }
+        throw taken;
+    }
+
+    return true;
 }
 
 // Without a limit of its own, because the job's time limit ends the wait, and the CLI's own limit for a tool is set above it.

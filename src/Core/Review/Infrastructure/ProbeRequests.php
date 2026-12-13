@@ -27,7 +27,7 @@ final class ProbeRequests implements JobWatcher
     // The same limit the job's tool keeps, so a request it would refuse is refused here too.
     public const int LONGEST_CONTENT_BYTES = 65536;
 
-    private const string REFUSED = 'The probe request was refused: %s No probe ran, and there is no output.';
+    private const string REFUSED = 'The probe request was refused: %s '.ReviewProbes::NOTHING_RAN;
 
     // By request number, because a request handed to the probes once must never run or be charged again.
     /** @var array<int, true> */
