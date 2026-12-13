@@ -48,6 +48,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -56,7 +57,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Uid\Uuid;
-use Symfony\Component\DomCrawler\Crawler;
 use Twig\Environment;
 
 #[Group('persistence')]
@@ -136,22 +136,7 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         self::assertSame(['Show 3 more', '/?board=1&project=quiet&column=done&page=2#col-done'], [$more->text(), $more->attr('href')]);
         self::assertSame((string) (Board::PAGE_LIMIT * 3 + 8), $done->filter('.col-head .count')->text());
         self::assertSame(Board::PAGE_LIMIT * 2, $done->filter('article[data-project]')->count());
-        $this->assertWorkingNowHolds($live, 'running');
-    }
-
-    private function assertWorkingNowHolds(PublishedLiveEvents $live, string $round): void
-    {
-        $working = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="working-now"]');
-        self::assertStringContainsString('quiet', $working->text());
-    }
-
-    private function judgeRounds(string $project, int $count): void
-    {
-        foreach (range(1, $count) as $number) {
-            $round = $project.'-'.$number;
-            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, json_encode(['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $round, 'number' => 1], JSON_THROW_ON_ERROR)))->succeeded());
-            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode(['round' => $round, 'act' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR)))->succeeded());
-        }
+        self::assertStringContainsString('quiet', new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="working-now"]')->text());
     }
 
     protected function setUp(): void
@@ -168,6 +153,15 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r1","project":"alpha","reviewers":2,"change":"42","number":1}'))->succeeded());
         $this->hub = new MockHttpClient(static fn (): MockResponse => new MockResponse('urn:uuid:event'));
         $this->log = new BufferingLogger();
+    }
+
+    private function judgeRounds(string $project, int $count): void
+    {
+        foreach (range(1, $count) as $number) {
+            $round = $project.'-'.$number;
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, json_encode(['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $round, 'number' => 1], JSON_THROW_ON_ERROR)))->succeeded());
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode(['round' => $round, 'act' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR)))->succeeded());
+        }
     }
 
     private function headline(?PublishedLiveEvents $live = null): LiveBoardHeadline
