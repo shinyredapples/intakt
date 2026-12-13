@@ -30,6 +30,7 @@ use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Domain\WhoIsWorking;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Domain\WorkStep;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -82,6 +83,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(Headline::class)]
 #[UsesClass(RefuseForeignHost::class)]
 #[UsesClass(LedgerFailingHeads::class)]
+#[UsesClass(HeadBannerLines::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(FailingHead::class)]
 #[UsesClass(FailingMains::class)]
@@ -1248,6 +1250,28 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         self::assertCount(0, $page->filter('.banner.broken'));
         self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC for a fetch from its origin, next try at 12:01 UTC. The log names the cause.', $page->filter('.banner p')->text());
+    }
+
+    public function testAFetchWaitThatGoesOnForTheSameHeadKeepsItsFirstTimeAndShowsItsLatestNextTry(): void
+    {
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:00:00+00:00'), '2026-10-28T12:01:00+00:00');
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:01:00+00:00'), '2026-10-28T12:02:00+00:00');
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:02:00+00:00'), '2026-10-28T12:03:00+00:00');
+
+        $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
+
+        self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC for a fetch from its origin, next try at 12:03 UTC. The log names the cause.', $text);
+    }
+
+    public function testAFailureAfterAPendingReadOfTheSameHandedOverHeadStillNamesTheMaintainer(): void
+    {
+        $this->ledger->handOverHead('alpha', '7', 'a');
+        $this->ledger->keepHeadPending('alpha', '7', 'a');
+        $this->ledger->failHead('alpha', '7', 5);
+
+        $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
+
+        self::assertSame('Pull request 7 of alpha failed. Handed over to the Maintainer after 5 failures: RuntimeException: commit a not fetched', $text);
     }
 
     public function testABackingOffHeadsBannerNamesItsPullRequestItsCauseAndItsNextTry(): void

@@ -232,6 +232,9 @@ final class NightlyCiTest extends SandboxTestCase
             'failure()' => 'false',
             "needs.main.outputs.full != 'false'" => 'true',
             "needs.changes.result == 'success'" => 'true',
+            "needs.changes.outputs.persistence == 'true'" => 'true',
+            "needs.main.result != 'failure'" => 'true',
+            "needs.ref.result != 'failure'" => 'true',
             'github.event.pull_request.head.repo.full_name == github.repository' => 'false',
             "github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false',
             "github.event_name == 'push'" => 'push' === $event ? 'true' : 'false',
@@ -242,7 +245,7 @@ final class NightlyCiTest extends SandboxTestCase
         ];
         $jobs = $this->workflow()['jobs'];
 
-        foreach (['check', 'journeys', 'changes', 'persistence', 'image'] as $name) {
+        foreach (['check', 'journeys', 'changes', 'persistence-engine', 'persistence', 'image'] as $name) {
             self::assertSame($runs, $this->holds($jobs[$name]['if'] ?? '', $atoms), $name);
         }
 

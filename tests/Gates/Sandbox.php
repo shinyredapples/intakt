@@ -113,6 +113,14 @@ final readonly class Sandbox
         $this->startRepository();
     }
 
+    // Because bin/check loads the raw report class before the packages, a copy of bin/check runs only beside a copy of that class.
+    public function copyCheckEntry(): void
+    {
+        $real = dirname(__DIR__, 2);
+        $this->write('bin/check', (string) file_get_contents($real.'/bin/check'));
+        $this->write('config/gates/src/RawResult.php', (string) file_get_contents($real.'/config/gates/src/RawResult.php'));
+    }
+
     public function git(string ...$arguments): ProcessResult
     {
         // Without fsync, because a sandbox is a scratch repository that nothing reads after a crash, and side by side workers otherwise wait on each other's disk flushes.

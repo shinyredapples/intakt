@@ -118,6 +118,17 @@ final readonly class GitHubCiJobs
         return new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), $change);
     }
 
+    // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
+    /**
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function jobsOf(RepositoryAddress $repository, int $run): array
+    {
+        return $this->listed($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+    }
+
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
     /**
      * @throws ChangeNotFound
