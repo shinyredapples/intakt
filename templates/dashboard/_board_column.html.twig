@@ -36,6 +36,6 @@
         {%- if shown > 1 %}{% set links = links|merge([link|merge({text: 'Show the newest ' ~ limit, page: 1})]) %}{% endif -%}
         {%- if next > 0 %}{% set links = links|merge([link|merge({text: 'Show ' ~ next ~ ' more', page: shown + 1})]) %}{% endif -%}
     {%- endfor -%}
-    {%- for link in links %}<a class="btn secondary sm more-link"{% if link.scopes is not null %} data-scopes="{{ link.scopes|json_encode }}"{% endif %}{% if link.off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: link.project, column: slug, page: link.page, _fragment: 'col-' ~ slug}) }}">{{ link.text }}</a>{% endfor %}
+    {%- for link in links %}<a class="btn secondary sm more-link" data-scopes="{{ link.scopes|json_encode }}"{% if link.off_page %} data-off-page{% endif %} href="{{ path(board_route, {board: 1, project: link.project, column: slug, page: link.page, _fragment: 'col-' ~ slug}) }}">{{ link.text }}</a>{% endfor %}
     </div>
 </section>
