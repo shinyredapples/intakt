@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Verdict;
@@ -51,7 +52,7 @@ final readonly class DecideRoundHandler
         }
 
         [$findings, $dropped] = $this->sortedByQuotes($round, $this->rounds->findingsOf($round));
-        $judgement = new CausesInOneHunk()->checked($this->judgementOf($round, $findings), $findings, $this->rounds->hunksOf($round));
+        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($round, $findings, $this->judgementOf($round, $findings)), $findings, $this->rounds->hunksOf($round));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
         if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
@@ -125,6 +126,23 @@ final readonly class DecideRoundHandler
         $judgement = $this->judged($round, $toMark);
 
         return $judgement->withMarks([...$inPlainCode->marks, ...$this->marksAbout($toMark, $judgement)]);
+    }
+
+    // Defer whatever the model or the agreeing reviewers marked, because a moved claim marked act would send the builder back for work the decisions moved to the successor (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head); only a P3, so a claim the scope no longer holds keeps its mark.
+    /**
+     * @param list<Finding> $findings
+     */
+    private function movedClaimsDeferred(ReviewRound $round, array $findings, VerdictStepCall $judgement): VerdictStepCall
+    {
+        $moved = $this->rounds->movedClaimIdsOf($round, $findings);
+
+        if ([] === $moved) {
+            return $judgement;
+        }
+
+        $kept = array_filter($judgement->marks, static fn (DecidedFinding $decided): bool => !in_array($decided->id, $moved, true));
+
+        return $judgement->withMarks([...array_values($kept), ...array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, Mark::Defer), $moved)]);
     }
 
     // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.
