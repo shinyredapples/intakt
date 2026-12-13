@@ -12,6 +12,7 @@ final readonly class ReviewBrief
     /**
      * @param list<Finding>                    $open
      * @param array<string, EscalationVerdict> $escalations
+     * @param list<Finding>                    $scoped
      */
     public function __construct(
         public ChangeUnderReview $change,
@@ -22,6 +23,8 @@ final readonly class ReviewBrief
         public array $escalations = [],
         // The gating check's result of the exact head under review, because a reviewer told what the check already proved does not run it again; none for a head with no recorded check.
         public ?HeadCheckResult $check = null,
+        // The findings of earlier rounds whose missing-caller claim the task's decisions move to a named successor while the diff adds no caller, because both reviewer paths lower a repeat of one before the guards, and the round before it stores the verdict; none on the first round.
+        public array $scoped = [],
     ) {
     }
 }

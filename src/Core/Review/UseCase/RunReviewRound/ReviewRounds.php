@@ -252,6 +252,14 @@ final readonly class ReviewRounds
         return $this->findings->openFor($round);
     }
 
+    /**
+     * @return list<Finding>
+     */
+    public function recordedFindingsBefore(ReviewRound $round): array
+    {
+        return $this->findings->recordedBefore($round);
+    }
+
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
     /**
      * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable} $row

@@ -83,6 +83,13 @@ final class ReviewerPromptDecisionsTest extends TestCase
         self::assertStringContainsString('An open finding about a defect in the code stays open until the code is fixed, whatever the decisions defer.', $system);
     }
 
+    public function testTheReviewerIsToldThatIntaktLowersARepeatedMovedClaimItself(): void
+    {
+        $system = $this->systemOf($this->promptFor(self::TASK));
+
+        self::assertStringContainsString('Intakt itself lowers to P3 a missing-caller finding on a symbol an earlier round recorded that claim for, under any id and at any line, while the decision still names the successor and the diff adds no production caller.', $system);
+    }
+
     private function promptFor(string $task): MessageBag
     {
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', $task, "diff --git a/src/Cart.php b/src/Cart.php\n"), [], 1);

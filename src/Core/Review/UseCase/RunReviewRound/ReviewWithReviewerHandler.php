@@ -28,6 +28,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
+use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -57,6 +58,7 @@ final readonly class ReviewWithReviewerHandler
         private DocsPages $pages = new DocsPages(),
         private OpenFindingIds $ids = new OpenFindingIds(),
         private ReviewerLimits $limits = new ReviewerLimits(),
+        private ScopedFindings $scoped = new ScopedFindings(),
     ) {
     }
 
@@ -160,7 +162,8 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->openFor($lane, $round);
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round));
+        $change = new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff()));
+        $brief = new ReviewBrief($change, $open, $round->number(), $escalations, $this->checks->of($round), $this->scopedFor($lane, $change, $round));
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round()->identity()->commits->head, $reviewer->roleName()));
     }
@@ -179,6 +182,15 @@ final readonly class ReviewWithReviewerHandler
     private function diffFor(ReviewLane $lane, string $diff): string
     {
         return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
+    }
+
+    // None for the docs lane, because the missing-caller rule is the code lane's and its diff lacks the code that would add the caller.
+    /**
+     * @return list<Finding>
+     */
+    private function scopedFor(ReviewLane $lane, ChangeUnderReview $change, ReviewRound $round): array
+    {
+        return ReviewLane::Docs === $lane ? [] : $this->scoped->outOfScope($change, $this->rounds->recordedFindingsBefore($round));
     }
 
     // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
@@ -241,7 +253,8 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
-        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        $counted = $this->scoped->lowered($brief, $this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open));
+        $verdict = $this->ownerRoutingKept($counted, $brief->open);
         if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
             $this->progress->publishStopOf($reviewer);
         }

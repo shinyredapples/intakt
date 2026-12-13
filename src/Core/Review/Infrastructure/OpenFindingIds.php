@@ -30,10 +30,15 @@ final readonly class OpenFindingIds
         }
     }
 
-    // Lowered here as the round lowers it before storing, because the cut-input guard and the vendor's read guard refuse what can count as approval, and a P2 the goalpost rule turns into a P3 can.
+    public function __construct(
+        private ScopedFindings $scoped = new ScopedFindings(),
+    ) {
+    }
+
+    // Lowered here as the round lowers it before storing, because the cut-input guard and the vendor's read guard refuse what can count as approval, and a P2 the goalpost rule or the accepted scope turns into a P3 can.
     public function asTheRoundCounts(ReviewBrief $brief, Verdict $verdict): Verdict
     {
-        return new GoalpostRule()->applyToVerdict($brief->round, $verdict, $brief->open);
+        return $this->scoped->lowered($brief, new GoalpostRule()->applyToVerdict($brief->round, $verdict, $brief->open));
     }
 
     /**
