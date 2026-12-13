@@ -328,7 +328,23 @@ When the diff changes that boundary (it does part of the moved work, adds the pr
 
 From round two, an open finding only about moved work goes under `resolved` with the same note while the boundary holds; an open finding about a defect stays open until the code is fixed.
 
-Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Plain code does not parse them, so no decision of the round depends on them. Matching a repeated finding across heads by claim and symbol, and suppressing a blocking repeat, are part 2 of #4935. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+
+### A repeated claim on a new head
+
+Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope. The result goes into `ReviewBrief::$scoped`; the docs lane gets none.
+
+A recorded finding stays out of scope when all three hold:
+
+1. `FindingKeys::missingCallerClaimOf()` reads it as a missing-caller claim: requirement No overengineering, a word about calling (or `unused`) in the text, a symbol, no risk tag, and a kind other than `logic`.
+2. An item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) names an issue by number (`#12`) and the symbol's last part as a whole word.
+3. No line the diff adds outside `tests/`, `docs/` and `.md` files mentions that name, except in a comment or its own declaration.
+
+`ScopedFindings::lowered()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part. A `repeat` of an open id becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it; a repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+
+The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
+
+A head whose diff adds a caller, or whose task loses the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt. Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 
