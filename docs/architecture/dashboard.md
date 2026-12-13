@@ -141,7 +141,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Rounds come from every readable `review_started`, so the watcher's rounds are cards like the console's. `Board::cardsIn(column)` lists a column's cards, newest latest round start first; `Board::countOf(column)` counts every card of every project in it. Waiting on you holds only review cards whose status waits on the owner (outages and hand-overs show on the Waiting on you page and the Needs you card). The six flow columns stay empty until intake (T47) and the build lane (T56) place tasks there.
 
-  <a id="shared-status-of-a-published-review"></a>**Shared status of a published review (#4932, part 1 of #4919):** `LedgerReviewPages` takes `Review\Contract\LatestRoundStatus` (autowired, `null` in tests that build it by hand) and hands it to each `LedgerRounds`. That reads it once per review of the current timeline (`Timeline::Current`; history kept apart gets none) in both `reviewOn()` and `cardOn()`, through `ofRound()` with the id of the review's latest round, so the board, its cards and a review page place a review by the same status. A review page does not read the watcher's close lines (below), so it does not apply the closed rule.
+  <a id="shared-status-of-a-published-review"></a>**Shared status of a published review (#4932, part 1 of #4919):** `LedgerReviewPages` takes `Review\Contract\LatestRoundStatus` (autowired, `null` in tests that build it by hand) and hands it to each `LedgerRounds`. That reads it once per review of the current timeline (`Timeline::Current`; history kept apart gets none) in both `reviewOn()` and `cardOn()`, through `ofRound()` with the id of the review's latest round, so the board, its cards and a review page place a review by the same status.
+
+  A review page does not read the watcher's close lines (below), so it does not apply the closed rule.
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
@@ -151,7 +153,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `InReview` or no status (a local branch, a replay, a round not yet published, a round published before its status was kept, [Review flow](review-flow.md#a-published-verdict)) keeps the judge's rule: In review until the latest round is judged, then Done. Until such a round is published again it is in Done, as every judged review was before this change.
 
-  A judged review whose pull request closed or merged (`Domain/ChangeState::Closed`) is in Done, whatever its status. `LedgerRounds` hands each watcher `head_forgotten` line (`ChangedHeads`) to `Infrastructure/LedgerClosedChanges`, which compares project and canonical change and counts a close only when the line comes after the start of the review's latest round in the read's order, so a pull request reopened with a new round is not closed. A running round stays in In review. A pull request closed while a release without the close lines runs gets no close line, and its card keeps the column of its status.
+  A judged review whose pull request closed or merged (`Domain/ChangeState::Closed`) is in Done, whatever its status. `LedgerRounds` hands each watcher `head_forgotten` line (`ChangedHeads`) to `Infrastructure/LedgerClosedChanges`, which compares project and canonical change and counts a close only when the line comes after the start of the review's latest round in the read's order, so a pull request reopened with a new round is not closed. A running round stays in In review.
+
+  A pull request closed while a release without the close lines runs gets no close line, and its card keeps the column of its status.
 
   A `head_reopened` line after the close undoes it, so a pull request reopened at the same head (which starts no round) is open again.
 
