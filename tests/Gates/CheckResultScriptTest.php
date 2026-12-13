@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\ProcessResult;
+use Intakt\Gates\ProcessRunner;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -14,6 +15,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     private const string SCRIPT = __DIR__.'/../../bin/check-result';
     private const string GATE_NAMES = __DIR__.'/../../config/gates/gate-names.txt';
     private const int REPORT_LIMIT = 65536;
+    private const int SECONDS_PER_RUN = 10;
     private const string KEPT_TEST = 'Intakt\Tests\Gates\SampleTest::testOne';
     private const string KEPT_TEST_JSON = 'Intakt\\\\Tests\\\\Gates\\\\SampleTest::testOne';
     private const array RUN = [
@@ -218,7 +220,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '-out');
+        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '-out');
 
         self::assertSame(0, $run->exitCode, $run->errors);
         self::assertStringStartsWith("| Field | Value |\n| --- | --- |\n| schema | 1 |\n", (string) file_get_contents($sandbox->root.'/-out/summary.md'));
@@ -317,7 +319,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out');
+        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out');
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString('the gate list cannot be read', $run->errors);
@@ -339,10 +341,10 @@ final class CheckResultScriptTest extends SandboxTestCase
         $sandbox = $this->sandboxWith('check-result');
         $sandbox->write('gate-names.txt', (string) file_get_contents(self::GATE_NAMES));
         $arguments = [$sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out'];
-        self::assertSame(0, $sandbox->run(self::SCRIPT, ...$arguments)->exitCode);
+        self::assertSame(0, $this->script($sandbox,...$arguments)->exitCode);
         unlink($sandbox->root.'/'.$missing);
 
-        $run = $sandbox->run(self::SCRIPT, ...$arguments);
+        $run = $this->script($sandbox,...$arguments);
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString($error, $run->errors);
@@ -372,7 +374,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $sandbox->run(self::SCRIPT, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES);
+        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES);
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString('usage: bin/check-result', $run->errors);
@@ -407,7 +409,13 @@ final class CheckResultScriptTest extends SandboxTestCase
 
     private function parse(Sandbox $sandbox, string $report = 'report.json'): ProcessResult
     {
-        return $sandbox->run(self::SCRIPT, $sandbox->root.'/'.$report, $sandbox->root.'/run.json', self::GATE_NAMES, $sandbox->root.'/out');
+        return $this->script($sandbox, $sandbox->root.'/'.$report, $sandbox->root.'/run.json', self::GATE_NAMES, $sandbox->root.'/out');
+    }
+
+    // Because the runner's default limit is an hour, a stalled run would hold the CI job until GitHub cancels it; this limit turns it into a failing test within seconds.
+    private function script(Sandbox $sandbox, string ...$arguments): ProcessResult
+    {
+        return new ProcessRunner()->runConcurrently(['script' => [[self::SCRIPT, ...array_values($arguments)], []]], $sandbox->root, self::SECONDS_PER_RUN)['script'];
     }
 
     /**
