@@ -809,7 +809,7 @@ A worker of a release without lock files takes no lock, and a worker killed befo
 
 A worker killed after it created its lock file but before it dated it leaves no lock file under its real name, so its message waits too. A worker that keeps a message alive more than 5380 seconds after it last touched its lock file (it was paused that long) stops touching the file, because another worker may have taken the message by then; if it then dies, its message waits as well.
 
-Run it in the same container or on the same volume as the workers, because the lock files tell it which workers still live. While it runs, workers wait to fetch their next message, and it fails with the reason when the lock folder cannot be read.
+Every worker and the command must share one lock folder on one host, so run it in the same container or on the same volume as the workers: the lock files tell it which workers still live. While it runs, workers wait to fetch their next message, and it fails with the reason when the lock folder cannot be read.
 
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
