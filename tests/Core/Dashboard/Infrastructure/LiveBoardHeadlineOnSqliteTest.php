@@ -141,7 +141,7 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         self::assertSame((string) (Board::PAGE_LIMIT * 3 + 8), $done->filter('.col-head .count')->text());
         self::assertSame(Board::PAGE_LIMIT * 2, $done->filter('article[data-project]')->count());
         $newestFirst = array_map(static fn (int $n): string => 'quiet-'.$n, range(Board::PAGE_LIMIT + 3, 4));
-        self::assertSame($newestFirst, $quiet->each(static fn (Crawler $card): string => preg_match('/quiet-\\d+/', $card->text(), $found) === 1 ? $found[0] : ''));
+        self::assertSame($newestFirst, $quiet->each(static fn (Crawler $card): string => 1 === preg_match('/quiet-\\d+/', $card->text(), $found) ? $found[0] : ''));
         self::assertSame(['["quiet"]'], array_values(array_unique($quiet->each(static fn (Crawler $card): string => (string) $card->attr('data-scopes')))));
         self::assertSame(Board::PAGE_LIMIT, $done->filter('article[data-project="busy"][data-scopes=\'["","busy"]\']')->count());
         $inReview = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="col-in-review"] section#col-in-review');
