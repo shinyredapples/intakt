@@ -229,7 +229,9 @@ So the tool uses the one way the app already sees the running job: its output fo
    `ProbeRun` holds the install to `withinSeconds` instead of its own 600 seconds, and the run to what the install left. None left is a broken path: `The install took all of the <n> seconds the probe was given, so the probe did not run.`
 
    The answer is written with `Filesystem::dumpFile()`. One that cannot be written is kept and written again at each later look, without running or charging the probe again; while no write succeeds, the call waits until the job's time limit.
-6. **Evidence.** Each answer of a probe that ran or timed out names its run, and the prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name that run in a finding's evidence (`{"probe": "run-1", "output": ""}`). `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran or timed out (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file.
+6. **Evidence.** Each answer of a probe that ran or timed out names its run, and the prompt (`JobPrompt::PROBE_TOOL`) tells the reviewer to name that run in a finding's evidence (`{"probe": "run-1", "output": ""}`).
+
+   `ReviewerInJob` replaces that evidence with the probe's content and the output Intakt recorded for that run, if it ran or timed out (`JobProbes::shownBy()`), and drops evidence that names no such run (also a probe's file name), so a finding never carries output the reviewer wrote itself, nor the output of another run of the same file.
 
 The probe runs in the sandbox's throwaway export of the head, so nothing it writes reaches the branch or the job's read-only checkout.
 
@@ -259,7 +261,9 @@ For the probe tool it runs the real `docker/job/run-review-probe.mjs` under the 
 
 It also covers Claude Code's `--mcp-config`, allow rules and `MCP_TOOL_TIMEOUT`, Codex's five settings, a diff file beside a probe folder, and the refusals of step 3 (a missing, empty or linked folder, a linked tool, a reader without a diff file, no `node`).
 
-`ProbeRequestsTest` covers the order of requests, a request never run twice, the second of two requests in one look refused once the first spent the last run, each refused request shape (also one byte over the limit, and exactly at it allowed), a file of another name ignored, no time left, a canary that spends the job's last seconds, and an answer that cannot be written (not run again at later looks, and written at a later look once the folder is back).
+`ProbeRequestsTest` covers the order of requests, a request never run twice, the second of two requests in one look refused once the first spent the last run, each refused request shape (also one byte over the limit, and exactly at it allowed), a file of another name ignored, no time left, and a canary that spends the job's last seconds.
+
+An answer that cannot be written is not run again at later looks, and is written at a later look once the folder is back (`ProbeRequestsTest`).
 
 `ProbeFolderTest` covers the folder's mount and tool copy, the arguments after the empty slots, a folder that cannot be made (the held file removed), the sweep's folder for a `probes-*` file alone, and a job without probes (no held file, no input, argument or watcher).
 
