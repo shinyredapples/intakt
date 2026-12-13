@@ -11,9 +11,9 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 - **Login:** one input file, for `claude_code` or `codex`, put into the CLI's environment (`claude_code`) or its own `CODEX_HOME` (`codex`) and redacted from all that is stored or posted.
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
-- **Reads:** `readFiles` (every successful read) and `completelyReadFiles` (a read whose own result shows the whole file, uncut) come from the CLI's own events, never from the model's text.
+- **Reads:** `readFiles` (every successful read), `completelyReadFiles` (a read whose own result shows the whole file, uncut) and a `codex` job's whole diff reads through the diff reader (`showsAWholeDiffRead()`) come from the CLI's own events, never from the model's text.
 - **Probes:** every job gets the `run_probe` tool, which hands a probe to Intakt through the job's output; Intakt runs it in the no-network probe sandbox within the reviewer's per-review budget and answers through a read-only folder of that job alone ([The probe tool](#the-probe-tool), #4555). The job's network is unchanged.
-- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no file tool, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
+- **Proof of reading:** a `claude_code` job's approval needs a confirmed read of a file of the head; a `codex` job, which has no tool that reads a file of the checkout, needs a cited line that the diff in its prompt adds or removes (#3401). `JobVerdict::counted()` marks the approval it lets count with the proof it used, `ApprovalProof::CheckoutRead` or `ApprovalProof::ChangeCited`, which the review page and `intakt:review` name ([Review flow](review-flow.md#the-proof-of-an-approval), #3402).
 
 ## The job
 
@@ -21,11 +21,13 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)), the review's probes (`ReviewJobRequest::$probes`, a `JobProbes`, [The probe tool](#the-probe-tool)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
-`ReviewerInJob` runs a `codex` reviewer (#4488), and `JobRoute::takes()` routes one to it (#3401). The job's Codex has its shell off, and `ReviewerInJob` hands it no diff file, so it starts without the [diff reader](#the-diff-reader-for-codex) and reads no file; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`).
+`ReviewerInJob` runs a `codex` reviewer (#4488), and `JobRoute::takes()` routes one to it (#3401). The job's Codex has its shell off and reads no file of the checkout; it gets the diff of the change, fenced, in its prompt (`ReviewerPrompt::messagesFor()`), and, when the prompt cut that diff, the whole diff as a file it reads through the [diff reader](#the-diff-reader-for-codex) (#4905).
 
-Its events show no read, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
+Its events show no read of the checkout, so its prompt ends with the schema of `ReviewerAnswer\CitingVerdict` instead of the plain verdict's: the same fields plus `cited`, a list of `{file, line, side}` places of the change it read. The side is `added` or `removed` (`ReviewerAnswer\DiffSide`).
 
 For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
+
+With a diff file (`JobPrompt::withTheDiffIn()`) the tools sentence instead names `read_diff` as its one tool, which returns the named file whole, the advice becomes to read the part of the diff left out with `read_diff`, and `CUT_APPROVAL_REFUSED` becomes a sentence that lifts the refusal after one `read_diff` call returned the whole file.
 
 A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 
@@ -78,7 +80,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      For `codex` it is such an event stream, whose answer is the text of the last completed `agent_message` item, and only when the turn holding that item ended with `turn.completed` (a `turn.failed`, a new `turn.started` or the end of the stream before it refuses the answer, and a later turn's `turn.completed` does not count). Anything else is `The reviewer's CLI <provider> gave no answer the review job can read.`
 
-     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read.
+     The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, `completelyReadFiles`, those of its complete reads, and `usage`. A `codex` answer holds neither kind of read, only the digests of its whole diff reads through the diff reader ([The cut diff as a file](#the-cut-diff-as-a-file)).
 
      `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
 
@@ -168,21 +170,27 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
 
 ## The cut diff as a file
 
-For a `claude_code` reviewer whose lane diff is over `PromptCut::CEILING_BYTES` (`ReviewerPrompt::cutsTheDiffOf()`), `ReviewerInJob::review()` calls `HeadClones::placeTheDiffIn()` after the clone is made and inside the `try` whose `finally` removes it.
+For a `claude_code` or `codex` reviewer whose lane diff is over `PromptCut::CEILING_BYTES` (`ReviewerPrompt::cutsTheDiffOf()`), `ReviewerInJob::review()` calls `HeadClones::placeTheDiffIn()` after the clone is made and inside the `try` whose `finally` removes it.
 
 That method creates `intakt-diff-<32 random hex digits>.diff` at the clone's root with `fopen(..., 'x')`, so it never opens a file that exists. It writes the whole diff inside the same untrusted-diff fence the prompt uses (`ReviewerPrompt::fencedWholeDiffOf()`), so the CLI's `Read` gets it as data, and throws `IOException` when the file cannot be created or the write is short; the review then fails as a failed clone does.
 
 The prompt is built after that, through `ReviewerPrompt::withTheDiffIn()`: its diff message goes through `PromptCut::fencedWithCopyIn()`, whose note (`FencedText::cutWithCopyIn()`) follows the closing marker and names the file. The name reaches the script as its seventh argument (`ReviewJobRequest::$diffFile`, `ReviewJob::lastArgumentsOf()`), after the login slot, which is empty when there is no login.
 
-Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file, for `claude_code` and `codex` alike. `ReviewerInJob` gives a file to a `claude_code` reviewer only: a `codex` reviewer and a review whose task alone is cut get none.
+Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 lowercase hex digits and `.diff` (`the diff file name is not one Intakt gives`); step 8 then checks the file, for `claude_code` and `codex` alike. A review whose task alone is cut gets no file.
 
-`ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and the file Intakt named is not in `ReviewJobAnswer::$completelyReadFiles` (`readWhole()`). A Codex review has no file, so its cut diff stays refused.
+`ReviewerInJob::checked()` turns an approval into `Verdict::cutApproval()` while the review is still cut (`stillCut()`): when `ReviewerPrompt::cutsTheTaskOf()` holds, or the diff is cut and `readWhole()` finds no whole read of the file Intakt named. For `claude_code` that is the name in `ReviewJobAnswer::$completelyReadFiles`. For `codex` it is `ReviewJobAnswer::showsAWholeDiffRead()` with the text Intakt wrote into the file: the reader takes no path, so the text itself must match.
 
-The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies.
+`ReviewJobAnswer::read()` takes that proof from the raw events, before redaction, because a redacted copy is no longer the file's text.
+
+`CodexDiffRead::digestOf()` keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`, logged before the agent message that answers. A started or failed call, a result marked `isError` or split into several blocks, a call logged after that message, and an agent message keep nothing.
+
+A result cut short keeps a digest, but it cannot match the whole file, so it shows no whole read. Only the digest is kept, not the text.
+
+The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies to `claude_code`; a `codex` approval still needs its cited changed line (`JobVerdict::counted()`).
 
 ## The diff reader for Codex
 
-The job's Codex has no tool of its own that reads a file, so the script can give it the diff file through `docker/job/read-review-diff.mjs`, a stdio MCP server with no dependency but Node.js. `ReviewerInJob` gives `codex` no diff file yet, so no review starts it today; the script and `ReviewJob` are ready for a request that names one.
+The job's Codex has no tool of its own that reads a file, so the script gives it the diff file through `docker/job/read-review-diff.mjs`, a stdio MCP server with no dependency but Node.js. `ReviewerInJob` names a diff file for a `codex` reviewer whose lane diff the prompt cuts ([The cut diff as a file](#the-cut-diff-as-a-file)), and that request starts the reader.
 
 1. **Mount.** For a `codex` request with `ReviewJobRequest::$diffFile`, `ReviewJob` copies the reader from beside `review.sh` into `var/prompts/reader-<random>.mjs` (mode 0600, removed after the job and by the same sweep as the prompt), mounts it read-only at `/input/read-review-diff.mjs` (`ReviewJob::DIFF_READER`) and passes that path as the script's eighth argument.
 
@@ -193,14 +201,14 @@ The job's Codex has no tool of its own that reads a file, so the script can give
    - a reader that is a link or no readable regular file is `the diff reader cannot be read`.
 
    After them, `command -v node` must give an absolute path (`the image has no node`). The paths of node, the reader and `<checkout>/<diff file>` (made absolute) become TOML strings, so a double quote, backslash or control character in one is refused (`the diff reader cannot be given a path with a quote, a backslash or a control character`).
-3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
+3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `tool_output_token_limit=262144`, because the CLI logs a tool result whole up to 1 MiB but cuts it in the model's context to its model's smaller default; at the CLI's four bytes a token, a result logged whole reaches the model whole. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
 4. **The tool.** `read_diff` takes no argument (`additionalProperties` false) and returns the whole file as one text block. Another tool, or any argument, is the JSON-RPC error -32602. The reader opens the file once at its start with `O_NOFOLLOW`, checks that it is a regular file, and does not start on a missing file or a link. Each call reads that handle from position 0, never the path, so a rename, link or pipe at the path later changes nothing.
 
-The file holds what Intakt wrote into it; the reader adds nothing and is no proof of a read: `ReviewJobAnswer` reads no `codex` read yet, and a `codex` approval still counts only by its citation.
+The file holds what Intakt wrote into it, and the reader adds nothing. The proof of a read is the CLI's own event for the call, checked against that text ([The cut diff as a file](#the-cut-diff-as-a-file)). It lifts only the cut-diff refusal: a `codex` approval still counts only by its citation.
 
 ## The probe tool
 
-A reviewer in a job can run a probe (#4555, part of T58). The job reaches only its vendor and has no channel to the app for review tools (Claude Code reads its checkout itself, Codex reads only the diff in its prompt).
+A reviewer in a job can run a probe (#4555, part of T58). The job reaches only its vendor and has no channel to the app for review tools (Claude Code reads its checkout itself; Codex reads the diff in its prompt and, when the prompt cut it, the diff file through the diff reader, a server inside the job).
 
 So the tool uses the one way the app already sees the running job: its output folder, which `ContainerJobRunner` reads at each look of a `JobWatcher` (every 30 seconds). The job's network, proxy and allowlist are the same as without probes ([Threat model](../design/05-architecture/14-threat-model.md)).
 
@@ -249,11 +257,15 @@ It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too fe
 
 For the diff reader it runs the real `docker/job/read-review-diff.mjs` with the machine's `node` under a scripted `codex` (`tests/Core/Review/fixtures/scripted-codex.mjs`), which starts each MCP server its `--config` settings name, as the CLI does, with a bare environment, makes the scripted tool calls, writes every answer to `mcp.json` in the record folder, and prints its calls as `mcp_tool_call` events, then a scripted agent message and `turn.completed`. It takes the record folder, the calls as JSON (`[[tool, arguments], ...]`) and then the CLI's own arguments.
 
+In the record folder, `agent-message.txt` replaces the agent message, and `cut-results` holds a length each logged result text is cut to after the reader returned it.
+
+`tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs that scripted `codex` with the real reader behind `ReviewerInJob` and the real script on an oversized diff. A cited approval counts after a whole read; it stays `cut-approval` with no read, with a result the log shows cut, and when the task was cut too. `ReviewJobAnswerTest` covers which events give the proof.
+
 `tests/Core/Review/DiffReaderScriptTest.php` drives the reader alone over its standard input. `arguments` absent or `{}` is served; `null`, a path or `[]` is refused with -32602.
 
 A diff file swapped at its path after the start (by a named pipe from `mkfifo`, or another file renamed over it) still gives the file the reader started with, without blocking, under a 5-second limit. A diff of over 500,000 bytes is returned whole. The tests skip without `node` (that case also without `mkfifo`).
 
-It covers the whole file read through `read_diff`, the four settings with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
+It covers the whole file read through `read_diff`, the four server settings and the output limit with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
 
 The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `codex` diff file before the reader starts, and the reader does not start on a link. These tests skip without `node`, which the tests gate fails.
 
@@ -267,7 +279,7 @@ An answer that cannot be written is not run again at later looks, and is written
 
 `ProbeFolderTest` covers the folder's mount and tool copy, the arguments after the empty slots, a folder that cannot be made (the held file removed), the sweep's folder for a `probes-*` file alone, and a job without probes (no held file, no input, argument or watcher).
 
-`ProbeInReviewJobTest` runs the whole way through `ReviewerInJob` and `ReviewJob`: the real script and `run-review-probe.mjs` under the scripted `codex` (which writes the verdict in `final.txt` of its record folder as its last message), a loop that looks at the job's output every 50 milliseconds in place of the container runner, and a stand-in for the sandbox's `RunProbe` handler.
+`ProbeInReviewJobTest` runs the whole way through `ReviewerInJob` and `ReviewJob`: the real script and `run-review-probe.mjs` under the scripted `codex` (which writes the verdict in `agent-message.txt` of its record folder as its last message), a loop that looks at the job's output every 50 milliseconds in place of the container runner, and a stand-in for the sandbox's `RunProbe` handler.
 
 There the canary and the reviewer's probe run at the pinned head, the tool returns the answer, and the finding carries the probe and the output Intakt recorded, not the output the reviewer claimed. Over a spent budget the tool returns the refusal, nothing runs, and the finding carries no evidence.
 
@@ -283,7 +295,7 @@ There the canary and the reviewer's probe run at the pinned head, the tool retur
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command ends with it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
-A diff at the ceiling, a cut task alone and a `codex` reviewer get no file.
+A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get no file. A `codex` reviewer over the ceiling gets the file, the diff reader as the command's last argument, and a prompt that names `read_diff`.
 
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 

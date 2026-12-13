@@ -356,6 +356,8 @@ run_codex_cli() {
     if [ -n "$diff_file" ]; then
         set -- "$@" --config "mcp_servers.intakt_diff.command=$reader_command" --config "mcp_servers.intakt_diff.args=[$reader_arguments]" \
             --config 'mcp_servers.intakt_diff.enabled_tools=["read_diff"]' --config 'mcp_servers.intakt_diff.required=true'
+        # The CLI cuts a tool's result in the model's context to its model's default budget, far below the ceiling a cut diff is over, yet logs it whole up to 1 MiB; at four bytes a token, as the CLI counts, this budget covers every result the log keeps whole, so a logged whole read is one the model got.
+        set -- "$@" --config 'tool_output_token_limit=262144'
     fi
     # A probe waits for its install and its run in Intakt's sandbox, far past the CLI's own limit for a tool call, so the job's longest time limit is its limit instead.
     if [ -n "$probes" ]; then

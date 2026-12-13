@@ -200,7 +200,7 @@ final class ProbeInReviewJobTest extends TestCase
         file_put_contents($this->folder.'/bin/codex', "#!/bin/sh\nexec ".escapeshellarg($node).' '.escapeshellarg(self::SCRIPTED_CODEX).' "$RECORD" '.escapeshellarg($calls)." \"\$@\"\n");
         chmod($this->folder.'/bin/codex', 0o755);
         $finding = ['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Cart.php', 'line' => 2, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => 'run-1', 'output' => $claimed], 'regression' => false, 'title' => 'The cart total is wrong', 'kind' => 'logic'];
-        file_put_contents($this->folder.'/final.txt', json_encode(['verdict' => 'changes', 'findings' => [$finding], 'resolved' => [], 'follow_ups' => [], 'cited' => [['file' => 'src/Cart.php', 'line' => 2, 'side' => 'added']]], JSON_THROW_ON_ERROR));
+        file_put_contents($this->folder.'/agent-message.txt', json_encode(['verdict' => 'changes', 'findings' => [$finding], 'resolved' => [], 'follow_ups' => [], 'cited' => [['file' => 'src/Cart.php', 'line' => 2, 'side' => 'added']]], JSON_THROW_ON_ERROR));
     }
 
     private function reviewInAJob(?JobProbes $probes = null): JobVerdict

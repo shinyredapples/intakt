@@ -67,8 +67,9 @@ final readonly class ReviewerInJob implements JobReviewer
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $diffFile = $this->diffFileIn($clone, $request, $model);
-            $prompt = $this->jobPrompt->textOf($this->promptNaming($diffFile)->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
+            $wholeDiff = $this->wholeDiffFor($request, $model);
+            $diffFile = null === $wholeDiff ? null : $this->clones->placeTheDiffIn($clone, $wholeDiff);
+            $prompt = $this->promptFor($request, $model, $diffFile);
             $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds, $diffFile, $job->probes);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
@@ -83,30 +84,30 @@ final readonly class ReviewerInJob implements JobReviewer
         }
 
         $parsed = $this->answerOrRefusal($run, $answer);
-        $verdict = $this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $answer));
+        $verdict = $this->verdictOrRefusal($request, $parsed, $this->readWhole($diffFile, $wholeDiff, $answer));
 
         return new JobVerdict($verdict instanceof Verdict ? $this->withRecordedEvidence($verdict, $job->probes) : $verdict, $read, $answer->usage, $login?->account, $this->citesTheChange($request, $parsed));
     }
 
-    // Claude Code alone, because Codex has no tool that reads a file in its job; the whole diff of the lane, because the prompt cut that one.
-    /**
-     * @throws IOException
-     */
-    private function diffFileIn(string $clone, ReviewRequest $request, ResolvedModel $model): ?string
+    // The whole diff of the lane, because the prompt cut that one; Claude Code reads its file with its Read tool, Codex through the diff reader the job gives it with the file.
+    private function wholeDiffFor(ReviewRequest $request, ResolvedModel $model): ?string
     {
-        if (Provider::ClaudeCode !== $model->provider || !$this->prompt->cutsTheDiffOf($request->brief)) {
+        if (!in_array($model->provider, [Provider::ClaudeCode, Provider::Codex], true) || !$this->prompt->cutsTheDiffOf($request->brief)) {
             return null;
         }
 
-        return $this->clones->placeTheDiffIn($clone, $this->prompt->fencedWholeDiffOf($request->brief));
+        return $this->prompt->fencedWholeDiffOf($request->brief);
     }
 
-    private function promptNaming(?string $diffFile): ReviewerPrompt
+    private function promptFor(ReviewRequest $request, ResolvedModel $model, ?string $diffFile): string
     {
-        return null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
+        $reviewer = null === $diffFile ? $this->prompt : $this->prompt->withTheDiffIn($diffFile);
+        $job = null === $diffFile ? $this->jobPrompt : $this->jobPrompt->withTheDiffIn($diffFile);
+
+        return $job->textOf($reviewer->messagesFor($request->conversation, $request->brief, $request->checkout), $this->formOf($model));
     }
 
-    // Codex has no tool that reads a file in its job, so it answers in the form that cites the lines it read; Claude Code keeps the plain form, whose proof is its confirmed read.
+    // Codex reads no file of the checkout in its job, so it answers in the form that cites the lines it judged; Claude Code keeps the plain form, whose proof is its confirmed read.
     /**
      * @return class-string<ReviewerAnswer|CitingVerdict>
      */
@@ -143,10 +144,14 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // From the CLI's own record of one whole, uncut read of the file Intakt named, because the model's text could claim any read; with no file named there is no read.
-    private function readWhole(?string $diffFile, ReviewJobAnswer $answer): ?string
+    // From the CLI's own record of one whole, uncut read of the file Intakt named, because the model's text could claim any read: Claude Code's Read result names the file, and the diff reader's result for Codex, which takes no path, must be the file's exact text. With no file named there is no read.
+    private function readWhole(?string $diffFile, ?string $wholeDiff, ReviewJobAnswer $answer): ?string
     {
-        return null !== $diffFile && in_array($diffFile, $answer->completelyReadFiles, true) ? $diffFile : null;
+        if (null === $diffFile || null === $wholeDiff) {
+            return null;
+        }
+
+        return in_array($diffFile, $answer->completelyReadFiles, true) || $answer->showsAWholeDiffRead($wholeDiff) ? $diffFile : null;
     }
 
     private function verdictOrRefusal(ReviewRequest $request, ReviewerAnswer|CitingVerdict|VerdictUnreadable $answer, ?string $diffReadWhole): Verdict|VerdictUnreadable

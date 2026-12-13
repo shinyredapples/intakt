@@ -813,6 +813,18 @@ final class ReviewScriptTest extends TestCase
         self::assertSame('-', array_last($arguments));
     }
 
+    // 262144 tokens, because the CLI keeps an MCP result whole in its logged event up to 1 MiB and counts four bytes a token: below that the model would get less of the diff than the log shows.
+    public function testACodexReviewGivenADiffFileLetsTheModelSeeEveryResultTheLogKeepsWhole(): void
+    {
+        $this->givenACodexThatCalls([]);
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+
+        $run = $this->whenACodexReviewRunsWithTheDiffFile();
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertContains('tool_output_token_limit=262144', $this->valuesOf('--config', $this->recordedLines('arguments')));
+    }
+
     // These four, because each is a way a steered model could try to make the reader read something else: a path, another file the job holds, another tool.
     public function testTheDiffReaderRefusesEveryCallThatNamesAPathOrAnotherTool(): void
     {
