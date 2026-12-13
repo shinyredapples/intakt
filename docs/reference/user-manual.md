@@ -1637,6 +1637,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
 
+  Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
+
   The `id` is kept on one line, has secrets redacted and has `<!--` written as `&lt;!--`, as the finding lines do.
 - for an approval on a split vote (see [Reading a verdict](#reading-a-verdict)), a section of the pull request text, before the status: the heading `**Open P2 findings** (head <first 12 characters>)`, one sentence, and one line `- [P2] file:line: text` per open P2, written like the comment's finding lines, between the hidden markers `<!-- intakt-open-findings -->` and `<!-- /intakt-open-findings -->`.
 

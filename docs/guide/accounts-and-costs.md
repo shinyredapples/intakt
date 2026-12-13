@@ -86,6 +86,8 @@ Its verdict on each head it reviewed is a check mark named `intakt/review` on th
 
 The check mark and the comment always agree: an approval that still lists a serious finding (P1) is published as a request for changes, because the loop would read it that way, and if posting fails halfway, the retry finds the comment it already posted instead of adding a second one.
 
+With each verdict the pull request shows, Intakt also notes whether its findings leave something only you can settle: a serious or important finding (P1 or P2) marked for the owner, even under an approval. A minor owner finding (P3) alone never counts, and a withdrawn review clears the note once the withdrawal is posted. The label and the board do not read this note yet.
+
 It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval of a protected head ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a comment that fails to post is not retried, and a failed comment can leave the repair unfinished until a later pass, which posts no comment).
 
 It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that as before. To go back, switch the loop to its own Claude reviewer again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
