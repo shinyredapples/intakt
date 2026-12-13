@@ -6,7 +6,6 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
-use Intakt\Core\Watcher\Contract\HeadPendingCause;
 
 // One pull request's watcher lines walked newest first, keeping the positions LedgerFailingHeads and LedgerWaitingHeads need to show it as the whole history would: each kept run starts after a kept line that ends the run before it, so no older line of the pull request can change what the readers make of it.
 final readonly class HeadBannerChain
@@ -69,13 +68,13 @@ final readonly class HeadBannerChain
 
     private static function notFetched(LedgerEventKind $kind, PayloadFields $payload): bool
     {
-        return LedgerEventKind::HeadPending === $kind && HeadPendingCause::HeadNotFetched->value === $payload->text('cause');
+        return LedgerWaitingHeads::notFetched($kind, $payload->text('cause'));
     }
 
-    // Kept at the hand-over, or at the line that breaks the run (another head, none, a round or a closed pull request), because the reader carries a hand-over on through pending and red reads of the same commit and that line alone decides it.
+    // Kept at the first line whose hand-over the reader decides without the line before it (the hand-over itself, another head, none, a round or a closed pull request), because the reader carries a hand-over on through the other lines of the same commit.
     private function handOverSought(int $at, LedgerEventKind $kind, ?string $head): self
     {
-        if ($head === $this->head && LedgerEventKind::HeadHandedOver !== $kind && !in_array($kind, LedgerFailingHeads::ENDED, true)) {
+        if (LedgerFailingHeads::handedOverHead($kind, $head, $this->head) !== LedgerFailingHeads::handedOverHead($kind, $head, null)) {
             return $this;
         }
 

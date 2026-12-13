@@ -61,11 +61,42 @@ final class HeadBannerLinesTest extends TestCase
         }
 
         $start = hrtime(true);
+        new LedgerWaitingHeads()->in($this->ledger());
+        $oneRead = hrtime(true) - $start;
+        $start = hrtime(true);
         $lines = new HeadBannerLines()->of($this->ledger());
-        $elapsed = (hrtime(true) - $start) / 1e9;
+        $picking = hrtime(true) - $start;
 
         self::assertSame([], $this->idsOf($lines));
-        self::assertLessThan(1.5, $elapsed);
+        // Measured against one linear read of the same lines on the same machine, so a slow runner slows both alike while a square walk stays hundreds of times slower.
+        self::assertLessThan(20 * $oneRead, $picking);
+    }
+
+    public function testAProjectsFirstLineIsTheFirstThatNamesItsPullRequest(): void
+    {
+        $this->record(LedgerEventKind::HeadForgotten, [], WatcherLineSubject::of('alpha', '1'));
+        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '2') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadRed, $this->about('alpha', '1') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '3') + $this->failure('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertEquals($this->failing($this->ledger()), $this->failing($lines));
+        self::assertSame(['alpha', 'beta'], array_map(static fn (FailingHead $head): string => $head->project, $this->failing($lines)));
+    }
+
+    public function testAHandOverOfAnotherHeadBeforeTheFailureIsNotCarriedOn(): void
+    {
+        $this->line(LedgerEventKind::HeadHandedOver, $this->failure('a'));
+        $this->line(LedgerEventKind::HeadHandedOver, $this->failure('b'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('alpha', '7') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->failure('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertEquals($this->failing($this->ledger()), $this->failing($lines));
+        self::assertFalse($this->failing($lines)[0]->handedOver);
     }
 
     public function testAQuietLineWhosePayloadNamesNoPullRequestLeavesTheFetchWaitShowing(): void

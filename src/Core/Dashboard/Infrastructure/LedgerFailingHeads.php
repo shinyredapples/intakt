@@ -63,15 +63,15 @@ final readonly class LedgerFailingHeads
 
             // Keyed by project, then pull request, so no name either side sends can make two keys meet.
             unset($failing[$project][$change]);
-            $handedOver[$project][$change] = $this->handedOverHead($kind, $payload->text('head'), $handedOver[$project][$change] ?? null);
+            $handedOver[$project][$change] = self::handedOverHead($kind, $payload->text('head'), $handedOver[$project][$change] ?? null);
             $failing[$project] = ($failing[$project] ?? []) + $this->readableFailure($kind, $project, $payload);
         }
 
         return $this->markHandedOver($failing, $handedOver);
     }
 
-    // Kept through later lines of the same commit until the item ends, because a moved head is a new item that has not been handed over.
-    private function handedOverHead(LedgerEventKind $kind, ?string $head, ?string $handedOver): ?string
+    // Kept through later lines of the same commit until the item ends, because a moved head is a new item that has not been handed over. Public for HeadBannerChain, so the lines the board picks for this reader follow the same rule.
+    public static function handedOverHead(LedgerEventKind $kind, ?string $head, ?string $handedOver): ?string
     {
         return match (true) {
             null === $head => null,
