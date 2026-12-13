@@ -11,14 +11,14 @@ use Intakt\Core\Review\Contract\FindingKind;
 final readonly class MissingCallerClaims
 {
     private const string RULE = '/\bno\s+overengineering\b/i';
-    // A few fixed sentences with the symbol right beside the absence and nothing after it but "in production" or "yet", because "Cart::total calls an adapter", "Cart::total output is never used" or "Cart::total exposes a formatter is unused" under the same rule is another claim that keeps its severity; any other wording counts at the reviewer's severity. %1$s is the symbol in any of its written forms.
+    // A few fixed sentences with the symbol right beside the absence and nothing after it but "in production", the line or "yet", because "Cart::total calls an adapter", "Cart::total output is never used" or "Cart::total exposes a formatter is unused" under the same rule is another claim that keeps its severity; any other wording counts at the reviewer's severity. %1$s is the symbol in any of its written forms.
     private const string ABSENT_CALLER = '/(?:\b(?:nothing|nobody|no\s+production\s+code)\s+(?:calls|uses|invokes)\s+(?:the\s+)?%1$s'
         .'|\bno\s+(?:production\s+)?(?:callers?|call\s+sites?)\s+(?:of|for)\s+(?:the\s+)?%1$s'
         .'|%1$s\s+(?:has|have)\s+no\s+(?:production\s+)?(?:callers?|call\s+sites?)'
         .'|%1$s\s+(?:lacks|is\s+missing)\s+an?\s+(?:production\s+)?caller'
         .'|%1$s\s+is\s+(?:never|not)\s+called'
         .'|%1$s\s+is\s+unused)'
-        .'(?:\s+(?:in|from)\s+production(?:\s+code)?)?(?:\s+yet)?\s*(?:[.;:]|$)/i';
+        .'(?:\s+(?:in|from)\s+production(?:\s+code)?)?(?:\s+(?:at|on)\s+line\s+\d+)?(?:\s+yet)?\s*(?:[.;:]|$)/i';
     private const string OTHER_SUBJECT = '/\b(?:parameters?|arguments?|variables?|propert(?:y|ies)|imports?|options?)\b/i';
 
     // Length-prefixed, so no file or symbol can pass for another pair.
