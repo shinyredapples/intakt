@@ -119,16 +119,9 @@ final readonly class GateChildren
 
         while ([] !== $waiting || [] !== $running) {
             $waiting = $this->launched($waiting, $running, $forwarding);
-
-            foreach ($running as $gate => $child) {
-                $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
-
-                if ($result instanceof ProcessResult) {
-                    unset($running[$gate]);
-                    $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
-                }
-            }
-
+            $ended = $this->reportsOfTheEnded($running, $scratch);
+            $running = array_diff_key($running, $ended);
+            $reports += $ended;
             usleep(self::POLL_MICROSECONDS);
         }
 
@@ -182,6 +175,27 @@ final readonly class GateChildren
     {
         // Because the preflight finds `setsid` and `sh` from the workspace root, the child's launcher is searched from there too.
         return $this->runner->startToItsEndWithToolsFrom($this->root, $child);
+    }
+
+    // Because a stop can land at any point of a round, each ended child is reported the moment it is found ended, not once the round has collected every ended child.
+    /**
+     * @param array<string, RunningChild|ProcessResult> $running
+     *
+     * @return array<string, GateReport>
+     */
+    private function reportsOfTheEnded(array $running, ?ScratchDirectory $scratch): array
+    {
+        $reports = [];
+
+        foreach ($running as $gate => $child) {
+            $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
+
+            if ($result instanceof ProcessResult) {
+                $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
+            }
+        }
+
+        return $reports;
     }
 
     // Because a stop can land while the child's stderr is written, which blocks for as long as nobody reads it, the gate's line goes out first and nothing waits between its end and its line.
