@@ -148,9 +148,9 @@ final class CiMainJobTest extends SandboxTestCase
         yield 'an engine job was cancelled' => ['true', 'cancelled', '::error::an engine job did not succeed (cancelled)'];
         yield 'the engines were needed but never ran' => ['true', 'skipped', '::error::an engine job did not succeed (skipped)'];
         yield 'the change does not touch persistence' => ['false', 'skipped', 'persistence engines not needed'];
-        // Only an explicit false skips the engines: an empty or unexpected answer skips the matrix too, so it fails here.
         yield 'the changes job gave no answer' => ['', 'skipped', '::error::the changes job gave no answer on persistence ()'];
-        yield 'the changes job gave an unexpected answer' => ['True', 'skipped', '::error::the changes job gave no answer on persistence (True)'];
+        // GitHub's == ignores case, so True starts the engines; the step compares exactly and still fails.
+        yield 'the changes job gave an unexpected answer' => ['True', 'success', '::error::the changes job gave no answer on persistence (True)'];
     }
 
     #[DataProvider('engineResults')]

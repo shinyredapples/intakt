@@ -410,7 +410,7 @@ jobs:
           touched=$(.github/ci/persistence-needed.sh "$base" "$HEAD_SHA")
           echo "persistence=$([ "$touched" = yes ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "persistence engines needed: $touched"
-      # The database images live in .github/ci/databases.Dockerfile, where Dependabot reads them; one line per service.
+      # The database images live in .github/ci/databases.Dockerfile, where Dependabot reads them; one line per engine.
       # Bash builtins only, so the runner host needs no command beyond those the job already uses.
       - id: databases
         run: |
@@ -426,9 +426,7 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # One job per engine, so the engines stop competing for one runner (run 48974588347, all three in one job: MySQL 11:05,
-  # PostgreSQL 10:54, MariaDB 6:35). The service takes no Docker Hub credentials: an empty secret there is a template
-  # error that fails the job. The rest is in docs/architecture/ci.md.
+  # One job per engine, so the engines stop competing for one runner; the rest is in docs/architecture/ci.md.
   persistence-engine:
     name: persistence (${{ matrix.engine }})
     needs: [changes, ref]

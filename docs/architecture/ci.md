@@ -86,7 +86,9 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   The other conditions live in the steps: `changes` answers `true` on a push and on a nightly or on-demand run on main.
 
-  On `true` the `persistence-engine` jobs start and `persistence` waits for them. On an explicit `false` no engine job starts and `persistence` passes as a no-op. On an empty or any other answer no engine job starts and `persistence` fails. A failing `changes` job skips the engines and fails the run. The `journeys` job of `ci.yml` has the same guard.
+  On `true` the `persistence-engine` jobs start and `persistence` waits for them. On an explicit `false` no engine job starts and `persistence` passes as a no-op. On an empty answer no engine job starts and `persistence` fails. A failing `changes` job skips the engines and fails the run. The `journeys` job of `ci.yml` has the same guard.
+
+  The two checks differ in case: GitHub's `==` in the engine jobs' `if` ignores case, so `True` starts the engines, while the `persistence` step compares exactly and fails on anything but `true` or `false`. `persistence-needed.sh` writes lowercase only.
 
   `journeys.yml` has no fork guard: it starts only from its schedule or by hand (`workflow_dispatch`), never from a pull request.
 - **The CI image:** the `image` job of `ci.yml` is an exception: it builds the application image from the repository's `Dockerfile` and runs `docker/smoke-test.sh`, `docker/verify-first-start.sh` and `docker/verify-upgrade.sh` on the host, not in the CI image; `changes` also runs `.github/ci/persistence-needed.sh` directly on the host. Only the `check`, `journeys` and `persistence-engine` jobs of `ci.yml`, the `journeys` and `alarm` jobs of `journeys.yml`, the `alarm` job of `install-check.yml` and the `build` job of `highlights.yml` run Intakt's code in the image built from `.github/ci/Dockerfile`.

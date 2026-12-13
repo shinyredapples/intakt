@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# ci.yml's persistence-engine job passes one engine per job; given several, the script runs them at once and reports
-# each in its own log group.
+# Takes several engines, run at once, because PersistenceEnginesTest checks that one failing engine waits for the others.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -31,7 +30,7 @@ run_engine() {
   echo "$status" > "$out/$name.status"
 }
 
-# Keyed by the service name, because an image reference may hold a registry path (a /) that is no file name.
+# Keyed by the engine name, because an image reference may hold a registry path (a /) that is no file name.
 names=()
 declare -A images
 for engine in "$@"; do
