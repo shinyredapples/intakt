@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Turns a name as a finding spells it into the fully qualified names it can mean in the file the finding cites; excluded, because it is built per search, not by the container; only the tests build it until the declaration scan gives a file's scope (issue #4851).
+// Turns a name as a finding spells it into the fully qualified names it can mean in the file the finding cites; excluded, because it is built per search, not by the container; only the tests build it until the declaration scan gives a file's scope (issue #5024, part 2 of #4851).
 #[Exclude]
 final readonly class PhpNameScope
 {

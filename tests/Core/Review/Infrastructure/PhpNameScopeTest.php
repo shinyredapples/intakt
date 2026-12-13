@@ -19,7 +19,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(MissingNameClaim::class)]
 final class PhpNameScopeTest extends TestCase
 {
-    private const string IMPORTS = 'Shop\Domain as D, Shop\Other\Cart as Basket, Shop\Money as Cash, function Lib\helper as run, const Lib\LIMIT as MAX';
+    // One string per `use` statement, because PHP rejects a type word inside a plain list.
+    private const array IMPORTS = ['Shop\Domain as D, Shop\Other\Cart as Basket, Shop\Money as Cash', 'function Lib\helper as run', 'const Lib\LIMIT as MAX'];
 
     /**
      * @return iterable<string, array{string, string, list<string>}>
@@ -50,7 +51,7 @@ final class PhpNameScopeTest extends TestCase
     #[DataProvider('names')]
     public function testANameResolvesAgainstTheNamespaceAndImportsOfItsFile(string $name, string $kind, array $qualified): void
     {
-        self::assertSame($qualified, PhpNameScope::of('Shop', PhpImports::none()->with(self::IMPORTS))->qualify($this->sought($name, $kind)));
+        self::assertSame($qualified, PhpNameScope::of('Shop', self::imports())->qualify($this->sought($name, $kind)));
     }
 
     public function testANameInTheGlobalNamespaceKeepsItsSpellingWithoutAFallback(): void
@@ -79,5 +80,10 @@ final class PhpNameScopeTest extends TestCase
         self::assertNotNull($sought);
 
         return $sought;
+    }
+
+    private static function imports(): PhpImports
+    {
+        return array_reduce(self::IMPORTS, static fn (PhpImports $imports, string $statement): PhpImports => $imports->with($statement), PhpImports::none());
     }
 }

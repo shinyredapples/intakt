@@ -125,6 +125,16 @@ final class PhpImportsTest extends TestCase
         );
     }
 
+    public function testALineCommentEndsAtALoneCarriageReturn(): void
+    {
+        $imports = PhpImports::none()->with("Shop\\Money, // currency\r Shop\\Cart as Basket");
+
+        self::assertSame(
+            ['Shop\Money', 'Shop\Cart'],
+            [$imports->nameFor(PhpImports::CLASS_TYPE, 'Money'), $imports->nameFor(PhpImports::CLASS_TYPE, 'Basket')],
+        );
+    }
+
     public function testACommentInsideAGroupIsIgnored(): void
     {
         $imports = PhpImports::none()->with('Shop\{Money /* m */ as Cash, # c'."\n".' Cart}');

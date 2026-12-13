@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The `use` imports of one namespace of a PHP file, by kind; excluded, because it is built per file, not by the container; only the tests build it until the declaration scan reads a file's imports (issue #4851).
+// The `use` imports of one namespace of a PHP file, by kind; excluded, because it is built per file, not by the container; only the tests build it until the declaration scan reads a file's imports (issue #5024, part 2 of #4851).
 #[Exclude]
 final readonly class PhpImports
 {
@@ -26,11 +26,11 @@ final readonly class PhpImports
         return new self([]);
     }
 
-    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, D\E` or the group form `A\{B, function f}`. Comments are blanked first, because PHP reads `A /* c */ as B` as `A as B`. Only the separator before a group's brace stands alone among the tokens, so only its spaces are dropped; the space between `function` and `\D\f` stays a boundary.
+    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, D\E` or the group form `A\{B, function f}`. Comments are blanked first, because PHP reads `A /* c */ as B` as `A as B`; a line comment ends at a CR or an LF, as in PHP. Only the separator before a group's brace stands alone among the tokens, so only its spaces are dropped; the space between `function` and `\D\f` stays a boundary.
     public function with(string $statement): self
     {
         $names = $this->names;
-        $plain = preg_replace('~/\*.*?\*/|(?://|#)[^\n]*~s', ' ', $statement) ?? '';
+        $plain = preg_replace('~/\*.*?\*/|(?://|#)[^\r\n]*~s', ' ', $statement) ?? '';
 
         foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*\{/', '\\{', $plain) ?? '') as [$type, $alias, $name]) {
             $names[$type][$this->keyOf($type, $alias)] = $name;
