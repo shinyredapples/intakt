@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -23,6 +24,7 @@ use Intakt\Core\Review\Contract\CountedQuotes;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
@@ -31,6 +33,7 @@ use Intakt\Core\Review\Contract\ReviewerFailed;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewLane;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundEnding;
@@ -73,6 +76,14 @@ final class LedgerRounds
     // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
     private ?LedgerTokens $tokens = null;
 
+    // Places in the order rows were added, because LedgerClosedChanges compares a close with a round's start by place.
+    private int $added = 0;
+
+    /** @var array<string, int> */
+    private array $startedAs = [];
+
+    private readonly LedgerClosedChanges $closed;
+
     public function __construct(
         private readonly RoundPayloads $payloads,
         private readonly RoundCosts $costs,
@@ -81,13 +92,17 @@ final class LedgerRounds
         private readonly RoundEndings $endings,
         private readonly ReplayMarks $marks,
         private readonly CountedQuotes $quotes = new CountedQuotes(),
+        // Null where no stored round can be read (a recorded ledger alone), so every card is placed by its judge's call.
+        private readonly ?LatestRoundStatus $statuses = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
+        $this->closed = new LedgerClosedChanges();
     }
 
     public function add(RecordedEvent $recorded): void
     {
         $kind = $recorded->event->kind;
+        ++$this->added;
 
         if (LedgerEventKind::UsageRecorded === $kind) {
             $this->addUsage($recorded);
@@ -109,6 +124,18 @@ final class LedgerRounds
 
         if (LedgerEventKind::ReviewerFindingsRecorded === $kind) {
             $this->reporters->add($recorded);
+
+            return;
+        }
+
+        if (LedgerEventKind::HeadForgotten === $kind) {
+            $this->closed->add($recorded, $this->added);
+
+            return;
+        }
+
+        if (LedgerEventKind::HeadReopened === $kind) {
+            $this->closed->reopen($recorded, $this->added);
 
             return;
         }
@@ -299,6 +326,7 @@ final class LedgerRounds
 
         if ($started instanceof ReviewedRound) {
             $this->started += [$started->round => $started];
+            $this->startedAs += [$started->round => $this->added];
         }
     }
 
@@ -354,12 +382,9 @@ final class LedgerRounds
      */
     private function reviewOn(array $rounds, RoundCostList $costs): Review
     {
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $this->timelineOf($rounds));
-    }
+        $timeline = $this->timelineOf($rounds);
 
-    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
-    {
-        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     /**
@@ -367,7 +392,9 @@ final class LedgerRounds
      */
     private function cardOn(array $rounds, RoundCostList $costs): Review
     {
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $this->timelineOf($rounds));
+        $timeline = $this->timelineOf($rounds);
+
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
@@ -380,6 +407,22 @@ final class LedgerRounds
         $keptApart = $member->change !== ChangeAddress::canonical($member->change) && count($members) < count($this->sameReviewAs($member));
 
         return $keptApart ? Timeline::HistoryOnly : Timeline::Current;
+    }
+
+    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
+    {
+        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+    }
+
+    // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows; asked for the review's latest round, so a ledger snapshot that does not hold the stored latest round yet places its card by the judge's call.
+    private function statusOf(ReviewedRound $latest, Timeline $timeline): ?ReviewStatus
+    {
+        return Timeline::Current === $timeline ? $this->statuses?->ofRound($latest->project, $latest->change, $latest->round) : null;
+    }
+
+    private function closedAfter(ReviewedRound $latest): ChangeState
+    {
+        return $this->closed->stateAfter($latest->project, $latest->change, $this->startedAs[$latest->round] ?? PHP_INT_MAX);
     }
 
     // Each round keeps its own mark, never one of its review, because a replay round opened after a live round of the same change is still a replay; kept per round for one read, because the board and a review page may ask for the same round more than once.

@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -14,17 +16,20 @@ use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(Review::class)]
 #[CoversClass(ReviewedRound::class)]
 #[UsesClass(RoundFinding::class)]
+#[UsesClass(ChangeState::class)]
 #[UsesClass(RoundPlace::class)]
 #[UsesClass(RoundStart::class)]
 #[UsesClass(TokenFigures::class)]
@@ -156,6 +161,66 @@ final class ReviewTest extends TestCase
     public function testAHistoryOnlyReviewOffersNoNextRound(): void
     {
         self::assertNull(new Review([$this->round('round-a', 1), $this->round('round-b', 2)], Timeline::HistoryOnly)->nextNumber());
+    }
+
+    #[DataProvider('columnsOfAJudgedReview')]
+    public function testAJudgedReviewSitsInTheColumnOfItsSharedStatus(?ReviewStatus $status, BoardColumn $column): void
+    {
+        self::assertSame($column, new Review([$this->judged('round-a', 1)], Timeline::Current, $status)->column());
+    }
+
+    /**
+     * @return iterable<string, array{?ReviewStatus, BoardColumn}>
+     */
+    public static function columnsOfAJudgedReview(): iterable
+    {
+        yield 'a request for changes waiting on its builder' => [ReviewStatus::WithBuilder, BoardColumn::InReview];
+        yield 'an approval waiting for CI or the merge' => [ReviewStatus::Approved, BoardColumn::Done];
+        yield 'an owner ask on a protected head' => [ReviewStatus::WaitingOnYou, BoardColumn::WaitingOnYou];
+        yield 'a verdict not published yet' => [ReviewStatus::InReview, BoardColumn::Done];
+        yield 'a review without a status, such as a local branch' => [null, BoardColumn::Done];
+    }
+
+    public function testARunningReviewWithoutAPublishedVerdictSitsInReview(): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview)->column());
+    }
+
+    // Because a status read after the ledger can name a publication the rounds do not show judged yet.
+    #[DataProvider('statusesAPublicationKeeps')]
+    public function testARunningRoundSitsInReviewWhateverTheStatusReadAfterIt(ReviewStatus $status): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, $status)->column());
+    }
+
+    /**
+     * @return iterable<string, array{ReviewStatus}>
+     */
+    public static function statusesAPublicationKeeps(): iterable
+    {
+        yield 'an owner ask' => [ReviewStatus::WaitingOnYou];
+        yield 'an approval' => [ReviewStatus::Approved];
+        yield 'a request for changes' => [ReviewStatus::WithBuilder];
+    }
+
+    #[DataProvider('statusesAClosedPullRequestLeavesBehind')]
+    public function testAJudgedReviewOfAClosedPullRequestIsDoneWhateverItsStatus(ReviewStatus $status): void
+    {
+        self::assertSame(BoardColumn::Done, new Review([$this->judged('round-a', 1)], Timeline::Current, $status, ChangeState::Closed)->column());
+    }
+
+    /**
+     * @return iterable<string, array{ReviewStatus}>
+     */
+    public static function statusesAClosedPullRequestLeavesBehind(): iterable
+    {
+        yield 'closed after a request for changes' => [ReviewStatus::WithBuilder];
+        yield 'merged after an owner ask' => [ReviewStatus::WaitingOnYou];
+    }
+
+    public function testARunningRoundOfAClosedPullRequestStaysInReview(): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, ChangeState::Closed)->column());
     }
 
     private function round(string $id, ?int $number): ReviewedRound

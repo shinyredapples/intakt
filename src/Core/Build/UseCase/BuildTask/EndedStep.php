@@ -8,11 +8,12 @@ use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 
-// How one step of a run ended, as its build_step_ended row records it; a stop cause only for a build job whose session was stopped, so the limits can be tuned from the recorded causes, and the session's usage only for a build job whose log was read, so the per-task total can count it from the ledger.
+// How one step of a run ended, as its build_step_ended row records it; a stop cause only for a build job whose session was stopped, so the limits can be tuned from the recorded causes, and the session's usage only for a build job whose log was read, so the per-task total can count it from the ledger; its context figures only for a build job that handed them back, so context cost can be read per build.
 final readonly class EndedStep
 {
     public function __construct(
@@ -26,6 +27,7 @@ final readonly class EndedStep
         public ?string $branch = null,
         public ?string $head = null,
         public ?OutcomeCause $cause = null,
+        public ?ContextFigures $context = null,
     ) {
     }
 
@@ -79,6 +81,14 @@ final readonly class EndedStep
 
     public static function ofBuildJob(?string $failure, BuildJobOutcome $job): self
     {
-        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: $job->stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($job->stopCause) : null);
+        return new self(
+            BuildStep::BuildJob,
+            null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed,
+            $failure,
+            $job->stopCause,
+            $job->usage,
+            cause: $job->stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($job->stopCause) : null,
+            context: $job->context,
+        );
     }
 }
