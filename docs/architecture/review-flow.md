@@ -234,7 +234,7 @@ The output limit above and its retry at twice the limit are only for providers t
 
 An `approve` from a `claude_code` reviewer in a review job counts only when the job CLI's own events show a successful `Read` of a regular file of the head (`SymfonyAiVendor::jobReadOrRefused()`, see [Review job](review-job.md)); otherwise it is `Verdict::unreadApproval()`. On the first try that refusal is not returned: the same reviewer is asked once more, told to read first, and only a second unread approval is returned (`ApprovalWithoutRead::askedAgainIfFirst()`, see [Vendor](vendor.md)).
 
-One from a `codex` reviewer in a review job, which has no file tool, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
+One from a `codex` reviewer in a review job, which has no tool that reads the checkout, counts only when a typed `cited` place of its answer names, with its side, a line the diff in its prompt adds or removes (a removed line at its place in the old file), or a finding names a line that diff adds; otherwise it is `Verdict::uncitedApproval()`, an unread approval with that reason (#3401, `tests/Plugin/SymfonyAiVendor/JobReviewVendorTest.php`).
 
 On the first try that refusal is not returned either: the same reviewer is asked once more, told to cite a changed line, and only a second uncited approval is returned (#4791).
 
@@ -280,7 +280,7 @@ For a `claude_code` or `codex` reviewer whose diff the prompt cuts, it first wri
 
 **A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
 
-`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole; for a `codex` job it uses `ReviewJobAnswer::showsAWholeDiffRead()`, a completed `read_diff` call whose logged result is exactly the file's text. That untracked diff file does not replace this check: a `claude_code` approval also needs a read of a regular file of the head, and a `codex` approval its cited line.
+`ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole; for a `codex` job it uses `ReviewJobAnswer::showsAWholeDiffRead()`, a completed `read_diff` call, logged before the answering message, whose result is exactly the file's text. That untracked diff file does not replace this check: a `claude_code` approval also needs a read of a regular file of the head, and a `codex` approval its cited line.
 
 It decides through `JobVerdict::counted()`, by the answering provider: for a `codex` job it checks `JobVerdict::$citedAChangedLine` instead, which `ReviewerInJob` sets from the answer's typed places, each matched on its own side of the prompt's diff (`DiffAddedLines`), and gives `Verdict::uncitedApproval()` without it.
 

@@ -175,7 +175,7 @@ Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 l
 
 `ReviewJobAnswer::read()` takes that proof from the raw events, before redaction, because a redacted copy is no longer the file's text.
 
-It keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`. A started or failed call, a result split into several blocks or cut short, and an agent message keep nothing. Only the digest is kept, not the text.
+It keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`, logged before the agent message that answers. A started or failed call, a result marked `isError`, a result split into several blocks or cut short, a call logged after that message, and an agent message keep nothing. Only the digest is kept, not the text.
 
 The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies to `claude_code`; a `codex` approval still needs its cited changed line (`JobVerdict::counted()`).
 
@@ -192,7 +192,7 @@ The job's Codex has no tool of its own that reads a file, so the script gives it
    - a reader that is a link or no readable regular file is `the diff reader cannot be read`.
 
    After them, `command -v node` must give an absolute path (`the image has no node`). The paths of node, the reader and `<checkout>/<diff file>` (made absolute) become TOML strings, so a double quote, backslash or control character in one is refused (`the diff reader cannot be given a path with a quote, a backslash or a control character`).
-3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
+3. **Codex settings.** `mcp_servers.intakt_diff.command` (node's path), `args` (the reader and the diff file), `enabled_tools=["read_diff"]` and `required=true`, so a reader that cannot start fails the run. `tool_output_token_limit=262144`, because the CLI logs a tool result whole up to 1 MiB but cuts it in the model's context to its model's smaller default; at the CLI's four bytes a token, a result logged whole reaches the model whole. `--ignore-user-config` keeps any other server out, and every switched-off feature stays off.
 4. **The tool.** `read_diff` takes no argument (`additionalProperties` false) and returns the whole file as one text block. Another tool, or any argument, is the JSON-RPC error -32602. The reader opens the file once at its start with `O_NOFOLLOW`, checks that it is a regular file, and does not start on a missing file or a link. Each call reads that handle from position 0, never the path, so a rename, link or pipe at the path later changes nothing.
 
 The file holds what Intakt wrote into it, and the reader adds nothing. The proof of a read is the CLI's own event for the call, checked against that text ([The cut diff as a file](#the-cut-diff-as-a-file)). It lifts only the cut-diff refusal: a `codex` approval still counts only by its citation.
@@ -219,7 +219,7 @@ In the record folder, `agent-message.txt` replaces the agent message, and `cut-r
 
 A diff file swapped at its path after the start (by a named pipe from `mkfifo`, or another file renamed over it) still gives the file the reader started with, without blocking, under a 5-second limit. A diff of over 500,000 bytes is returned whole. The tests skip without `node` (that case also without `mkfifo`).
 
-It covers the whole file read through `read_diff`, the four settings with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
+It covers the whole file read through `read_diff`, the four server settings and the output limit with every feature still off, a call with a path, the prompt, an array or another tool refused, no server without a diff file, and the refusals of step 2 (no reader, a reader for `claude_code`, a missing, linked or folder reader, a quote in its path, no `node`).
 
 The checkout checks refuse a missing, linked, tracked, misnamed or accompanied `codex` diff file before the reader starts, and the reader does not start on a link. These tests skip without `node`, which the tests gate fails.
 
