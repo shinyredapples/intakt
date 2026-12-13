@@ -71,7 +71,7 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // Touched a minute after Doctrine's delivery, because a consumer always touches its file after delivered_at is written.
+    // Touched a minute after Doctrine's delivery, because a consumer always touches its file after delivered_at is written; the recovery's clock stands at that minute too, since a file from its future proves nothing.
     private function deliveredWithAFreeLockFile(): string
     {
         $transport = new DoctrineTransport($this->queue(), new PhpSerializer());
@@ -85,7 +85,7 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
 
     private function tester(string $lockDirectory): CommandTester
     {
-        $deliveries = new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), new AsyncDeliveryLocks($lockDirectory, new MockClock()), []);
+        $deliveries = new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), new AsyncDeliveryLocks($lockDirectory, new MockClock('+1 minute')), []);
         $tester = new CommandTester(new Command(null, new RecoverAsyncDeliveriesCommand($deliveries)));
         $tester->execute([]);
 
