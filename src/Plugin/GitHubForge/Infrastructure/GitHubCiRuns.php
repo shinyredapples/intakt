@@ -52,7 +52,7 @@ final readonly class GitHubCiRuns
         return [...$runs, ...$this->without($built, $abandonedKeys)];
     }
 
-    // Public, because GitHubFailedJobs picks the run it counts by the same origins as the watcher's CI state, and a second copy of the mapping could let the two disagree about which run replaced which.
+    // Public, because GitHubFailedJobs must group runs as the watcher does, and a copy of the mapping could disagree.
     /**
      * @param array<mixed> $run
      */

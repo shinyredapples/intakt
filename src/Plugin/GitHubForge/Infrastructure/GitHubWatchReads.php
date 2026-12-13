@@ -74,7 +74,7 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, Change
         return new CiState($head, $this->runs->ofHead($repository, $head, ['workflow_runs' => $this->decode($workflowRuns['body']), 'check_suites' => $this->decode($suites['body'])]));
     }
 
-    // No listing slot, because the tick's own listing took it below the reserve, and a cancelled head left pending until the reserve lifts is the stall this check closes.
+    // No listing slot, because the tick's listing took it below the reserve, and a head pending until the reserve lifts is the stall this closes.
     public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
     {
         try {

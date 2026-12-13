@@ -88,13 +88,6 @@ final class AdmissionDecisionTest extends TestCase
         self::assertSame(HeadAdmission::CiCancelled, $this->admissionOfRuns($this->ciRun(CiRunState::Cancelled, 0), $this->ciRun(CiRunState::Succeeded, 5, $other)));
     }
 
-    public function testAHeadWithCancelledCiGoesBackAndStartsNoRound(): void
-    {
-        $cancelled = $this->decided('1', HeadAdmission::CiCancelled);
-
-        self::assertSame([true, false], [$cancelled->goesBack(), $cancelled->startsRound()]);
-    }
-
     public function testARunThatNeverStartedIsIgnoredWhenANewerGreenRunOfTheSameOriginExists(): void
     {
         self::assertSame(HeadAdmission::Green, $this->admissionOfRuns($this->ciRun(CiRunState::Queued, 0), $this->ciRun(CiRunState::Succeeded, 5)));

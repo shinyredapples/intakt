@@ -29,7 +29,7 @@ final readonly class HeadDecision
         return HeadAdmission::Green === $this->admission;
     }
 
-    // Red CI, cancelled CI and a failed boot alike, because all three send the head back to its author; a CI rerun can still turn red or cancelled CI green on the same head, so such a head is read again, while only a new head or a new listing can change a failed boot.
+    // Red CI, cancelled CI and a failed boot alike, because each is work for the head's author; only CI can turn green on the same head, so only it is read again.
     public function goesBack(): bool
     {
         return in_array($this->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled, HeadAdmission::FailedBoot], true);

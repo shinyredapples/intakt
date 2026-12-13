@@ -9,7 +9,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 
-// Picks the run of one workflow and event whose jobs the failed-job count reads, through the watcher's own fold, so the count follows the run that made the head red: see docs/architecture/forge-contract.md.
+// Through the watcher's own fold, so the failed-job count follows the run that made the head red: see docs/architecture/forge-contract.md.
 final readonly class DecidingWorkflowRun
 {
     // The newest run decides, unless it was cancelled and the fold still finds a failure: then the newest failed run does.
@@ -24,7 +24,7 @@ final readonly class DecidingWorkflowRun
         return self::newestOf($runs, array_keys(array_filter($runs, static fn (CiRun $run): bool => CiRunState::Failed === $run->state)));
     }
 
-    // Only a failure, because a cancelled run is left to the watcher's origin, whose rule alone says whether it still turns the head red; a newer cancelled run hands the count back to the failure. The runs' origins leave the pull request out, so its place in a run's list does not matter.
+    // Only a failure, because the watcher's origin alone says whether a cancelled run still turns the head red. The origins leave the pull request out, so its place in a run's list does not matter.
     /**
      * @param list<CiRun> $others
      */
@@ -34,7 +34,7 @@ final readonly class DecidingWorkflowRun
             && array_any($others, static fn (CiRun $other): bool => CiRunState::Cancelled !== $other->state && $other->isNewerRunOf($run));
     }
 
-    // A job a failed run cancelled (a sibling stopped by fail-fast) did not fail itself. In a cancelled run it counts only when the head's state the lane read is Cancelled, because then the send-back's cause says the run was cancelled; a failure elsewhere makes the cause a failed run.
+    // A job a failed run cancelled (fail-fast) did not fail itself. In a cancelled run it counts only when the lane's state is Cancelled, the cause the send-back names.
     public static function countsCancelledJobs(CiRunState $run, ?CiRunState $head): bool
     {
         return CiRunState::Cancelled === $run && CiRunState::Cancelled === $head;

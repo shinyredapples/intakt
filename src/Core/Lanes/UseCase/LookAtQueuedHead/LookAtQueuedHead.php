@@ -78,7 +78,7 @@ final readonly class LookAtQueuedHead
         return false;
     }
 
-    // A push after the head was queued cancels its run, so the cancellation sends back only a head that a read of its pull request after the CI read still names; any other answer counts as no read.
+    // A push after the head was queued cancels its run, so only a head its pull request still names after the CI read goes back.
     private function isStillTheHeadOf(ReviewLaneHead $queued): bool
     {
         try {

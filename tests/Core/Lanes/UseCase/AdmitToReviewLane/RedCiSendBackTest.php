@@ -98,7 +98,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], $this->sendBacks());
+        self::assertSame([[['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], ['ci']], [$this->sendBacks(), $this->reads]);
     }
 
     public function testAHeadWhoseOnlyRunWasCancelledAndNeverReplacedIsSentBackWithTheCancelledCause(): void
@@ -110,41 +110,25 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame(['ci', 'listing'], $this->reads, 'The listing that confirms the cancelled head is read after its CI.');
     }
 
-    public function testACancelledHeadThatAPushMovedOnBeforeTheLaneLookedIsNotSentBackAndStaysQueued(): void
-    {
-        $this->push('1');
-        $this->listedHead = '2';
-
-        self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
-        self::assertSame([], $this->sendBacks());
-    }
-
     /**
-     * @return iterable<string, array{Throwable}>
+     * @return iterable<string, array{?Throwable}>
      */
     public static function failedConfirmations(): iterable
     {
+        yield 'a push moved the head on' => [null];
         yield 'read failed' => [new ForgeReadFailed('GitHub answered 502 to a read.')];
         yield 'rate limited' => [new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'))];
     }
 
     #[DataProvider('failedConfirmations')]
-    public function testACancelledHeadWhosePullRequestCannotBeReadIsUnreadStaysQueuedAndIsNotSentBack(Throwable $failure): void
+    public function testACancelledHeadNotConfirmedAsThePullRequestsHeadStaysQueuedAndIsNotSentBack(?Throwable $failure): void
     {
         $this->push('1');
+        $this->listedHead = '2';
         $this->headReadFailure = $failure;
 
         self::assertSame([[], $this->head('1'), null], [$this->admit(self::CANCELLED, 1), $this->queued()?->head, $this->queued()?->ciMarkLook]);
         self::assertSame([[], ['ci', 'listing']], [$this->sendBacks(), $this->reads]);
-    }
-
-    public function testARedHeadThatFailedIsSentBackWithoutAListing(): void
-    {
-        $this->push('1');
-        $this->listedHead = '2';
-
-        self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([['ci'], 1], [$this->reads, count($this->sendBacks())]);
     }
 
     public function testTwoRedCiSendBacksInARowUseNoCycleAndTheThirdCountsAgainstTheCap(): void
@@ -318,7 +302,7 @@ final class RedCiSendBackTest extends KernelTestCase
         return $forge;
     }
 
-    // Records its read next to the CI read's, so a test can show the confirming read comes after the CI it confirms.
+    // Recorded beside the CI read, so a test can show the order of the two.
     private function listing(): ChangeHeads
     {
         $changes = self::createStub(ChangeHeads::class);

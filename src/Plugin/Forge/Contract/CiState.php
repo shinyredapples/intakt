@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Forge\Contract;
 
-// Folding the runs into one outcome happens here, because the watcher and the lanes must judge the same head alike and no forge should repeat it.
+// Folded here, because the watcher and the lanes must judge a head alike and no forge should repeat it.
 final readonly class CiState
 {
     // A failed or cancelled run is final, so it decides the head while other runs still go; see docs/design/05-architecture/08-merge.md.

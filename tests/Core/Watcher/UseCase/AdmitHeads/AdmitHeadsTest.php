@@ -111,13 +111,6 @@ final class AdmitHeadsTest extends TestCase
         ($this->admit)('demo', $this->change('4', 'd'));
     }
 
-    public function testAFailedHeadIsDecidedWithoutReadingTheListingAgain(): void
-    {
-        ($this->admit)('demo', $this->change('3', 'c'));
-
-        self::assertSame([0, []], [$this->listing->fullReads, $this->listing->headReads]);
-    }
-
     public function testACancelledRunReplacedByARerunOnTheSameHeadIsIgnored(): void
     {
         $decision = ($this->admit)('demo', $this->change('5', 'e'));

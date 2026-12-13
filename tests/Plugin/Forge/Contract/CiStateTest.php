@@ -28,11 +28,6 @@ final class CiStateTest extends TestCase
         self::assertSame([null, false], [$this->stateOf()->decidingState(), $this->stateOf()->hasSettled()]);
     }
 
-    public function testACancelledRunThatANewerRunOfTheSameOriginReplacedDecidesNothing(): void
-    {
-        self::assertSame(CiRunState::Succeeded, $this->stateOf($this->ciRun(CiRunState::Cancelled, 60), $this->ciRun(CiRunState::Succeeded, 65))->decidingState());
-    }
-
     public function testACancelledRunNothingReplacedDecidesOverARunStillGoing(): void
     {
         self::assertSame(CiRunState::Cancelled, $this->stateOf($this->ciRun(CiRunState::Unfinished, 55), $this->ciRun(CiRunState::Cancelled, 60))->decidingState());

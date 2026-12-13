@@ -241,7 +241,7 @@ final class GitHubFailedJobsTest extends TestCase
         yield 'the lane read only the cancelled run, so the cause is ci_cancelled' => [CiRunState::Cancelled, 1];
     }
 
-    // The lane's state and no second read of the head's checks, so a suite that passes after the lane's read cannot change the count.
+    // The lane's state and no second read, so a suite that passes after it cannot change the count.
     #[DataProvider('headStatesBesideAnUnreplacedCancelledRun')]
     public function testAnUnreplacedCancelledRunCountsItsCancelledJobsOnlyWhenTheLanesStateIsCancelled(CiRunState $headState, int $count): void
     {

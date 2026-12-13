@@ -231,7 +231,7 @@ final readonly class WatcherLedger
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
 
-    // A red or cancelled head is read again every interval (#4780), so a line is written only when the pull request's newest state line is already red CI on this head; any other state line after it, a failed read, a failed boot or a new wait, makes the next red answer a new one, and so does a different cause. Each state line carries the project and change as its subject, so the check reads one row per kind instead of the history; a tie of recording times writes a line.
+    // A red or cancelled head is read every interval (#4780), so a line is skipped only when the newest state line is red CI on this head with the same cause. Each state line has the project and change as its subject, so this reads one row per kind; a tie of recording times writes a line.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
         if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {

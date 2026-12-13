@@ -52,7 +52,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function decidingRunOfEachOrigin(RepositoryAddress $repository, CommitId $head, array $runs): array
     {
-        // By the watcher's origin, pull request included, because a newer run that GitHub lists first for another pull request on the same head does not replace this pull request's run in the watcher's CI state either.
+        // By the watcher's origin, pull request included, because a newer run GitHub lists first for another pull request does not replace this one's run there either.
         $groups = [];
         foreach ($runs as $run) {
             $origin = $this->origins->workflowOriginOf($repository, $run);
@@ -79,7 +79,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
-    // A rerun that finished after the lane's read would pair the lane's cause with another attempt's jobs, so the head waits for the lane's next look.
+    // A rerun that finished after the lane's read would pair its cause with another attempt's jobs.
     /**
      * @param array<mixed> $run
      */
@@ -99,7 +99,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $id = $this->positive($run, 'id');
         $jobs = $this->listing->jobsOf($repository, $id);
-        // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0.
+        // A failed run has a job, so an empty listing means a rerun has begun; a run cancelled before any job started has none, and that is final.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }

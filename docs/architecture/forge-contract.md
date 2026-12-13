@@ -348,7 +348,7 @@ There is no grace period; [Merge](../design/05-architecture/08-merge.md#waiting-
 
 It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`, read after the CI, no longer names that head ([Merge](../design/05-architecture/08-merge.md#waiting-for-ci)).
 
-A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on after the listing waits; a failed head reads no pull request).
+A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on after the listing waits).
 
 `GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the runs `CiState::withoutReplacedRuns()` drops) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
 
