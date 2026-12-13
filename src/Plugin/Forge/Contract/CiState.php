@@ -7,7 +7,7 @@ namespace Intakt\Plugin\Forge\Contract;
 // Folded here, because the watcher and the lanes must judge a head alike and no forge should repeat it.
 final readonly class CiState
 {
-    // A failed or cancelled run is final, so it decides the head while other runs still go; see docs/design/05-architecture/08-merge.md.
+    // A failed or cancelled run is final, so it decides while other runs still go.
     private const array PRECEDENCE = [CiRunState::Failed, CiRunState::Cancelled, CiRunState::Queued, CiRunState::Unfinished, CiRunState::Succeeded];
 
     /**
@@ -19,7 +19,7 @@ final readonly class CiState
     ) {
     }
 
-    // Null when no run is left, because a head whose CI never started takes the missed-start path instead of waiting like a running one.
+    // Null when no run is left, because CI that never started takes the missed-start path.
     public function decidingState(): ?CiRunState
     {
         $runs = $this->withoutReplacedRuns()->runs;
@@ -27,7 +27,7 @@ final readonly class CiState
         return array_find(self::PRECEDENCE, static fn (CiRunState $state): bool => array_any($runs, static fn (CiRun $run): bool => $run->state === $state));
     }
 
-    // Every run left after the replaced ones has finished, and one is left, because a superseded queued run is not CI still to come.
+    // Without replaced runs, because a superseded queued run is not CI still to come.
     public function hasSettled(): bool
     {
         $runs = $this->withoutReplacedRuns()->runs;

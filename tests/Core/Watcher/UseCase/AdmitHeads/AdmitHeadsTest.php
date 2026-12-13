@@ -101,7 +101,7 @@ final class AdmitHeadsTest extends TestCase
         self::assertSame([HeadAdmission::CiCancelled, ['4']], [$decision->admission, $this->listing->headReads]);
     }
 
-    // Thrown on, because HeadDecisions runs each admission in HeadBackOff::tryAlone(), which keeps a head whose read was refused for a later tick instead of recording it.
+    // Thrown on, because HeadBackOff::tryAlone() keeps such a head for a later tick.
     public function testACancelledHeadWhoseConfirmationIsRateLimitedIsNotDecided(): void
     {
         $this->listing->headReadFailure = new ForgeRateLimited(new DateTimeImmutable('2026-11-02T11:00:00+00:00'));

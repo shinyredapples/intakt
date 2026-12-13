@@ -31,7 +31,7 @@ final readonly class HeadsWithoutRound
     // Forgotten only when nothing read again can change the answer, because a red head stays queued for the CI rerun that may turn it green.
     public function settled(string $project, HeadDecision $decision): void
     {
-        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red or cancelled head stays due, so the lane's look sends it back; a failed boot has green CI, which that look would mark finished.
+        // Before the pending row changes, so a failed write leaves the head pending with its failure and the next tick settles it again. A red or cancelled head stays due, so the lane's look sends it back.
         if (in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
             $this->reviewLane->clearFinishedMarkOfRedHead($project, $decision->change->id, $decision->change->head);
         } elseif ($decision->goesBack()) {

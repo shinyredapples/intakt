@@ -107,7 +107,7 @@ final class RedCiSendBackTest extends KernelTestCase
 
         self::assertSame([[], null], [$this->admit(self::CANCELLED, 1), $this->queued()]);
         self::assertSame([[self::FAILED_JOBS, 'ci_cancelled']], array_map(static fn (array $sentBack): array => [$sentBack['failed_jobs'] ?? null, $sentBack['cause'] ?? null], $this->sendBacks()));
-        self::assertSame(['ci', 'listing'], $this->reads, 'The listing that confirms the cancelled head is read after its CI.');
+        self::assertSame(['ci', 'listing'], $this->reads);
     }
 
     /**
@@ -302,7 +302,6 @@ final class RedCiSendBackTest extends KernelTestCase
         return $forge;
     }
 
-    // Recorded beside the CI read, so a test can show the order of the two.
     private function listing(): ChangeHeads
     {
         $changes = self::createStub(ChangeHeads::class);

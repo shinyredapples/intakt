@@ -9,7 +9,7 @@ use NoDiscard;
 // Apart from HeadChecks, because a red head goes back with the number of its failed jobs only when the workflow scan does not clear its runners (docs/design/05-architecture/14-threat-model.md#ci-log-excerpts).
 interface FailedJobs
 {
-    // Only runs of this exact head that list this pull request count, because a run of another pull request on the same head must not hide or add a failure. The caller's own CI state, so the count follows its cause.
+    // Only runs of this exact head that list this pull request count, because a run of another pull request on the same head must not hide or add a failure.
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed

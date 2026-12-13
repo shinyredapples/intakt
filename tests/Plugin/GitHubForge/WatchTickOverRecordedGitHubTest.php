@@ -769,7 +769,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
     }
 
-    // From the listing's fixture with the recorded title, so the confirming read sees the pull request the tick listed.
+    // From the listing's fixture, so the confirming read sees what the tick listed.
     private function pullOfTheListing(int $number): MockResponse
     {
         $listed = json_decode($this->fixture('pulls_open.json'), true, flags: JSON_THROW_ON_ERROR);

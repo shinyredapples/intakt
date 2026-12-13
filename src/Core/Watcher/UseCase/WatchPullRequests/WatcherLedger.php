@@ -231,7 +231,7 @@ final readonly class WatcherLedger
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
     }
 
-    // A red or cancelled head is read every interval (#4780), so a line is skipped only when the newest state line is red CI on this head with the same cause. Each state line has the project and change as its subject, so this reads one row per kind; a tie of recording times writes a line.
+    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
         if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
@@ -244,7 +244,7 @@ final readonly class WatcherLedger
         return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
-    // The same cause too, so a cancelled run that a rerun turned red, or the reverse, writes a new line.
+    // The same cause too, so a change between red and cancelled writes a line.
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool
     {
         $fields = PayloadFields::of($line);

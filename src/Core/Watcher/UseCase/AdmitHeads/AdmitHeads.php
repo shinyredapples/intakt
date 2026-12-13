@@ -43,10 +43,10 @@ final readonly class AdmitHeads
 
         $admission = $this->decision->admissionOf($ci);
 
-        // Confirmed, because a push after the listing cancels this head's run and starts its replacement on the new head, out of this read's sight.
+        // Confirmed, because a push after the listing cancels this run and replaces it on the new head.
         if (HeadAdmission::CiCancelled === $admission && !$this->isStillTheHeadOf($project, $change)) {
             $admission = HeadAdmission::Pending;
-            $this->logger->info('A cancelled head moved on since the listing, so it waits for the next listing.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
+            $this->logger->info('A cancelled head moved on, so it waits.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
         }
 
         $this->logger->info('Decided a head from its CI.', ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'admission' => $admission->value]);
@@ -63,7 +63,7 @@ final readonly class AdmitHeads
         return $this->changes->isHeadOf($project, $change->id, $change->head);
     }
 
-    // Red and cancelled CI too, because a CI rerun can turn the same head green without a new head or a new listing (#4780).
+    // Red and cancelled CI too, because a CI rerun can turn the same head green (#4780).
     private function readAgainAtFor(HeadAdmission $admission): ?DateTimeImmutable
     {
         return in_array($admission, [HeadAdmission::Pending, HeadAdmission::Red, HeadAdmission::CiCancelled], true) ? $this->readAgainAt() : null;

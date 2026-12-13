@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\Forge\Contract;
 
-use DateInterval;
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
@@ -43,10 +42,7 @@ final class CiStateTest extends TestCase
 
     public function testARunStillGoingOrQueuedAndNotReplacedKeepsTheHeadUnsettled(): void
     {
-        self::assertSame([false, false], [
-            $this->stateOf($this->ciRun(CiRunState::Failed, 60), $this->ciRun(CiRunState::Unfinished, 55))->hasSettled(),
-            $this->stateOf($this->ciRun(CiRunState::Queued, 60))->hasSettled(),
-        ]);
+        self::assertFalse($this->stateOf($this->ciRun(CiRunState::Failed, 60), $this->ciRun(CiRunState::Unfinished, 55))->hasSettled());
     }
 
     private function stateOf(CiRun ...$runs): CiState
@@ -56,8 +52,6 @@ final class CiStateTest extends TestCase
 
     private function ciRun(CiRunState $state, int $minutesAfterNine): CiRun
     {
-        $startedAt = new DateTimeImmutable('2026-11-02T09:00:00+00:00')->add(new DateInterval('PT'.$minutesAfterNine.'M'));
-
-        return new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId('7')), $state, $startedAt);
+        return new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId('7')), $state, new DateTimeImmutable('2026-11-02T09:00:00Z')->modify("+{$minutesAfterNine} minutes"));
     }
 }

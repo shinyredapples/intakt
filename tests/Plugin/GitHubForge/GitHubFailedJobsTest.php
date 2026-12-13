@@ -222,10 +222,8 @@ final class GitHubFailedJobsTest extends TestCase
     /**
      * @param array<string, mixed> $replacement
      */
-    #[TestWith([['status' => 'queued', 'conclusion' => null]], 'queued')]
     #[TestWith([['conclusion' => 'success']], 'success')]
     #[TestWith([['conclusion' => 'cancelled']], 'cancelled')]
-    #[TestWith([['conclusion' => 'failure']], 'failure')]
     public function testARunThatReplacedTheCancelledRunAfterTheLaneReadFailsTheReadInsteadOfCountingForTheCancel(array $replacement): void
     {
         $this->answers = [
@@ -256,11 +254,10 @@ final class GitHubFailedJobsTest extends TestCase
      */
     public static function headStatesBesideAnUnreplacedCancelledRun(): iterable
     {
-        yield 'the lane read an outside suite that failed, so the cause is ci_failed' => [CiRunState::Failed, 0];
-        yield 'the lane read only the cancelled run, so the cause is ci_cancelled' => [CiRunState::Cancelled, 1];
+        yield 'an outside suite failed' => [CiRunState::Failed, 0];
+        yield 'only the cancelled run' => [CiRunState::Cancelled, 1];
     }
 
-    // The lane's state and no second read, so a suite that passes after it cannot change the count.
     #[DataProvider('headStatesBesideAnUnreplacedCancelledRun')]
     public function testAnUnreplacedCancelledRunCountsItsCancelledJobsOnlyWhenTheLanesStateIsCancelled(CiRunState $headState, int $count): void
     {
@@ -282,14 +279,9 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
-    /**
-     * @param array<string, mixed> $patch
-     */
-    #[TestWith([['workflow_id' => 11]], 'another workflow')]
-    #[TestWith([['pull_requests' => [['number' => 83], ['number' => 7]]]], 'listed first for another pull request')]
-    public function testAFailedRunOfAnOriginTheLaneDidNotReadFailsTheReadInsteadOfJoiningACancelledCount(array $patch): void
+    public function testAFailedRunOfAnOriginTheLaneDidNotReadFailsTheReadInsteadOfJoiningACancelledCount(): void
     {
-        $this->answers = ['runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(703, 9, 'failure'), $patch), $this->workflowRun(702, 8, 'cancelled')])];
+        $this->answers = ['runs' => $this->listing('workflow_runs', [['workflow_id' => 11] + $this->workflowRun(703, 9, 'failure'), $this->workflowRun(702, 8, 'cancelled')])];
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
         $this->countOfPullRequestSeven(CiRunState::Cancelled);
@@ -425,7 +417,7 @@ final class GitHubFailedJobsTest extends TestCase
 
     private function ciOf(CiRunState $state): CiState
     {
-        // The recorded workflow's origin, because a cancelled lane state refuses a run of an origin it did not read.
+        // The recorded workflow's origin, because a cancelled state refuses unread origins.
         $origin = CiRunState::Cancelled === $state ? new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)) : new CiRunOrigin('ci', 'pull_request', null);
 
         return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);

@@ -9,10 +9,10 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 
-// Through the watcher's own fold, so the failed-job count follows the run that made the head red: see docs/architecture/forge-contract.md.
+// Through the watcher's own fold, so the count follows the run that made the head red.
 final readonly class DecidingWorkflowRun
 {
-    // The newest run decides, unless it was cancelled and the fold still finds a failure: then the newest failed run does.
+    // The newest failed run instead of a cancelled newest one, when the fold still finds a failure, so the count matches ci_failed.
     public static function indexIn(CiState $group): int
     {
         $runs = $group->runs;
@@ -24,7 +24,7 @@ final readonly class DecidingWorkflowRun
         return self::newestOf($runs, array_keys(array_filter($runs, static fn (CiRun $run): bool => CiRunState::Failed === $run->state)));
     }
 
-    // Only a failure, because the watcher's origin alone says whether a cancelled run still turns the head red. The origins leave the pull request out, so its place in a run's list does not matter.
+    // Only a failure, because the watcher's origin alone decides a cancelled run.
     /**
      * @param list<CiRun> $others
      */
@@ -34,7 +34,7 @@ final readonly class DecidingWorkflowRun
             && array_any($others, static fn (CiRun $other): bool => CiRunState::Cancelled !== $other->state && $other->isNewerRunOf($run));
     }
 
-    // Not in a failed run, because a job it cancelled (fail-fast) did not fail itself; in a cancelled run only when the lane's state is Cancelled, because that is the cause the send-back names.
+    // Only under a cancelled cause, because a job a failed run cancelled (fail-fast) did not fail itself.
     public static function countsCancelledJobs(CiRunState $run, ?CiRunState $head): bool
     {
         return CiRunState::Cancelled === $run && CiRunState::Cancelled === $head;

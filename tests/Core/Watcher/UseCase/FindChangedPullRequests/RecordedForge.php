@@ -56,7 +56,7 @@ final class RecordedForge implements OpenChanges, ChangeHeads
         return OpenChangeListing::listed($this->open[$project] ?? [], $current);
     }
 
-    // Not held back by $limitedUntil, because a forge paces only its listings and this read lists nothing.
+    // Not held back by $limitedUntil, because this read lists nothing.
     public function isHeadOf(string $project, ChangeId $change, CommitId $head): bool
     {
         $this->headReads[] = $change->value;

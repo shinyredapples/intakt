@@ -66,7 +66,7 @@ final readonly class SentBackHead implements SentBackHeads
         }
 
         $latest = $this->latestRunsOf($this->runsOfThisChange($ci, $change));
-        // The review lane sends a head back for this fold, so its cancelled runs are checks to rework.
+        // The lane sends a head back for this fold, so cancelled runs are checks to rework.
         $red = CiRunState::Cancelled === new CiState($ci->head, $latest)->decidingState() ? [CiRunState::Failed, CiRunState::Cancelled] : [CiRunState::Failed];
 
         return array_values(array_filter($latest, static fn (CiRun $run): bool => in_array($run->state, $red, true)));

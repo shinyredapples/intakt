@@ -17,7 +17,7 @@ enum HeadLook: string
     case NoRuns = 'no_runs';
     case Unread = 'unread';
 
-    // An unreplaced cancelled run fails the head like a failed one, because the watcher's admission makes the same head red for it.
+    // Through CiState, so the lane and the watcher judge a head alike.
     public static function of(CiState $ci): self
     {
         return match ($ci->decidingState()) {

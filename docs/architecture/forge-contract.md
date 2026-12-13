@@ -151,13 +151,11 @@ When the newest run of a group is `cancelled`, `Plugin/GitHubForge/Domain/Decidi
 
 For each deciding run that is `completed` with a conclusion other than `success`, `neutral` or `skipped` (a `cancelled` run included), it reads `GET .../actions/runs/<id>/jobs?filter=latest&per_page=100` (the latest attempt only).
 
-In a cancelled run it counts the jobs with such a conclusion, 0 when no job started (`{"total_count":0,"jobs":[]}` is final, not a read failure); in any other run it counts those and not the `cancelled` jobs a failing sibling stopped.
+It counts the jobs with such a conclusion, but `cancelled` jobs (which a failing sibling stopped) only in a cancelled run while the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), a cancelled run counts only its failed jobs. A cancelled run with no job started counts 0 (`{"total_count":0,"jobs":[]}` is final, not a read failure).
 
-A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs. A run that lane state read as cancelled and a rerun has failed since is `ForgeReadFailed`, as is a failed or cancelled run of an origin a lane state deciding `Cancelled` does not hold.
+For an origin the lane read as cancelled, any listed deciding run other than that same cancelled run (same state and `run_number`), failed, queued, green or cancelled again, is `ForgeReadFailed`, as is a failed or cancelled run of an origin a lane state deciding `Cancelled` does not hold, so the head stays queued and is read again.
 
-For an origin the lane read as cancelled, any listed deciding run other than that same cancelled run (same state and `run_number`), queued, green or cancelled again, is `ForgeReadFailed` too, so the head stays queued and is read again.
-
-An unfinished run is not read. A newer passed or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
+An unfinished run is not read. A newer passed or unfinished run also replaces an older failure, so a count of 0 does not mean the head never failed.
 
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
@@ -294,7 +292,7 @@ Like the branch listing it takes no `BudgetReserve` slot, so it never competes w
 
 `Core/Watcher/UseCase/FindChangedPullRequests/FindChangedPullRequests` takes a project and returns the open pull requests whose head or update time differs from what was seen. `SeenListings::whileListing` tries a lock for the project without waiting (`ListingInProgress` in the module's `Contract` when another listing holds it) and, holding it, detaches the project's own `ListingValidator` and `SeenChange` rows from the entity manager, so the listing reads what other workers stored since; it never clears the entity manager, so a pending write or a loaded entity the caller holds survives the listing and is flushed as usual. The use case lists with the stored validator, and on `unchanged` returns nothing without reading any pull request. Otherwise `SeenListings` compares each pull request with its stored `SeenChange` (project, change, head, and the update time as text in UTC with microseconds, `Y-m-d H:i:s.u`, because a datetime column keeps whole seconds and an update within the same second would go unseen), then records the new heads, forgets pull requests no longer open (so one closed and opened again counts as new) and stores the `ListingValidator` (one per project; none stored when the forge sent none, so the next listing is full), in one flush after the whole list was compared. A failed read stores nothing. Each listing logs one line at info level with `project`, `status` (304 or 200), and for a full listing `open` and `changed`. The tables are `watcher_listing_validator` and `watcher_seen_change` (migration `Version20261101140000`). `FindChangedPullRequests::openOf(project)` (through `SeenListings::openOf()`) returns every open pull request as the last completed listing stored it in `watcher_seen_change` (change, head, update time), also after an unchanged listing. `FindChangedPullRequests::whileListing(project, work)` takes the same lock and hands the work a closure that runs the listing, so the work holds the lock until it returns; the Scheduler tick (`ChangedHeads`) runs its database transaction as that work, so the lock is released only after the transaction committed or rolled back, and an overlapping tick of the same project gets `ListingInProgress` instead of reading the ledger before this tick's lines are committed. The Scheduler tick calls `whileListing` and `openOf` (see below). Tests: `FindChangedPullRequestsTest` (group `persistence`, SQLite).
 
-`Plugin/Forge/Contract/ChangeHeads::isHeadOf(project, ChangeId, CommitId)` (#4792) tells whether a change is still open on that head. The watcher and the review lane ask it, after the CI read, only for a head whose CI was cancelled and not replaced.
+`Plugin/Forge/Contract/ChangeHeads::isHeadOf(project, ChangeId, CommitId)` (#4792) tells whether a change is still open on that head.
 
 `GitHubWatchReads` reads `GET /repos/{owner}/{name}/pulls/<n>` of a pull request in the project's own repository (another address is `ForgeReadFailed`, with no request) and asks `BudgetReserve` for no listing slot, so the reserve cannot leave the head pending. A closed pull request answers false. Tests: `tests/Plugin/GitHubForge/GitHubWatchReadsTest.php`.
 
@@ -323,7 +321,7 @@ An answer with 100 or more runs or suites for one head, a completed entry withou
 - a tick in which the pending head's queued run is next to a newer green run of the same origin, so both heads queue a round;
 - after the GitHub opener over recorded answers created the pending one and only updated the green one, a tick that records only the created one as `change_handed_to_intakt`;
 - a tick that records the one the App created as `change_handed_to_intakt` and the loop's own, of which Intakt holds no record, as `change_not_handed_to_intakt`;
-- a tick that records the pending head, whose only run is now `completed`/`cancelled` with no newer run, as `head_red` with `cause` `ci_cancelled` and its reason, queuing no round for it;
+- a tick that records a head whose only run is `completed`/`cancelled` as `head_red` with `cause` `ci_cancelled`, queuing no round for it;
 - three ticks that show the `status:` labels the status pass leaves (see [The status pass of each watcher tick](#the-status-pass-of-each-watcher-tick)).
 
 `WatchReadsOnTheContainerTest` runs `debug:container` in `dev` and `prod` to prove that both contracts are the GitHub forge.
@@ -350,7 +348,7 @@ There is no grace period; [Merge](../design/05-architecture/08-merge.md#waiting-
 
 It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`, read after the CI, no longer names that head ([Merge](../design/05-architecture/08-merge.md#waiting-for-ci)).
 
-A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on after the listing waits).
+A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest`.
 
 `GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the runs `CiState::withoutReplacedRuns()` drops) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
 

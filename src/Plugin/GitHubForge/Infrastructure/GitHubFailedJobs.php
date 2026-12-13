@@ -53,7 +53,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function decidingRunOfEachOrigin(RepositoryAddress $repository, CommitId $head, array $runs): array
     {
-        // By the watcher's origin, pull request included, because a newer run GitHub lists first for another pull request does not replace this one's run there either.
+        // By the watcher's origin, so the count groups runs as the watcher does.
         $groups = [];
         foreach ($runs as $run) {
             $origin = $this->origins->workflowOriginOf($repository, $run);
@@ -66,7 +66,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return array_values(array_filter($deciding, fn (array $run): bool => !DecidingWorkflowRun::isSettledFailure($this->workflowAndEventRunOf($run), $byWorkflowAndEvent)));
     }
 
-    // A run that finished or appeared after the lane's read would pair its cause with jobs that read never saw.
+    // A run newer than the lane's read would pair its cause with unseen jobs.
     /**
      * @param array<mixed> $run
      */
@@ -76,10 +76,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
         $failed = $this->failed($run, self::PASSED);
         $lane = new CiState($ci->head, $held);
-        // An origin the lane did not read is refused only under a cancelled cause, because a newer failed run's jobs agree with ci_failed.
+        // An unread origin only under a cancelled cause, because a failed run agrees with ci_failed.
         $refused = match (true) {
             [] === $held => $failed && CiRunState::Cancelled === $ci->decidingState(),
-            // Only the very run the lane saw cancelled, because a replacement queued, passed or cancelled since means CI moved on.
+            // Only that very run, because any replacement means CI moved on.
             CiRunState::Cancelled === $lane->decidingState() => [CiRunState::Cancelled, $held[DecidingWorkflowRun::indexIn($lane)]->number] !== [$this->stateOf($run), $this->positive($run, 'run_number')],
             default => $failed && $lane->decidingState() !== $this->stateOf($run),
         };
@@ -109,7 +109,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $id = $this->positive($run, 'id');
         $jobs = $this->listing->jobsOf($repository, $id);
-        // A failed run has a job, so an empty listing means a rerun has begun; a run cancelled before any job started has none, and that is final.
+        // Empty means a rerun began, unless the run was cancelled before any job started.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
@@ -139,7 +139,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))]['run'];
     }
 
-    // Without the pull request, because a run that lists this one anywhere settles its older failure, whatever order GitHub lists the pull requests in.
+    // Without the pull request, so the order GitHub lists them in does not matter.
     /**
      * @param array<mixed> $run
      */
@@ -180,7 +180,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             if ($id !== $this->positive($job, 'run_id')) {
                 throw new ForgeReadFailed(sprintf('GitHub listed a job of another run for run %d.', $id));
             }
-            // A rerun started after the run was read would list its queued jobs as the latest attempt, so the count would silently drop.
+            // A rerun started since would list its queued jobs, so the count would silently drop.
             if ($attempt !== $this->positive($job, 'run_attempt')) {
                 throw new ForgeReadFailed(sprintf('GitHub listed a job of another attempt than %d for run %d.', $attempt, $id));
             }
