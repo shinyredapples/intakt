@@ -77,8 +77,8 @@ final readonly class HeadBannerLines
 
     // LedgerFailingHeads groups the failures by project in the order each project's first watcher line came, so a project with a failure keeps that line, and the newest line of its pull request so the line shows nothing it no longer holds.
     /**
-     * @param list<RecordedEvent>                                 $lines
-     * @param array<string, HeadBannerChain>                      $chains
+     * @param list<RecordedEvent>                                  $lines
+     * @param array<string, HeadBannerChain>                       $chains
      * @param array<array-key, non-empty-list<array{int, string}>> $firsts
      *
      * @return list<RecordedEvent>
