@@ -81,6 +81,14 @@ final readonly class EndedStep
 
     public static function ofBuildJob(?string $failure, BuildJobOutcome $job): self
     {
-        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: $job->stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($job->stopCause) : null, context: $job->context);
+        return new self(
+            BuildStep::BuildJob,
+            null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed,
+            $failure,
+            $job->stopCause,
+            $job->usage,
+            cause: $job->stopCause instanceof BuildStopCause ? OutcomeCause::ofStop($job->stopCause) : null,
+            context: $job->context,
+        );
     }
 }
