@@ -24,5 +24,13 @@ interface BlockerMarks
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
      */
+    // A pull request marked whose issue then refused the mark leaves the issue mark owed, so finishOwed() makes it on a later tick whatever main's CI says then.
     public function mark(string $project, Blocker $blocker): void;
+
+    // Called on every tick before main's CI is read, because the pair must not stay split when main turns green before the next tick confirms the claim.
+    /**
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     */
+    public function finishOwed(string $project): void;
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Lanes\Domain\MainCiFailures;
 use Intakt\Core\Lanes\UseCase\MarkMainCiBlockers\MarkMainCiBlockers;
 use Intakt\Plugin\Forge\Contract\Blocker;
@@ -27,6 +28,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubDefaultBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwedBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -35,6 +37,7 @@ use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\TaskChange;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -54,12 +57,13 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(GitHubDefaultBranches::class)]
 #[CoversClass(FixClaim::class)]
 #[CoversClass(Blocker::class)]
+#[CoversClass(OwedBlockerMarks::class)]
+#[CoversClass(GitHubLabelWrites::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
 #[UsesClass(GitHubCiJobs::class)]
 #[UsesClass(CheckSummary::class)]
 #[UsesClass(GitHubJobLogs::class)]
 #[UsesClass(GitHubCalls::class)]
-#[UsesClass(GitHubLabelWrites::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]
@@ -77,6 +81,7 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
     private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
     private const string MAIN_HEAD = '4870aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string OLDER_MAIN_HEAD = '4870bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const string NEWER_MAIN_HEAD = '4870cccccccccccccccccccccccccccccccccccc';
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string PULL_4872 = 'https://github.com/acme/widget/pull/4872';
     private const string LOGS = 'https://logs.example.test/job/';
@@ -90,6 +95,9 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
 
     /** @var list<string> */
     private array $refusedWrites = [];
+
+    /** @var list<string> */
+    private array $unlabeledWrites = [];
 
     /** @var array<string, mixed> */
     private array $savedServer = [];
@@ -178,6 +186,70 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         self::assertSame([['label 4871 blocker'], ['label 4871 blocker', 'label 4870 blocker']], [$first, $this->writes()]);
     }
 
+    public function testALabelWriteAnsweredWithoutTheBlockerLabelFails(): void
+    {
+        $this->unlabeledWrites = ['4871'];
+
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the write of the blocker label without that label.'));
+
+        $this->marks()->mark('widget', new Blocker(new FixClaim(4870, 'audit'), new ChangeId(self::PULL_4871)));
+    }
+
+    public function testAnIssueAnsweredWithoutTheBlockerLabelLeavesItsMarkOwed(): void
+    {
+        $this->answers = [...$this->mainFailing('audit'), ...$this->advisoryIssueClaimedBy(RecordedTrust::WRITER)];
+        $this->unlabeledWrites = ['4870'];
+        $blockers = $this->blockers();
+        $blockers->markIn('widget');
+        $this->unlabeledWrites = [];
+        $this->requests = [];
+        $this->answers = $this->mainGreenAt(self::NEWER_MAIN_HEAD);
+
+        $blockers->markIn('widget');
+
+        self::assertSame(['label 4870 blocker'], $this->writes());
+    }
+
+    public function testAnIssueMarkRefusedAfterItsPullRequestsIsMadeOnceMainIsGreenAgain(): void
+    {
+        $this->answers = [...$this->mainFailing('audit'), ...$this->advisoryIssueClaimedBy(RecordedTrust::WRITER), ...$this->unrelatedIssue()];
+        $this->refusedWrites = ['4870'];
+        $blockers = $this->blockers();
+        $blockers->markIn('widget');
+        $first = $this->writes();
+        $this->refusedWrites = [];
+        $this->requests = [];
+        $this->answers = $this->mainGreenAt(self::NEWER_MAIN_HEAD);
+
+        $blockers->markIn('widget');
+
+        self::assertSame([['label 4871 blocker', 'label 4870 blocker'], ['label 4870 blocker']], [$first, $this->writes()]);
+    }
+
+    public function testAnOwedIssueMarkOnceMadeIsNotWrittenAgain(): void
+    {
+        $this->answers = [...$this->mainFailing('audit'), ...$this->advisoryIssueClaimedBy(RecordedTrust::WRITER)];
+        $this->refusedWrites = ['4870'];
+        $blockers = $this->blockers();
+        $blockers->markIn('widget');
+        $this->refusedWrites = [];
+        $this->answers = $this->mainGreenAt(self::NEWER_MAIN_HEAD);
+        $blockers->markIn('widget');
+        $this->requests = [];
+
+        $blockers->markIn('widget');
+
+        self::assertSame([], $this->writes());
+    }
+
+    public function testAnOwedIssueMarkOfAnotherProjectIsNotWritten(): void
+    {
+        $owed = $this->owedFrom($this->scriptedContainer());
+        $owed->owe('gadget', '/repos/acme/gadget/issues/4870', 'widget');
+
+        self::assertSame([[], ['/repos/acme/gadget/issues/4870']], [$owed->of('widget'), $owed->of('gadget')]);
+    }
+
     public function testAProjectOnAnotherForgeReadsNothingFromGitHub(): void
     {
         $this->blockers()->markIn('local');
@@ -228,6 +300,14 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
             'jobs/921' => $this->listing('jobs', [$this->job(9921, 921)]),
             'log/9921' => $this->summaryLog(sprintf('{"result":"fail","failed":["%s"]}', $gate)),
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function mainGreenAt(string $head): array
+    {
+        return [...$this->mainAt($head), 'runs/'.$head => $this->listing('workflow_runs', [$this->workflowRun(931, $head, 'success')])];
     }
 
     /**
@@ -319,6 +399,7 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
     {
         self::bootKernel();
         $container = self::getContainer();
+        EmptyDatabase::rowsIn($container);
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
@@ -361,7 +442,15 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(GitHubLabelWrites::class, $writes);
         self::assertInstanceOf(WatchedRepositories::class, $repositories);
 
-        return new GitHubBlockerMarks($reads, $histories, $accounts, $writes, $repositories);
+        return new GitHubBlockerMarks($reads, $histories, $accounts, $writes, $repositories, $this->owedFrom($container));
+    }
+
+    private function owedFrom(ContainerInterface $container): OwedBlockerMarks
+    {
+        $ledger = $container->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+
+        return new OwedBlockerMarks($ledger);
     }
 
     private function marks(): GitHubBlockerMarks
@@ -405,7 +494,7 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
 
         return match ($kind) {
             'logs' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$key]]),
-            'label' => new MockResponse('[]', ['http_code' => in_array($key, $this->refusedWrites, true) ? 502 : 200]),
+            'label' => new MockResponse(json_encode(in_array($key, $this->unlabeledWrites, true) ? [] : [['name' => 'intakt'], ['name' => 'blocker']], JSON_THROW_ON_ERROR), ['http_code' => in_array($key, $this->refusedWrites, true) ? 502 : 200]),
             'issue' => new MockResponse($this->answers[$route] ?? '{"message":"Not Found"}', ['http_code' => isset($this->answers[$route]) ? 200 : 404]),
             default => new MockResponse($this->answers[$route] ?? throw new LogicException('No scripted answer for '.$route)),
         };

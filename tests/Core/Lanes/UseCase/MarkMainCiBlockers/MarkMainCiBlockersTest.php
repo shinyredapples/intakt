@@ -16,6 +16,10 @@ use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeBudget;
 use Intakt\Plugin\Forge\Contract\ForgeBudgets;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\WorkSource\Contract\OpenTask;
+use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -73,6 +77,74 @@ final class MarkMainCiBlockersTest extends TestCase
         $branches->expects($this->once())->method('pinnedOf')->with('widget')->willReturn(null);
 
         new MarkMainCiBlockers($branches, self::createStub(CiGateEvidence::class), self::createStub(WorkSource::class), self::createStub(BlockerMarks::class), $this->budgets(false), new NullLogger())->markIn('widget');
+    }
+
+    public function testARefusedMarkOfOneTaskStillMarksTheNextTask(): void
+    {
+        $marks = new RecordedBlockerMarks(refusedTask: 4870);
+
+        new MarkMainCiBlockers($this->main(), $this->mainFailingAudit(), $this->twoFixes(), $marks, $this->budgets(false), new NullLogger())->markIn('widget');
+
+        self::assertSame([4872], $marks->marked);
+    }
+
+    public function testAClaimThatCannotBeReadStillMarksTheNextTask(): void
+    {
+        $marks = new RecordedBlockerMarks(unreadTask: 4870);
+
+        new MarkMainCiBlockers($this->main(), $this->mainFailingAudit(), $this->twoFixes(), $marks, $this->budgets(false), new NullLogger())->markIn('widget');
+
+        self::assertSame([4872], $marks->marked);
+    }
+
+    public function testARateLimitOnOneTaskEndsTheScan(): void
+    {
+        $marks = new RecordedBlockerMarks(rateLimitedTask: 4870);
+
+        new MarkMainCiBlockers($this->main(), $this->mainFailingAudit(), $this->twoFixes(), $marks, $this->budgets(false), new NullLogger())->markIn('widget');
+
+        self::assertSame([], $marks->marked);
+    }
+
+    public function testOwedIssueMarksAreFinishedWhileMainIsGreen(): void
+    {
+        $marks = $this->createMock(BlockerMarks::class);
+        $marks->expects($this->once())->method('finishOwed')->with('widget');
+
+        new MarkMainCiBlockers($this->main(), $this->evidence([]), self::createStub(WorkSource::class), $marks, $this->budgets(false), new NullLogger())->markIn('widget');
+    }
+
+    public function testAnOwedMarkThatFailsStillMarksNewBlockers(): void
+    {
+        $marks = new RecordedBlockerMarks(owedRefused: true);
+
+        new MarkMainCiBlockers($this->main(), $this->mainFailingAudit(), $this->twoFixes(), $marks, $this->budgets(false), new NullLogger())->markIn('widget');
+
+        self::assertSame([4870, 4872], $marks->marked);
+    }
+
+    public function testNoOwedMarkIsWrittenWhileTheForgeBudgetIsDownToItsReserve(): void
+    {
+        $marks = $this->createMock(BlockerMarks::class);
+        $marks->expects($this->never())->method('finishOwed');
+
+        new MarkMainCiBlockers($this->main(), $this->evidence([]), self::createStub(WorkSource::class), $marks, $this->budgets(true), new NullLogger())->markIn('widget');
+    }
+
+    private function mainFailingAudit(): CiGateEvidence
+    {
+        return $this->evidence([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin('921', 'push', null))]);
+    }
+
+    private function twoFixes(): WorkSource
+    {
+        $work = self::createStub(WorkSource::class);
+        $work->method('openWork')->willReturn(new OpenWork([
+            new OpenTask(4870, 'Update the advised package', TaskPriority::Normal, [], [new TaskChange('https://github.com/acme/widget/pull/4871')]),
+            new OpenTask(4872, 'Another fix of the audit gate', TaskPriority::Normal, [], [new TaskChange('https://github.com/acme/widget/pull/4873')]),
+        ], []));
+
+        return $work;
     }
 
     private function main(): DefaultBranches

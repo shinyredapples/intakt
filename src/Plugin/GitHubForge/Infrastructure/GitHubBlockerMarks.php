@@ -31,6 +31,7 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         private SteeringAccounts $accounts,
         private GitHubLabelWrites $writes,
         private WatchedRepositories $repositories,
+        private OwedBlockerMarks $owed,
     ) {
     }
 
@@ -71,8 +72,39 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
             throw new ForgeWriteFailed(sprintf('Pull request %s is not in the repository of project %s, so it was not marked.', $blocker->change->value, $project));
         }
 
-        $this->writes->add($pull->issuePath(), self::MARK);
-        $this->writes->add($repository->path().'/issues/'.$blocker->claim->task, self::MARK);
+        $this->writes->addShown($pull->issuePath(), self::MARK);
+        $issuePath = $repository->path().'/issues/'.$blocker->claim->task;
+
+        try {
+            $this->writes->addShown($issuePath, self::MARK);
+        } catch (ForgeWriteFailed $refused) {
+            $this->owed->owe($project, $issuePath, $refused->getMessage());
+
+            throw $refused;
+        }
+    }
+
+    // Each owed mark on its own, because one issue that refuses its label must not hold back the others.
+    #[Override]
+    public function finishOwed(string $project): void
+    {
+        $failures = array_filter(array_map(fn (string $issuePath): ?string => $this->finish($project, $issuePath), $this->owed->of($project)));
+
+        if ([] !== $failures) {
+            throw new ForgeWriteFailed('Owed issue marks were not made: '.implode('; ', $failures));
+        }
+    }
+
+    private function finish(string $project, string $issuePath): ?string
+    {
+        try {
+            $this->writes->addShown($issuePath, self::MARK);
+            $this->owed->settle($project, $issuePath);
+        } catch (ForgeWriteFailed $refused) {
+            return $issuePath.': '.$refused->getMessage();
+        }
+
+        return null;
     }
 
     // Only a label still on the issue and applied last by a writer, because a label read from the listing alone names no applier.

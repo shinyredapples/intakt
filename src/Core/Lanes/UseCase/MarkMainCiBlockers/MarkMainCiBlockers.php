@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\MarkMainCiBlockers;
 
+use Closure;
 use Intakt\Core\Lanes\Contract\MainCiBlockers;
 use Intakt\Core\Lanes\Domain\MainCiFailures;
 use Intakt\Plugin\Forge\Contract\Blocker;
@@ -46,14 +47,28 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
             return;
         }
 
+        // Apart from the read of main, because an owed issue mark that keeps failing must not hold back a new blocker, nor a failing read of main an owed mark.
+        $this->attempt($project, fn () => $this->marks->finishOwed($project));
+        $this->attempt($project, fn () => $this->markConfirmedFixes($project));
+    }
+
+    /**
+     * @param Closure(): void $step
+     */
+    private function attempt(string $project, Closure $step): void
+    {
         try {
-            $this->markConfirmedFixes($project);
+            $step();
         } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed $failure) {
             // Logged and not raised, because the next tick reads main's CI again and makes the mark then.
             $this->logger->warning('Blockers of project {project} were not marked: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
         }
     }
 
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
     private function markConfirmedFixes(string $project): void
     {
         $main = $this->branches->pinnedOf($project);
@@ -68,7 +83,12 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
         }
 
         foreach ($this->tasksWithAPullRequest($project) as $task) {
-            $this->markTheConfirmedClaimsOf($project, $task, $failures);
+            // Per task, because one issue that cannot be read or labeled must not hold back the blockers after it. A rate limit still ends the scan, since every later call would meet it too.
+            try {
+                $this->markTheConfirmedClaimsOf($project, $task, $failures);
+            } catch (ForgeReadFailed|ForgeWriteFailed $failure) {
+                $this->logger->warning('Task {task} of project {project} was not marked as a blocker: {reason}', ['task' => $task->number, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            }
         }
     }
 

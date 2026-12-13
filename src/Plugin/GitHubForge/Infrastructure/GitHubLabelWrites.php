@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // One home for adding and removing a label, because the status label and an outvoted steering label are written the same way.
 final readonly class GitHubLabelWrites
@@ -29,12 +30,31 @@ final readonly class GitHubLabelWrites
         $this->write('POST', $issuePath.'/labels', ['labels' => [$label]]);
     }
 
+    // Checked against the labels GitHub answers, because a 2xx alone does not show the object holds the label afterwards, and a mark the caller reports as made must be on the object.
+    /**
+     * @throws ForgeWriteFailed
+     */
+    public function addShown(string $issuePath, string $label): void
+    {
+        $answer = $this->write('POST', $issuePath.'/labels', ['labels' => [$label]]);
+
+        try {
+            $names = array_column(array_filter($answer->toArray(false), is_array(...)), 'name');
+        } catch (ExceptionInterface) {
+            throw new ForgeWriteFailed('GitHub answered a label write without a list of labels.');
+        }
+
+        if (!in_array($label, $names, true)) {
+            throw new ForgeWriteFailed(sprintf('GitHub answered the write of the %s label without that label.', $label));
+        }
+    }
+
     /**
      * @throws ForgeWriteFailed
      */
     public function remove(string $issuePath, string $label): bool
     {
-        return self::NOT_FOUND !== $this->write('DELETE', $issuePath.'/labels/'.rawurlencode($label), []);
+        return self::NOT_FOUND !== $this->write('DELETE', $issuePath.'/labels/'.rawurlencode($label), [])->getStatusCode();
     }
 
     /**
@@ -42,7 +62,7 @@ final readonly class GitHubLabelWrites
      *
      * @throws ForgeWriteFailed
      */
-    private function write(string $method, string $path, array $body): int
+    private function write(string $method, string $path, array $body): ResponseInterface
     {
         $options = ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
         if ([] !== $body) {
@@ -50,7 +70,8 @@ final readonly class GitHubLabelWrites
         }
 
         try {
-            $status = $this->calls->asInstallation($method, $path, $options)->getStatusCode();
+            $response = $this->calls->asInstallation($method, $path, $options);
+            $status = $response->getStatusCode();
         } catch (ExceptionInterface $failure) {
             throw $this->unreachable($failure::class);
         }
@@ -60,7 +81,7 @@ final readonly class GitHubLabelWrites
             throw new ForgeWriteFailed(sprintf('GitHub answered %d to a write.', $status));
         }
 
-        return $status;
+        return $response;
     }
 
     /**
