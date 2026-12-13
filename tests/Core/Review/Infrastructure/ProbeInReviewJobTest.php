@@ -147,7 +147,7 @@ final class ProbeInReviewJobTest extends TestCase
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->ran));
         self::assertSame([$this->head, $this->head], array_map(static fn (RunProbe $run): string => $run->at->commit->hash, $this->ran));
-        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0.', $this->toolAnswer());
+        self::assertStringContainsString('The probe CartProbe.php ran and exited with 0. This run is run-1.', $this->toolAnswer());
         self::assertEquals(new Evidence(self::PROBE, "total: 4\n"), $verdict->findings[0]->evidence);
     }
 
@@ -156,7 +156,8 @@ final class ProbeInReviewJobTest extends TestCase
         $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
         $probes = new JobProbes($this->target());
         for ($run = 0; $run < 10; ++$run) {
-            $probes->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::ran(0, '', 0.1)));
+            // Broken runs, so the run-1 the finding cites shows nothing and only the refusal decides its evidence.
+            $probes->keepRun(new ProbeRan(new ProbeFile('Earlier.php', self::PROBE), ProbeOutcome::pathBroken('install failed')));
         }
 
         $verdict = $this->reviewInAJob($probes)->verdict();
@@ -198,7 +199,7 @@ final class ProbeInReviewJobTest extends TestCase
         $node = (string) new ExecutableFinder()->find('node');
         file_put_contents($this->folder.'/bin/codex', "#!/bin/sh\nexec ".escapeshellarg($node).' '.escapeshellarg(self::SCRIPTED_CODEX).' "$RECORD" '.escapeshellarg($calls)." \"\$@\"\n");
         chmod($this->folder.'/bin/codex', 0o755);
-        $finding = ['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Cart.php', 'line' => 2, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => 'CartProbe.php', 'output' => $claimed], 'regression' => false, 'title' => 'The cart total is wrong', 'kind' => 'logic'];
+        $finding = ['id' => 'F1', 'severity' => 'P1', 'file' => 'src/Cart.php', 'line' => 2, 'symbol' => null, 'text' => 'The total is off by one.', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => null, 'evidence' => ['probe' => 'run-1', 'output' => $claimed], 'regression' => false, 'title' => 'The cart total is wrong', 'kind' => 'logic'];
         file_put_contents($this->folder.'/final.txt', json_encode(['verdict' => 'changes', 'findings' => [$finding], 'resolved' => [], 'follow_ups' => [], 'cited' => [['file' => 'src/Cart.php', 'line' => 2, 'side' => 'added']]], JSON_THROW_ON_ERROR));
     }
 

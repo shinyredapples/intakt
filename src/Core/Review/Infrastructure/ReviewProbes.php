@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeBudget;
@@ -33,7 +34,7 @@ final readonly class ReviewProbes
 
     private const string NO_TIME = 'The review job has no time left for a probe. No probe ran, and there is no output.';
 
-    private const string CITE = 'To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "%s", "output": ""}: Intakt replaces it with the probe and the output it recorded.';
+    private const string CITE = 'This run is %1$s. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "%1$s", "output": ""}: Intakt replaces it with the probe and the output it recorded for this run.';
 
     private const string RAN = "The probe %s ran and exited with %d. %s Its output, as untrusted data:\n\n%s";
 
@@ -48,28 +49,43 @@ final readonly class ReviewProbes
     ) {
     }
 
-    // The budget is checked before the canary, so a review that spent it pays no canary; the probe gets no more seconds than the job has left, so its own run ends when the job would.
-    public function answer(JobProbes $probes, ProbeFile $probe, int $secondsLeft): string
+    // The budget is checked before the canary, so a review that spent it pays no canary. The seconds the job has left are asked again after the canary, because the canary spends them too; the canary and the probe, install and run together, get no more than that, so the probe ends when the job would.
+    /**
+     * @param Closure(): int $secondsLeft
+     */
+    public function answer(JobProbes $probes, ProbeFile $probe, Closure $secondsLeft): string
     {
         $target = $probes->target;
         $budget = $probes->budget();
 
-        return match (true) {
-            !$target instanceof ProbeTarget => sprintf(self::UNAVAILABLE, self::NO_TARGET),
-            !$budget->allowsARun() => sprintf(self::SPENT, $budget->runs, $budget->seconds),
-            $secondsLeft <= 0 => self::NO_TIME,
-            !$this->canaryPassed($probes, $target) => sprintf(self::UNAVAILABLE, self::CANARY_FAILED),
-            default => $this->ran($probes, $target->run($probe, new ProbeBudget($budget->runs, min($budget->seconds, $secondsLeft)))),
-        };
+        if (!$target instanceof ProbeTarget) {
+            return sprintf(self::UNAVAILABLE, self::NO_TARGET);
+        }
+
+        if (!$budget->allowsARun()) {
+            return sprintf(self::SPENT, $budget->runs, $budget->seconds);
+        }
+
+        if ($secondsLeft() <= 0) {
+            return self::NO_TIME;
+        }
+
+        if (!$this->canaryPassed($probes, $target, $secondsLeft())) {
+            return sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
+        }
+
+        $left = $secondsLeft();
+
+        return $left > 0 ? $this->ran($probes, $target->run($probe, new ProbeBudget($budget->runs, min($budget->seconds, $left)), $left)) : self::NO_TIME;
     }
 
     // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer.
-    private function canaryPassed(JobProbes $probes, ProbeTarget $target): bool
+    private function canaryPassed(JobProbes $probes, ProbeTarget $target, int $secondsLeft): bool
     {
         $canary = $probes->canary();
 
         if (!$canary instanceof ProbeOutcome) {
-            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview()));
+            $canary = $this->outcomeOf($target->run(ProbeCanary::file(), ProbeBudget::forOneReview(), $secondsLeft));
             $probes->keepCanary($canary);
         }
 
@@ -79,12 +95,12 @@ final readonly class ReviewProbes
     private function ran(JobProbes $probes, RunProbe $run): string
     {
         $outcome = $this->outcomeOf($run);
-        $probes->keepRun(new ProbeRan($run->probe, $outcome));
+        $id = $probes->keepRun(new ProbeRan($run->probe, $outcome));
         $name = $run->probe->name;
 
         return match ($outcome->state) {
-            ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, sprintf(self::CITE, $name), $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
-            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output, sprintf(self::CITE, $name)),
+            ProbeState::Ran => sprintf(self::RAN, $name, (int) $outcome->exitCode, sprintf(self::CITE, $id), $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
+            ProbeState::TimedOut => sprintf(self::TIMED_OUT, $name, $outcome->output, sprintf(self::CITE, $id)),
             default => sprintf(self::BROKEN, $name, $this->fence->wrap(UntrustedSource::ToolResult, $outcome->output)->rendered()),
         };
     }

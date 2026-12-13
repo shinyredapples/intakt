@@ -15,8 +15,8 @@ final readonly class ProbeTarget
     ) {
     }
 
-    public function run(ProbeFile $probe, ProbeBudget $budget): RunProbe
+    public function run(ProbeFile $probe, ProbeBudget $budget, ?int $withinSeconds = null): RunProbe
     {
-        return new RunProbe($this->at, $this->harness, $probe, $budget);
+        return new RunProbe($this->at, $this->harness, $probe, $budget, $withinSeconds);
     }
 }

@@ -179,9 +179,21 @@ final class ReviewerInJobTest extends TestCase
         $probes = new JobProbes();
         $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
 
-        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('CartProbe.php', 'total: 2')."\n```"), $probes);
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'total: 2')."\n```"), $probes);
 
         self::assertEquals(new Evidence(self::PROBE, "total: 3\n"), $verdict->findings[0]->evidence);
+    }
+
+    // Two runs of one file name can show different output, so the finding carries the run it names, not the latest of that name.
+    public function testAFindingCitingTheFirstOfTwoRunsOfOneProbeCarriesTheOutputOfTheFirst(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(1, "total: 2\n", 0.5)));
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'total: 2')."\n```"), $probes);
+
+        self::assertEquals(new Evidence(self::PROBE, "total: 2\n"), $verdict->findings[0]->evidence);
     }
 
     public function testTheJobsPromptTellsTheReviewerHowToRunAProbeAndCiteIt(): void
@@ -189,15 +201,25 @@ final class ReviewerInJobTest extends TestCase
         $this->reviewInJob($this->approving());
 
         self::assertStringContainsString('run_probe takes a PHP probe you wrote', $this->seen['prompt']);
-        self::assertStringContainsString('{"probe": "<the file name>", "output": ""}', $this->seen['prompt']);
+        self::assertStringContainsString('{"probe": "<the run>", "output": ""}', $this->seen['prompt']);
     }
 
-    public function testAFindingWhoseEvidenceNamesNoProbeIntaktRanCarriesNoEvidence(): void
+    public function testAFindingWhoseEvidenceNamesARunThatShowedNothingAboutTheHeadCarriesNoEvidence(): void
     {
         $probes = new JobProbes();
         $probes->keepRun(new ProbeRan(new ProbeFile('Broken.php', self::PROBE), ProbeOutcome::pathBroken('install failed')));
 
-        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('Broken.php', 'made up')."\n```"), $probes);
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('run-1', 'made up')."\n```"), $probes);
+
+        self::assertNull($verdict->findings[0]->evidence);
+    }
+
+    public function testAFindingWhoseEvidenceNamesTheProbesFileInsteadOfItsRunCarriesNoEvidence(): void
+    {
+        $probes = new JobProbes();
+        $probes->keepRun(new ProbeRan(new ProbeFile('CartProbe.php', self::PROBE), ProbeOutcome::ran(0, "total: 3\n", 0.5)));
+
+        $verdict = $this->reviewWithProbes($this->answering("```json\n".$this->findingCiting('CartProbe.php', 'total: 3')."\n```"), $probes);
 
         self::assertNull($verdict->findings[0]->evidence);
     }

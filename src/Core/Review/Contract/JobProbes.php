@@ -10,11 +10,13 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class JobProbes
 {
+    private const string RUN = 'run-%d';
+
     private ProbeBudget $budget;
 
     private ?ProbeOutcome $canary = null;
 
-    /** @var list<ProbeRan> */
+    /** @var array<string, ProbeRan> by the identifier the reviewer cites */
     private array $runs = [];
 
     public function __construct(
@@ -40,16 +42,21 @@ final class JobProbes
         $this->canary = $outcome;
     }
 
-    // Every run that was handed to the sandbox is charged, a broken path too, because each one may have cost an install.
-    public function keepRun(ProbeRan $run): void
+    // Every run that was handed to the sandbox is charged, a broken path too, because each one may have cost an install. Its identifier is new for each run of the review, also across its jobs, because two runs of one file name can show different output, and a finding must carry the one it cites.
+    public function keepRun(ProbeRan $run): string
     {
         $this->budget = $this->budget->after($run->outcome);
-        $this->runs[] = $run;
+        $id = sprintf(self::RUN, count($this->runs) + 1);
+        $this->runs[$id] = $run;
+
+        return $id;
     }
 
-    // The latest run of that name that showed something about the head, because a reviewer that fixes its probe runs it again under the same name.
-    public function shownBy(string $name): ?ProbeRan
+    // Only a run that showed something about the head, because a broken path or a failed install shows the tools.
+    public function shownBy(string $run): ?ProbeRan
     {
-        return array_last(array_filter($this->runs, static fn (ProbeRan $run): bool => $name === $run->probe->name && $run->showsTheHead()));
+        $ran = $this->runs[$run] ?? null;
+
+        return true === $ran?->showsTheHead() ? $ran : null;
     }
 }

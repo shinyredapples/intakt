@@ -16,8 +16,14 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 // The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget.
-final readonly class ProbeRequests implements JobWatcher
+final class ProbeRequests implements JobWatcher
 {
+    /** @var array<int, true> the requests handed to the probes already, by number */
+    private array $handled = [];
+
+    /** @var array<int, string> answers of handled requests not written yet, by number */
+    private array $undelivered = [];
+
     public const string REQUEST = '/\Aprobe-([1-9][0-9]{0,5})\.json\z/D';
 
     public const string ANSWER = 'answer-%d.json';
@@ -28,21 +34,28 @@ final readonly class ProbeRequests implements JobWatcher
     private const string REFUSED = 'The probe request was refused: %s No probe ran, and there is no output.';
 
     public function __construct(
-        private ReviewProbes $probes,
-        private JobProbes $review,
+        private readonly ReviewProbes $probes,
+        private readonly JobProbes $review,
         // Mounted read-only into the job, so the job reads its answers there and cannot write one itself.
-        private string $answers,
-        private DateTimeImmutable $deadline,
-        private ClockInterface $clock,
-        private Filesystem $filesystem = new Filesystem(),
+        private readonly string $answers,
+        private readonly DateTimeImmutable $deadline,
+        private readonly ClockInterface $clock,
+        private readonly Filesystem $filesystem = new Filesystem(),
     ) {
     }
 
-    // Never winds the job down, because the look only serves the probe tool and the job's time limit ends it.
+    // Never winds the job down, because the look only serves the probe tool and the job's time limit ends it. A request is handed to the probes once; an answer that could not be written is kept and written at a later look, so a failed write never runs or charges the probe again.
     public function shouldWindDown(JobOutput $soFar): bool
     {
-        foreach ($this->openRequestsIn($soFar) as $number => $request) {
-            $this->answered($number, $this->answerTo($request));
+        foreach ($this->requestsIn($soFar) as $number => $request) {
+            if (!isset($this->handled[$number])) {
+                $this->handled[$number] = true;
+                $this->undelivered[$number] = $this->answerTo($request);
+            }
+
+            if (isset($this->undelivered[$number]) && $this->answered($number, $this->undelivered[$number])) {
+                unset($this->undelivered[$number]);
+            }
         }
 
         return false;
@@ -57,25 +70,25 @@ final readonly class ProbeRequests implements JobWatcher
     {
     }
 
-    // In the order the tool numbered them, and only those without an answer yet, so a request is never run twice.
+    // In the order the tool numbered them, so two calls of one look spend the budget in the order they were made.
     /**
      * @return array<int, string>
      */
-    private function openRequestsIn(JobOutput $soFar): array
+    private function requestsIn(JobOutput $soFar): array
     {
-        $open = [];
+        $requests = [];
 
         foreach ($soFar->files() as $file) {
             $number = $this->numberOf($file);
 
-            if (null !== $number && !is_file($this->answers.'/'.sprintf(self::ANSWER, $number))) {
-                $open[$number] = $file->contents;
+            if (null !== $number) {
+                $requests[$number] = $file->contents;
             }
         }
 
-        ksort($open);
+        ksort($requests);
 
-        return $open;
+        return $requests;
     }
 
     private function numberOf(JobOutputFile $file): ?int
@@ -91,7 +104,7 @@ final readonly class ProbeRequests implements JobWatcher
             return sprintf(self::REFUSED, $unreadable->getMessage());
         }
 
-        return $probe instanceof ProbeFile ? $this->probes->answer($this->review, $probe, $this->secondsLeft()) : sprintf(self::REFUSED, $probe);
+        return $probe instanceof ProbeFile ? $this->probes->answer($this->review, $probe, $this->secondsLeft(...)) : sprintf(self::REFUSED, $probe);
     }
 
     // A refusal is text and not an exception, because the request is the job's untrusted text, where a bad one is expected.
@@ -116,14 +129,17 @@ final readonly class ProbeRequests implements JobWatcher
     }
 
     // Renamed into place by dumpFile(), so the tool never reads half an answer.
-    private function answered(int $number, string $text): void
+    private function answered(int $number, string $text): bool
     {
         $answer = $this->answers.'/'.sprintf(self::ANSWER, $number);
 
         try {
             $this->filesystem->dumpFile($answer, json_encode(['text' => $text], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (IOException|JsonException) {
-            // Left unanswered, because a throw here would end the job's run and lose its answer; the tool then waits until the job's time limit.
+            // Kept for the next look, because a throw here would end the job's run and lose its answer; while no write succeeds, the tool waits until the job's time limit.
+            return false;
         }
+
+        return true;
     }
 }

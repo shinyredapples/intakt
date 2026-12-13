@@ -56,6 +56,8 @@ final readonly class ProbeRun
             return ProbeOutcome::outOfBudget(sprintf('The review\'s probe budget is spent (%d runs and %d seconds left).', $run->budget->runs, $run->budget->seconds));
         }
 
+        $started = hrtime(true);
+
         try {
             $forge = $this->snapshots->forgeFor($run->at->source);
             $harness = $this->harnessAt($forge, $run->harness);
@@ -70,10 +72,10 @@ final readonly class ProbeRun
             return $this->snapshots->withExportOf(
                 $forge,
                 $run->at->commit,
-                function (string $snapshot) use ($hidden, $harness, $run, $lockFailure): ProbeOutcome {
+                function (string $snapshot) use ($hidden, $harness, $run, $lockFailure, $started): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure) ?? $this->placedAndRunIn($sandbox, $harness, $run);
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, min(self::INSTALL_SECONDS, $run->withinSeconds ?? self::INSTALL_SECONDS)) ?? $this->placedAndRunIn($sandbox, $harness, $run, $started);
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
@@ -158,14 +160,14 @@ final readonly class ProbeRun
     }
 
     // A composer that cannot run is the step's fault whatever the lock; a failed install is told apart by whose lock it used. Its error output as a tail like the probe's, because a long install log must not fill the ledger or a prompt either.
-    private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure): ?ProbeOutcome
+    private function installFailureIn(ProbeSandbox $sandbox, ProbeState $lockFailure, int $seconds): ?ProbeOutcome
     {
-        $install = $this->snapshots->installIn($sandbox, self::INSTALL_SECONDS, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
+        $install = $this->snapshots->installIn($sandbox, $seconds, self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
 
         return match ($install->end) {
             InstallEnd::Installed => null,
             InstallEnd::CouldNotRun => ProbeOutcome::pathBroken('composer could not run: '.$this->tailOf($install->errorOutput)),
-            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', self::INSTALL_SECONDS)),
+            InstallEnd::TimedOut => $this->lockFailed($lockFailure, sprintf('composer install passed its time limit of %d seconds.', $seconds)),
             InstallEnd::Failed => $this->lockFailed($lockFailure, 'composer install failed: '.$this->tailOf($install->errorOutput)),
         };
     }
@@ -173,7 +175,7 @@ final readonly class ProbeRun
     /**
      * @param array<string, string> $harness
      */
-    private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run): ProbeOutcome
+    private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run, int|float $started): ProbeOutcome
     {
         $probe = $run->probe;
         $linked = $this->linkedFolderIn($sandbox);
@@ -187,14 +189,20 @@ final readonly class ProbeRun
         }
 
         $this->snapshots->place($sandbox->snapshot, $probe->path(), $probe->content);
+        $limit = $run->budget->limitFor($this->probeSecondsLeft($run, $started));
 
-        return $this->ranIn($sandbox, $run);
+        return $limit > 0 ? $this->ranIn($sandbox, $run, $limit) : ProbeOutcome::pathBroken(sprintf('The install took all of the %d seconds the probe was given, so the probe did not run.', $run->withinSeconds));
+    }
+
+    // What the caller's own limit leaves after the install, so the install and the run together end within it.
+    private function probeSecondsLeft(RunProbe $run, int|float $started): int
+    {
+        return null === $run->withinSeconds ? self::PROBE_SECONDS : min(self::PROBE_SECONDS, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only from the sandbox's ready line, because before that no probe ran, and the setup's mounts are not the probe's to pay.
-    private function ranIn(ProbeSandbox $sandbox, RunProbe $run): ProbeOutcome
+    private function ranIn(ProbeSandbox $sandbox, RunProbe $run, int $limit): ProbeOutcome
     {
-        $limit = $run->budget->limitFor(self::PROBE_SECONDS);
         $tail = '';
         $errors = new SandboxErrors(self::KEPT_OUTPUT_BYTES + self::UTF8_LONGEST);
         $step = $this->snapshots->offlineStepIn($sandbox, [...self::OUTPUT_AND_ERRORS, PHP_BINARY, self::HARNESS[1], $run->probe->path()], $limit);

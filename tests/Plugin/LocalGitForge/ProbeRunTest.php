@@ -751,6 +751,25 @@ final class ProbeRunTest extends TestCase
         self::assertSame(0.0, $outcome->seconds);
     }
 
+    // A review job's probe gets no more than the job has left, so its install is held to that too, not to its own 600 seconds.
+    public function testAnInstallPassingTheSecondsTheCallerGaveTheWholeProbeIsStoppedAtThem(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nprintf 'intakt probe sandbox ready\\n' >&2\nexec sleep 3\n", fn (): ProbeOutcome => new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\n"), ProbeBudget::forOneReview(), 1)));
+
+        self::assertSame(ProbeState::MainLockFailed, $outcome->state);
+        self::assertSame('composer install passed its time limit of 1 seconds.', $outcome->output);
+    }
+
+    public function testAnInstallThatTookAllTheSecondsTheCallerGaveRunsNoProbe(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $outcome = $this->withStandInUnshare("#!/bin/sh\nfor arg do\n    if [ \"\$arg\" = --net ]; then echo 'the probe ran' >&2; exit 3; fi\ndone\nprintf 'intakt probe sandbox ready\\n' >&2\nsleep 1.2\n", fn (): ProbeOutcome => new ProbeRun()->of(new RunProbe($this->at($head), $this->main, new ProbeFile('Probe.php', "<?php\n"), ProbeBudget::forOneReview(), 2)));
+
+        self::assertSame(ProbeState::PathBroken, $outcome->state);
+        self::assertSame('The install took all of the 2 seconds the probe was given, so the probe did not run.', $outcome->output);
+    }
+
     public function testAnInstallSandboxThatStallsBeforeItIsReadyCouldNotRun(): void
     {
         $install = $this->installWithStandInUnshare("#!/bin/sh\nexec sleep 3\n", 1);

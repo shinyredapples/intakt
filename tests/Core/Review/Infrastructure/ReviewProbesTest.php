@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Evidence;
@@ -60,13 +61,14 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(1, "total: 3\n", 2.0);
 
-        $answer = $this->probes()->answer($probes = $this->review(), $this->probe(), 900);
+        $answer = $this->probes()->answer($probes = $this->review(), $this->probe(), $this->seconds(900));
 
         self::assertSame([ProbeCanary::NAME, 'CartProbe.php'], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
         self::assertSame([self::HEAD, self::MAIN], [$this->dispatched[1]->at->commit->hash, $this->dispatched[1]->harness->hash]);
         self::assertStringContainsString('The probe CartProbe.php ran and exited with 1.', $answer);
         self::assertStringContainsString(new Fence()->wrap(UntrustedSource::ToolResult, "total: 3\n")->rendered(), $answer);
-        self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('CartProbe.php')?->asEvidence());
+        self::assertStringContainsString('This run is run-1. To make it a finding\'s evidence, set the finding\'s "evidence" to {"probe": "run-1", "output": ""}', $answer);
+        self::assertEquals(new Evidence($this->probe()->content, "total: 3\n"), $probes->shownBy('run-1')?->asEvidence());
     }
 
     public function testEachRunIsChargedToTheOneBudgetOfTheReviewAndTheCanaryRunsOnce(): void
@@ -76,12 +78,13 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::ran(0, 'two', 1.0);
         $probes = $this->review();
 
-        $this->probes()->answer($probes, $this->probe(), 900);
-        $this->probes()->answer($probes, $this->probe(), 900);
+        $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $second = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertCount(3, $this->dispatched);
         self::assertEquals(new ProbeBudget(8, 296), $probes->budget());
-        self::assertSame('two', $probes->shownBy('CartProbe.php')?->outcome->output);
+        self::assertStringContainsString('This run is run-2.', $second);
+        self::assertSame(['one', 'two'], [$probes->shownBy('run-1')?->outcome->output, $probes->shownBy('run-2')?->outcome->output]);
     }
 
     public function testASpentBudgetIsRefusedWithoutRunningAnything(): void
@@ -91,7 +94,7 @@ final class ReviewProbesTest extends TestCase
             $probes->keepRun(new ProbeRan($this->probe(), ProbeOutcome::ran(0, '', 0.1)));
         }
 
-        $answer = $this->probes()->answer($probes, $this->probe(), 900);
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('The review\'s probe budget is spent (0 runs and 290 seconds left). No probe ran, and there is no output.', $answer);
@@ -102,8 +105,8 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::pathBroken('no container engine');
         $probes = $this->review();
 
-        $answer = $this->probes()->answer($probes, $this->probe(), 900);
-        $again = $this->probes()->answer($probes, $this->probe(), 900);
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
+        $again = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
         self::assertSame('Probes are unavailable in this review: Intakt\'s canary probe failed at this head, so the probe path is broken. No probe ran, and there is no output.', $answer);
@@ -113,7 +116,7 @@ final class ReviewProbesTest extends TestCase
 
     public function testARoundWithoutARecordedRepositoryRefusesEveryProbeAsUnavailable(): void
     {
-        $answer = $this->probes()->answer(new JobProbes(), $this->probe(), 900);
+        $answer = $this->probes()->answer(new JobProbes(), $this->probe(), $this->seconds(900));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('Probes are unavailable in this review: Intakt recorded no repository for this round to run them in. No probe ran, and there is no output.', $answer);
@@ -121,20 +124,58 @@ final class ReviewProbesTest extends TestCase
 
     public function testAJobWithoutTimeLeftRefusesTheProbe(): void
     {
-        $answer = $this->probes()->answer($this->review(), $this->probe(), 0);
+        $answer = $this->probes()->answer($this->review(), $this->probe(), $this->seconds(0));
 
         self::assertSame([], $this->dispatched);
         self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
     }
 
-    public function testAProbeGetsNoMoreSecondsThanTheJobHasLeft(): void
+    public function testAJobWithOneSecondLeftStillRunsTheProbe(): void
     {
         $this->givenTheCanaryPasses();
         $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
 
-        $this->probes()->answer($this->review(), $this->probe(), 42);
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(1));
+
+        self::assertCount(2, $this->dispatched);
+    }
+
+    public function testAProbeAndItsInstallGetNoMoreSecondsThanTheJobHasLeft(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+
+        $this->probes()->answer($this->review(), $this->probe(), $this->seconds(42));
 
         self::assertEquals(new ProbeBudget(10, 42), $this->dispatched[1]->budget);
+        self::assertSame([42, 42], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
+    }
+
+    // The seconds left are asked once before the canary, once for it and once after it, so a canary that spent the job's last seconds starts no probe.
+    public function testAProbeIsNotStartedWhenTheCanarySpentTheJobsLastSeconds(): void
+    {
+        $this->givenTheCanaryPasses();
+        $left = [5, 5, 0];
+
+        $answer = $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+
+        self::assertSame([ProbeCanary::NAME], array_map(static fn (RunProbe $run): string => $run->probe->name, $this->dispatched));
+        self::assertSame('The review job has no time left for a probe. No probe ran, and there is no output.', $answer);
+    }
+
+    public function testAProbeAfterTheCanaryGetsOnlyTheSecondsLeftAfterIt(): void
+    {
+        $this->givenTheCanaryPasses();
+        $this->outcomes[] = ProbeOutcome::ran(0, '', 1.0);
+        $left = [900, 900, 7];
+
+        $this->probes()->answer($this->review(), $this->probe(), static function () use (&$left): int {
+            return (int) array_shift($left);
+        });
+
+        self::assertSame([900, 7], [$this->dispatched[0]->withinSeconds, $this->dispatched[1]->withinSeconds]);
     }
 
     public function testAProbeQueryThatThrowsIsABrokenPathThatShowsNothingAboutTheHead(): void
@@ -142,10 +183,10 @@ final class ReviewProbesTest extends TestCase
         $this->givenTheCanaryPasses();
         $probes = $this->review();
 
-        $answer = $this->probes()->answer($probes, $this->probe(), 900);
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertStringContainsString('The probe CartProbe.php did not run, so there is no output of it', $answer);
-        self::assertNull($probes->shownBy('CartProbe.php'));
+        self::assertNull($probes->shownBy('run-1'));
         self::assertSame(9, $probes->budget()->runs);
     }
 
@@ -155,10 +196,26 @@ final class ReviewProbesTest extends TestCase
         $this->outcomes[] = ProbeOutcome::timedOut('the probe ran past its 42 seconds.', 42.0);
         $probes = $this->review();
 
-        $answer = $this->probes()->answer($probes, $this->probe(), 900);
+        $answer = $this->probes()->answer($probes, $this->probe(), $this->seconds(900));
 
         self::assertStringStartsWith('The probe CartProbe.php was stopped: the probe ran past its 42 seconds.', $answer);
-        self::assertNotNull($probes->shownBy('CartProbe.php'));
+        self::assertNotNull($probes->shownBy('run-1'));
+    }
+
+    public function testARunTheReviewNeverMadeShowsNothing(): void
+    {
+        $probes = $this->review();
+        $probes->keepRun(new ProbeRan($this->probe(), ProbeOutcome::ran(0, 'one', 0.1)));
+
+        self::assertSame([null, null, null], [$probes->shownBy('run-0'), $probes->shownBy('run-2'), $probes->shownBy('CartProbe.php')]);
+    }
+
+    /**
+     * @return Closure(): int
+     */
+    private function seconds(int $left): Closure
+    {
+        return static fn (): int => $left;
     }
 
     private function givenTheCanaryPasses(): void
