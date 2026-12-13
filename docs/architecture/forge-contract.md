@@ -209,7 +209,9 @@ It also covers the ceiling: the title, description and instruction in order, a d
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 
-Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose installation can write gets its title and description before the instruction). `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967): the App's head is not skipped by the boot gate, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
+Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose installation can write gets its title and description before the instruction).
+
+`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967): the App's head is not skipped by the boot gate, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
