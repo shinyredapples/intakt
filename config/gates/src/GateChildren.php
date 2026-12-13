@@ -128,19 +128,6 @@ final readonly class GateChildren
         return $reports;
     }
 
-    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
-    {
-        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
-
-        if (null === $file || !is_file($file) || !is_readable($file)) {
-            return $report;
-        }
-
-        $kept = file_get_contents($file);
-
-        return false === $kept ? $report : $report->keeping($kept);
-    }
-
     /**
      * @param array<string, RunningChild|ProcessResult> $running
      */
@@ -207,6 +194,19 @@ final readonly class GateChildren
         }
 
         return $ended;
+    }
+
+    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
+    {
+        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
+
+        if (null === $file || !is_file($file) || !is_readable($file)) {
+            return $report;
+        }
+
+        $kept = file_get_contents($file);
+
+        return false === $kept ? $report : $report->keeping($kept);
     }
 
     // Because a gate ran in bin/check's own directory before it had a child process, the child starts there too.
