@@ -63,11 +63,15 @@ A gate child (`CheckCommand::runGate()`) never reads or writes the record.
 
 #### The raw report
 
-When the environment variable `INTAKT_CHECK_RESULT` names a file, `bin/check` first removes a file or link already at that path, before it even looks for the installed packages (`RawResult::removeEarlier()`, loaded by path so it works without them). When that removal fails (for example, the folder does not allow deletion), it prints `{"error":"cannot remove the earlier raw report"}` and exits with code 2 before anything else, so the old file never passes as this run's result. A run whose gates ran then writes `{"failed":[<gate names>],"tests":[<test ids>]}` there, as the last step of the summary, and nothing else (`RawResult::write()`; no trailing newline).
+When the environment variable `INTAKT_CHECK_RESULT` names a file, `bin/check` first removes a file or link already at that path, before it even looks for the installed packages (`RawResult::removeEarlier()`, loaded by path so it works without them).
+
+When that removal fails (for example, the folder does not allow deletion), it prints `{"error":"cannot remove the earlier raw report"}` and exits with code 2 before anything else, so the old file never passes as this run's result. A run whose gates ran then writes `{"failed":[<gate names>],"tests":[<test ids>]}` there, as the last step of the summary, and nothing else (`RawResult::write()`; no trailing newline).
 
 It first writes a file with a short name of its own beside the target (`.raw-<12 hex>.partial`, created only if it does not exist yet, so a long target name never passes the filename limit). It renames that file over the target only once every byte is written, so a reader never sees a partial report. A failed write is silent and changes neither the verdict nor the exit code.
 
-A `--reuse` run that has no gate left to run writes `{"failed":[],"tests":[]}`. A run that stops with exit code 2 before its gates (missing packages, a refused option, an unknown gate, a missing tool) leaves no file, so a file from an earlier run never reads as this run's result. Only the error above leaves the earlier file in place, and its exit code 2 and error line say that no raw report was written. Unset or empty, nothing is removed or written, and the output, the gate lines and `var/check/report-*.json` are as without the feature.
+A `--reuse` run that has no gate left to run writes `{"failed":[],"tests":[]}`. A run that stops with exit code 2 before its gates (missing packages, a refused option, an unknown gate, a missing tool) leaves no file, so a file from an earlier run never reads as this run's result.
+
+Only the error above leaves the earlier file in place, and its exit code 2 and error line say that no raw report was written. Unset or empty, nothing is removed or written, and the output, the gate lines and `var/check/report-*.json` are as without the feature.
 
 `failed` is the list the summary line prints. `tests` holds the test-name part of the `N) Class::method` header PHPUnit prints for each failed test, each id once, in the order of the run's JUnit logs. It is built from the JUnit log alone, never copied from console text: for each testcase with a `<failure>` or `<error>` element (`JunitTestIds::failedIn()`), the id is its `Class::method`.
 
@@ -81,7 +85,7 @@ The parent then requires exactly that line, canonical JSON holding a list of str
 
 The raw report is never cut from `var/check/report-*.json`, which holds the assertion messages. The parent takes `INTAKT_CHECK_RESULT` out of every child's environment (`GateChildren`), so only the parent writes the file.
 
-Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` three times. A failing run replaces an earlier file with exactly the failed gates and the plain test ids and no message, while an earlier message holds `1) <later failed test id> extra text` and `TMPDIR` is inside the tree. An empty variable writes nothing, and the message stays in the output and the full report, which holds no test ids. A reused pass writes empty lists.
+Tests: `tests/Gates/CheckRawResultTest.php` runs `bin/check` four times. A failing run replaces an earlier file with exactly the failed gates and the plain test ids and no message, while an earlier message holds `1) <later failed test id> extra text` and `TMPDIR` is inside the tree. An empty variable writes nothing, and the message stays in the output and the full report, which holds no test ids. A reused pass, recorded by one run and reused by the next, writes empty lists.
 
 `tests/Gates/CheckRawResultEdgesTest.php` covers a run refused with exit code 2, a run without its packages, a short write and a 250-byte target name. `tests/Gates/JunitTestIdsTest.php` covers failed data-provider cases, an errored test, a message naming a passing test and a failure message over libxml's 10 MiB text limit, read from a JUnit log (`JunitTestIds` loads it with `LIBXML_PARSEHUGE`, so such a message never drops the other ids). `tests/Gates/GateReportTestIdsTest.php` covers the second line accepted, missing, malformed or unasked.
 

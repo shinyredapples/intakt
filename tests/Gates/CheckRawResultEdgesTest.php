@@ -117,8 +117,7 @@ final class CheckRawResultEdgesTest extends SandboxTestCase
     private function checkWithoutPackages(): Sandbox
     {
         $home = $this->emptySandbox();
-        $home->write('bin/check', (string) file_get_contents(dirname(__DIR__, 2).'/bin/check'));
-        $home->write('config/gates/src/RawResult.php', (string) file_get_contents(dirname(__DIR__, 2).'/config/gates/src/RawResult.php'));
+        $home->copyCheckEntry();
 
         return $home;
     }
