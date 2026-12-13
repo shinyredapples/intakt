@@ -869,7 +869,7 @@ Crashed means the boot step itself could not run, for example because the commit
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, Intakt's own identity or the maintainer's identity, and only when the head is a branch of the project's own repository.
+The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that can write to the repository, and only when the head is a branch of the project's own repository.
 
 A head from a fork is never booted, also when a trusted author opened it and also when the fork was deleted, because the fork's owner can push new heads to it. Any other author's head (also when the trust check fails or cannot answer) is never booted either: its review still starts, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author` ([Boot step](../architecture/boot-step.md#in-the-watcher)).
 
@@ -1559,7 +1559,9 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
-A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
+A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text.
+
+The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App that GitHub reports with write access to it) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 
@@ -1632,7 +1634,7 @@ Each finding line is redacted like a review, as a whole and on its own, so a red
 
 Since #4609, the open P2 section, when there is one, is scanned with the comment, and a secret found posts no section either. The section is one more write Intakt makes to the pull request, next to the comment and the status (see the list above).
 
-A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, Intakt's own GitHub App or the maintainer) and the head is a branch of the project's own repository.
+A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that can write to the repository, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
