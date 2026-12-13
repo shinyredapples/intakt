@@ -43,7 +43,7 @@
 {% set cost = trends.costPerRound %}
 {% set oneReviewerOnly = trends.caughtByOneReviewerOnlyPercent %}
 {% set reviewer = enum('Intakt\\Core\\Dashboard\\Domain\\Character').CodeReviewer %}
-{% set judge = enum('Intakt\\Core\\Dashboard\\Domain\\Character').Judge %}
+{% set verdict_step = enum('Intakt\\Core\\Dashboard\\Domain\\Character').VerdictStep %}
 {% if bench is not null or trends.anyReview %}
 {#- The page's one primary message, below a hidden h1 so the heading stays the page's name; the octopus joins it only when reviews follow, because the empty state below draws its own and the page shows one. -#}
 <div class="bench-headline" data-bench-headline>
@@ -58,10 +58,10 @@
 <dl class="tiles" aria-label="Review figures">
     {#- Not the glossary's round, which is a whole build, because this counts every review pass started, a review of its own included. -#}
     {{ _self.tile('Passes', trends.roundsRun, 'Review passes started, whether run on their own or for a build.', 'passes', 'Reviews run so far', reviewer) }}
-    {{ _self.tile('To fix', trends.seriousActFindings, 'P1 and P2 findings the Code reviewers\' verdict step kept for the Developer to fix (the act list).', 'to-fix', 'Serious, kept by the Code reviewers\' verdict step', judge) }}
+    {{ _self.tile('To fix', trends.seriousActFindings, 'P1 and P2 findings the Code reviewers\' verdict step kept for the Developer to fix (the act list).', 'to-fix', 'Serious, kept by the Code reviewers\' verdict step', verdict_step) }}
     {{ _self.tile('One reviewer only', oneReviewerOnly is null ? null : oneReviewerOnly ~ '%', 'Share of the findings kept to fix that only one reviewer of the pass reported, over passes with a full record of who reported what.', 'alone', 'Findings no one else raised', reviewer) }}
-    {{ _self.tile('Time to verdict', trends.medianTimeToVerdict, 'Median time from the start of a pass to its verdict.', 'verdict-time', 'Median, start to verdict', judge) }}
-    {{ _self.tile('Cost per pass', cost is null ? null : cost.reading, 'Mean of the passes with a cost estimate, ' ~ (cost is null ? '' : cost.priceDateReading) ~ '.', 'trends-cost', 'Mean over priced passes', judge, kinds.Estimated) }}
+    {{ _self.tile('Time to verdict', trends.medianTimeToVerdict, 'Median time from the start of a pass to its verdict.', 'verdict-time', 'Median, start to verdict', verdict_step) }}
+    {{ _self.tile('Cost per pass', cost is null ? null : cost.reading, 'Mean of the passes with a cost estimate, ' ~ (cost is null ? '' : cost.priceDateReading) ~ '.', 'trends-cost', 'Mean over priced passes', verdict_step, kinds.Estimated) }}
 </dl>
 {% endif %}
 {% if not trends.anyReview %}
@@ -82,7 +82,7 @@
 {% else %}
 {% set catches = trends.reviewerCatches %}
 {% set drawnReviewers = catches is null ? [] : catches.reviewers|filter(reviewer => reviewer.bars|filter(bar => (bar.value ?? 0) > 0) is not empty) %}
-{% set outcomes = trends.judgeOutcomes %}
+{% set outcomes = trends.findingDispositionCounts %}
 {% set perDay = trends.reviewsPerDay %}
 {% set costDrawn = perDay is not null and perDay.costBars|filter(bar => (bar.value ?? 0) > 0) is not empty %}
 {#- A chart without data, or of zeros only, is left out, so every chart on the page shows something (juror walk-through of issue 3141); its takeaway stays for a screen reader. -#}

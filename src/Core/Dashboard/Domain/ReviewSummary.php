@@ -32,7 +32,7 @@ final readonly class ReviewSummary
         $this->state = $round->state;
         $this->startedAt = $round->startedAt;
         $this->outcome = ReviewOutcome::of($round);
-        $this->findingCount = $round->isJudged() ? count($round->findings) : null;
+        $this->findingCount = $round->isChecked() ? count($round->findings) : null;
     }
 
     // Titled by change and round, because a round id is 36 characters a reader cannot tell apart.

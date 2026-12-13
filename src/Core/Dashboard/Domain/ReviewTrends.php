@@ -62,7 +62,7 @@ final readonly class ReviewTrends
     // Counted over the judged rounds whose every act entry has a recorded severity, because an entry kept only as the judge's mark may have been a P1, and a count that skipped it would read as measured; null when no such round is left.
     public function seriousActFindings(): ?int
     {
-        $known = array_values(array_filter($this->judgedRounds(), static fn (ReviewedRound $round): bool => array_all($round->actFindings(), static fn (RoundFinding $finding): bool => null !== $finding->severity)));
+        $known = array_values(array_filter($this->checkedRounds(), static fn (ReviewedRound $round): bool => array_all($round->actFindings(), static fn (RoundFinding $finding): bool => null !== $finding->severity)));
 
         if ([] === $known) {
             return null;
@@ -74,7 +74,7 @@ final readonly class ReviewTrends
     // Read from the recorded reporters alone, because the judge also merges two findings of one reviewer at one place, so a merged entry proves no second reviewer, and D1 of #2858 rules out an estimate; rounds without the record and entries no recorded reviewer reported are left out, and null when no entry is left.
     public function caughtByOneReviewerOnlyPercent(): ?int
     {
-        $reporters = array_merge([], ...array_map($this->reportersPerActEntry(...), $this->judgedRounds()));
+        $reporters = array_merge([], ...array_map($this->reportersPerActEntry(...), $this->checkedRounds()));
         $known = array_values(array_filter($reporters, static fn (int $count): bool => $count > 0));
 
         if ([] === $known) {
@@ -86,7 +86,7 @@ final readonly class ReviewTrends
 
     public function medianSecondsToVerdict(): ?int
     {
-        $seconds = array_map(static fn (ReviewedRound $round): int => ($round->judgedAt?->getTimestamp() ?? $round->startedAt->getTimestamp()) - $round->startedAt->getTimestamp(), $this->judgedRounds());
+        $seconds = array_map(static fn (ReviewedRound $round): int => ($round->checkedAt?->getTimestamp() ?? $round->startedAt->getTimestamp()) - $round->startedAt->getTimestamp(), $this->checkedRounds());
 
         if ([] === $seconds) {
             return null;
@@ -124,9 +124,9 @@ final readonly class ReviewTrends
         return ReviewerCatches::of($this->rounds);
     }
 
-    public function judgeOutcomes(): ?JudgeOutcomes
+    public function findingDispositionCounts(): ?FindingDispositionCounts
     {
-        return JudgeOutcomes::of($this->rounds);
+        return FindingDispositionCounts::of($this->rounds);
     }
 
     public function reviewsPerDay(): ?ReviewsPerDay
@@ -137,9 +137,9 @@ final readonly class ReviewTrends
     /**
      * @return list<ReviewedRound>
      */
-    private function judgedRounds(): array
+    private function checkedRounds(): array
     {
-        return array_values(array_filter($this->rounds, static fn (ReviewedRound $round): bool => $round->judgedAt instanceof DateTimeImmutable));
+        return array_values(array_filter($this->rounds, static fn (ReviewedRound $round): bool => $round->checkedAt instanceof DateTimeImmutable));
     }
 
     // An act entry stands for its own finding and the ones it merged, so each reviewer that reported any of them counts once.
