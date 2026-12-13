@@ -80,14 +80,14 @@ final readonly class GateChildren
 
         foreach ($gates as $gate) {
             // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder.
-            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $gate) : false];
+            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $gate) : false];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
 
         return $children;
     }
 
-    private static function wholeResultFile(ScratchDirectory $scratch, string $gate): string
+    private function wholeResultFile(ScratchDirectory $scratch, string $gate): string
     {
         return $scratch->path.'/'.$gate.'.json';
     }
@@ -116,7 +116,7 @@ final readonly class GateChildren
             $running = array_diff_key($running, $ended);
 
             foreach ($ended as $gate => $result) {
-                $reports[$gate] = self::keptIn($scratch, GateReport::fromChild($gate, $result));
+                $reports[$gate] = $this->keptIn($scratch, GateReport::fromChild($gate, $result));
                 ($this->afterEachEnd)($reports[$gate]);
             }
 
@@ -128,9 +128,9 @@ final readonly class GateChildren
         return $reports;
     }
 
-    private static function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
+    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
     {
-        $file = $scratch instanceof ScratchDirectory ? self::wholeResultFile($scratch, $report->gate) : null;
+        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
 
         if (null === $file || !is_file($file) || !is_readable($file)) {
             return $report;
