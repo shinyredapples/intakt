@@ -12,7 +12,7 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// The highest request number Intakt reads.
+// Intakt reads a request number of at most six digits, so a job that hands over a million probes cannot make it read an unbounded name.
 const LAST_NUMBER = 999999;
 
 const INVALID_REQUEST = -32600;
@@ -28,6 +28,7 @@ if (folders.length !== 2 || folders.some((folder) => folder === '')) {
 }
 const [answers, output] = folders;
 let lastClaimed = 0;
+let lastPart = 0;
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 lines.on('line', (line) => {
@@ -127,8 +128,7 @@ async function runTheProbe(params) {
 
 // Requests and answers stay for the whole job while the CLI may restart this server, so a number is free only when neither its request nor its answer exists; linked into place, so Intakt never reads a request that is half written and two servers never claim one number.
 function handOver(probe) {
-    const part = join(output, `probe-${process.pid}.part`);
-    writeFileSync(part, JSON.stringify({ name: probe.name, content: probe.content }), { mode: 0o600 });
+    const part = freshPart(JSON.stringify({ name: probe.name, content: probe.content }));
     try {
         for (let number = lastClaimed + 1; number <= LAST_NUMBER; number += 1) {
             if (claimed(part, number)) {
@@ -143,6 +143,23 @@ function handOver(probe) {
         try {
             unlinkSync(part);
         } catch {}
+    }
+}
+
+// Created exclusively under a name no earlier call used, because a part file whose removal failed is still linked to a request Intakt may not have read yet, and writing through it would change that request.
+function freshPart(text) {
+    for (;;) {
+        lastPart += 1;
+        const part = join(output, `probe-${process.pid}-${lastPart}.part`);
+        try {
+            writeFileSync(part, text, { mode: 0o600, flag: 'wx' });
+
+            return part;
+        } catch (taken) {
+            if (taken.code !== 'EEXIST') {
+                throw taken;
+            }
+        }
     }
 }
 

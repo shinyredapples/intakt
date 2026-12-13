@@ -46,6 +46,22 @@ final class ReviewProbeToolTest extends TestCase
         self::assertSame(['probe-2.json'], $this->namesIn($this->output));
     }
 
+    // A part file whose removal failed stays linked to the request it was linked to; the next call must not write through it.
+    public function testAPartFileLeftLinkedToAnEarlierRequestIsNeverWrittenThrough(): void
+    {
+        $earlier = '{"name":"OldProbe.php","content":"<?php echo 0;"}';
+        file_put_contents($this->output.'/probe-1.json', $earlier);
+        file_put_contents($this->answers.'/answer-1.json', '{"text":"the answer to the earlier probe"}');
+
+        $answer = $this->answerTo([self::CALL], function (int $pid): void {
+            link($this->output.'/probe-1.json', $this->output.'/probe-'.$pid.'-1.part');
+        });
+
+        self::assertSame([['type' => 'text', 'text' => 'the answer to this probe']], $answer[1]['result']['content'] ?? null);
+        self::assertSame($earlier, file_get_contents($this->output.'/probe-1.json'));
+        self::assertSame(['name' => 'CartProbe.php', 'content' => '<?php echo 1;'], json_decode((string) file_get_contents($this->output.'/probe-2.json'), true, flags: JSON_THROW_ON_ERROR));
+    }
+
     public function testAnOutputFolderThatCannotBeWrittenGivesAReadableFailureAndTheToolStaysUp(): void
     {
         new Filesystem()->remove($this->output);
@@ -69,12 +85,14 @@ final class ReviewProbeToolTest extends TestCase
         new Filesystem()->remove(dirname($this->answers));
     }
 
+    // $beforeCalls runs before the first line, because a test may need the tool's process id to place a file it would write.
     /**
-     * @param list<string> $lines
+     * @param list<string>               $lines
+     * @param (callable(int): void)|null $beforeCalls
      *
      * @return array<int, array{id: int, result?: array<string, mixed>, error?: mixed}>
      */
-    private function answerTo(array $lines): array
+    private function answerTo(array $lines, ?callable $beforeCalls = null): array
     {
         $node = new ExecutableFinder()->find('node');
 
@@ -86,6 +104,10 @@ final class ReviewProbeToolTest extends TestCase
         $tool = new Process([$node, self::TOOL, $this->answers, $this->output], timeout: 30);
         $tool->setInput($input);
         $tool->start();
+
+        if (null !== $beforeCalls) {
+            $beforeCalls((int) $tool->getPid());
+        }
 
         foreach ($lines as $line) {
             $input->write($line."\n");
