@@ -187,6 +187,9 @@ final class ScopedFindingsTest extends TestCase
         yield 'the output of the symbol unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total output is never used.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'another subject that is unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total exposes a formatter is unused.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'the absence followed by a condition' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total is never called with a discount.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the result of the symbol as the subject' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The result of Cart::total is unused.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the output of the symbol never called' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The output of Cart::total is never called.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'a clause before the absence' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The formatter it builds means nothing calls Cart::total.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'nothing calls something the symbol builds' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls the formatter Cart::total builds.', FixableBy::Builder, false, 'No overengineering', null)];
     }
 
