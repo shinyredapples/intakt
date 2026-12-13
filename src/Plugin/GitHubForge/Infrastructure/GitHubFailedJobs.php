@@ -66,20 +66,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return array_values(array_filter($deciding, fn (array $run): bool => !DecidingWorkflowRun::isSettledFailure($this->workflowAndEventRunOf($run), $byWorkflowAndEvent)));
     }
 
-    /**
-     * @param array<mixed> $entry
-     * @param list<string> $passed
-     */
-    private function failed(array $entry, array $passed): bool
-    {
-        $status = $this->text($entry, 'status');
-        if (!in_array($status, self::STATUSES, true)) {
-            throw new ForgeReadFailed(sprintf('GitHub answered with the unknown status "%s".', $status));
-        }
-
-        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
-    }
-
     // A run that finished or appeared after the lane's read would pair its cause with jobs that read never saw.
     /**
      * @param array<mixed> $run
@@ -100,6 +86,20 @@ final readonly class GitHubFailedJobs implements FailedJobs
         if ($refused) {
             throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
         }
+    }
+
+    /**
+     * @param array<mixed> $entry
+     * @param list<string> $passed
+     */
+    private function failed(array $entry, array $passed): bool
+    {
+        $status = $this->text($entry, 'status');
+        if (!in_array($status, self::STATUSES, true)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered with the unknown status "%s".', $status));
+        }
+
+        return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
     /**
