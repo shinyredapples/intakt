@@ -476,7 +476,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return $marker;
     }
 
-    // Named and locked as the receiver of the earlier release names and locks it: one file per row, held exclusively by its consumer.
+    // By hand, because the receiver of the earlier release is no longer in the tree, yet its consumers may still run beside this release.
     /**
      * @return resource
      */
