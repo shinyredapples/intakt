@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Infrastructure\PhpBlocks;
 use Intakt\Core\Review\Infrastructure\PhpImports;
 use Intakt\Core\Review\Infrastructure\PhpLooseScan;
-use PhpToken;
+use Intakt\Core\Review\Infrastructure\PhpTokens;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -14,6 +15,8 @@ use PHPUnit\Framework\TestCase;
 
 // Fed loose tokens (no parser), because the scan must also read a file that does not parse, where a reserved word used as a name keeps its keyword token.
 #[CoversClass(PhpLooseScan::class)]
+#[CoversClass(PhpBlocks::class)]
+#[UsesClass(PhpTokens::class)]
 #[UsesClass(PhpImports::class)]
 final class PhpLooseScanTest extends TestCase
 {
@@ -109,6 +112,6 @@ final class PhpLooseScanTest extends TestCase
 
     private function scanOf(string $source): PhpLooseScan
     {
-        return PhpLooseScan::of(PhpToken::tokenize($source));
+        return PhpLooseScan::of(PhpTokens::loose($source));
     }
 }

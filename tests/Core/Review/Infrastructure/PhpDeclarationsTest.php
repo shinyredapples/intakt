@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Domain\MissingNameClaim;
+use Intakt\Core\Review\Infrastructure\PhpBlocks;
 use Intakt\Core\Review\Infrastructure\PhpDeclarations;
 use Intakt\Core\Review\Infrastructure\PhpImports;
 use Intakt\Core\Review\Infrastructure\PhpLooseScan;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PhpDeclarations::class)]
 #[UsesClass(PhpTokens::class)]
+#[UsesClass(PhpBlocks::class)]
 #[UsesClass(PhpLooseScan::class)]
 #[UsesClass(PhpImports::class)]
 #[UsesClass(PhpNameScope::class)]

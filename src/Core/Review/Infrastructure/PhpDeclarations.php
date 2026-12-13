@@ -24,7 +24,7 @@ final readonly class PhpDeclarations
     public static function in(string $source): self
     {
         $tokens = PhpTokens::of($source);
-        $scan = PhpLooseScan::of($tokens->tokens);
+        $scan = PhpLooseScan::of($tokens);
 
         return new self(
             self::uncertainWhenDeclaredTwice(self::uncertainUnlessParsed($scan->declarations(), $tokens)),

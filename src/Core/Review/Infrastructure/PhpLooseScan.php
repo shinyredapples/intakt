@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use PhpToken;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // One pass over the tokens of a PHP file that finds its declarations, its namespace and its imports without a full parse, so it also reads a file that does not parse; excluded, because it is built per file, not by the container, and it keeps the state of its one pass.
@@ -12,25 +11,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final class PhpLooseScan
 {
     private const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
-    private const array MODIFIERS = [T_ABSTRACT, T_FINAL, T_READONLY];
-    private const array OPENERS = ['(', '[', '{', T_ATTRIBUTE, T_DOLLAR_OPEN_CURLY_BRACES];
-    private const array CLOSERS = [')', ']', '}'];
-    private const array STATEMENT_ENDS = [';', T_CLOSE_TAG];
-    // Because after these a keyword is a member or constant name (`Cart::class`, `$cart->class`), never a declaration.
-    private const array MEMBER_ACCESS = [T_DOUBLE_COLON, T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR];
-    private const array ANONYMOUS_CLASS_STARTS = ['(', '{', T_EXTENDS, T_IMPLEMENTS];
-    private const array REFERENCE_MARKS = ['&', T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG];
-    private const string NAMESPACE_FRAME = 'namespace';
-    private const string CLASS_FRAME = 'class';
-    private const string ANONYMOUS_FRAME = 'anonymous';
-    private const string CODE_FRAME = 'code';
+    private const array MODIFIERS = [T_ATTRIBUTE, T_ABSTRACT, T_FINAL, T_READONLY];
 
-    /** @var list<array{type: string, name: string, certain: bool}> */
-    private array $frames = [];
-    /** @var array{type: string, name: string, certain: bool}|null */
-    private ?array $pending = null;
-    private int $pendingNesting = 0;
-    private int $nesting = 0;
+    private readonly PhpBlocks $blocks;
     private bool $atStart = true;
     private bool $atTopLevelStart = false;
     // Any top-level statement other than a namespace, declare, import or declaration, because after one a declaration may never run.
@@ -44,18 +27,13 @@ final class PhpLooseScan
     /** @var list<array{kind: string, name: string, certain: bool}> */
     private array $declarations = [];
 
-    /**
-     * @param list<PhpToken> $tokens
-     */
-    private function __construct(private readonly array $tokens)
+    private function __construct(private readonly PhpTokens $tokens)
     {
+        $this->blocks = new PhpBlocks();
         $this->imports = PhpImports::none();
     }
 
-    /**
-     * @param list<PhpToken> $tokens
-     */
-    public static function of(array $tokens): self
+    public static function of(PhpTokens $tokens): self
     {
         $scan = new self($tokens);
         $scan->scan();
@@ -63,7 +41,7 @@ final class PhpLooseScan
         return $scan;
     }
 
-    // Certain only for a declaration at the top level of its file with nothing but namespaces, declares, imports and other declarations before it, or for a member of such a class-like.
+    // Certain only at the top level with nothing but namespaces, declares, imports and other declarations before it, or as a member of such a class-like, because any other code or block may keep the declaration from running.
     /**
      * @return list<array{kind: string, name: string, certain: bool}>
      */
@@ -88,58 +66,36 @@ final class PhpLooseScan
         return $this->imports;
     }
 
+    // Each step returns the last token it consumed, because some read a whole statement at once.
     private function scan(): void
     {
-        for ($i = $this->next(-1); null !== $i; $i = $this->next($i)) {
+        for ($i = $this->tokens->next(-1); null !== $i; $i = $this->tokens->next($i)) {
             $i = $this->step($i);
         }
     }
 
-    private function next(int $i): ?int
-    {
-        for ($j = $i + 1, $count = count($this->tokens); $j < $count; ++$j) {
-            if (!$this->tokens[$j]->isIgnorable()) {
-                return $j;
-            }
-        }
-
-        return null;
-    }
-
-    // Returns the last token it consumed.
     private function step(int $i): int
     {
-        $token = $this->tokens[$i];
-        $this->atTopLevelStart = $this->atStart && $this->isTopLevel();
+        $this->atTopLevelStart = $this->atStart && $this->blocks->isTopLevel();
         $this->atStart = false;
 
-        if ($token->is(self::STATEMENT_ENDS)) {
-            return $this->endStatement($i);
+        if ($this->tokens->isStatementEnd($i)) {
+            $this->blocks->forgetExpectedBody();
+
+            return $this->startStatement($i);
         }
 
-        if ($token->is('}')) {
-            return $this->close($i);
+        if ($this->tokens->at($i)->is('}')) {
+            $this->blocks->close();
+
+            return $this->startStatement($i);
         }
 
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
     }
 
-    private function isTopLevel(): bool
+    private function startStatement(int $i): int
     {
-        return 0 === $this->nesting && array_all($this->frames, static fn (array $frame): bool => self::NAMESPACE_FRAME === $frame['type']);
-    }
-
-    private function endStatement(int $i): int
-    {
-        $this->atStart = true;
-        $this->pending = null;
-
-        return $i;
-    }
-
-    private function close(int $i): int
-    {
-        array_pop($this->frames);
         $this->atStart = true;
 
         return $i;
@@ -147,109 +103,68 @@ final class PhpLooseScan
 
     private function topLevel(int $i): int
     {
-        $token = $this->tokens[$i];
-
-        if ($token->is(T_ATTRIBUTE) || $token->is(self::MODIFIERS)) {
-            $this->atStart = true;
-
-            return $token->is(T_ATTRIBUTE) ? $this->matching($i) : $i;
-        }
+        $token = $this->tokens->at($i);
 
         return match (true) {
+            $token->is(self::MODIFIERS) => $this->startStatement($token->is(T_ATTRIBUTE) ? $this->tokens->matching($i) : $i),
             $token->is(T_NAMESPACE) => $this->namespaceStatement($i),
             $token->is(T_DECLARE) => $this->declareStatement($i),
             $token->is(T_USE) => $this->import($i),
-            $token->is(T_CONST) => $this->topLevelConstants($i),
-            $token->is(array_keys(self::CLASS_LIKES)) && null !== $this->declaredNameAfter($i) => $this->classLike($i),
-            $token->is(T_FUNCTION) && null !== $this->functionNameAfter($i) => $this->functionDeclaration($i),
-            $token->is(T_HALT_COMPILER) => count($this->tokens) - 1,
-            default => $this->otherCode($i),
+            $token->is(T_CONST) => $this->constants($i, ['type' => 'namespace', 'name' => $this->qualified(''), 'certain' => $this->isCertainHere()]),
+            $token->is(T_HALT_COMPILER) => $this->tokens->last(),
+            default => $this->declaration($i) ?? $this->otherCode($i),
         };
-    }
-
-    // Skips a whole bracketed group, such as an attribute with its arguments.
-    private function matching(int $i): int
-    {
-        $depth = 0;
-
-        for ($j = $i; null !== $j; $j = $this->next($j)) {
-            $depth += $this->depthChange($this->tokens[$j]);
-
-            if (0 === $depth) {
-                return $j;
-            }
-        }
-
-        return count($this->tokens) - 1;
-    }
-
-    private function depthChange(PhpToken $token): int
-    {
-        return $token->is(self::OPENERS) ? 1 : ($token->is(self::CLOSERS) ? -1 : 0);
     }
 
     private function namespaceStatement(int $i): int
     {
         ++$this->namespaces;
-        $name = $this->next($i);
-        $named = null !== $name && $this->tokens[$name]->is([T_STRING, T_NAME_QUALIFIED]);
-        $this->namespace = $named ? $this->tokens[$name]->text : '';
         $this->imports = PhpImports::none();
-        $end = $named ? $this->next($name) : $name;
+        $name = $this->tokens->next($i);
+        $named = null !== $name && $this->tokens->at($name)->is([T_STRING, T_NAME_QUALIFIED]);
+        $this->namespace = $named ? $this->tokens->at($name)->text : '';
+        $end = $this->tokens->next($named ? $name : $i) ?? $this->tokens->last();
 
-        if (null !== $end && $this->tokens[$end]->is('{')) {
-            $this->frames[] = ['type' => self::NAMESPACE_FRAME, 'name' => $this->namespace, 'certain' => true];
-            $this->atStart = true;
+        if ($this->tokens->at($end)->is('{')) {
+            $this->blocks->openNamespace();
 
-            return $end;
+            return $this->startStatement($end);
         }
 
-        return null === $end ? $i : $end - 1;
+        return $end - 1;
     }
 
     // Only `declare(...);` is no code, because a declare block holds statements of its own.
     private function declareStatement(int $i): int
     {
-        $open = $this->next($i);
-        $close = null === $open ? $i : $this->matching($open);
-        $after = $this->next($close);
+        $close = $this->tokens->matching($this->tokens->next($i) ?? $i);
+        $after = $this->tokens->next($close);
 
-        if (null === $after || !$this->tokens[$after]->is(self::STATEMENT_ENDS)) {
-            $this->codeBefore = true;
-            $this->statementBefore = true;
+        if (null === $after || !$this->tokens->isStatementEnd($after)) {
+            $this->markCode();
         }
 
         return $close;
     }
 
-    // Hands the raw text between `use` and the statement end to PhpImports, comments included, because it reads them as PHP does.
+    private function markCode(): void
+    {
+        $this->codeBefore = true;
+        $this->statementBefore = true;
+    }
+
     private function import(int $i): int
     {
         $this->lateImport = $this->lateImport || $this->statementBefore;
-        $end = $this->statementEnd($i);
-        $text = implode('', array_map(static fn (PhpToken $token): string => $token->text, array_slice($this->tokens, $i + 1, $end - $i - 1)));
-        $this->imports = $this->imports->with($text);
+        $end = $this->tokens->statementEnd($i);
+        $this->imports = $this->imports->with($this->tokens->textBetween($i, $end));
 
         return $end - 1;
     }
 
-    private function statementEnd(int $i): int
+    private function qualified(string $name): string
     {
-        for ($j = $this->next($i); null !== $j; $j = $this->next($j)) {
-            if ($this->tokens[$j]->is(self::STATEMENT_ENDS)) {
-                return $j;
-            }
-        }
-
-        return count($this->tokens);
-    }
-
-    private function topLevelConstants(int $i): int
-    {
-        $owner = ['type' => self::NAMESPACE_FRAME, 'name' => '' === $this->namespace ? '' : $this->namespace.'\\', 'certain' => $this->isCertainHere()];
-        $this->statementBefore = true;
-
-        return $this->constants($i, $owner);
+        return '' === $this->namespace ? $name : $this->namespace.'\\'.$name;
     }
 
     private function isCertainHere(): bool
@@ -257,32 +172,20 @@ final class PhpLooseScan
         return $this->atTopLevelStart && !$this->codeBefore;
     }
 
-    // Each name directly before an `=` outside brackets, because `const A = 1, B = [2, 3];` declares A and B and a typed class constant puts its type first; the owner's name is the prefix of each constant's name.
+    // The owner's name is the prefix of each constant's name, and the constants are as certain as the owner, because they run only when it does.
     /**
      * @param array{type: string, name: string, certain: bool} $owner
      */
     private function constants(int $i, array $owner): int
     {
-        $depth = 0;
-        $previous = null;
+        $this->statementBefore = $this->statementBefore || $this->atTopLevelStart;
+        $end = $this->tokens->statementEnd($i);
 
-        for ($j = $this->next($i); null !== $j; $j = $this->next($j)) {
-            $token = $this->tokens[$j];
-
-            if (0 === $depth && ($token->is(self::STATEMENT_ENDS) || $token->is(self::CLOSERS))) {
-                return $j - 1;
-            }
-
-            $depth += $this->depthChange($token);
-
-            if (0 === $depth && $token->is('=') && null !== $previous && $this->tokens[$previous]->is(T_STRING)) {
-                $this->record(['kind' => 'constant', 'name' => $owner['name'].$this->tokens[$previous]->text, 'certain' => $owner['certain']]);
-            }
-
-            $previous = $j;
+        foreach ($this->tokens->constantNamesBetween($i, $end) as $name) {
+            $this->record(['kind' => 'constant', 'name' => $owner['name'].$name, 'certain' => $owner['certain']]);
         }
 
-        return count($this->tokens) - 1;
+        return $end - 1;
     }
 
     /**
@@ -293,72 +196,32 @@ final class PhpLooseScan
         $this->declarations[] = $declaration;
     }
 
-    // A class-like keyword declares only when a name follows it, because a named argument spelled as the keyword (`foo(class: 1)`) or `Cart::class` declares nothing.
-    private function declaredNameAfter(int $i): ?int
+    private function declaration(int $i): ?int
     {
-        $previous = $this->previous($i);
+        $token = $this->tokens->at($i);
 
-        if (null !== $previous && $this->tokens[$previous]->is(self::MEMBER_ACCESS)) {
-            return null;
+        if ($token->is(array_keys(self::CLASS_LIKES)) && null !== $this->tokens->declaredNameAfter($i)) {
+            return $this->classLike($i);
         }
 
-        $name = $this->next($i);
-
-        return null !== $name && $this->tokens[$name]->is(T_STRING) ? $name : null;
-    }
-
-    private function previous(int $i): ?int
-    {
-        for ($j = $i - 1; $j >= 0; --$j) {
-            if (!$this->tokens[$j]->isIgnorable()) {
-                return $j;
-            }
-        }
-
-        return null;
+        return $token->is(T_FUNCTION) && null !== $this->tokens->functionNameAfter($i) ? $this->functionDeclaration($i) : null;
     }
 
     private function classLike(int $i): int
     {
-        $name = $this->declaredNameAfter($i) ?? $i;
-        $declaration = ['kind' => self::CLASS_LIKES[$this->tokens[$i]->id], 'name' => $this->qualified($this->tokens[$name]->text), 'certain' => $this->isCertainHere()];
+        $name = $this->tokens->declaredNameAfter($i) ?? $i;
+        $declaration = ['kind' => self::CLASS_LIKES[$this->tokens->at($i)->id], 'name' => $this->qualified($this->tokens->at($name)->text), 'certain' => $this->isCertainHere()];
         $this->record($declaration);
-        $this->expect(['type' => self::CLASS_FRAME, 'name' => $declaration['name'], 'certain' => $declaration['certain']]);
+        $this->blocks->expectBodyOf($declaration);
         $this->statementBefore = true;
 
         return $name;
     }
 
-    private function qualified(string $name): string
-    {
-        return '' === $this->namespace ? $name : $this->namespace.'\\'.$name;
-    }
-
-    // The frame the next brace at this depth opens, because a class body follows its `extends` and `implements` and an anonymous class may take arguments with braces of their own.
-    /**
-     * @param array{type: string, name: string, certain: bool} $frame
-     */
-    private function expect(array $frame): void
-    {
-        $this->pending = $frame;
-        $this->pendingNesting = $this->nesting;
-    }
-
-    private function functionNameAfter(int $i): ?int
-    {
-        $name = $this->next($i);
-
-        if (null !== $name && $this->tokens[$name]->is(self::REFERENCE_MARKS)) {
-            $name = $this->next($name);
-        }
-
-        return null !== $name && $this->tokens[$name]->is(T_STRING) ? $name : null;
-    }
-
     private function functionDeclaration(int $i): int
     {
-        $name = $this->functionNameAfter($i) ?? $i;
-        $this->record(['kind' => 'function', 'name' => $this->qualified($this->tokens[$name]->text), 'certain' => $this->isCertainHere()]);
+        $name = $this->tokens->functionNameAfter($i) ?? $i;
+        $this->record(['kind' => 'function', 'name' => $this->qualified($this->tokens->at($name)->text), 'certain' => $this->isCertainHere()]);
         $this->statementBefore = true;
 
         return $name;
@@ -366,114 +229,66 @@ final class PhpLooseScan
 
     private function otherCode(int $i): int
     {
-        $this->codeBefore = true;
-        $this->statementBefore = true;
+        $this->markCode();
 
         return $this->code($i);
     }
 
     private function code(int $i): int
     {
-        $token = $this->tokens[$i];
+        $token = $this->tokens->at($i);
 
         if ($token->is(['{', T_DOLLAR_OPEN_CURLY_BRACES])) {
-            return $this->open($i);
+            $this->blocks->open($token);
+
+            return $this->startStatement($i);
         }
 
-        if ($token->is(self::OPENERS) || $token->is(self::CLOSERS)) {
-            return $this->nest($this->depthChange($token), $i);
-        }
+        $this->blocks->nest($this->tokens->depthChange($i));
 
-        $frame = array_last($this->frames);
-
-        return null !== $frame && in_array($frame['type'], [self::CLASS_FRAME, self::ANONYMOUS_FRAME], true) ? $this->member($i, $frame) : $this->nested($i);
+        return $this->blocks->isInClassBody() ? $this->member($i) : $this->nested($i);
     }
 
-    private function open(int $i): int
+    // A member is as certain as its class-like, because it exists exactly when the class-like does.
+    private function member(int $i): int
     {
-        $frame = $this->pendingNesting === $this->nesting && $this->tokens[$i]->is('{') ? $this->pending : null;
-        $this->frames[] = $frame ?? ['type' => self::CODE_FRAME, 'name' => '', 'certain' => false];
-        $this->pending = null === $frame ? $this->pending : null;
-        $this->atStart = true;
-
-        return $i;
-    }
-
-    private function nest(int $change, int $i): int
-    {
-        $this->nesting = max(0, $this->nesting + $change);
-
-        return $i;
-    }
-
-    // A member of a named class-like is as certain as the class-like; an anonymous class names no member anyone can look up.
-    /**
-     * @param array{type: string, name: string, certain: bool} $frame
-     */
-    private function member(int $i, array $frame): int
-    {
-        $token = $this->tokens[$i];
-        $named = self::CLASS_FRAME === $frame['type'];
+        $token = $this->tokens->at($i);
+        $owner = $this->blocks->namedClassBody();
 
         if ($token->is(T_FUNCTION)) {
-            $name = $this->functionNameAfter($i);
-
-            if (null !== $name && $named) {
-                $this->record(['kind' => 'method', 'name' => $frame['name'].'::'.$this->tokens[$name]->text, 'certain' => $frame['certain']]);
-            }
-
-            return $name ?? $i;
+            return $this->method($i, $owner);
         }
 
-        if ($token->is(T_CONST) && $named) {
-            return $this->constants($i, ['type' => self::CLASS_FRAME, 'name' => $frame['name'].'::', 'certain' => $frame['certain']]);
+        if ($token->is(T_CONST) && null !== $owner) {
+            return $this->constants($i, ['type' => $owner['type'], 'name' => $owner['name'].'::', 'certain' => $owner['certain']]);
         }
 
-        return $token->is(T_USE) ? $this->traitUse($i) : $i;
+        return $token->is(T_USE) ? $this->tokens->traitUseEnd($i) : $i;
     }
 
-    // Skips `use A, B { b as c; }`, because the semicolons inside its braces end no class member.
-    private function traitUse(int $i): int
+    /**
+     * @param array{type: string, name: string, certain: bool}|null $owner
+     */
+    private function method(int $i, ?array $owner): int
     {
-        for ($j = $this->next($i); null !== $j; $j = $this->next($j)) {
-            if ($this->tokens[$j]->is(self::STATEMENT_ENDS)) {
-                return $j - 1;
-            }
+        $name = $this->tokens->functionNameAfter($i);
 
-            if ($this->tokens[$j]->is('{')) {
-                return $this->matching($j);
-            }
+        if (null !== $name && null !== $owner) {
+            $this->record(['kind' => 'method', 'name' => $owner['name'].'::'.$this->tokens->at($name)->text, 'certain' => $owner['certain']]);
         }
 
-        return count($this->tokens) - 1;
+        return $name ?? $i;
     }
 
     // Never certain, because a declaration inside a block, a function body or after other code may never run.
     private function nested(int $i): int
     {
-        $token = $this->tokens[$i];
+        $declared = $this->declaration($i);
 
-        if ($token->is(array_keys(self::CLASS_LIKES))) {
-            return null !== $this->declaredNameAfter($i) ? $this->classLike($i) : $this->anonymousClass($i);
+        if (null === $declared && $this->tokens->opensAnonymousClass($i)) {
+            $this->blocks->expectAnonymousClassBody();
         }
 
-        if ($token->is(T_FUNCTION) && null !== $this->functionNameAfter($i)) {
-            return $this->functionDeclaration($i);
-        }
-
-        return $i;
-    }
-
-    private function anonymousClass(int $i): int
-    {
-        $after = $this->next($i);
-        $previous = $this->previous($i);
-        $starts = null !== $after && $this->tokens[$i]->is(T_CLASS) && $this->tokens[$after]->is(self::ANONYMOUS_CLASS_STARTS);
-
-        if ($starts && (null === $previous || !$this->tokens[$previous]->is(self::MEMBER_ACCESS))) {
-            $this->expect(['type' => self::ANONYMOUS_FRAME, 'name' => '', 'certain' => false]);
-        }
-
-        return $i;
+        return $declared ?? $i;
     }
 }
