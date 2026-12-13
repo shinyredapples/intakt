@@ -89,7 +89,7 @@ final class SchemaRebuildTimeTest extends TestCase
         }
     }
 
-    public function testAWallClockStepDuringARebuildDoesNotChangeItsTime(): void
+    public function testARebuildIsTimedByDefaultWithAMonotonicCounter(): void
     {
         $time = new SchemaRebuildTime($this->file);
 
