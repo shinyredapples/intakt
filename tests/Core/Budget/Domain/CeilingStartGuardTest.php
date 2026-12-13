@@ -594,7 +594,7 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
     }
 
-    // The peer's 99% is ahead of its full pace of 90 by more than the account's 10% is behind its pace of about 15.5, until the peer's week resets at 600 s.
+    // 600 s, because the peer's 99% is 9 points ahead of its full pace of 90 while the account's 10% is only about 5.5 behind its pace, so the pool is ahead until the peer's week resets.
     public function testAPeersWeeklyResetReleasesAnAccountItsPaceHeld(): void
     {
         $this->read(88.0, 10.0);
