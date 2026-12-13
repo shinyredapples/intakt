@@ -107,7 +107,7 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: Intakt approved a head touching protected paths and awaits your approval. Any other, also one waiting for its builder (red CI too), CI or the merge, carries `status:in-review`. Its board card matches ([board](a-tour-of-the-dashboard.md#the-board)). The label is read-only.
+Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: Intakt approved a head touching protected paths and awaits your approval, or the reviewers asked for changes that only you can make (a P1 or P2 marked for the owner). The second clears once you comment `approve <sha>` with that exact version's full id, or a new version is pushed; the next watcher pass moves the label and the card on. Any other, also one waiting for its builder (red CI too), CI or the merge, carries `status:in-review`. Its board card matches ([board](a-tour-of-the-dashboard.md#the-board)). The label is read-only.
 
 The label is written when the round is queued (as soon as a worker picks up its start message; the write is an attempt) and right after Intakt publishes a verdict. If you change it, every watcher pass that starts online tries to put it back, and the first pass that writes it does. A pass that starts offline reconciles nothing.
 

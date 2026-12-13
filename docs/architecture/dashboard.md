@@ -123,7 +123,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `BoardComingNextTemplateTest` renders `board.html.twig` with `Building` in `columns` at its enum position and left out of `coming_next`: Building renders between Waiting on you and In review, and the line no longer names it; it does the same with `Planned` (#3155), which renders between Waiting on you and In review with its `h3` head and count, while the line names the other five.
 
-  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask), In review or Done ([Shared status](#shared-status-of-a-published-review)).
+  No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask, or open owner findings), In review or Done ([Shared status](#shared-status-of-a-published-review)).
 
   `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page, the status, the Projects page and Meanwhile still read that board.
 
