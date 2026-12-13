@@ -7,7 +7,9 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerChain;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerSeek;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -22,6 +24,8 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(HeadBannerLines::class)]
+#[CoversClass(HeadBannerChain::class)]
+#[CoversClass(HeadBannerSeek::class)]
 #[UsesClass(LedgerFailingHeads::class)]
 #[UsesClass(LedgerWaitingHeads::class)]
 #[UsesClass(WatcherLineSubject::class)]
@@ -36,23 +40,77 @@ final class HeadBannerLinesTest extends TestCase
 
     public function testOldFailingAndWaitingHistoryAddsNoLineTheBannersRead(): void
     {
+        $this->oldHistory(20);
         $this->currentBanners();
-        $before = $this->idsOf(new HeadBannerLines()->of($this->ledger()));
-        $current = $this->lines;
+        $short = new HeadBannerLines()->of($this->ledger());
         $this->lines = [];
-        $this->oldHistory();
-        $this->lines = [...$this->lines, ...$current];
+        $this->oldHistory(2000);
+        $this->currentBanners();
 
-        $after = new HeadBannerLines()->of($this->ledger());
+        $long = new HeadBannerLines()->of($this->ledger());
 
-        self::assertSame($before, $this->idsOf($after));
-        self::assertCount(5, $before);
-        self::assertGreaterThan(1000, count($this->lines));
+        self::assertCount(count([...$short]), [...$long]);
+        self::assertCount(9, [...$long]);
+        self::assertGreaterThan(10000, count($this->lines));
+    }
+
+    public function testPickingTakesTimeInLineWithTheSettledPullRequestsNotItsSquare(): void
+    {
+        for ($change = 1; $change <= 40000; ++$change) {
+            $this->line(LedgerEventKind::HeadRed, $this->about('alpha', (string) $change) + ['head' => 'a']);
+        }
+
+        $start = hrtime(true);
+        $lines = new HeadBannerLines()->of($this->ledger());
+        $elapsed = (hrtime(true) - $start) / 1e9;
+
+        self::assertSame([], $this->idsOf($lines));
+        self::assertLessThan(1.5, $elapsed);
+    }
+
+    public function testAQuietLineWhosePayloadNamesNoPullRequestLeavesTheFetchWaitShowing(): void
+    {
+        $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
+        $this->record(LedgerEventKind::HeadForgotten, [], WatcherLineSubject::of('alpha', '7'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertCount(1, $this->notFetched($lines));
+        self::assertEquals($this->notFetched($this->ledger()), $this->notFetched($lines));
+    }
+
+    public function testTheBannersKeepTheirOrderAcrossProjects(): void
+    {
+        $this->line(LedgerEventKind::HeadPending, $this->about('alpha', '1') + $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('beta', '1') + $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->about('alpha', '1') + $this->wait('b'));
+        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '2') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '2') + $this->failure('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertSame(['alpha', 'beta'], array_column($this->notFetched($lines), 'project'));
+        self::assertSame(['alpha', 'beta'], array_map(static fn (FailingHead $head): string => $head->project, $this->failing($lines)));
+        self::assertEquals($this->notFetched($this->ledger()), $this->notFetched($lines));
+    }
+
+    public function testAFailingProjectKeepsItsPlaceFromAPullRequestThatSettledLongAgo(): void
+    {
+        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '1') + $this->failure('a'));
+        $this->line(LedgerEventKind::RoundQueued, $this->about('alpha', '1') + ['head' => 'a']);
+        $this->line(LedgerEventKind::HeadFailed, $this->about('beta', '2') + $this->failure('a'));
+        $this->line(LedgerEventKind::HeadFailed, $this->about('alpha', '2') + $this->failure('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertEquals($this->failing($this->ledger()), $this->failing($lines));
+        self::assertSame(['alpha', 'beta', 'beta'], array_map(static fn (FailingHead $head): string => $head->project, $this->failing($lines)));
     }
 
     public function testTheBannersFromTheLinesMatchTheBannersFromTheWholeLedger(): void
     {
-        $this->oldHistory();
+        $this->oldHistory(200);
         $this->currentBanners();
 
         $lines = new HeadBannerLines()->of($this->ledger());
@@ -78,18 +136,35 @@ final class HeadBannerLinesTest extends TestCase
     public function testAFetchWaitOfANewHeadStartsAtItsOwnFirstLine(): void
     {
         $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
-        $moved = $this->line(LedgerEventKind::HeadPending, $this->wait('b'));
+        $this->line(LedgerEventKind::HeadPending, $this->wait('b'));
 
-        self::assertSame([$moved], $this->idsOf(new HeadBannerLines()->of($this->ledger())));
+        $waits = $this->notFetched(new HeadBannerLines()->of($this->ledger()));
+
+        self::assertEquals(new DateTimeImmutable('2026-12-01T08:01:00Z'), $waits[0]['waiting_since']);
+    }
+
+    public function testAFetchWaitBackOnAnEarlierHeadStartsAtItsOwnFirstLine(): void
+    {
+        $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->wait('b'));
+        $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
+
+        $lines = new HeadBannerLines()->of($this->ledger());
+
+        self::assertEquals($this->notFetched($this->ledger()), $this->notFetched($lines));
+        self::assertEquals(new DateTimeImmutable('2026-12-01T08:02:00Z'), $this->notFetched($lines)[0]['waiting_since']);
     }
 
     public function testAFetchWaitAfterAPendingReadStartsAtItsOwnFirstLine(): void
     {
         $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
         $this->line(LedgerEventKind::HeadPending, $this->about('alpha', '7') + ['head' => 'a']);
-        $wait = $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
+        $this->line(LedgerEventKind::HeadPending, $this->wait('a'));
 
-        self::assertSame([$wait], $this->idsOf(new HeadBannerLines()->of($this->ledger())));
+        $waits = $this->notFetched(new HeadBannerLines()->of($this->ledger()));
+
+        self::assertEquals(new DateTimeImmutable('2026-12-01T08:02:00Z'), $waits[0]['waiting_since']);
     }
 
     public function testAFailureWhoseHandOverPersistsOnTheSameHeadKeepsTheHandOverLine(): void
@@ -105,21 +180,21 @@ final class HeadBannerLinesTest extends TestCase
         self::assertTrue($this->failing($lines)[0]->handedOver);
     }
 
-    public function testAFailureOfAMovedHeadKeepsNoHandOverLine(): void
+    public function testAFailureOfAMovedHeadIsNotHandedOver(): void
     {
         $this->line(LedgerEventKind::HeadHandedOver, $this->failure('a'));
-        $failure = $this->line(LedgerEventKind::HeadFailed, $this->failure('b'));
+        $this->line(LedgerEventKind::HeadFailed, $this->failure('b'));
 
-        self::assertSame([$failure], $this->idsOf(new HeadBannerLines()->of($this->ledger())));
+        self::assertFalse($this->failing(new HeadBannerLines()->of($this->ledger()))[0]->handedOver);
     }
 
     public function testARoundQueuedSinceTheHandOverEndsIt(): void
     {
         $this->line(LedgerEventKind::HeadHandedOver, $this->failure('a'));
         $this->line(LedgerEventKind::RoundQueued, $this->about('alpha', '7') + ['head' => 'a']);
-        $failure = $this->line(LedgerEventKind::HeadFailed, $this->failure('a'));
+        $this->line(LedgerEventKind::HeadFailed, $this->failure('a'));
 
-        self::assertSame([$failure], $this->idsOf(new HeadBannerLines()->of($this->ledger())));
+        self::assertFalse($this->failing(new HeadBannerLines()->of($this->ledger()))[0]->handedOver);
     }
 
     public function testAPullRequestWhoseNewestLineIsQuietKeepsNoLine(): void
@@ -183,10 +258,10 @@ final class HeadBannerLinesTest extends TestCase
         return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
     }
 
-    // Only settled history, so any line of it the banners read would be growth: settled pull requests, every third without a subject as lines written before 2026-12-10, then earlier settled lines of the pull requests that show a banner now.
-    private function oldHistory(): void
+    // Only settled history, so the lines the banners read cannot grow with it: settled pull requests, every third without a subject as lines written before 2026-12-10, then earlier settled lines of the pull requests that show a banner now.
+    private function oldHistory(int $pullRequests): void
     {
-        for ($change = 100; $change < 300; ++$change) {
+        for ($change = 100; $change < 100 + $pullRequests; ++$change) {
             $about = $this->about('widgets', (string) $change);
             $record = 0 === $change % 3 ? $this->lineWithoutSubject(...) : $this->line(...);
             $record(LedgerEventKind::HeadPending, $about + $this->wait('a'));
