@@ -62,7 +62,7 @@ final class RecordedTrust
     public const string PULL_BY_APP_ADMIN = 'https://github.com/acme/widget/pull/17';
     public const string PULL_BY_APP_OF_ANOTHER_ACCOUNT = 'https://github.com/acme/widget/pull/18';
     public const string PULL_BY_APP_WITHOUT_ACCOUNT = 'https://github.com/acme/widget/pull/19';
-    public const string PULL_UNKNOWN ='https://github.com/acme/widget/pull/99';
+    public const string PULL_UNKNOWN = 'https://github.com/acme/widget/pull/99';
 
     private const array PULLS = [
         1 => 'pull_by_writer.json',
