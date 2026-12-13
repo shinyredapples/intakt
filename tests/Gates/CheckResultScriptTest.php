@@ -220,7 +220,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '-out');
+        $run = $this->script($sandbox, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, '-out');
 
         self::assertSame(0, $run->exitCode, $run->errors);
         self::assertStringStartsWith("| Field | Value |\n| --- | --- |\n| schema | 1 |\n", (string) file_get_contents($sandbox->root.'/-out/summary.md'));
@@ -319,7 +319,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out');
+        $run = $this->script($sandbox, $sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out');
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString('the gate list cannot be read', $run->errors);
@@ -341,10 +341,10 @@ final class CheckResultScriptTest extends SandboxTestCase
         $sandbox = $this->sandboxWith('check-result');
         $sandbox->write('gate-names.txt', (string) file_get_contents(self::GATE_NAMES));
         $arguments = [$sandbox->root.'/report.json', $sandbox->root.'/run.json', $sandbox->root.'/gate-names.txt', $sandbox->root.'/out'];
-        self::assertSame(0, $this->script($sandbox,...$arguments)->exitCode);
+        self::assertSame(0, $this->script($sandbox, ...$arguments)->exitCode);
         unlink($sandbox->root.'/'.$missing);
 
-        $run = $this->script($sandbox,...$arguments);
+        $run = $this->script($sandbox, ...$arguments);
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString($error, $run->errors);
@@ -374,7 +374,7 @@ final class CheckResultScriptTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('check-result');
 
-        $run = $this->script($sandbox,$sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES);
+        $run = $this->script($sandbox, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES);
 
         self::assertSame(2, $run->exitCode);
         self::assertStringContainsString('usage: bin/check-result', $run->errors);
