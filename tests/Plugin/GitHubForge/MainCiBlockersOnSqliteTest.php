@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
-use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Lanes\Domain\MainCiFailures;
 use Intakt\Core\Lanes\UseCase\MarkMainCiBlockers\MarkMainCiBlockers;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Plugin\Forge\Contract\Blocker;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
