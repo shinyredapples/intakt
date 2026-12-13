@@ -55,17 +55,17 @@ Above the table, press a chip (such as **By Intakt** or **Limits**) to see only 
 
 Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
 
-While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
+While the page is open, each new change appears at the top of the table. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. The keyboard focus stays.
 
-A change the page missed shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
+A change the page misses shows when you reload. Without live updates, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
+Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working".
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns in view; click one to jump there. A phone shows one column: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects. Working now and the counts include every page.
+A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of the chosen project or all projects, keeping **Show more** where another page exists.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -73,7 +73,7 @@ A map above a wide board names the columns in view; click one to jump there. A p
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. These banners read only each pull request's latest lines.
+A "waits for its head" banner means a pull request waits for a fetch. Nothing failed. These banners read only each pull request's latest lines.
 
 ## When the Status page says new work is paused
 
@@ -83,9 +83,9 @@ To clear it:
 
 1. Free space on that disk.
 2. Reload the Status page: the line is gone.
-3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
+3. Rerun any mirror update or build step refused meanwhile: it does not start by itself.
 
-When the free space cannot be read, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
+When the free space cannot be read, the page shows a red "Free disk space unknown" line, and a mirror update or build clone fails until it can be.
 
 ## Projects: every project at a glance
 
