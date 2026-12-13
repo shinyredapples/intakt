@@ -22,6 +22,7 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
 use Intakt\Core\Lanes\Contract\OpenPullRequests;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -102,6 +103,17 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/projects');
 
         self::assertSame(['0', '2', '0', '0'], $this->figuresOf($crawler, 'zeta'));
+        self::assertSame(['0', '0', '1', '0'], $this->figuresOf($crawler, 'alpha'));
+    }
+
+    public function testAPublishedReviewWaitingOnItsBuilderStillCountsAsJudged(): void
+    {
+        $this->publishedStatus = ReviewStatus::WithBuilder;
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->judgeRound('round-1');
+
+        $crawler = $this->browser->request('GET', '/projects');
+
         self::assertSame(['0', '0', '1', '0'], $this->figuresOf($crawler, 'alpha'));
     }
 
