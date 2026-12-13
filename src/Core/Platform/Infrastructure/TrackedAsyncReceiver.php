@@ -62,7 +62,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
-    // The marker is dated after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row. Every refusal leaves the row to its redeliver timeout and is thrown, so the worker logs it.
+    // The marker is dated after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
     /**
      * @throws DeliveryLockFailed
      */

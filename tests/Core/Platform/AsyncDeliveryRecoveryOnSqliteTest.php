@@ -11,6 +11,8 @@ use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
+use Intakt\Tests\Support\Log\LogRecords;
+use Intakt\Tests\Support\Log\RecordingLogger;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,6 +20,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Clock\ClockInterface;
@@ -35,6 +38,7 @@ use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Symfony\Component\Messenger\Worker;
 use Symfony\Component\Process\Process;
 
 // Every receiver and lock set is built anew on the same queue file and lock directory, as two containers on one volume would build theirs, because flock tells apart open files, not processes.
@@ -68,6 +72,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertTrue($whileHandled);
         self::assertFileDoesNotExist($this->markerOf($id));
+        self::assertFileDoesNotExist(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
     }
 
     public function testTheReceiverGivesUpTheLockOfARejectedDelivery(): void
@@ -201,6 +206,73 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertEquals($fresh, $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
         self::assertTrue($this->heldElsewhere($live));
         self::assertInstanceOf(HeldDelivery::class, $liveEnvelope->last(HeldDelivery::class));
+    }
+
+    // The earlier release locked <id>.lock with flock(LOCK_EX) on its own open file, as this lock does, so a handle of this process stands in for its worker.
+    public function testARowAWorkerOfTheEarlierReleaseStillHoldsIsSkippedAfterItsRedeliveryTimeout(): void
+    {
+        $live = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $earlierWorker = $this->lockedAsTheEarlierRelease($live);
+        $this->deliveredLongAgo($live);
+        $fresh = $this->queued();
+
+        try {
+            $fetched = $this->receiver()->get(2);
+            $stillHeld = $this->heldElsewhere($live);
+        } finally {
+            fclose($earlierWorker);
+        }
+
+        self::assertCount(1, $fetched);
+        self::assertEquals($fresh, $fetched[0]->last(TransportMessageIdStamp::class)?->getId());
+        self::assertTrue($stillHeld);
+        self::assertFileDoesNotExist($this->markerOf($live));
+    }
+
+    public function testAWorkerOfTheEarlierReleaseCannotLockARowThisReleaseHolds(): void
+    {
+        $id = $this->queued();
+        $held = $this->receiver()->get();
+        $earlierWorker = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
+        self::assertIsResource($earlierWorker);
+
+        try {
+            $locked = flock($earlierWorker, LOCK_EX | LOCK_NB);
+        } finally {
+            fclose($earlierWorker);
+        }
+
+        self::assertCount(1, $held);
+        self::assertFalse($locked);
+    }
+
+    public function testAKeepaliveRefusedPastTheCutoffIsLoggedByTheWorkerWhileTheHandlerGoesOn(): void
+    {
+        $id = $this->queued();
+        touch($this->folder.'/log');
+        $records = new LogRecords($this->folder.'/log');
+        $worker = null;
+        $handled = [];
+        $bus = new BusHandlingWithAProbe(function () use (&$worker, &$handled): void {
+            $this->clock->sleep(self::LAST_KEEPALIVE + 1);
+            $handled[] = 'keepalive alarm';
+            $worker?->keepalive(null);
+            $handled[] = 'handler finished';
+            $worker?->stop();
+        });
+        $worker = new Worker(['async' => $this->receiver()], $bus, null, new RecordingLogger($records), null, $this->clock);
+
+        $worker->run(['sleep' => 0]);
+
+        self::assertSame(['keepalive alarm', 'handler finished'], $handled);
+        self::assertContains(
+            ['level' => LogLevel::WARNING, 'message' => sprintf('Keepalive request failed: %s', DeliveryLockFailed::pastKeepaliveCutoff($id)->getMessage()), 'traced' => true],
+            $records->all(),
+        );
+        self::assertContains(['level' => LogLevel::INFO, 'message' => 'stdClass was handled successfully (acknowledging to transport).'], $records->all());
+        self::assertFalse($this->connection()->fetchOne('SELECT id FROM messenger_messages WHERE id = ?', [$id]));
+        self::assertFalse($this->heldElsewhere($id));
     }
 
     public function testARowItsFirstConsumerAcknowledgesWhileASecondFetchDecodesItIsNotHandedOutAgain(): void
@@ -377,6 +449,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
         self::assertTrue($jobAlive);
         self::assertFalse($held);
+        self::assertFileExists(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
         self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
     }
 
@@ -435,6 +508,22 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function markerOf(string $id): string
     {
         return DeliveryLockProbe::markerIn($this->folder.'/locks', $id);
+    }
+
+    /**
+     * @return resource
+     */
+    private function lockedAsTheEarlierRelease(string $id): mixed
+    {
+        if (!is_dir($this->folder.'/locks')) {
+            mkdir($this->folder.'/locks');
+        }
+
+        $handle = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
+        self::assertIsResource($handle);
+        self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
+
+        return $handle;
     }
 
     private function markerDateOf(string $id): string

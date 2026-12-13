@@ -19,10 +19,14 @@ final class ShiftingLockFiles
     // Kept in the test's folder, so the one replacement is counted without state that outlives the test.
     public const string REPLACED_MARK = 'replaced';
 
+    // Kept in the test's folder too, one line per removed file and per unlock, so a test sees what a failed hold gave back.
+    public const string GIVEN_BACK = 'given-back';
+
     /** @var resource|null */
     public mixed $context = null;
 
     private string $mode = '';
+    private string $path = '';
 
     public static function register(): void
     {
@@ -44,7 +48,7 @@ final class ShiftingLockFiles
      */
     public function url_stat(string $path): array|false
     {
-        if (!str_ends_with($path, AsyncDeliveryLocks::MARKER)) {
+        if (!str_ends_with($path, AsyncDeliveryLocks::LOCK) && !str_ends_with($path, AsyncDeliveryLocks::MARKER)) {
             return $this->metadata(0o040700, 1);
         }
 
@@ -64,12 +68,17 @@ final class ShiftingLockFiles
     public function stream_open(string $path): bool
     {
         $this->mode = $this->modeOf($path);
+        $this->path = $path;
 
         return true;
     }
 
-    public function stream_lock(): bool
+    public function stream_lock(int $operation): bool
     {
+        if (LOCK_UN === $operation) {
+            $this->givenBack('unlocked '.basename($this->path));
+        }
+
         return true;
     }
 
@@ -121,8 +130,11 @@ final class ShiftingLockFiles
         return true;
     }
 
-    public function unlink(): bool
+    public function unlink(string $path): bool
     {
+        $this->path = $path;
+        $this->givenBack('removed '.basename($path));
+
         return true;
     }
 
@@ -132,6 +144,11 @@ final class ShiftingLockFiles
     private function metadata(int $mode, int $inode): array
     {
         return ['dev' => 1, 'ino' => $inode, 'mode' => $mode, 'nlink' => 1, 'uid' => posix_getuid(), 'gid' => posix_getgid(), 'rdev' => 0, 'size' => 0, 'atime' => 0, 'mtime' => 0, 'ctime' => 0, 'blksize' => -1, 'blocks' => -1];
+    }
+
+    private function givenBack(string $line): void
+    {
+        file_put_contents(dirname((string) parse_url($this->path, PHP_URL_PATH)).'/'.self::GIVEN_BACK, $line."\n", FILE_APPEND);
     }
 
     private function modeOf(string $path): string

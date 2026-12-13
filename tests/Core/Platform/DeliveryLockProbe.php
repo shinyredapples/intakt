@@ -19,9 +19,14 @@ final readonly class DeliveryLockProbe
         return $directory.'/'.$deliveryId.AsyncDeliveryLocks::MARKER;
     }
 
+    public static function lockIn(string $directory, string $deliveryId): string
+    {
+        return $directory.'/'.$deliveryId.AsyncDeliveryLocks::LOCK;
+    }
+
     public function heldElsewhere(string $deliveryId): bool
     {
-        $marker = self::markerIn($this->directory, $deliveryId);
+        $marker = self::lockIn($this->directory, $deliveryId);
         $handle = @fopen($marker, 're');
 
         if (false === $handle) {

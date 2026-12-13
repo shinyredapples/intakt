@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
 
-// The lock of one delivery, carried on its envelope until the consumer settles it; never sent, because a lock belongs to the process that took it.
+// The lock of one delivery and its dated marker, carried on its envelope until the consumer settles it; never sent, because a lock belongs to the process that took it.
 final readonly class HeldDelivery implements NonSendableStampInterface
 {
     // The text form of the queue table's delivered_at, in UTC, so a recovery compares the marker's date with the row's column as written.
@@ -18,10 +18,15 @@ final readonly class HeldDelivery implements NonSendableStampInterface
     private const int DATE_READ = 64;
 
     /**
-     * @param resource $handle
+     * @param resource $lock
+     * @param resource $dating
      */
-    public function __construct(private string $marker, private mixed $handle)
-    {
+    public function __construct(
+        private string $lockFile,
+        private mixed $lock,
+        private string $marker,
+        private mixed $dating,
+    ) {
     }
 
     public function writeDate(DateTimeImmutable $at): void
@@ -38,7 +43,7 @@ final readonly class HeldDelivery implements NonSendableStampInterface
     // Null for any text that is not exactly one calendar date in the written form (a NUL byte, a day the calendar lacks, a partial write), so doubt never passes for a date.
     public function writtenDate(): ?DateTimeImmutable
     {
-        $text = rewind($this->handle) ? @stream_get_contents($this->handle, self::DATE_READ) : false;
+        $text = rewind($this->dating) ? @stream_get_contents($this->dating, self::DATE_READ) : false;
 
         // The shape first, because createFromFormat() throws on a NUL byte instead of failing.
         if (!is_string($text) || 1 !== preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/', $text)) {
@@ -50,17 +55,19 @@ final readonly class HeldDelivery implements NonSendableStampInterface
         return false !== $date && $date->format(self::DATE_FORMAT) === $text ? $date : null;
     }
 
-    // Removed while still locked, so a consumer that opens the name next gets a file nobody else can lock any more.
+    // Both files are removed while the lock is still held, so a consumer that opens the lock name next gets a file nobody else can lock any more, and never reads this delivery's date.
     public function release(): void
     {
         @unlink($this->marker);
-        flock($this->handle, LOCK_UN);
-        fclose($this->handle);
+        fclose($this->dating);
+        @unlink($this->lockFile);
+        flock($this->lock, LOCK_UN);
+        fclose($this->lock);
     }
 
     private function overwrite(string $text): void
     {
-        if (!@ftruncate($this->handle, 0) || !@rewind($this->handle) || strlen($text) !== @fwrite($this->handle, $text) || !@fflush($this->handle)) {
+        if (!@ftruncate($this->dating, 0) || !@rewind($this->dating) || strlen($text) !== @fwrite($this->dating, $text) || !@fflush($this->dating)) {
             throw DeliveryLockFailed::unreachable($this->marker);
         }
     }

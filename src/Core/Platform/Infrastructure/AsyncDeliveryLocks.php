@@ -12,13 +12,16 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Lock\Store\FlockStore;
 
-// One lock file per delivered queue row, under var/data beside the database, so every consumer on the volume sees the same locks and a lock ends with the process that held it.
+// One lock file and one dated marker per delivered queue row, under var/data beside the database, so every consumer on the volume sees the same locks and a lock ends with the process that held it.
 final readonly class AsyncDeliveryLocks
 {
     // Taken shared by every fetch, so a recovery that takes it exclusively never sees a row Doctrine has handed out before its delivery lock exists.
     public const string CLAIM = 'async-delivery-claim';
 
-    // Dated and named apart from the earlier undated <id>.lock files and from the claim's own .lock file, so neither is ever read as a dated marker.
+    // The name every release since #4956 locks, so a worker of an earlier release and one of this release never hold the same row at once; the claim's FlockStore file is named sf.<key>.<hash>.lock, never digits alone.
+    public const string LOCK = '.lock';
+
+    // Kept apart from the lock file, because an earlier release neither writes nor removes it, so an earlier worker's lock never passes for a dated one.
     public const string MARKER = '.delivered';
 
     // Bounded, because each retry follows a release by another consumer, and a name that keeps changing under every open is a fault, not a race to wait out.
@@ -48,8 +51,10 @@ final readonly class AsyncDeliveryLocks
     // The date replaces whatever an earlier holder left, and a hold too late to date it leaves the marker empty, so an old date never stands for this delivery.
     public function hold(string $deliveryId, DateTimeImmutable $transportAskedAt): HeldDelivery
     {
-        $marker = $this->markerOf($deliveryId);
-        $held = new HeldDelivery($marker, $this->exclusivelyLocked($marker, $deliveryId));
+        $lockFile = $this->fileOf($deliveryId, self::LOCK);
+        $lock = $this->exclusivelyLocked($lockFile, $deliveryId);
+        $marker = $this->fileOf($deliveryId, self::MARKER);
+        $held = new HeldDelivery($lockFile, $lock, $marker, $this->openedOrGivenBack($marker, $lockFile, $lock));
 
         try {
             if (!$this->datedWithinTheWindow($held, $transportAskedAt)) {
@@ -99,7 +104,7 @@ final readonly class AsyncDeliveryLocks
         }
     }
 
-    private function markerOf(string $deliveryId): string
+    private function fileOf(string $deliveryId, string $suffix): string
     {
         // \z, not $, because $ also matches before a trailing newline.
         if (1 !== preg_match('/\A\d+\z/', $deliveryId)) {
@@ -108,19 +113,40 @@ final readonly class AsyncDeliveryLocks
 
         $this->makeDirectory();
 
-        return $this->directory.'/'.$deliveryId.self::MARKER;
+        return $this->directory.'/'.$deliveryId.$suffix;
     }
 
-    // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive; read and write (mode +), because the holder reads its own date back before a keepalive.
+    // Read and write (mode +), because the holder reads its own date back before a keepalive; a marker that cannot be opened gives the lock back, so a failed hold leaves nothing held.
+    /**
+     * @param resource $lock
+     *
+     * @return resource
+     */
+    private function openedOrGivenBack(string $marker, string $lockFile, mixed $lock): mixed
+    {
+        $dating = @fopen($marker, 'c+e');
+
+        if (false === $dating) {
+            @unlink($lockFile);
+            flock($lock, LOCK_UN);
+            fclose($lock);
+
+            throw DeliveryLockFailed::unreachable($marker);
+        }
+
+        return $dating;
+    }
+
+    // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
     /**
      * @return resource
      */
-    private function exclusivelyLocked(string $marker, string $deliveryId): mixed
+    private function exclusivelyLocked(string $lockFile, string $deliveryId): mixed
     {
         for ($open = 1; $open <= self::OPENS; ++$open) {
-            $handle = $this->lockedFile($marker, $deliveryId);
+            $handle = $this->lockedFile($lockFile, $deliveryId);
 
-            if ($this->stillNamed($marker, $handle)) {
+            if ($this->stillNamed($lockFile, $handle)) {
                 return $handle;
             }
 
@@ -128,18 +154,18 @@ final readonly class AsyncDeliveryLocks
             fclose($handle);
         }
 
-        throw DeliveryLockFailed::unreachable($marker);
+        throw DeliveryLockFailed::unreachable($lockFile);
     }
 
     /**
      * @return resource
      */
-    private function lockedFile(string $marker, string $deliveryId): mixed
+    private function lockedFile(string $lockFile, string $deliveryId): mixed
     {
-        $handle = @fopen($marker, 'c+e');
+        $handle = @fopen($lockFile, 'ce');
 
         if (false === $handle) {
-            throw DeliveryLockFailed::unreachable($marker);
+            throw DeliveryLockFailed::unreachable($lockFile);
         }
 
         $wouldBlock = 0;
@@ -147,7 +173,7 @@ final readonly class AsyncDeliveryLocks
         if (!flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
             fclose($handle);
 
-            throw 1 === $wouldBlock ? DeliveryLockFailed::heldElsewhere($deliveryId) : DeliveryLockFailed::unreachable($marker);
+            throw 1 === $wouldBlock ? DeliveryLockFailed::heldElsewhere($deliveryId) : DeliveryLockFailed::unreachable($lockFile);
         }
 
         return $handle;
@@ -157,18 +183,18 @@ final readonly class AsyncDeliveryLocks
     /**
      * @param resource $handle
      */
-    private function stillNamed(string $marker, mixed $handle): bool
+    private function stillNamed(string $lockFile, mixed $handle): bool
     {
         $open = @fstat($handle);
 
         if (false === $open) {
             fclose($handle);
 
-            throw DeliveryLockFailed::unreachable($marker);
+            throw DeliveryLockFailed::unreachable($lockFile);
         }
 
-        clearstatcache(true, $marker);
-        $named = @stat($marker);
+        clearstatcache(true, $lockFile);
+        $named = @stat($lockFile);
 
         if (false !== $named) {
             return $named['ino'] === $open['ino'] && $named['dev'] === $open['dev'];
