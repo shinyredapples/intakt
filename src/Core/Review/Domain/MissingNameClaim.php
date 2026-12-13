@@ -25,8 +25,9 @@ final readonly class MissingNameClaim
     private const string CONDITIONAL = '/\b(?:if|when|whenever|unless|should|would|could|might|may|in case|once|until|whether|suppose|assuming)\b/i';
     private const string JOINED_ALLEGATION = '/,|\b(?:and|but|also|while|although|though|yet|so|then|because|since|by|via|through|using|causing|leading|resulting|thereby|hence|therefore|thus|allowing|enabling|letting|making)\b/i';
     private const string NEGATION = '/\b(?:no|not|never|without|nor|nothing|nobody|none)\b|n\'t\b/i';
-    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim; no `implements`, because callsItUnimplemented already turns down any text that says "implement".
-    private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|`[^`]+`)(?:\s+to\s+(?:\w+|`[^`]+`))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    // One subject before the verb (a word, a code name or "the call to X"), because longer subjects carry their own allegations ("The handler that skips authorization calls"); a test, fixture or double may use a missing name on purpose, so a subject that is one or whose name starts or holds such a word (`testHandlesUnavailableMethod`, `cart_test`, `CartFixture`) is no claim; no `implements`, because callsItUnimplemented already turns down any text that says "implement"; a code span counts as subject or receiver only when it is shaped like a PHP name (`Shop\Cart`, `Cart::save()`), because any other span (`class="Cart"`, `if ($guest)`) is no PHP code that uses the name.
+    private const string USING_VERB = '/^(?![\s\S]*(?:(?<![a-z])(?:test|fixture|mock|stub|fake|spec|double|example|sample|snippet|demo)|(?-i:Test|Fixture|Mock|Stub|Fake|Spec)))\s*(?:(?:the|this|its|a|an)\s+)?(?:\w+|'.self::CODE_NAME.')(?:\s+to\s+(?:\w+|'.self::CODE_NAME.'))?\s+(?:calls?|uses?|references?|refers?\s+to|instantiates?|extends?|imports?|requires?|type-hints?)\s+(?:(?:a|an|the)\s+)?$/i';
+    private const string CODE_NAME = '`\\\\?(?:\w+\\\\)*\w+(?:::\w+)?(?:\(\))?`';
     private const string HEAD_SUBJECT = '/^\s*(?:there\s+is|there\'s|the\s+(?:head|checkout|codebase|repository|branch|project)\s+(?:has|contains|declares|defines|holds))\s+$/i';
     private const array KIND_GROUPS = ['before', 'after', 'beforeLast', 'afterLast', 'none'];
 
@@ -248,11 +249,11 @@ final readonly class MissingNameClaim
         return preg_replace('/^.*[.;:!?](?:\s+|$)/s', '', $before) ?? '';
     }
 
-    // Only a class can be instantiated, so an instantiated name is a class claim, and one the text calls an interface, trait, enum or member is no claim, because no declaration of that kind could disprove it. Otherwise a name with no kind word and no call marker ("`Thing` does not exist", "`DEBUG` is undefined") may be a function or a constant as well as a class, so no class-like declaration could settle it.
+    // Only a class can be instantiated, so an instantiated name is a class claim, and a member target (`Thing::create()`) or one the text calls an interface, trait, enum or member is no claim, because no declaration of that kind could disprove it. Otherwise a name with no kind word and no call marker ("`Thing` does not exist", "`DEBUG` is undefined") may be a function or a constant as well as a class, so no class-like declaration could settle it.
     private static function claim(string $target, string $kind, string $clause): ?self
     {
         if (1 === preg_match('/\binstantiates?\s+(?:(?:a|an|the)\s+)?(?:(?:'.self::ABSENT_ADJECTIVES.')\s+)?(?:type\s+)?$/i', $clause)) {
-            return in_array($kind, ['', 'type', 'class'], true) ? new self($target, 'class') : null;
+            return in_array($kind, ['', 'type', 'class'], true) && 1 !== preg_match('/::|\(\)$/', $target) ? new self($target, 'class') : null;
         }
 
         return '' === $kind && !str_ends_with($target, '()') ? null : new self($target, $kind);

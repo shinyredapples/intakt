@@ -51,6 +51,9 @@ final class SoughtNameTest extends TestCase
         yield 'a member of the parent class' => ['parent::__construct()', ''];
         yield 'a member of the class itself' => ['self::total()', 'method'];
         yield 'a member of the late static class' => ['Static::create()', ''];
+        yield 'a member of the class itself after a leading separator' => ['\\self::save()', 'method'];
+        yield 'a member of the parent class after a leading separator' => ['\\Parent::save()', ''];
+        yield 'a member of the late static class after a leading separator' => ['\\STATIC::save()', ''];
     }
 
     /**
