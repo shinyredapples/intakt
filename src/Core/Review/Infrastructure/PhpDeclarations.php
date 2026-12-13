@@ -213,11 +213,6 @@ final class PhpDeclarations
         $this->position = $end;
     }
 
-    private function looseIn(int $from, int $end): void
-    {
-        array_push($this->declarations, ...PhpLooseScan::within($this->tokens, $this->namespace)->declarationsIn($from, $end));
-    }
-
     private function turnUncertain(): void
     {
         $this->clean = false;
@@ -226,5 +221,10 @@ final class PhpDeclarations
     private function qualified(string $name): string
     {
         return PhpDeclaration::qualify($this->namespace, $name);
+    }
+
+    private function looseIn(int $from, int $end): void
+    {
+        array_push($this->declarations, ...PhpLooseScan::within($this->tokens, $this->namespace)->declarationsIn($from, $end));
     }
 }
