@@ -497,7 +497,6 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         yield 'a bare replacement with a vendor controller' => ["\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->defaults(['_canonical_route' => 'other_probe_show_probe']);\n        \$routes->add('probe_show_probe', '/probe')->controller('Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction');", self::LOST];
     }
 
-
     // Because a route the kernel's boot loads only on its first load is gone on any later one, the kernel imports the folder config/first-load only until its own boot has loaded the routes.
     private function sandboxLoadingRoutesInBoot(string $file, string $firstLoadRoutes): Sandbox
     {
