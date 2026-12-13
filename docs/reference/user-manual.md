@@ -803,7 +803,7 @@ php bin/console intakt:messenger:recover-async
 
 It prints `given back: <count>`. Intakt does not run it at startup yet.
 
-The command gives back a message only when its worker's lock file is free, at least as new as the message's delivery, and not dated in the future. Reviewer messages are never given back by it: they still wait the ninety minutes.
+The command gives back a message only when its worker's lock file is free, was touched within ten seconds after the message's delivery, and is not dated in the future. Reviewer messages are never given back by it: they still wait the ninety minutes.
 
 A worker of a release without lock files takes no lock, and a worker killed before it took its lock leaves none, so their messages wait too. A worker whose acknowledgement failed has dropped its lock, so its message waits as well.
 
