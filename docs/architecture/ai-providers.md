@@ -180,7 +180,7 @@ A five-hour window held only by the pool's weekly pace ([Measured use](measured-
 
 For a cooldown it is the end of the latest hold still ahead. A Budget hold gives `cooling-down` only when the hold ends last: when a window read within the probe interval is also at its ceiling and its release (above) comes later (a reading without a reset resets at its time plus the window's length), the entry is that ceiling's own cause (`weekly-ceiling` or `short-window-ceiling`) and reset, because the account starts again only once both have ended.
 
-`CeilingStartGuard::roomOf()` reads each account's own `MeasuredUse` readings, so a window read within `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800 seconds, the probe interval, ending at the reading's `takenAt` second plus 1800, inclusive) and at its ceiling (the same ceilings, owner's overrides included, and weekly pacing as the start guard) leaves the account out, and a reading that has reset counts as none.
+`CeilingStartGuard::roomOf()` reads each account's own `MeasuredUse` readings (and the pool's weekly readings for the pace only), so a window read within `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800 seconds, the probe interval, ending at the reading's `takenAt` second plus 1800, inclusive) and at its ceiling (the same ceilings, owner's overrides included, and weekly pacing as the start guard) leaves the account out, and a reading that has reset counts as none.
 
 An older reading counts as unknown, even one at a ceiling, so it never leaves an account out (unlike the start guard's `decide()`, which keeps refusing on it until the reset).
 
