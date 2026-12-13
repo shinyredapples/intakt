@@ -1149,14 +1149,24 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertStringContainsString($text, $this->entrypoint->getErrorOutput());
     }
 
-    // The web server and every consumer stand-in end in a sleep of 60 seconds, and the web server is started first, so the last of them is a consumer; the poll's pause and the probe are other children.
+    // The web server and every consumer stand-in end in a sleep of 60 seconds, and the web server is started first, so the last of them is a consumer; the poll's pause and the probe are other children. A consumer stand-in replaces itself with that sleep only after its call is noted, so the test waits for it, and it reads the children from the kernel's proc children file rather than from pgrep, which a test machine may lack.
     private function aConsumerPid(): int
     {
-        $children = array_values(array_filter(explode("\n", trim((string) shell_exec('pgrep -P '.(int) $this->entrypoint->getPid()))), static fn (string $pid): bool => '' !== $pid));
-        $consumers = array_filter($children, static fn (string $pid): bool => "sleep\x0060\x00" === @file_get_contents('/proc/'.$pid.'/cmdline'));
-        self::assertGreaterThan(1, count($consumers), 'no consumer among '.implode(',', $children));
+        $pid = (int) $this->entrypoint->getPid();
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
-        return (int) array_last($consumers);
+        do {
+            $children = array_values(array_filter(explode(' ', trim((string) @file_get_contents(sprintf('/proc/%d/task/%d/children', $pid, $pid)))), static fn (string $child): bool => '' !== $child));
+            $consumers = array_values(array_filter($children, static fn (string $child): bool => "sleep\x0060\x00" === @file_get_contents('/proc/'.$child.'/cmdline')));
+
+            if (count($consumers) > 1) {
+                return (int) array_last($consumers);
+            }
+
+            usleep(50_000);
+        } while (hrtime(true) < $deadline);
+
+        self::fail('no consumer among '.implode(',', $children));
     }
 
     private function waitForTheServer(): void
