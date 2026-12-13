@@ -8,10 +8,10 @@ use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Review\Contract\AwaitedOwnerApproval;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -47,7 +47,7 @@ final class OwnerApprovedHeadsTest extends TestCase
     public function testTheForgeIsAskedForTheApprovalOfTheRoundTheFindingsWaitOn(): void
     {
         $approvals = $this->createMock(OwnerApprovals::class);
-        $approvals->expects(self::once())->method('approvesHead')->with('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD), new ReviewToken(self::ROUND))->willReturn(false);
+        $approvals->expects(self::once())->method('approvesHead')->with('alpha', new ChangeId(self::PULL), $this->awaited(self::ROUND))->willReturn(false);
 
         $this->recordFor(self::HEAD, $approvals);
     }
@@ -75,13 +75,6 @@ final class OwnerApprovedHeadsTest extends TestCase
         $approvals->expects(self::never())->method('approvesHead');
 
         $this->recordFor(null, $approvals);
-
-        self::assertSame([], $this->ownerLines());
-    }
-
-    public function testAForgeWithoutOwnerApprovalsRecordsNothing(): void
-    {
-        $this->recordFor(self::HEAD, null);
 
         self::assertSame([], $this->ownerLines());
     }
@@ -162,7 +155,7 @@ final class OwnerApprovedHeadsTest extends TestCase
         return new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-13 10:00:00'));
     }
 
-    private function recordFor(?string $awaiting, ?OwnerApprovals $approvals): void
+    private function recordFor(?string $awaiting, OwnerApprovals $approvals): void
     {
         $statuses = self::createStub(LatestRoundStatus::class);
         $statuses->method('ownerApprovalAwaited')->willReturn(null === $awaiting ? null : $this->awaited(self::ROUND, $awaiting));

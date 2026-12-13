@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Review\Contract\AwaitedOwnerApproval;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -20,8 +20,7 @@ final readonly class OwnerApprovedHeads
         private LatestRoundStatus $statuses,
         private WatcherLedger $ledger,
         private LockFactory $locks,
-        // Optional, because only the GitHub forge plugin reads the owner's approval from comments; an install without it has no service to wire, and its owner findings wait until the head moves on.
-        private ?OwnerApprovals $approvals = null,
+        private OwnerApprovals $approvals,
     ) {
     }
 
@@ -33,16 +32,19 @@ final readonly class OwnerApprovedHeads
      */
     public function recordFor(string $project, OpenChange $change): void
     {
-        if (!$this->approvals instanceof OwnerApprovals) {
-            return;
-        }
-
         $awaited = $this->awaitedAt($project, $change);
-        if (!$awaited instanceof AwaitedOwnerApproval || !$this->approvals->approvesHead($project, $change->id, $awaited->head, $awaited->round)) {
+        if (!$awaited instanceof AwaitedOwnerApproval || !$this->approvals->approvesHead($project, $change->id, $awaited)) {
             return;
         }
 
         $this->recordOnce($project, $change, $awaited);
+    }
+
+    private function awaitedAt(string $project, OpenChange $change): ?AwaitedOwnerApproval
+    {
+        $awaited = $this->statuses->ownerApprovalAwaited($project, $change->id->value);
+
+        return $awaited instanceof AwaitedOwnerApproval && $awaited->head->equals($change->head) ? $awaited : null;
     }
 
     // Under a lock per pull request, with the wait read again inside it, because two overlapping passes can both read the same approval, and only the first may write its line. Tried without waiting, because a pass has a time budget and the pass holding the lock writes the same line.
@@ -61,12 +63,5 @@ final readonly class OwnerApprovedHeads
         } finally {
             $lock->release();
         }
-    }
-
-    private function awaitedAt(string $project, OpenChange $change): ?AwaitedOwnerApproval
-    {
-        $awaited = $this->statuses->ownerApprovalAwaited($project, $change->id->value);
-
-        return $awaited instanceof AwaitedOwnerApproval && $awaited->head->equals($change->head) ? $awaited : null;
     }
 }

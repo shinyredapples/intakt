@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use Intakt\Core\Review\Contract\AwaitedOwnerApproval;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -13,6 +12,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
@@ -117,6 +117,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $listed = $this->listed->headOf($project, $change);
 
         return (null === $listed || 0 === strcasecmp($listed, $head))
-            && $this->heads->ownerFindingsOpenAt($project, $change, $latest['id']->toRfc4122(), $head);
+            && $this->heads->ownerFindingsOpenAt($project, $change, new AwaitedOwnerApproval(new CommitId($head), new ReviewToken($latest['id']->toRfc4122())));
     }
 }

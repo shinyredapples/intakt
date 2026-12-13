@@ -13,5 +13,5 @@ interface OwnerApprovals
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
-    public function approvesHead(string $project, ChangeId $change, CommitId $head, ReviewToken $round): bool;
+    public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool;
 }

@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
-use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
-use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
@@ -26,7 +25,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
     ) {
     }
 
-    public function approvesHead(string $project, ChangeId $change, CommitId $head, ReviewToken $round): bool
+    public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool
     {
         $address = PullRequestAddress::of($change);
         if (!$address->isIn($this->repositories->addressOf($project))) {
@@ -34,10 +33,10 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         }
 
         $comments = $this->comments->of(new TaskIssue($project, $address->number));
-        $marker = sprintf(GitHubForge::VERDICT_MARKER, $round->value);
+        $marker = sprintf(GitHubForge::VERDICT_MARKER, $awaited->round->value);
         // Only the App's own comment marks the verdict, because anyone can paste the marker into a comment of their own; without it the owner was shown nothing to approve yet.
         $verdict = array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && str_contains($comment->body, $marker));
 
-        return null !== $verdict && $this->approval->isGivenIn(array_slice($comments, $verdict + 1), $this->owner, $head->hash);
+        return null !== $verdict && $this->approval->isGivenIn(array_slice($comments, $verdict + 1), $this->owner, $awaited->head->hash);
     }
 }

@@ -71,6 +71,7 @@ use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -199,7 +200,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $recognition = new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), self::createStub(ChangeAuthorship::class), $logger, $this->watcherStarts);
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturn(ReviewStatus::InReview);
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), $logger, new OwnerApprovedHeads($latest, $ledger, new LockFactory(new InMemoryStore())));
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), $logger, new OwnerApprovedHeads($latest, $ledger, new LockFactory(new InMemoryStore()), self::createStub(OwnerApprovals::class)));
 
         return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $connectivity);
     }

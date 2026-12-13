@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -22,6 +23,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubOwnerApprovals::class)]
+#[UsesClass(AwaitedOwnerApproval::class)]
 #[UsesClass(GitHubIssueComments::class)]
 #[UsesClass(PushApproval::class)]
 #[UsesClass(PullRequestAddress::class)]
@@ -98,7 +100,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $this->expectException(ChangeNotFound::class);
 
         try {
-            $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD), new ReviewToken(self::ROUND));
+            $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new AwaitedOwnerApproval(new CommitId(self::HEAD), new ReviewToken(self::ROUND)));
         } finally {
             self::assertSame(0, $this->pull->commentReads);
         }
@@ -125,7 +127,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
 
     private function approves(string $owner): bool
     {
-        return $this->approvals($owner)->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD), new ReviewToken(self::ROUND));
+        return $this->approvals($owner)->approvesHead('alpha', new ChangeId(self::PULL), new AwaitedOwnerApproval(new CommitId(self::HEAD), new ReviewToken(self::ROUND)));
     }
 
     private function approvals(string $owner): GitHubOwnerApprovals

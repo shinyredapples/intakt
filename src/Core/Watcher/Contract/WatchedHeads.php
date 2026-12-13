@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 
 // Read from the watcher's own lines, because the watch tick writes what CI said of a pull request's head only there.
 final readonly class WatchedHeads
@@ -46,8 +47,10 @@ final readonly class WatchedHeads
     }
 
     // Open until a watcher line records the owner's approval of this exact head for this round, and closed once the pull request's newest CI line names another head, because the owner's approval settles only the findings of the round they were shown on the head it names, and a head pushed over has no findings left to settle. A failed boot counts here, because its line still names the head the pull request is at.
-    public function ownerFindingsOpenAt(string $project, string $change, string $round, string $head): bool
+    public function ownerFindingsOpenAt(string $project, string $change, AwaitedOwnerApproval $awaited): bool
     {
+        $head = $awaited->head->hash;
+        $round = $awaited->round->value;
         $lines = array_values(array_filter(
             iterator_to_array($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead, ...self::CI_LINES), false),
             fn (RecordedEvent $line): bool => $this->names($line, $project, $change),
