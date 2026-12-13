@@ -19,6 +19,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
+use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
@@ -304,10 +305,9 @@ final readonly class WatcherLedger
         return HeadAdmission::CiCancelled === $decision->admission ? ['cause' => HeadAdmission::CiCancelled->value, 'reason' => self::CI_CANCELLED_REASON] : [];
     }
 
-    // Length-prefixed, so no project name can run into a change id.
     private function subjectOf(string $project, string $change): string
     {
-        return 'watch:'.strlen($project).':'.$project.':'.$change;
+        return WatcherLineSubject::of($project, $change);
     }
 
     private function closeNamedBy(?RecordedEvent $reopened): ?string

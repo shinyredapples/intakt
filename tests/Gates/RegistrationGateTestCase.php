@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\BootedConsole;
+use Intakt\Gates\Mode;
+use Intakt\Gates\ScratchDirectory;
+use Intakt\Gates\Workspace;
+
+// Because each case boots the fixture's console several times, the cases are split by theme into files of their own, which the test workers run side by side.
+abstract class RegistrationGateTestCase extends SandboxTestCase
+{
+    protected const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
+    protected const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
+    protected const string MARKER = 'markeroftheenvironment';
+    protected const string UNOBSERVED = 'Routes of '.self::CONTROLLER.' were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.';
+    protected const string REPLACEMENT = 'Route "probe_show_probe" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.';
+    private const string EMPTY_COMMAND_LISTING = '{"definitions":{},"aliases":{}}';
+
+    final protected function attributeSandbox(): Sandbox
+    {
+        $sandbox = $this->sandboxWith('registration-attribute');
+        $sandbox->useInstalledSymfony();
+
+        return $sandbox;
+    }
+
+    // Because a route case declares no application command, its console answers the two command listings with an empty one at once instead of compiling the container twice more; the command cases and one whole-gate case keep the real listings.
+    final protected function routeSandbox(): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "if (in_array('--tag=console.command', \$argv, true)) {\n    echo '".self::EMPTY_COMMAND_LISTING."';\n    exit(0);\n}\n\$input = new ArgvInput();");
+
+        return $sandbox;
+    }
+
+    final protected function replaceIn(string $file, string $search, string $replacement): void
+    {
+        $source = (string) file_get_contents($file);
+
+        self::assertStringContainsString($search, $source);
+        file_put_contents($file, str_replace($search, $replacement, $source));
+    }
+
+    final protected function importControllerWith(Sandbox $sandbox, string $import): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
+    }
+
+    final protected function addService(Sandbox $sandbox, string $definition, string $factoryBody): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', '$container->services()->'.$definition."->public();\n        \$container->services()->set(");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureRoutes', "public static function makeController(): object\n    {\n        ".$factoryBody."\n    }\n\n    protected function configureRoutes");
+    }
+
+    final protected function listedPathIn(Sandbox $sandbox): ?string
+    {
+        $cache = ScratchDirectory::create('intakt-registration-test');
+        self::assertInstanceOf(ScratchDirectory::class, $cache);
+
+        try {
+            $routes = new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache)->routes();
+        } finally {
+            $cache->discard();
+        }
+
+        return is_string($routes) ? $routes : $routes->get('probe_show_probe')?->getPath();
+    }
+}

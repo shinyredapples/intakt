@@ -1,0 +1,3 @@
+## Symfony components
+
+| EventDispatcher contract events with Messenger worker events for the board | the board is pushed when Review announces a stored publication (`VerdictPublished`) and once the worker is done with a watch tick that wrote a watcher state line (`WatcherLineRecorded`, then `WorkerMessageHandledEvent` or `WorkerMessageFailedEvent`), so red CI or a publication after the judged update moves a card while the page is open | in progress | #4933 (part 2 of #4919), `src/Core/Review/Contract/VerdictPublished.php`, `src/Core/Dashboard/Infrastructure/BoardHeadlineRoundUpdates.php`, `src/Core/Dashboard/Infrastructure/BoardWatcherUpdates.php` |
