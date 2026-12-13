@@ -33,18 +33,6 @@ final class DeclaredNamesTest extends TestCase
 {
     private string $root;
 
-    protected function setUp(): void
-    {
-        $this->root = sys_get_temp_dir().'/declared-names-'.bin2hex(random_bytes(6));
-        mkdir($this->root, 0o777, true);
-        $this->write('src/Caller.php', "<?php\nnamespace Shop;\n");
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->root);
-    }
-
     public function testAClassAFunctionAndAConstantInAnUnchangedFileAreFound(): void
     {
         $this->write('src/Cart.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Shop;\n\nuse Shop\\Money as Cash;\n\nfinal class Cart\n{\n    public const CURRENCY = 'EUR';\n\n    public function total(): int\n    {\n        return 1;\n    }\n}\n\nfunction helper(): void\n{\n}\n\nconst DEBUG = false;\n");
@@ -227,10 +215,24 @@ final class DeclaredNamesTest extends TestCase
         self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class', 'missing.txt'));
     }
 
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir().'/declared-names-'.bin2hex(random_bytes(6));
+        mkdir($this->root, 0o777, true);
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\n");
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->root);
+    }
+
     private function write(string $path, string $content): void
     {
         $directory = dirname($this->root.'/'.$path);
-        is_dir($directory) || mkdir($directory, 0o777, true);
+        if (!is_dir($directory)) {
+            mkdir($directory, 0o777, true);
+        }
         file_put_contents($this->root.'/'.$path, $content);
     }
 

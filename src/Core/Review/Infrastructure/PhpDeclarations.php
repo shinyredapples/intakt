@@ -102,7 +102,7 @@ final class PhpDeclarations
     {
         $next = $this->tokens[$this->position + 1];
         $this->namespace = $next->is(self::NAME_TOKENS) ? $next->text : '';
-        $this->namespaces++;
+        ++$this->namespaces;
         $this->imports = ['class' => [], 'function' => [], 'const' => []];
         $open = $this->indexOfNext(['{', ';'], $this->position + 1);
         $this->braced = null !== $open && $this->tokens[$open]->is('{');
@@ -112,7 +112,7 @@ final class PhpDeclarations
     private function closeNamespace(): void
     {
         $this->braced = false;
-        $this->position++;
+        ++$this->position;
     }
 
     // A declare block or its alternative syntax holds statements of its own, so only the plain form stays in the prelude.
@@ -155,7 +155,7 @@ final class PhpDeclarations
 
         $type = '' !== ($parts['type'] ?? '') ? trim($parts['type']) : $groupType;
         $name = ltrim($prefix.$parts['name'], '\\');
-        $alias = '' !== ($parts['alias'] ?? '') ? $parts['alias'] : self::lastPartOf($name);
+        $alias = '' !== ($parts['alias'] ?? '') ? $parts['alias'] : $this->lastPartOf($name);
         $key = '' === $type ? 'class' : $type;
         $this->imports[$key]['const' === $key ? $alias : strtolower($alias)] = $name;
     }
@@ -224,8 +224,8 @@ final class PhpDeclarations
     {
         $depth = 0;
 
-        for ($i = $open; $i < $end; $i++) {
-            $depth += self::opens($this->tokens[$i]) ? 1 : (self::closes($this->tokens[$i]) ? -1 : 0);
+        for ($i = $open; $i < $end; ++$i) {
+            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
 
             if (1 !== $depth) {
                 continue;
@@ -276,8 +276,8 @@ final class PhpDeclarations
         $names = [];
         $depth = 0;
 
-        for ($i = $const + 1; $i < $end; $i++) {
-            $depth += self::opens($this->tokens[$i]) ? 1 : (self::closes($this->tokens[$i]) ? -1 : 0);
+        for ($i = $const + 1; $i < $end; ++$i) {
+            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
 
             if (0 === $depth && $this->tokens[$i]->is('=') && $this->isName($this->tokens[$i - 1])) {
                 $names[] = $this->tokens[$i - 1]->text;
@@ -292,7 +292,7 @@ final class PhpDeclarations
     {
         $count = count($this->tokens);
 
-        for ($i = $this->position; $i < $count; $i++) {
+        for ($i = $this->position; $i < $count; ++$i) {
             $this->looseToken($i);
         }
 
@@ -307,7 +307,7 @@ final class PhpDeclarations
 
         if ($token->is(T_NAMESPACE) && null !== $next && $next->is([T_STRING, T_NAME_QUALIFIED, '{', ';'])) {
             $this->namespace = $next->is(self::NAME_TOKENS) ? $next->text : '';
-            $this->namespaces++;
+            ++$this->namespaces;
         }
 
         if ($token->is(T_USE) && !($previous?->is(')') ?? false)) {
@@ -319,7 +319,7 @@ final class PhpDeclarations
         }
 
         if ($token->is(T_FUNCTION) && null !== $this->functionNameAt($i)) {
-            $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->functionNameAt($i)), null, false);
+            $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified($this->functionNameAt($i)), null, false);
         }
 
         if ($token->is(T_CONST)) {
@@ -336,7 +336,7 @@ final class PhpDeclarations
 
     private function isName(?PhpToken $token): bool
     {
-        return null !== $token && 1 === preg_match(self::NAME, $token->text) && !$token->is(T_VARIABLE);
+        return $token instanceof PhpToken && 1 === preg_match(self::NAME, $token->text) && !$token->is(T_VARIABLE);
     }
 
     /**
@@ -344,7 +344,7 @@ final class PhpDeclarations
      */
     private function indexOfNext(array $texts, int $from): ?int
     {
-        for ($i = $from; $i < count($this->tokens); $i++) {
+        for ($i = $from; $i < count($this->tokens); ++$i) {
             if ($this->tokens[$i]->is($texts)) {
                 return $i;
             }
@@ -357,8 +357,8 @@ final class PhpDeclarations
     {
         $depth = 0;
 
-        for ($i = $from; $i < count($this->tokens); $i++) {
-            $depth += self::opens($this->tokens[$i]) ? 1 : (self::closes($this->tokens[$i]) ? -1 : 0);
+        for ($i = $from; $i < count($this->tokens); ++$i) {
+            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
 
             if (0 === $depth && $this->tokens[$i]->is(';')) {
                 return $i;
@@ -373,8 +373,8 @@ final class PhpDeclarations
     {
         $depth = 0;
 
-        for ($i = $from; $i < count($this->tokens); $i++) {
-            $depth += self::opens($this->tokens[$i]) ? 1 : (self::closes($this->tokens[$i]) ? -1 : 0);
+        for ($i = $from; $i < count($this->tokens); ++$i) {
+            $depth += $this->opens($this->tokens[$i]) ? 1 : ($this->closes($this->tokens[$i]) ? -1 : 0);
 
             if (0 === $depth) {
                 return $i + 1;
@@ -384,17 +384,17 @@ final class PhpDeclarations
         return count($this->tokens);
     }
 
-    private static function opens(PhpToken $token): bool
+    private function opens(PhpToken $token): bool
     {
         return $token->is(['(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE]);
     }
 
-    private static function closes(PhpToken $token): bool
+    private function closes(PhpToken $token): bool
     {
         return $token->is([')', ']', '}']);
     }
 
-    private static function lastPartOf(string $name): string
+    private function lastPartOf(string $name): string
     {
         $cut = strrpos($name, '\\');
 
