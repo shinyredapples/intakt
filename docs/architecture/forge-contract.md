@@ -204,11 +204,15 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App whose installation can write, with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read. Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App whose installation can write (Intakt's own App and the maintainer's App included, as the steering rule trusts them), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
+
+Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
 The reviewer prompt keeps the first `PromptCut::CEILING_BYTES` (100000 bytes) of a task and cuts the rest, so when the whole task would pass the ceiling, `WatchedTaskText` changes its order: the title, the part of the description that fits (cut at a UTF-8 character boundary), the `watch.task`, then the rest of the description, a blank line between each.
 
-The title, that part and the `watch.task` take at most the first 100000 bytes, so the reviewers get the `watch.task` whole; with no room for any of the description, the `watch.task` follows the title directly. No byte of the description is dropped: the stored task, and so the verdict identity, holds all of it.
+When the title, a blank line and the `watch.task` fit within 100000 bytes, the title, that part and the `watch.task` take at most the first 100000 bytes, so the reviewers get the `watch.task` whole: a `watch.task` that fits after the title alone still arrives whole when a description is added. A title long enough to push the `watch.task` past the ceiling gets it cut like any long task.
+
+With no room for any of the description, the `watch.task` follows the title directly. No byte of the description is dropped: the stored task, and so the verdict identity, holds all of it.
 
 Such a task is over the ceiling, so the review cuts it like any long task: `FencedText` puts the notice `Intakt cut this text: <shown> of <all> bytes are shown ...` after the task fence, and `ReviewerAgent` and `ReviewerInJob` turn an approval into `cut-approval` (`blocked`). The verdict step wraps the whole stored task without a cut.
 
@@ -226,6 +230,8 @@ A failed read of the title and description fails the start like any other forge 
 
 A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
 
+An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
+
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 
 `RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
@@ -236,7 +242,7 @@ It also covers the ceiling: the title, description and instruction in order, a d
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 
-Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one GitHub reports with write access gets its title and description before the instruction).
+Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one GitHub reports with write access gets its title and description before the instruction; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
 
 `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
@@ -384,7 +390,7 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`. The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`, an owner ask on an approved protected head.
 
-A round in review, a published request for changes waiting on the builder and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
+A round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
 A failed read, of the round or of the forge, is logged as a warning and writes nothing; a failed write can leave earlier label changes in place, and the next pass reconciles.
 
