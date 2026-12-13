@@ -115,22 +115,25 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
     public function testInALogThatSharesOnePipeAnEarlierGatesStderrNeverComesBeforeTheLineOfAGateStillRunning(): void
     {
         $home = $this->fakeGatesHome();
-        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,comments'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '2']);
+        $merged = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        self::assertIsArray($merged);
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,comments'], [1 => $merged[1], 2 => $merged[1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '2']);
         self::assertIsResource($check);
-        stream_set_blocking($pipes[1], false);
+        fclose($merged[1]);
+        stream_set_blocking($merged[0], false);
 
         try {
-            $log = $this->outputOnceItHolds(1, $pipes[1], '');
-            // Because a stderr line written while cs runs shows up within a few polls, cs is released only once one has, or once the wait proves none came.
-            $log = $this->outputOnceItContains('[comments] ', $pipes[1], $log, self::STDERR_WAIT_NANOSECONDS);
+            $log = $this->outputOnceItHolds(1, $merged[0], '');
+            // Because a stderr line written while cs runs shows up within a few polls, a second of reading shows it before cs is released.
+            $log = $this->outputAfterAStderrWait($merged[0], $log);
             $home->write('cs-release', '');
-            $log = $this->outputOnceItContains('{"gate":"cs"', $pipes[1], $log, self::LINE_LIMIT_NANOSECONDS);
+            $log = $this->outputOnceItHoldsAGateLineOfCs($merged[0], $log);
         } finally {
             $home->write('cs-release', '');
             proc_terminate($check, 15);
-            stream_set_blocking($pipes[1], true);
-            stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
+            stream_set_blocking($merged[0], true);
+            stream_get_contents($merged[0]);
+            fclose($merged[0]);
             proc_close($check);
         }
 
@@ -178,11 +181,11 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
     /**
      * @param resource $stdout
      */
-    private function outputOnceItContains(string $text, mixed $stdout, string $output, int $limit): string
+    private function outputAfterAStderrWait(mixed $stdout, string $output): string
     {
-        $until = hrtime(true) + $limit;
+        $until = hrtime(true) + self::STDERR_WAIT_NANOSECONDS;
 
-        while (!str_contains($output, $text) && hrtime(true) < $until) {
+        while (hrtime(true) < $until) {
             $output .= (string) stream_get_contents($stdout);
             usleep(10000);
         }
@@ -191,11 +194,18 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
     }
 
     /**
-     * @return list<string>
+     * @param resource $stdout
      */
-    private function linesNamingAnyReport(string $output): array
+    private function outputOnceItHoldsAGateLineOfCs(mixed $stdout, string $output): string
     {
-        return array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($output));
+        $until = hrtime(true) + self::LINE_LIMIT_NANOSECONDS;
+
+        while (!str_contains($output, '{"gate":"cs"') && hrtime(true) < $until) {
+            $output .= (string) stream_get_contents($stdout);
+            usleep(10000);
+        }
+
+        return $output;
     }
 
     private function fakeGatesHome(): Sandbox
@@ -241,5 +251,13 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
     private function linesOf(string $output): array
     {
         return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== $line));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesNamingAnyReport(string $output): array
+    {
+        return array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($output));
     }
 }

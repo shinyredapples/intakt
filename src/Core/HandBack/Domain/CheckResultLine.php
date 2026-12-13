@@ -42,15 +42,6 @@ final readonly class CheckResultLine
         return $read;
     }
 
-    // Only a line with bin/check's verdict and failed list ends a run, so other braced output that names a result, such as a diagnostic, leaves the gate lines before it standing.
-    /**
-     * @param array<mixed> $fields
-     */
-    private static function isSummary(array $fields): bool
-    {
-        return array_key_exists('result', $fields) && array_key_exists('failed', $fields) && in_array($fields['result'], ['pass', 'fail', null], true);
-    }
-
     // Null for a line of another step's output. Objects inside stay objects, so an empty object never passes for an empty list.
     /**
      * @return ?array<mixed>
@@ -69,6 +60,15 @@ final readonly class CheckResultLine
 
         // A line cut short that starts as bin/check's lines do may be the last run's result, so it leaves no earlier run's result standing; other braced text is the step's own output.
         return 1 === preg_match(self::CUT_SHORT, $line) ? ['result' => null, 'failed' => null] : null;
+    }
+
+    // Only a line with bin/check's verdict and failed list ends a run, so other braced output that names a result, such as a diagnostic, leaves the gate lines before it standing.
+    /**
+     * @param array<mixed> $fields
+     */
+    private static function isSummary(array $fields): bool
+    {
+        return array_key_exists('result', $fields) && array_key_exists('failed', $fields) && in_array($fields['result'], ['pass', 'fail', null], true);
     }
 
     /**
