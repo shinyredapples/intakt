@@ -43,6 +43,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'a code name as the subject' => ['`Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'a qualified code name starting with an underscore as the subject' => ['`Shop\_Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'a code name with digits after its first letter as the subject' => ['`Http2Client` calls a missing class `Thing`.', 'Thing', 'class'];
+        yield 'a controller as the subject' => ['The controller references an undefined class `Cart`.', 'Cart', 'class'];
+        yield 'the caller as the subject' => ['The caller uses a missing class `Cart`.', 'Cart', 'class'];
+        yield 'a code name as the receiver of the call' => ['The call to `Checkout` uses a missing class `Cart`.', 'Cart', 'class'];
         yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
         yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
@@ -135,6 +138,11 @@ final class MissingNameClaimTest extends TestCase
         yield 'a code name part that starts with a digit as the subject' => ['`Shop\4xx` references an undefined class `Cart`.', 'Cart'];
         yield 'a stylesheet as the subject' => ['The stylesheet references an undefined class `Cart`.', 'Cart'];
         yield 'a template as the subject' => ['The template uses an undefined class `Cart`.', 'Cart'];
+        yield 'JS as the subject' => ['The JS references an undefined class `Cart`.', 'Cart'];
+        yield 'a script as the subject' => ['The script uses an undefined class `Cart`.', 'Cart'];
+        yield 'a view as the subject' => ['The view references an undefined class `Cart`.', 'Cart'];
+        yield 'a page as the subject' => ['The page uses an undefined class `Cart`.', 'Cart'];
+        yield 'a plain word that is no call before the receiver' => ['The JS to Cart uses a missing class `Thing`.', 'Thing'];
         yield 'an instantiated member' => ['The handler instantiates a missing `Thing::create()`.', 'Thing::create()'];
         yield 'a missing parent constructor call' => ['`parent::__construct()` is missing.', 'parent::__construct()'];
         yield 'a missing method call' => ['`Cart::authorize()` is missing.', 'Cart::authorize()'];
