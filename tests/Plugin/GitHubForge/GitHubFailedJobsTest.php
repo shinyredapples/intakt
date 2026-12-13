@@ -280,10 +280,30 @@ final class GitHubFailedJobsTest extends TestCase
             'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(702, 8, 'failure'), ['run_attempt' => 2])]),
             'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 2, 'status' => 'completed', 'conclusion' => 'failure']]),
         ];
-        $ci = new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)), CiRunState::Cancelled, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 702 in another state than the lane read.'));
-        $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $ci);
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function originsTheLaneDidNotRead(): iterable
+    {
+        yield 'another workflow' => [['workflow_id' => 11]];
+        yield 'a run GitHub lists first for another pull request' => [['pull_requests' => [['number' => 83], ['number' => 7]]]];
+    }
+
+    /**
+     * @param array<string, mixed> $patch
+     */
+    #[DataProvider('originsTheLaneDidNotRead')]
+    public function testAFailedRunOfAnOriginTheLaneDidNotReadFailsTheReadInsteadOfJoiningACancelledCount(array $patch): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(703, 9, 'failure'), $patch), $this->workflowRun(702, 8, 'cancelled')])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703, which the lane did not read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
     }
 
     public function testADecidingFailedRunOnItsSecondAttemptCountsTheFailedJobsOfThatAttempt(): void
@@ -416,7 +436,10 @@ final class GitHubFailedJobsTest extends TestCase
 
     private function ciOf(CiRunState $state): CiState
     {
-        return new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('ci', 'pull_request', null), $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
+        // A cancelled lane state holds the recorded workflow's origin, because a count refuses a run of an origin that state did not read.
+        $origin = CiRunState::Cancelled === $state ? new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)) : new CiRunOrigin('ci', 'pull_request', null);
+
+        return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
     }
 
     /**

@@ -79,7 +79,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
-    // A rerun that finished after the lane's read would pair its cause with another attempt's jobs.
+    // A run that finished or appeared after the lane's read would pair its cause with jobs that read never saw.
     /**
      * @param array<mixed> $run
      */
@@ -87,6 +87,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $origin = $this->origins->workflowOriginOf($repository, $run);
         $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
+        // Only under a cancelled cause, because the failed jobs of a newer failed run agree with ci_failed.
+        if ([] === $held && CiRunState::Cancelled === $ci->decidingState()) {
+            throw new ForgeReadFailed(sprintf('GitHub lists run %d, which the lane did not read.', $this->positive($run, 'id')));
+        }
         if ([] !== $held && new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
             throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
         }

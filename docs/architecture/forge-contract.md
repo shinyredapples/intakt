@@ -153,7 +153,7 @@ For each deciding run that is `completed` with a conclusion other than `success`
 
 In a cancelled run it counts the jobs with such a conclusion, 0 when no job started (`{"total_count":0,"jobs":[]}` is final, not a read failure); in any other run it counts those and not the `cancelled` jobs a failing sibling stopped.
 
-A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs. A run that lane state read as cancelled and a rerun has failed since is `ForgeReadFailed`.
+A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs. A run that lane state read as cancelled and a rerun has failed since is `ForgeReadFailed`, as is a failed or cancelled run of an origin a lane state deciding `Cancelled` does not hold.
 
 An unfinished run is not read. A newer passed or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
 
