@@ -60,10 +60,10 @@ final readonly class ScopedFindings
         return array_values(array_map(static fn (Finding $finding): string => $finding->id, $moved));
     }
 
-    // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds already stored, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
+    // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds stored before this one, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
     /**
      * @param list<TrackedFinding>          $recorded
-     * @param array<int, ChangeUnderReview> $earlier  the rounds stored before this one, by number
+     * @param array<int, ChangeUnderReview> $earlier
      *
      * @return list<Finding>
      */
