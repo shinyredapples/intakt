@@ -10,22 +10,15 @@ use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\GoalpostRule;
 
 // Plain code keeps a missing-caller claim the task's decisions move to a named successor from blocking a new head, because a prompt alone lets every reviewer raise it again under a new id at a new line; read from the task and the diff of each round, so nothing new is stored and a changed boundary ends it at once.
 final readonly class ScopedFindings
 {
-    private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
-    private const string HEADING = '/^#{1,6}[ \t]/m';
-    private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';
-    private const string SUCCESSOR = '/(?<![\w&])#\d+(?!\w)/';
-    private const string COMMENT = '~^\s*(?://|/\*|\*|#)~';
-    private const string DECLARATION = '/\b(?:function|class|interface|trait|enum|const|case)\s+(?:\w+\s+)?&?%s(?!\w)/i';
-    private const string WORD = '/(?<![\w$])%s(?!\w)/';
-    private const string TEST_OR_DOCS = '~(?:^|/)(?:tests|docs)/|Test\.php$|\.md$~i';
-
     public function __construct(
         private MissingCallerClaims $claims = new MissingCallerClaims(),
-        private DiffPaths $paths = new DiffPaths(),
+        private SuccessorDecisions $decisions = new SuccessorDecisions(),
+        private ProductionCallers $callers = new ProductionCallers(),
     ) {
     }
 
@@ -37,141 +30,113 @@ final readonly class ScopedFindings
      */
     public function outOfScope(ChangeUnderReview $change, array $recorded): array
     {
-        $decisions = $this->successorDecisionsIn($change->task);
-        $added = $this->productionLinesAddedIn($change->diff);
-
-        return array_values(array_filter($recorded, fn (Finding $finding): bool => $this->staysOutOfScope($finding, $decisions, $added)));
+        return array_values(array_filter($recorded, fn (Finding $finding): bool => $this->staysOutOfScope($finding, $change)));
     }
 
-    // A P3, never dropped, because the claim stays a follow-up for the successor; before the guards and before the verdict is stored, so the read and cut-input guards, the panel and the ledger count the same severities.
-    public function lowered(ReviewBrief $brief, Verdict $verdict): Verdict
+    /**
+     * @param list<Finding> $recorded
+     *
+     * @return list<Finding>
+     */
+    public function backInScope(ChangeUnderReview $change, array $recorded): array
     {
-        $claims = array_values(array_filter(array_map($this->claims->keyOf(...), $brief->scoped), static fn (?string $claim): bool => null !== $claim));
+        return array_values(array_filter($recorded, fn (Finding $finding): bool => null !== $this->claims->keyOf($finding) && !$this->staysOutOfScope($finding, $change)));
+    }
+
+    // A P3, never dropped, because the claim stays a follow-up for the successor; before the read and cut-input guards and before the verdict is stored, so the guards, the panel and the ledger count the same severities.
+    public function counted(ReviewBrief $brief, Verdict $answer, GoalpostRule $goalposts): Verdict
+    {
+        return $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open));
+    }
+
+    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only when an earlier record of the same claim had a blocking severity, so a claim a reviewer graded P3 by itself still keeps it.
+    private function restored(ReviewBrief $brief, Verdict $answer): Verdict
+    {
+        $graded = $this->keysOf(array_filter($brief->backInScope, static fn (Finding $finding): bool => Severity::P3 !== $finding->severity));
+        $open = $this->openById($brief);
+        $ended = array_filter($answer->findings, fn (Finding $finding): bool => Severity::P3 !== $finding->severity
+            && Severity::P3 === ($open[$finding->id] ?? null)?->severity
+            && $this->repeatsOpenClaim($finding, $open, $graded));
+
+        return $this->startedAgain($answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
+    }
+
+    private function lowered(ReviewBrief $brief, Verdict $verdict): Verdict
+    {
+        $claims = $this->keysOf($brief->scoped);
 
         if ([] === $claims) {
             return $verdict;
         }
 
-        $closed = $this->openIdsRepeatedAsMoved($brief, $verdict, $claims);
-        $findings = array_map(fn (Finding $finding): Finding => $this->asFollowUp($finding, $claims, $closed), $verdict->findings);
+        $open = $this->openById($brief);
+        $moved = fn (Finding $finding): bool => $finding->repeat && isset($open[$finding->id]) ? $this->repeatsOpenClaim($finding, $open, $claims) : in_array($this->claims->keyOf($finding), $claims, true);
+        $lowered = $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $moved($finding) ? $finding->withSeverity(Severity::P3) : $finding, $verdict->findings));
+        // Only an open finding stored at a blocking severity, because one already held at P3 counts as a follow-up under its own id.
+        $repeats = array_filter($verdict->findings, static fn (Finding $finding): bool => $finding->repeat && isset($open[$finding->id]) && Severity::P3 !== $open[$finding->id]->severity && $moved($finding));
+
+        return $this->startedAgain($lowered, array_map(static fn (Finding $finding): string => $finding->id, $repeats));
+    }
+
+    // Only under the same claim as the open finding of that id, because a reviewer that repeats an open defect's id with a moved claim's words must not close the defect.
+    /**
+     * @param array<string, Finding> $open
+     * @param list<string>           $claims
+     */
+    private function repeatsOpenClaim(Finding $finding, array $open, array $claims): bool
+    {
+        $key = $this->claims->keyOf($finding);
+
+        return $finding->repeat
+            && isset($open[$finding->id])
+            && null !== $key
+            && $key === $this->claims->keyOf($open[$finding->id])
+            && in_array($key, $claims, true);
+    }
+
+    // Resolved and started again as a new finding, because the ledger keeps the severity an open finding was first stored with, and the counted vote reads the ledger's. Not an id the verdict also resolves, so the id check still refuses the contradiction.
+    /**
+     * @param array<string> $ids
+     */
+    private function startedAgain(Verdict $verdict, array $ids): Verdict
+    {
+        $resolved = array_map(static fn (ResolvedFinding $finding): string => $finding->id, $verdict->resolved);
+        $closed = array_values(array_unique(array_diff($ids, $resolved)));
+
+        if ([] === $closed) {
+            return $verdict;
+        }
+
+        $findings = array_map(static fn (Finding $finding): Finding => $finding->repeat && in_array($finding->id, $closed, true) ? $finding->asNewFinding() : $finding, $verdict->findings);
 
         return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $closed)]);
     }
 
-    // Resolved and started again as a P3, because the ledger keeps the severity an open finding was first stored with, and the counted vote reads the ledger's. Not an id the verdict also resolves, so the id check still refuses the contradiction, and never an id that was not open, which the id check refuses as well.
     /**
-     * @param list<string> $claims
+     * @return array<string, Finding>
+     */
+    private function openById(ReviewBrief $brief): array
+    {
+        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
+    }
+
+    /**
+     * @param array<Finding> $findings
      *
      * @return list<string>
      */
-    private function openIdsRepeatedAsMoved(ReviewBrief $brief, Verdict $verdict, array $claims): array
+    private function keysOf(array $findings): array
     {
-        $open = array_map(static fn (Finding $finding): string => $finding->id, $brief->open);
-        $resolved = array_map(static fn (ResolvedFinding $finding): string => $finding->id, $verdict->resolved);
-        $repeated = array_filter($verdict->findings, fn (Finding $finding): bool => $finding->repeat && in_array($this->claims->keyOf($finding), $claims, true));
-        $ids = array_map(static fn (Finding $finding): string => $finding->id, $repeated);
-
-        return array_values(array_unique(array_diff(array_intersect($ids, $open), $resolved)));
+        return array_values(array_filter(array_map($this->claims->keyOf(...), $findings), static fn (?string $claim): bool => null !== $claim));
     }
 
-    /**
-     * @param list<string> $claims
-     * @param list<string> $closed
-     */
-    private function asFollowUp(Finding $finding, array $claims, array $closed): Finding
+    private function staysOutOfScope(Finding $finding, ChangeUnderReview $change): bool
     {
-        if (!in_array($this->claims->keyOf($finding), $claims, true)) {
-            return $finding;
-        }
-
-        $lowered = $finding->withSeverity(Severity::P3);
-
-        return $finding->repeat && in_array($finding->id, $closed, true) ? $lowered->asNewFinding() : $lowered;
-    }
-
-    // Each item of every Decisions section that names an issue by number, because a decision that names no successor moves nothing.
-    /**
-     * @return list<string>
-     */
-    private function successorDecisionsIn(string $task): array
-    {
-        $items = [];
-
-        foreach ($this->decisionSectionsIn($task) as $section) {
-            $split = preg_split(self::ITEM_START, $section);
-            $items = [...$items, ...array_filter(false === $split ? [] : $split, static fn (string $item): bool => 1 === preg_match(self::SUCCESSOR, $item))];
-        }
-
-        return $items;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function decisionSectionsIn(string $task): array
-    {
-        preg_match_all(self::DECISIONS_HEADING, $task, $headings, PREG_OFFSET_CAPTURE);
-
-        return array_map(static function (array $heading) use ($task): string {
-            $body = preg_split(self::HEADING, substr($task, $heading[1] + strlen($heading[0])), 2);
-
-            return false === $body ? '' : $body[0];
-        }, $headings[0]);
-    }
-
-    // Lines of files outside tests and docs, because a caller there is no production caller; a file whose path the diff does not name counts, so an unreadable header never keeps the exception alive.
-    /**
-     * @return list<string>
-     */
-    private function productionLinesAddedIn(string $diff): array
-    {
-        $files = preg_split('~^(?=diff --git )~m', $diff);
-        $lines = [];
-
-        foreach (false === $files ? [] : $files as $file) {
-            $path = array_last($this->paths->in($file));
-            $lines = [...$lines, ...(null !== $path && 1 === preg_match(self::TEST_OR_DOCS, $path) ? [] : $this->addedLinesOf($file))];
-        }
-
-        return $lines;
-    }
-
-    // Only lines after the first hunk header, because the file header's "+++" line is no added line.
-    /**
-     * @return list<string>
-     */
-    private function addedLinesOf(string $file): array
-    {
-        $hunks = preg_split('~^(?=@@)~m', $file, 2);
-        $body = false === $hunks || !isset($hunks[1]) ? '' : $hunks[1];
-        $added = array_filter(explode("\n", $body), static fn (string $line): bool => str_starts_with($line, '+'));
-
-        return array_values(array_map(static fn (string $line): string => substr($line, 1), $added));
-    }
-
-    /**
-     * @param list<string> $decisions
-     * @param list<string> $added
-     */
-    private function staysOutOfScope(Finding $finding, array $decisions, array $added): bool
-    {
+        $symbol = $this->claims->symbolOf($finding);
         $name = $this->claims->calledNameOf($finding);
 
-        if (null === $name) {
-            return false;
-        }
-
-        $word = sprintf(self::WORD, preg_quote($name, '/'));
-
-        return array_any($decisions, static fn (string $decision): bool => 1 === preg_match($word, $decision))
-            && !array_any($added, fn (string $line): bool => $this->calls($line, $name, $word));
-    }
-
-    // Any mention outside a comment or the declaration counts as a caller, because a call written in another form must end the exception rather than keep it.
-    private function calls(string $line, string $name, string $word): bool
-    {
-        return 1 !== preg_match(self::COMMENT, $line)
-            && 1 === preg_match($word, $line)
-            && 1 !== preg_match(sprintf(self::DECLARATION, preg_quote($name, '/')), $line);
+        return null !== $symbol && null !== $name
+            && $this->decisions->moveTheCallerOf($change->task, $symbol)
+            && !$this->callers->addedFor($change->diff, $name);
     }
 }

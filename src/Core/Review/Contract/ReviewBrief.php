@@ -13,6 +13,7 @@ final readonly class ReviewBrief
      * @param list<Finding>                    $open
      * @param array<string, EscalationVerdict> $escalations
      * @param list<Finding>                    $scoped
+     * @param list<Finding>                    $backInScope
      */
     public function __construct(
         public ChangeUnderReview $change,
@@ -25,6 +26,8 @@ final readonly class ReviewBrief
         public ?HeadCheckResult $check = null,
         // The findings of earlier rounds whose missing-caller claim the task's decisions move to a named successor while the diff adds no caller, because both reviewer paths lower a repeat of one before the guards, and the round before it stores the verdict; none on the first round.
         public array $scoped = [],
+        // The other recorded missing-caller claims, which the decisions no longer keep out of scope, because a repeat the goalpost rule would hold at the P3 the scope gave it must count at the reviewer's severity again once the scope ended; none on the first round.
+        public array $backInScope = [],
     ) {
     }
 }

@@ -118,6 +118,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         self::assertSame([Severity::P3], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK));
     }
 
+    public function testARestartedClaimCountsAsABlockerAgainOnceTheDecisionsLoseTheSuccessorLink(): void
+    {
+        $restarted = $this->restartTheClaimOnTheSecondHead();
+
+        $roundId = $this->review(self::THIRD_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim($restarted)]));
+
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK_WITHOUT_SUCCESSOR));
+        self::assertSame([[FindingStatus::Resolved, Severity::P2], [FindingStatus::Resolved, Severity::P3], [FindingStatus::Open, Severity::P2]], $this->ledger());
+    }
+
+    public function testARestartedClaimStaysAFollowUpWhileTheSuccessorLinkHolds(): void
+    {
+        $restarted = $this->restartTheClaimOnTheSecondHead();
+
+        $roundId = $this->review(self::THIRD_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim($restarted)]));
+
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK));
+        self::assertSame([[FindingStatus::Resolved, Severity::P2], [FindingStatus::Open, Severity::P3]], $this->ledger());
+    }
+
     public function testTheClaimIsRaisedAgainWhenTheDiffAddsTheProductionCaller(): void
     {
         $this->recordTheClaimAtHead();
@@ -182,6 +202,23 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function recordTheClaimAtHead(): void
     {
         $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
+    }
+
+    // The reviewer follows the persistent-id instructions: the first head records the claim, the second repeats it under its open id, which the scope resolves and starts again as a P3.
+    private function restartTheClaimOnTheSecondHead(): string
+    {
+        $this->recordTheClaimAtHead();
+        $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim('F1')]));
+
+        return array_last($this->fixture->storedFindings(RoundFixture::CHANGE))->id;
+    }
+
+    /**
+     * @return list<array{FindingStatus, Severity}>
+     */
+    private function ledger(): array
+    {
+        return array_map(static fn (TrackedFinding $tracked): array => [$tracked->status, $tracked->latest->severity], $this->fixture->storedFindings(RoundFixture::CHANGE));
     }
 
     private function subject(string $task, string $diff): ReviewSubject

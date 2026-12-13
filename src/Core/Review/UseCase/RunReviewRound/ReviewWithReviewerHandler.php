@@ -162,7 +162,8 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->openFor($lane, $round);
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round), $this->scopedOf($round));
+        [$scoped, $backInScope] = $this->scopedOf($round);
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope);
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round()->identity()->commits->head, $reviewer->roleName()));
     }
@@ -185,11 +186,14 @@ final readonly class ReviewWithReviewerHandler
 
     // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller.
     /**
-     * @return list<Finding>
+     * @return array{list<Finding>, list<Finding>}
      */
     private function scopedOf(ReviewRound $round): array
     {
-        return $this->scoped->outOfScope(new ChangeUnderReview($round->project(), $round->task(), $round->diff()), $this->rounds->recordedFindingsBefore($round));
+        $whole = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
+        $recorded = $this->rounds->recordedFindingsBefore($round);
+
+        return [$this->scoped->outOfScope($whole, $recorded), $this->scoped->backInScope($whole, $recorded)];
     }
 
     // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
@@ -252,7 +256,7 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
-        $counted = $this->scoped->lowered($brief, $this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open));
+        $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
         $verdict = $this->ownerRoutingKept($counted, $brief->open);
         if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor))) {
             $this->progress->publishStopOf($reviewer);
