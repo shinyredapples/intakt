@@ -118,7 +118,7 @@ final readonly class ContextFigures
         $omitted = $bytes - array_sum($sizes);
         $omittedResults = $results - count($largest);
 
-        // Each result left out of the list is no larger than the smallest one listed.
+        // Because the script lists the largest first, so each result it left out is at most the smallest one listed.
         return $omitted >= 0 && $omitted <= $omittedResults * (array_last($sizes) ?? 0);
     }
 }

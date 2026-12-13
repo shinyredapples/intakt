@@ -29,7 +29,7 @@ A filter that fails or is cut hands back no `context.log`, and `build.log` gets 
 
 The builder can write the stream, so the figures are untrusted: they are recorded for people to read and never feed a decision.
 
-`RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/ContextFigures::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and their sum no more than the total. Anything else is `malformed`, with no figures.
+`RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/ContextFigures::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and totals that fit: all results listed add up to the total, and with more than 5 each result left out is at most the smallest listed. Anything else is `malformed`, with no figures.
 
 The outcome carries it as `BuildJobOutcome::$context`: null when the job handed back no `context.log` (an older script, a killed job, a refused output).
 
