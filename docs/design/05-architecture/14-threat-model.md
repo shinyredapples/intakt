@@ -78,9 +78,15 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
+  Accepted scope in the task's decisions (#4990): the code lane's instructions tell the reviewer to treat work that a Decisions section of the task text moves to a named successor issue as that issue's scope, and to apply the ordinary rules again when the diff changes that boundary. The decisions and the successor's number are no new input: they arrive only inside the one task fence, as task text, and no code parses them or decides anything on them.
+
+  A steered Decisions section can at most talk a reviewer out of a finding about missing work into a follow-up note, as any task text can; the instructions keep a defect in the code, such as a security or data-loss risk, a finding until it is fixed, whatever a decision defers; tasks count only from people with write access, and the quorum, the verdict step's plain-code rules and green CI still hold.
+
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
-  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
+  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; like the steering rule, that check also trusts Intakt's own App and the Maintainer's App, so their pull requests get their title and description in the task.
+
+  Any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
   A steered title can at most mislead a reviewer as any task text can; the quorum, the verdict step's plain-code rules and green CI still hold. The task's hash is part of the verdict identity, so an edited title can only make the earlier verdicts stale once the head moves, never keep them.
 
@@ -98,7 +104,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   The cut is then the reviewer prompt's own cut of any task over the ceiling: its notice stays outside the task fence, where a description cannot forge it, and its `cut-approval` refusal applies, so an approval of a round whose description was cut is refused in plain code until the description is shortened.
 
-  The verdict step reads the whole stored task, the rest of the description after the instruction included, and the verdict identity hashes it, so any edit of the description changes the task revision.
+  The description's overflow follows the instruction in the stored task. The verdict step reads the whole stored task, that overflow included, and the verdict identity hashes it, so an edit of the description changes the task revision, also an edit in the overflow. The one exception is an edit from one empty or whitespace-only description to another: `WatchedTaskText` drops such a description, so the task, and so the task revision, stays unchanged.
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
