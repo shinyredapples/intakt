@@ -139,6 +139,21 @@ final class MeasuredRoomRankingTest extends TestCase
         self::assertEquals($this->clock->now()->modify('+3 hours'), $left->resetsAt);
     }
 
+    // The pool's pace admits the account now, the 800 s old peer leaves the trust at 1001 s and the account's own pace holds it, so the cooldown ending at 1200 s is not the release: the short window's reset at 3 hours is.
+    public function testAnAccountFreeNowButHeldWhenItsCooldownEndsIsLeftOutAtTheCeilingUntilTheNextRelease(): void
+    {
+        $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'second'), UsageWindow::Weekly, $this->usage(10.0, 144)));
+        $week = $this->clock->now()->modify('+144 hours');
+        $this->clock->sleep(800);
+        $this->both('first', $this->usage(70.0, 3), new Usage(30.0, $week));
+        $this->holds->coolDown(new Account(Provider::ClaudeCode, 'first'), $this->clock->now()->modify('+1200 seconds'));
+
+        $left = $this->pooledRanking()->rank([new Account(Provider::ClaudeCode, 'first')])->leftOut[0];
+
+        self::assertSame(LeftOutCause::AtShortWindowCeiling, $left->cause);
+        self::assertEquals($this->clock->now()->modify('+3 hours'), $left->resetsAt);
+    }
+
     public function testAnAccountWhoseCeilingReadingIsOlderThanTheProbeIntervalIsStillRankedWhenItIsTheOnlyOne(): void
     {
         $this->both('first', $this->usage(10.0, 5), $this->usage(95.0, 48));

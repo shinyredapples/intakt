@@ -54,7 +54,7 @@ final readonly class CeilingStartGuard
         };
     }
 
-    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room. Once a trusted reading holds the account, every reading still running sets the release, because decide() refuses a start on any of them, old or not. The release is searched from $notBefore on, the end of the account's cooldown, because a pooled hold can lift and come back before the cooldown ends.
+    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room. Once a trusted reading holds the account, every reading still running sets the release, because decide() refuses a start on any of them, old or not. The release is searched from $notBefore on, the end of the account's cooldown, because a pooled hold can lift and come back before the cooldown ends, or start while it runs.
     public function roomOf(Account $account, ?DateTimeImmutable $notBefore = null): AccountRoom
     {
         $at = $this->clock->now();
@@ -62,9 +62,10 @@ final readonly class CeilingStartGuard
         $uses = $readings->uses;
         $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->trustedAt($at, self::TRUSTED_FOR_SECONDS));
         $trusted = [] !== $uses && count($fresh) === count($uses);
-        $holding = $this->holdingAt($readings->withUses($fresh), $at);
+        $from = $this->searchStartOf($at, $notBefore);
+        $holding = $this->holdingAt($readings->withUses($fresh), $at) ?? $this->projectedHoldAt($readings, $at, $from);
         if ($holding instanceof UsageWindow) {
-            [$cause, $release] = $this->holdOf($readings, $holding, $this->searchStartOf($at, $notBefore));
+            [$cause, $release] = $this->holdOf($readings, $holding, $from);
 
             return new AccountRoom($cause, $release, $trusted);
         }
@@ -152,6 +153,16 @@ final readonly class CeilingStartGuard
     private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
     {
         return $this->windowAtCeiling($this->stillRunningAt($readings->uses, $at), $this->limitsAt($readings, $at), 0.0);
+    }
+
+    // An account free now can be held once its cooldown ends, because a peer's reading can leave its trust or reset before then; it is judged on the readings still trusted at that second, as the account is judged now.
+    private function projectedHoldAt(DecisionReadings $readings, DateTimeImmutable $at, DateTimeImmutable $from): ?UsageWindow
+    {
+        if ($from <= $at) {
+            return null;
+        }
+
+        return $this->holdingAt($readings->withUses(array_filter($readings->uses, static fn (WindowUse $use): bool => $use->trustedAt($from, self::TRUSTED_FOR_SECONDS))), $from);
     }
 
     // The decision's own second, or the first whole second of a later cooldown end, because the account starts again only once both allow it.

@@ -631,6 +631,20 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
     }
 
+    // The pool's pace admits the account now, the 800 s old peer leaves the trust at 1001 s and the account's own pace holds it, so after a cooldown ending at 1200 s only the short window's reset at 3 hours frees it.
+    public function testAnAccountFreeNowButHeldWhenItsCooldownEndsIsReleasedOnlyAtTheNextRelease(): void
+    {
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(10.0, $this->weekResets)));
+        $this->clock->sleep(800);
+        $this->read(70.0, 30.0);
+        $freeNow = $this->pooledGuard()->decide($this->account(), 0);
+        $room = $this->pooledGuard()->roomOf($this->account(), $this->clock->now()->modify('+1200 seconds'));
+
+        self::assertSame(StartDecision::Start, $freeNow);
+        self::assertSame([UsageWindow::FiveHour, 10800], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
     // The rising pool pace frees the account at 881 s, and both readings stay trusted to 1800 s, so a cooldown ending at 1000 s is the release.
     public function testACooldownEndingWhileThePoolsPaceAdmitsIsTheRelease(): void
     {
