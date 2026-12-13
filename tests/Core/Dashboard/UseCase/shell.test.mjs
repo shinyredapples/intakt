@@ -880,7 +880,7 @@ test('a pushed column keeps the mark that this tab opened it from its strip', ()
     assert.equal(page.column('col-in-review').hasAttribute('data-opened'), true);
 });
 
-// A push shows the column's first pages, and Turbo only scrolls for a link that differs from the address by its fragment, so a later page left in the address would keep its pushed Show more link from opening it again.
+// A push shows the column's first pages, so the rewrite keeps the address in line with what the column shows, and a reload shows the first pages.
 test('a pushed column drops its later page from the address and keeps the project', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
     const page = browser.open();
@@ -897,6 +897,17 @@ test('a pushed column leaves the later page of the other column in the address',
     page.pushColumn('col-in-review');
 
     assert.equal(browser.address, 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done');
+});
+
+// The startup shows All projects on every project's later page over the stored project, so a push must leave that address alone or a reload would switch to the stored project.
+test('a pushed column on every project\'s later page keeps the address, so a reload keeps All projects', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=2#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+
+    page.pushColumn('col-done');
+
+    assert.deepEqual([browser.address, page.projectFilter.value, browser.open().projectFilter.value], ['http://localhost/?board=1&column=done&page=2#col-done', '', '']);
 });
 
 test('a pushed column this tab never opened carries no such mark', () => {
