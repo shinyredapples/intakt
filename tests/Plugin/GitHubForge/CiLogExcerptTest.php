@@ -9,6 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CiLogExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\PrivateKeyBlock;
 use Intakt\Plugin\GitHubForge\Infrastructure\StartSecond;
 use Intakt\Plugin\GitHubForge\Infrastructure\StepLineSelection;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 // The fixtures are written in the format of GitHub's job API answer and job log (seven fractional digits, `##[group]Run ` echoes, the byte order mark) because no real CI log can be fetched here, so names, numbers and moments are made up.
 #[CoversClass(CiLogExcerpt::class)]
 #[CoversClass(LogMoment::class)]
+#[CoversClass(LogStamps::class)]
 #[CoversClass(PrivateKeyBlock::class)]
 #[CoversClass(StepLineSelection::class)]
 #[UsesClass(FailedStepExcerpt::class)]
@@ -425,7 +427,7 @@ final class CiLogExcerptTest extends TestCase
             throw new LogicException('The log was read past a full excerpt.');
         })();
 
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+        $excerpt = new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
 
         self::assertCount(20, $excerpt->lines ?? []);
     }
@@ -456,7 +458,7 @@ final class CiLogExcerptTest extends TestCase
             throw new LogicException('The log was read past a full excerpt.');
         })();
 
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+        $excerpt = new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [
             self::step(1, 'success', '10:00:04Z', '10:00:04Z'),
             self::step(2, 'failure', '10:00:04Z', '10:00:07Z'),
         ]], $log);
@@ -512,7 +514,7 @@ final class CiLogExcerptTest extends TestCase
         memory_reset_peak_usage();
         $baseline = memory_get_usage();
 
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
+        $excerpt = new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [self::step(1, 'failure', '10:00:04Z', '10:00:07Z')]], $log);
 
         self::assertCount(20, $excerpt->lines ?? []);
         self::assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $baseline);
@@ -683,7 +685,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testTheFirstFailedStepByNumberIsChosen(): void
     {
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+        $excerpt = new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [
             [...self::step(3, 'failure', '10:00:08Z', '10:00:09Z'), 'name' => 'Lint'],
             self::step(2, 'failure', '10:00:04Z', '10:00:07Z'),
         ]], ['2026-12-01T10:00:05.0000000Z Error: in the tests', '2026-12-01T10:00:08.5000000Z Error: in the lint']);
@@ -854,7 +856,7 @@ final class CiLogExcerptTest extends TestCase
 
     public function testAJobWithoutAFailedStepGivesNoExcerpt(): void
     {
-        $excerpt = new CiLogExcerpt(new GitHubMoments())->of(['steps' => [
+        $excerpt = new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [
             self::step(1, 'success', '10:00:00Z', '10:00:01Z'),
             self::step(2, null),
         ]], ['2026-12-01T10:00:00.5000000Z Error: lost runner']);
@@ -870,7 +872,7 @@ final class CiLogExcerptTest extends TestCase
     {
         $this->expectException(ForgeReadFailed::class);
 
-        new CiLogExcerpt(new GitHubMoments())->of($job, []);
+        new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of($job, []);
     }
 
     /**
@@ -911,7 +913,7 @@ final class CiLogExcerptTest extends TestCase
         $job = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.json'), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($job);
 
-        return new CiLogExcerpt(new GitHubMoments())->of($job, explode("\n", (string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.log')));
+        return new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of($job, explode("\n", (string) file_get_contents(__DIR__.'/Fixtures/'.$name.'.log')));
     }
 
     /**
@@ -931,6 +933,6 @@ final class CiLogExcerptTest extends TestCase
     {
         $log = array_map(self::moment(...), $lines);
 
-        return new CiLogExcerpt(new GitHubMoments())->of(['steps' => [...$before, self::step(count($before) + 1, 'failure', ...$window)]], $log);
+        return new CiLogExcerpt(new LogStamps(new GitHubMoments()))->of(['steps' => [...$before, self::step(count($before) + 1, 'failure', ...$window)]], $log);
     }
 }
