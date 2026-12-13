@@ -953,6 +953,10 @@ When the `tests` gate of `bin/check` runs, its line also lists the ten slowest t
 {"gate":"tests","ok":true,"findings":[],"omitted":0,"slowest":[{"file":"tests/Application/InstanceTest.php","seconds":45.722},...]}
 ```
 
+The `tests` gate hands whole test files to its parallel workers, so one file that runs much longer than the others decides how long the run takes: once the shorter files are done, the other workers sit idle until it ends. Splitting such a file lets those workers run its parts at the same time.
+
+For that reason the cases of the `registration` gate are split across the files `tests/Gates/RegistrationGate*Test.php`. To time one file on its own, run it alone, for example `time vendor/bin/phpunit -c phpunit.gates.xml tests/Gates/RegistrationGateTest.php`; `--testsuite gates --filter 'Intakt\\Tests\\Gates\\RegistrationGate'` in place of the file runs all of them.
+
 The time of every test file, not only the ten slowest, is kept in `tests/durations.json` in the gates cache: the folder `INTAKT_GATES_CACHE` names, or `intakt-gates` in the system temp folder when it is not set. Each run replaces the file. A test file outside the project folder is left out of both the file and the `slowest` list, so no path of your machine shows up in them. The times never change whether the gate passes; when the cache folder cannot be written, the file is simply not written. The gates cache also holds file selections: the `rector` gate's list of the files it checks, in `rector-paths/` (a relative `INTAKT_GATES_CACHE` is taken from the folder you run `bin/check` in); a run that cannot write that list fails the `rector` gate.
 
 In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them: the nightly and manual runs and a push that runs in full. A pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
@@ -2265,6 +2269,12 @@ The same holds for work the task's own Decisions section moves to a successor is
 A bug or a security or data-loss risk in the code under review stays a finding until it is fixed, even when a decision puts its fix off to a later issue.
 
 When the change crosses that line (it does part of the moved work, adds the caller left to the successor, or removes the link to it), the reviewer judges that work by the ordinary rules again and reports only the problems that remain.
+
+Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line, and the verdict step defers it, so it never sends the change back.
+
+That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
+
+Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A decision in other words, or one that also says some of it stays here, moves nothing. Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 
