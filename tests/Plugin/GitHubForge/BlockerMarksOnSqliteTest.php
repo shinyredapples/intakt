@@ -38,7 +38,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     private const array SETTINGS = [
         'GITHUB_APP_ID' => '12345',
         'GITHUB_APP_INSTALLATION_ID' => '678',
-        'GITHUB_APP_PERMISSIONS' => 'contents:write,pull_requests:write,workflows:write',
+        'GITHUB_APP_PERMISSIONS' => 'contents:write,issues:write,pull_requests:write,workflows:write',
         'GITHUB_APP_REPOSITORIES' => 'acme/widget,acme/gadget',
     ];
 
@@ -169,7 +169,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $trust = new RecordedTrust($clock);
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->labelWrite($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->installation($url) ?? $this->labelWrite($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gizmo' => []]));
@@ -177,6 +177,17 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(BlockerMarks::class, $marks);
 
         return $marks;
+    }
+
+    // Adding a label to an issue needs issues:write, which the shared installation fixture does not grant, and the read-back compares the granted set exactly.
+    private function installation(string $url): ?MockResponse
+    {
+        $path = new Uri($url)->getPath();
+        if (!str_starts_with($path, '/app/installations/') || str_ends_with($path, '/access_tokens')) {
+            return null;
+        }
+
+        return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/installation_issues_write.json'));
     }
 
     /**

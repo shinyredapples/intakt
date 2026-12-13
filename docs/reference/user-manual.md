@@ -1672,6 +1672,8 @@ A watcher pass that starts while the network is offline reconciles no labels and
 
 A pull request that fixes a gate failing on main's own head is a blocker (see [Merge](../design/05-architecture/08-merge.md#blockers)). Intakt marks such a pair with the label `blocker`: the issue first, then its pull request, keeping their other labels. If GitHub refuses the second write, the issue keeps its label and marking the same pair again completes it.
 
+Labeling the issue needs the GitHub App installation's `issues:write` permission; labeling the pull request needs only `pull_requests:write` (see [Forge contract](../architecture/forge-contract.md#marking-a-blocker-pair)). Whoever turns on automatic marking grants `issues:write` first. If the repository has no `blocker` label yet, GitHub creates it on the first mark, with its default color and no description. To give it a color or description, create the label beforehand; no other label set-up is needed.
+
 Today only the marking itself is built and nothing calls it, so no label appears on its own yet. Noticing a gate that fails on main and marking its fix automatically is planned (part 2 of #4892). Also planned: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer checks every blocker for a stall.
 
 ### Project mode
