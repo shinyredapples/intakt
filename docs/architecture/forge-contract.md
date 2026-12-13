@@ -153,7 +153,7 @@ For each deciding run that is `completed` with a conclusion other than `success`
 
 In a cancelled run it counts the jobs with such a conclusion, 0 when no job started (`{"total_count":0,"jobs":[]}` is final, not a read failure); in any other run it counts those and not the `cancelled` jobs a failing sibling stopped.
 
-A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs.
+A cancelled run counts its `cancelled` jobs only when the `CiState` the lane read and passes to `countOf()` decides `Cancelled` (no second read): when another workflow's or an outside app's failure makes it `Failed` (cause `ci_failed`), the cancelled run counts only its failed jobs. A run that lane state read as cancelled and a rerun has failed since is `ForgeReadFailed`.
 
 An unfinished run is not read. A newer passed or unfinished run of the same workflow and event also replaces an older failure, so a count of 0 does not mean the head never failed.
 
@@ -350,7 +350,7 @@ It turns a `CiCancelled` admission into `Pending` when `ChangeHeads::isHeadOf()`
 
 A pending one carries `readAgainAt`, 60 seconds after the clock's now, and holds no lock, lane or row; only a green one `startsRound()`. The Scheduler tick calls it (see below). Tests: `CiStateTest`, `AdmissionDecisionTest` and `AdmitHeadsTest` (a cancelled head a push moved on after the listing waits; a failed head reads no pull request).
 
-`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the runs `CiState::withoutReplacedRuns()` drops) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
+`GitHubCiRuns` leaves out such an unlinked queued suite with `latest_check_runs_count` 0 before the 30 minutes too, as soon as the head's other runs (workflow runs and other suites, without the replaced runs `CiState::hasSettled()` leaves out) are at least one and none of them is `Queued` or `Unfinished`, because a suite that never starts is not CI.
 
 An outside app that adds its first check run only after that is not waited for. The suite is still read in full first. Such suites alone on a head keep it pending until the 30 minutes pass. Tests: `GitHubWatchReadsTest`.
 
