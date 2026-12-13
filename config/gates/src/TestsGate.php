@@ -26,7 +26,14 @@ final readonly class TestsGate implements RunsTheChangesCode
     public function __construct(
         private int|float $fileTimeoutSeconds = self::FILE_TIMEOUT_SECONDS,
         private int|float $passTimeoutSeconds = self::PASS_TIMEOUT_SECONDS,
+        private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
+    }
+
+    // Because the ids mean parsing every JUnit log once more, only a run whose parent asked for them pays for it.
+    public function askingForTestIds(): self
+    {
+        return new self($this->fileTimeoutSeconds, $this->passTimeoutSeconds, TestIdsLine::Asked);
     }
 
     public function name(): string
@@ -122,16 +129,19 @@ final readonly class TestsGate implements RunsTheChangesCode
      */
     private function resultOf(Workspace $workspace, TestWorkers $workers, array $passes): GateResult
     {
-        $result = GateResult::withFindings($this->name(), $this->findings($workspace, $workers, $passes))
+        [$findings, $tests] = $this->findings($workspace, $workers, $passes);
+        $result = GateResult::withFindings($this->name(), $findings)
+            ->withTests($tests)
             ->withSlowest($this->recordedDurations($workspace, $workers));
 
         return isset($passes['gates']) ? $result : $result->noted(self::SKIPPED_GATES_PASS);
     }
 
+    // Because the raw report names the failed tests, the second list holds their ids beside the findings.
     /**
      * @param array<string, string> $passes
      *
-     * @return list<string>
+     * @return array{list<string>, list<string>}
      */
     private function findings(Workspace $workspace, TestWorkers $workers, array $passes): array
     {
@@ -147,7 +157,7 @@ final readonly class TestsGate implements RunsTheChangesCode
 
         foreach ([...$prepared, ...$alone] as $worker) {
             if (!$worker->prepared()) {
-                return [$worker->run.': cannot create the scratch directory of the run in '.$workers->scratch];
+                return [[$worker->run.': cannot create the scratch directory of the run in '.$workers->scratch], []];
             }
         }
 
@@ -155,17 +165,23 @@ final readonly class TestsGate implements RunsTheChangesCode
         $unlisted = $this->unlisted([...$numbered, ...$alone], $listings);
 
         if ([] !== $unlisted) {
-            return $unlisted;
+            return [$unlisted, []];
         }
 
         [$concurrent, $serial] = $this->withTests($numbered, $alone, $listings);
-        $findings = $this->findingsOf($this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings)));
+        $runs = [$this->queued($workspace, $workers, $this->testJobs($workspace, $workers)->queue($concurrent, $listings))];
 
         foreach ($serial as $worker) {
-            $findings = [...$findings, ...$this->findingsOf($this->concurrently($workspace, [$worker], $this->testRun(...)))];
+            $runs[] = $this->concurrently($workspace, [$worker], $this->testRun(...));
         }
 
-        return $findings;
+        $findings = [];
+
+        foreach ($runs as $results) {
+            $findings = [...$findings, ...$this->findingsOf($results)];
+        }
+
+        return [$findings, TestIdsLine::Asked === $this->testIds ? PhpunitReport::testIds(JunitTestIds::failedIn($workers->junitReports())) : []];
     }
 
     /**
@@ -256,6 +272,17 @@ final readonly class TestsGate implements RunsTheChangesCode
     }
 
     /**
+     * @return list<string>
+     */
+    private function testRun(TestWorker $worker): array
+    {
+        return [
+            ...self::FAIL_CLOSED,
+            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
+        ];
+    }
+
+    /**
      * @param array<string, ProcessResult> $results
      *
      * @return list<string>
@@ -296,16 +323,5 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         rmdir($directory);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function testRun(TestWorker $worker): array
-    {
-        return [
-            ...self::FAIL_CLOSED,
-            '--display-phpunit-notices', '--display-phpunit-deprecations', '--do-not-record-test-run-history', '--log-junit='.$worker->junitReport(), '--colors=never', '--no-progress',
-        ];
     }
 }
