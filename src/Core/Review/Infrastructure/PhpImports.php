@@ -26,12 +26,13 @@ final readonly class PhpImports
         return new self([]);
     }
 
-    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, function D\f` or the group form `A\{B, C as D}`. Only the separator before a group's brace stands alone among the tokens, so only its spaces are dropped; the space between `function` and `\D\f` stays a boundary.
+    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, D\E` or the group form `A\{B, function f}`. Comments are blanked first, because PHP reads `A /* c */ as B` as `A as B`. Only the separator before a group's brace stands alone among the tokens, so only its spaces are dropped; the space between `function` and `\D\f` stays a boundary.
     public function with(string $statement): self
     {
         $names = $this->names;
+        $plain = preg_replace('~/\*.*?\*/|(?://|#)[^\n]*~s', ' ', $statement) ?? '';
 
-        foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*\{/', '\\{', $statement) ?? '') as [$type, $alias, $name]) {
+        foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*\{/', '\\{', $plain) ?? '') as [$type, $alias, $name]) {
             $names[$type][$this->keyOf($type, $alias)] = $name;
         }
 

@@ -115,6 +115,26 @@ final class PhpImportsTest extends TestCase
         );
     }
 
+    public function testACommentBetweenTokensIsIgnored(): void
+    {
+        $imports = PhpImports::none()->with('Shop\Money /* currency */ as Cash, Shop\Cart // cart'."\n");
+
+        self::assertSame(
+            ['Shop\Money', 'Shop\Cart'],
+            [$imports->nameFor(PhpImports::CLASS_TYPE, 'Cash'), $imports->nameFor(PhpImports::CLASS_TYPE, 'Cart')],
+        );
+    }
+
+    public function testACommentInsideAGroupIsIgnored(): void
+    {
+        $imports = PhpImports::none()->with('Shop\{Money /* m */ as Cash, # c'."\n".' Cart}');
+
+        self::assertSame(
+            ['Shop\Money', 'Shop\Cart'],
+            [$imports->nameFor(PhpImports::CLASS_TYPE, 'Cash'), $imports->nameFor(PhpImports::CLASS_TYPE, 'Cart')],
+        );
+    }
+
     public function testNoImportsNameNothing(): void
     {
         self::assertNull(PhpImports::none()->nameFor(PhpImports::CLASS_TYPE, 'Money'));
