@@ -1,6 +1,7 @@
 Repository: `phpstan/phpstan`
 Template: Bug report
 Title: Trait method that one `use` block both makes private and aliases keeps the wrong visibility
+Posted: 2026-12-11 as phpstan/phpstan#16010 (https://github.com/phpstan/phpstan/issues/16010); the text below is the body as filed.
 
 ### Bug report
 
@@ -8,14 +9,6 @@ When one `use` block changes the visibility of a trait method under its own name
 
 - the method under its own name keeps the trait's visibility, so `testRuns as private;` is lost;
 - an alias without a modifier takes the modifier of the other adaptation, so `testRuns as testAgain;` becomes private.
-
-The cause is in the bundled BetterReflection (`ondrejmirtes/better-reflection` 6.75.0.6): `ReflectionClass::createMethodsFromTrait()` keeps one modifier per trait method (`traitsData['modifiers']`) and applies it to every alias, while the method under its own name keeps the trait's modifiers once it has an alias. `Roave/BetterReflection` `6.76.x` has the same lookup.
-
-Versions: PHPStan 2.3.7 and `phpstan/phpstan-src` `2.3.x` at 63e9202, PHP 8.5.12.
-
-### Code snippet that reproduces the problem
-
-Playground link to be added by the reporter. The snippet, analysed with `phpstan analyse -l 2`:
 
 ```php
 <?php declare(strict_types = 1);
@@ -39,16 +32,20 @@ class KeepsTheAliasPublic
 (new KeepsTheAliasPublic())->testAgain();
 ```
 
-Actual output:
+`phpstan analyse -l 2` reports:
 
 ```
- ------ ------------------------------------------------------------------
-  Line   snippet.php
- ------ ------------------------------------------------------------------
   19     Call to private method testAgain() of class KeepsTheAliasPublic.
          🪪  method.private
- ------ ------------------------------------------------------------------
 ```
+
+The cause seems to be in the bundled BetterReflection (`ondrejmirtes/better-reflection` 6.75.0.6): `ReflectionClass::createMethodsFromTrait()` keeps one modifier per trait method (`traitsData['modifiers']`) and applies it to every alias, while the method under its own name keeps the trait's modifiers once it has an alias. `Roave/BetterReflection` `6.76.x` has the same lookup.
+
+Reproduced with PHPStan 2.4.0 and on the playground (PHP 7.2 to 8.6), PHP 8.4 locally.
+
+### Code snippet that reproduces the problem
+
+https://phpstan.org/r/fa7d3e9f-e44a-4254-beec-d0f65bceece6
 
 ### Expected output
 
@@ -62,4 +59,5 @@ and no error on line 19.
 
 ### Did PHPStan help you today? Did it make you happy in any way?
 
-Left to the reporter.
+Yes: it checks every pull request of our project, and our custom rules lean on its reflection, which is how this case turned up.
+
