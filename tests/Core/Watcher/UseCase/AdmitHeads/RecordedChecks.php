@@ -42,6 +42,9 @@ final class RecordedChecks implements HeadChecks
         $this->recordings[$head] = $file;
     }
 
+    /**
+     * @throws LogicException
+     */
     public function ciStateOf(string $project, CommitId $head): CiState
     {
         // Before the head is counted as asked, because the real forge refuses a read during its pause without any request.

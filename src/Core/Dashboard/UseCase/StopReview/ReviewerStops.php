@@ -95,7 +95,7 @@ final readonly class ReviewerStops
     {
         $reviewed = array_find($review->rounds ?? [], static fn (ReviewedRound $candidate): bool => $candidate->round === $round);
 
-        if (!$reviewed instanceof ReviewedRound || $reviewed->isJudged() || $reviewed->hasEnded()) {
+        if (!$reviewed instanceof ReviewedRound || $reviewed->isChecked() || $reviewed->hasEnded()) {
             return null;
         }
 

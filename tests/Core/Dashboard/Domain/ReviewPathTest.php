@@ -95,7 +95,7 @@ final class ReviewPathTest extends TestCase
 
     private function judged(int $number, Decision $decision): ReviewedRound
     {
-        return $this->round($number)->judgedWith([], new DateTimeImmutable('2026-11-22T12:00:00+00:00'))->decidedAs($decision);
+        return $this->round($number)->checkedWith([], new DateTimeImmutable('2026-11-22T12:00:00+00:00'))->decidedAs($decision);
     }
 
     private function round(?int $number): ReviewedRound

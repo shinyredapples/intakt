@@ -7,10 +7,10 @@ namespace Intakt\Core\Dashboard\Domain;
 enum ReviewState: string
 {
     case InProgress = 'in progress';
-    case Judged = 'judged';
+    case Checked = 'judged';
 
-    public function isJudged(): bool
+    public function isChecked(): bool
     {
-        return self::Judged === $this;
+        return self::Checked === $this;
     }
 }

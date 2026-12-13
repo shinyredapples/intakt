@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Dashboard\Domain\JudgeOutcomes;
+use Intakt\Core\Dashboard\Domain\FindingDispositionCounts;
 use Intakt\Core\Dashboard\Domain\ReviewerCatches;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\UseCase\CreateDemoProject\CreateDemoProjectCommand;
@@ -26,7 +26,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 // The keyless demo is what a juror without a key plays, so the shipped recording must fill both charts on its own (#3053).
 #[CoversClass(ReviewerCatches::class)]
-#[CoversClass(JudgeOutcomes::class)]
+#[CoversClass(FindingDispositionCounts::class)]
 #[UsesClass(ReplaysRecording::class)]
 #[UsesClass(RecordingFormat::class)]
 #[UsesClass(Recording::class)]
