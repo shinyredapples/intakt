@@ -17,6 +17,11 @@ final readonly class OpenFindingIds
     // A capital letter and a short number, because FindingLedger numbers its findings that way and such an id is too short to hold a key.
     private const string LEDGER_ID = '/^[A-Z]\d{1,9}$/';
 
+    public function __construct(
+        private ScopedFindings $scoped = new ScopedFindings(),
+    ) {
+    }
+
     // Refused like unreadable output, because a counted vote under a reserved id would send the head back with findings the ledger drops; key-safe, because only Intakt's own ids are named.
     /**
      * @throws VerdictUnreadable
@@ -28,11 +33,6 @@ final readonly class OpenFindingIds
         if ([] !== $claimed) {
             throw VerdictUnreadable::becauseKeySafe(sprintf('the verdict names finding ids reserved for failed reviews: %s.', implode(', ', $claimed)));
         }
-    }
-
-    public function __construct(
-        private ScopedFindings $scoped = new ScopedFindings(),
-    ) {
     }
 
     // Lowered here as the round lowers it before storing, because the cut-input guard and the vendor's read guard refuse what can count as approval, and a P2 the goalpost rule or the accepted scope turns into a P3 can.

@@ -84,7 +84,7 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
 
         $roundId = $this->review(SampleIdentity::NEW_HEAD, self::TASK, self::MOVED_DIFF, $this->changes([], [$this->claim('x9', 14)]));
 
-        self::assertTrue(array_all($this->counted($roundId, SampleIdentity::NEW_HEAD),static fn (PanelVerdict $panel): bool => $panel->verdict->mayCountAsApproval()));
+        self::assertTrue(array_all($this->counted($roundId, SampleIdentity::NEW_HEAD), static fn (PanelVerdict $panel): bool => $panel->verdict->mayCountAsApproval()));
     }
 
     public function testAMovedClaimRepeatedUnderItsOpenIdIsLoweredToo(): void
