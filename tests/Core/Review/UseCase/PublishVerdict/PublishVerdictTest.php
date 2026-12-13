@@ -466,6 +466,14 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame(['status:waiting-on-you'], $this->labels->labels);
     }
 
+    // The other side of the rule, because an owner's P3 blocks nothing, so the request for changes waits for its builder alone.
+    public function testAPublishedRequestForChangesWithAnOwnerP3BesideADeveloperP1KeepsTheInReviewLabel(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, 'The thing breaks.'), new Finding('F2', Severity::P3, 'composer.json', 3, null, 'The owner may rename the package.', FixableBy::Owner, false, null, null))]);
+
+        self::assertSame([['failure'], ['status:in-review']], [array_column(array_column($this->github->writes, 1), 'state'), $this->labels->labels]);
+    }
+
     public function testAnOwnerAskOnAProtectedHeadReconcilesTheStatusLabelToWaitingOnYou(): void
     {
         $this->publishOwnerAsk();
