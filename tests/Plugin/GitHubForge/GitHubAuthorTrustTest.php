@@ -144,6 +144,19 @@ final class GitHubAuthorTrustTest extends TestCase
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_BOT_TYPED_WRITER));
     }
 
+    // A login can pass from a deleted App to a new one, so only the account id ties the permission answer to the author.
+    public function testAnAppWhoseWritePermissionAnswerBelongsToAnotherAccountOfTheSameLoginIsNotTrusted(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_OF_ANOTHER_ACCOUNT));
+    }
+
+    public function testAnAppAuthorWithoutAnAccountIdIsNotTrustedAndAsksNoPermission(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WITHOUT_ACCOUNT));
+        self::assertCount(1, $this->logger->lines);
+        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+    }
+
     public function testATrustedAppsWatchedPullRequestGetsItsTitleAndDescriptionBeforeTheConfiguredInstruction(): void
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', new RecordedTitle('fix: part 1 of the split', 'Part 1 of 2 of the split change.'), $this->trust());

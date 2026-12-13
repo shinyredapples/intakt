@@ -22,6 +22,7 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\ChangeReviews;
@@ -175,6 +176,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private string $repository = 'repo';
 
+    private StandingQueryBus $queries;
+
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
     {
@@ -311,6 +314,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         try {
             $this->handler($commands)(new WatchPullRequests('alpha'));
+            $booted = array_map(static fn (BootHarnessAtMain $boot): array => [$boot->head->change?->value, $boot->head->commit->hash], $this->queries->bootedHeads);
+            $queuedHeads = array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $commands->started);
             $queued = $this->startRoundOf($commands->started, $head);
             $tasks = $this->entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round');
             new LocalGitForge(LocalRepository::existingAt($checkout->path, 'main'), new NameStatusParser())->removeSnapshot($queued->checkoutRoot);
@@ -318,6 +323,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $checkout->remove();
         }
 
+        self::assertSame([[self::GREEN_PULL, self::GREEN]], $booted);
+        self::assertSame([self::GREEN], $queuedHeads);
         self::assertSame(["fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it."], $tasks);
         self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
     }
@@ -466,6 +473,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue);
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(self::GREEN)), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $queries = new StandingQueryBus($recorded, $this->entities);
+        $this->queries = $queries;
         // Main's boot and canary lines go to ledgers of their own, because the test counts only the lines of the two heads.
         $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)));

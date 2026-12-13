@@ -25,8 +25,11 @@ final class RecordedTrust
     public const string READER = 'acme-reader[bot]';
     public const string APP_WRITER = 'acme-builder[bot]';
     public const string APP_ADMIN = 'acme-deployer[bot]';
+    public const int APP_WRITER_ACCOUNT = 207;
+    public const string APP_OF_ANOTHER_ACCOUNT = 'acme-renamed[bot]';
 
     private const array PERMISSIONS = [
+        self::APP_OF_ANOTHER_ACCOUNT => 'permission_app_other_account.json',
         self::APP_WRITER => 'permission_app_writer.json',
         self::APP_ADMIN => 'permission_app_admin.json',
         self::WRITER => 'permission_writer.json',
@@ -57,7 +60,9 @@ final class RecordedTrust
     public const string PULL_BY_ORGANIZATION = 'https://github.com/acme/widget/pull/15';
     public const string PULL_BY_BOT_TYPED_WRITER = 'https://github.com/acme/widget/pull/16';
     public const string PULL_BY_APP_ADMIN = 'https://github.com/acme/widget/pull/17';
-    public const string PULL_UNKNOWN = 'https://github.com/acme/widget/pull/99';
+    public const string PULL_BY_APP_OF_ANOTHER_ACCOUNT = 'https://github.com/acme/widget/pull/18';
+    public const string PULL_BY_APP_WITHOUT_ACCOUNT = 'https://github.com/acme/widget/pull/19';
+    public const string PULL_UNKNOWN ='https://github.com/acme/widget/pull/99';
 
     private const array PULLS = [
         1 => 'pull_by_writer.json',
@@ -77,6 +82,8 @@ final class RecordedTrust
         15 => 'pull_by_organization.json',
         16 => 'pull_by_bot_typed_writer.json',
         17 => 'pull_by_app_admin.json',
+        18 => 'pull_by_app_of_another_account.json',
+        19 => 'pull_by_app_without_id.json',
     ];
 
     /** @var list<string> */

@@ -38,7 +38,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     private function trustOfAuthor(PullRequestAddress $pull): bool
     {
         $answer = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value);
-        [$login, $type] = $this->authorOf($answer);
+        [$login, $type, $account] = $this->authorOf($answer);
 
         if (!$this->isFromTheBaseRepository($answer, $pull)) {
             return false;
@@ -49,7 +49,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
         return match ($type) {
             'User' => $this->trust->check($repository, $login)->steers(),
-            'Bot' => $this->trust->canAppWrite($repository, $login),
+            'Bot' => $this->trust->canAppWrite($repository, $login, $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
             default => false,
         };
     }
@@ -57,15 +57,16 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     /**
      * @param array<mixed> $answer
      *
-     * @return array{string, string}
+     * @return array{string, string, ?int}
      */
     private function authorOf(array $answer): array
     {
         $user = $answer['user'] ?? null;
         $login = is_array($user) ? ($user['login'] ?? null) : null;
         $type = is_array($user) ? ($user['type'] ?? null) : null;
+        $account = is_array($user) ? ($user['id'] ?? null) : null;
 
-        return is_string($login) && is_string($type) ? [$login, $type] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        return is_string($login) && is_string($type) ? [$login, $type, is_int($account) ? $account : null] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }
 
     /**

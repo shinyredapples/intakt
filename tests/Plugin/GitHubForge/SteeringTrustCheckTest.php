@@ -124,30 +124,35 @@ final class SteeringTrustCheckTest extends TestCase
 
     public function testAnAppWithWriteAccessCanWrite(): void
     {
-        self::assertTrue($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_WRITER));
+        self::assertTrue($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_WRITER, RecordedTrust::APP_WRITER_ACCOUNT));
+    }
+
+    public function testAnAppWithWriteAccessUnderAnotherAccountIdCannotWrite(): void
+    {
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_WRITER, RecordedTrust::APP_WRITER_ACCOUNT + 1));
     }
 
     public function testAnAppWithReadAccessCannotWrite(): void
     {
-        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::READER));
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::READER, 106));
     }
 
     public function testAPersonWithWriteAccessIsNoAppThatCanWrite(): void
     {
-        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::WRITER));
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::WRITER, 101));
     }
 
     public function testAnAppWhosePermissionAnswerNamesAnotherAccountFailsTheCheck(): void
     {
         $this->expectException(TrustNotChecked::class);
 
-        (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'impostor');
+        (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'impostor', 104);
     }
 
     public function testAMalformedAppLoginFailsTheCheckWithoutARequest(): void
     {
         try {
-            (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'acme builder[bot]');
+            (void) $this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, 'acme builder[bot]', RecordedTrust::APP_WRITER_ACCOUNT);
             self::fail('A malformed login was asked about.');
         } catch (TrustNotChecked) {
             self::assertSame([], $this->github->requested);
