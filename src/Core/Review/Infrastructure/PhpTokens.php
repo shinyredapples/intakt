@@ -17,17 +17,18 @@ final readonly class PhpTokens
     private const array NAME_TOKENS = [T_STRING, T_NAME_QUALIFIED];
     private const array OPENERS = ['(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE];
     private const array CLOSERS = [')', ']', '}'];
+    private const array AMPERSANDS = [T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG];
 
     private const string STATEMENT_END = ';';
 
     /**
      * @param list<PhpToken> $tokens
      */
-    private function __construct(private array $tokens, public bool $compiles)
+    private function __construct(private array $tokens, public bool $parses)
     {
     }
 
-    // A file PHP cannot parse is still tokenized, but marked, because none of its declarations would ever be loaded.
+    // A file PHP cannot parse is still tokenized, but marked, because none of its declarations would ever be loaded. Only parsing is checked: a compile-time error such as a duplicate method is not.
     public static function of(string $source): self
     {
         try {
@@ -42,12 +43,13 @@ final readonly class PhpTokens
         return count($this->tokens);
     }
 
+    // By token id, never by text, because a piece of an interpolated string can read `}` or `;` without being one.
     /**
      * @param int|string|list<int|string> $kinds
      */
     public function is(int $index, int|string|array $kinds): bool
     {
-        return ($this->tokens[$index] ?? null)?->is($kinds) ?? false;
+        return isset($this->tokens[$index]) && in_array($this->tokens[$index]->id, self::ids($kinds), true);
     }
 
     public function text(int $index): string
@@ -123,7 +125,7 @@ final readonly class PhpTokens
     // The name after `function` and an optional `&`, or null for a closure; a reserved word is a valid method name, so any identifier counts.
     public function functionNameAt(int $keyword): ?string
     {
-        $name = $this->is($keyword + 1, '&') ? $keyword + 2 : $keyword + 1;
+        $name = $this->is($keyword + 1, self::AMPERSANDS) ? $keyword + 2 : $keyword + 1;
 
         return $this->isName($name) ? $this->text($name) : null;
     }
@@ -151,6 +153,16 @@ final readonly class PhpTokens
     public function textBetween(int $from, int $end): string
     {
         return implode(' ', array_map(static fn (PhpToken $token): string => $token->text, array_slice($this->tokens, $from, $end - $from)));
+    }
+
+    /**
+     * @param int|string|list<int|string> $kinds
+     *
+     * @return list<int>
+     */
+    private static function ids(int|string|array $kinds): array
+    {
+        return array_map(static fn (int|string $kind): int => is_int($kind) ? $kind : ord($kind), is_array($kinds) ? $kinds : [$kinds]);
     }
 
     // A closing tag ends the statement before it as a `;` does, so it is kept as one.

@@ -29,13 +29,14 @@ final class PhpLooseScan
         return $scan;
     }
 
+    // Code inside a certain statement, such as its attributes, parameter defaults, body or constant value, where a closure may hold a declaration of its own.
     /**
      * @return list<PhpDeclaration>
      */
-    public static function inFunctionBody(PhpTokens $tokens, int $open, string $namespace): array
+    public static function inCode(PhpTokens $tokens, int $from, int $end, string $namespace): array
     {
         $scan = new self($tokens, $namespace);
-        $scan->code($open + 1, $tokens->endOfGroup($open) - 1);
+        $scan->code($from, $end);
 
         return $scan->declarations;
     }
@@ -97,21 +98,22 @@ final class PhpLooseScan
         return $this->tokens->is($stop, '{') ? $this->tokens->endOfGroup($stop) : $stop + 1;
     }
 
-    // Not after `::`, `->` or `?->`, because there the keyword is `Cart::class` or a member called `class`.
+    // Only before a name or after `new`, because elsewhere the word is `Cart::class`, a member called `class` or a named argument such as `class: 1`.
     private function isClassLikeKeyword(int $i): bool
     {
-        return $this->tokens->is($i, PhpTokens::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS);
+        return $this->tokens->is($i, PhpTokens::CLASS_LIKES)
+            && !$this->tokens->is($i - 1, self::MEMBER_ACCESS)
+            && ($this->tokens->is($i - 1, T_NEW) || $this->tokens->isName($i + 1));
     }
 
     // An anonymous class adds no name, but its body is scanned all the same, so its methods are not taken for functions.
     private function classLikeAt(int $i): int
     {
-        if (!$this->tokens->is($i - 1, T_NEW) && $this->tokens->isName($i + 1)) {
+        if (!$this->tokens->is($i - 1, T_NEW)) {
             $this->found(strtolower($this->tokens->text($i)), $this->tokens->text($i + 1), $i);
         }
 
-        $from = $this->tokens->is($i + 1, '(') ? $this->tokens->endOfGroup($i + 1) : $i + 1;
-        $open = $this->tokens->indexOfNext(['{'], $from);
+        $open = $this->tokens->indexOfNext(['{'], $this->afterArguments($i + 1));
 
         if (null === $open) {
             return $i + 1;
@@ -119,6 +121,19 @@ final class PhpLooseScan
 
         $end = $this->tokens->endOfGroup($open);
         $this->classLikeBody($open + 1, $end - 1);
+
+        return $end;
+    }
+
+    // The arguments of an anonymous class are code, because a closure among them may declare a function.
+    private function afterArguments(int $i): int
+    {
+        if (!$this->tokens->is($i, '(')) {
+            return $i;
+        }
+
+        $end = $this->tokens->endOfGroup($i);
+        $this->code($i + 1, $end - 1);
 
         return $end;
     }
@@ -142,15 +157,24 @@ final class PhpLooseScan
         }
     }
 
-    // One level inside a class-like body, constants, trait imports and method names are skipped, because they belong to the class-like; anything deeper, as in a method body or a property hook, is code.
+    // One level inside a class-like body, constant names, trait imports and method names are skipped, because they belong to the class-like; a constant's value, a closure and anything deeper, as in a method body or a property hook, is code.
     private function afterMemberToken(int $i): int
     {
         return match (true) {
-            $this->tokens->is($i, [T_CONST, T_USE]) => $this->endOfUse($i),
-            $this->tokens->is($i, T_FUNCTION) => $i + 2,
+            $this->tokens->is($i, T_USE) => $this->endOfUse($i),
+            $this->tokens->is($i, T_CONST) => $this->afterMemberConstant($i),
+            $this->tokens->is($i, T_FUNCTION) && null !== $this->tokens->functionNameAt($i) => $i + 2,
             $this->isClassLikeKeyword($i) => $this->classLikeAt($i),
             default => $i + 1,
         };
+    }
+
+    private function afterMemberConstant(int $i): int
+    {
+        $end = $this->tokens->endOfStatement($i);
+        $this->code($i + 1, $end);
+
+        return $end + 1;
     }
 
     private function constantsAt(int $i): int

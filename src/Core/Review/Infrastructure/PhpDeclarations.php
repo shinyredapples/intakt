@@ -27,7 +27,7 @@ final class PhpDeclarations
     private function __construct(private readonly PhpTokens $tokens)
     {
         $this->imports = PhpImports::none();
-        $this->clean = $tokens->compiles;
+        $this->clean = $tokens->parses;
     }
 
     public static function of(string $source): self
@@ -54,7 +54,7 @@ final class PhpDeclarations
     // A file with two namespaces gives one name two meanings, an import below code may not apply, and a file PHP cannot parse has no scope, so a name is resolved only in a file with none of them.
     public function hasOneScope(): bool
     {
-        return $this->tokens->compiles && $this->namespaces <= 1 && !$this->lateImport;
+        return $this->tokens->parses && $this->namespaces <= 1 && !$this->lateImport;
     }
 
     public function importedAs(string $type, string $alias): ?string
@@ -147,6 +147,8 @@ final class PhpDeclarations
             $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $this->qualified($name), null, true);
         }
 
+        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position + 1, $end, $this->namespace));
+
         $this->declaredInNamespace = true;
         $this->position = $end + 1;
     }
@@ -187,6 +189,7 @@ final class PhpDeclarations
         $name = $this->qualified($this->tokens->text($keyword + 1));
         $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
         array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
+        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position, $keyword, $this->namespace));
         array_push($this->declarations, ...PhpLooseScan::inClassLikeBody($this->tokens, $open, $this->namespace));
         $this->declaredInNamespace = true;
         $this->position = $end;
@@ -203,10 +206,12 @@ final class PhpDeclarations
             return;
         }
 
+        $end = $this->tokens->endOfGroup($open);
         $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
-        array_push($this->declarations, ...PhpLooseScan::inFunctionBody($this->tokens, $open, $this->namespace));
+        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $this->position, $keyword, $this->namespace));
+        array_push($this->declarations, ...PhpLooseScan::inCode($this->tokens, $paramsOpen, $end - 1, $this->namespace));
         $this->declaredInNamespace = true;
-        $this->position = $this->tokens->endOfGroup($open);
+        $this->position = $end;
     }
 
     private function turnUncertain(): void

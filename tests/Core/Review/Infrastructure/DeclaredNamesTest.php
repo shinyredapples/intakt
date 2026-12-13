@@ -390,6 +390,48 @@ final class DeclaredNamesTest extends TestCase
         self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
     }
 
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function hiddenSecondDeclarations(): iterable
+    {
+        yield 'a class after a named argument called class' => ["\$ready = true;\nfoo(class: 1);\nclass Cart\n{\n}\n", 'Cart', 'class'];
+        yield 'a class after a named argument called class in a file PHP cannot parse' => ["\$ready = true;\nfoo(class: 1);\nclass Cart\n{\n}\n)\n", 'Cart', 'class'];
+        yield 'a class after an attribute argument called class in a file PHP cannot parse' => ["\$ready = true;\n#[Route(class: Product::class)]\nclass Cart\n{\n}\n)\n", 'Cart', 'class'];
+        yield 'a function in a closure passed to an anonymous class' => ["\$o = new class(function () {\n    function helper(): void\n    {\n    }\n}) {\n};\n", 'helper', 'function'];
+        yield 'a function in a closure of a constant' => ["const MAKE = static function () {\n    function helper(): void\n    {\n    }\n};\n", 'helper', 'function'];
+        yield 'a function in a closure of a parameter default' => ["function run(\$f = static function () {\n    function helper(): void\n    {\n    }\n}): void\n{\n}\n", 'helper', 'function'];
+        yield 'a function in a closure of an attribute' => ["#[Attr(static function () {\n    function helper(): void\n    {\n    }\n})]\nclass Holder\n{\n}\n", 'helper', 'function'];
+        yield 'a function in a closure of a class constant' => ["class Holder\n{\n    const MAKE = static function () {\n        function helper(): void\n        {\n        }\n    };\n}\n", 'helper', 'function'];
+        yield 'a function in a closure of a property default' => ["class Holder\n{\n    public \\Closure \$make = static function () {\n        function helper(): void\n        {\n        }\n    };\n}\n", 'helper', 'function'];
+    }
+
+    #[DataProvider('hiddenSecondDeclarations')]
+    public function testASecondDeclarationNoScanMayMissMakesTheNameUncertain(string $source, string $name, string $kind): void
+    {
+        $this->write('src/A/Shop.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\nfunction helper(): void\n{\n}\n");
+        $this->write('src/B/Hidden.php', "<?php\nnamespace Shop;\n".$source);
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search($name, $kind));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function delimitersInInterpolatedStrings(): iterable
+    {
+        yield 'a closing brace' => ['"$x}"'];
+        yield 'a semicolon and a closing parenthesis' => ['"$x;)"'];
+    }
+
+    #[DataProvider('delimitersInInterpolatedStrings')]
+    public function testADelimiterInsideAnInterpolatedStringDoesNotLiftANestedFunctionToAMethod(string $string): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n    public function run(\$x): void\n    {\n        echo ".$string.";\n        function refund(): void\n        {\n        }\n    }\n}\n");
+
+        self::assertSame(DeclarationSearch::NotFound, $this->search('Cart::refund()', 'method'));
+    }
+
     public function testAMethodOfAClassThatMayNotBeDeclaredIsUncertain(): void
     {
         $this->write('src/Cart.php', "<?php\nnamespace Shop;\nreturn;\nclass Cart\n{\n    public function total(): void\n    {\n    }\n}\n");

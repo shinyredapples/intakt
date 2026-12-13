@@ -51,7 +51,8 @@ final class SoughtNameTest extends TestCase
         yield 'a bare name with no kind word' => ['Cart', ''];
         yield 'an enum case word, which no claim carries' => ['Status::Closed', 'case'];
         yield 'a standalone constant called like a function' => ['DEBUG()', 'constant'];
-        yield 'a standalone call with no kind word' => ['helper()', 'method'];
+        yield 'a standalone call with no kind word' => ['helper()', ''];
+        yield 'a standalone call with a method kind' => ['helper()', 'method'];
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
         yield 'a member of the parent class' => ['parent::__construct()', ''];
         yield 'a member of the class itself' => ['self::total()', 'method'];
