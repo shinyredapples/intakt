@@ -66,19 +66,12 @@ To see what Intakt reads from a finished build, run `intakt:build:run -v`. It pr
 
 ## What a build spent
 
-A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+A Claude subscription does not tell Intakt, but the build hands back a small file, `usage.log`: only the token counts of each of its messages. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
 
-1. After each build, Intakt reads that file in a separate, locked-down process and writes the token counts into the build's ledger line.
-2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
-3. To check a kept file yourself, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
-
-## What fills a build's context
-
-Each turn of a build carries every earlier tool result again, so a few long results can cost more than the prompt. The build also hands back a short summary for this: sizes and labels only, never a result's text, a command's arguments or a path.
-
-1. Find the build's `build_job` ledger line and read its `context` field.
-2. `first_turn_tokens` is what the first turn started with: the prompt and the project's instructions.
-3. `largest` lists the five largest tool results in bytes, with the tool and, for a shell command, the program it ran, such as `bin/check` ([details](../reference/user-manual.md#what-fills-a-builds-context)).
+1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
+2. The file is the build's to write, so a file too big, or with no counts or broken ones, gets a reason instead of a number, never a zero.
+3. To check a kept file, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
+4. Its `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
 ## When a provider says "slow down"
 

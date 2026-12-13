@@ -21,11 +21,15 @@ A result's bytes are those of its `content` value as the stream holds it: JSON t
 
 The tool is one of `Agent`, `Bash`, `Edit`, `Glob`, `Grep`, `MultiEdit`, `NotebookEdit`, `Read`, `Skill`, `Task`, `TodoWrite`, `ToolSearch`, `WebFetch`, `WebSearch` and `Write`, otherwise `other` (`Build/Domain/ToolLabel`). The shape is the program the command starts with, after any leading `cd <folder> &&` or `;` and variable assignments: `bin/check`, `bin/console`, `vendor/bin/phpunit`, `vendor/bin/phpstan`, `vendor/bin/php-cs-fixer`, `vendor/bin/rector`, `git-add`, `git-commit`, `git-diff`, `git-grep`, `git-log`, `git-show`, `git-status` (any other git command is `git`), `cat`, `composer`, `find`, `grep`, `head`, `loop-precheck`, `ls`, `php`, `rg`, `sed`, `tail` or `wc`, otherwise `other` (`Build/Domain/CommandShape`).
 
-The filter splits each line at its quotes, which `awk` does in one pass, and keeps at most 4 KiB of any string, so a stream of 20 MB with a result of 20 MB is read in about a second. A filter that fails or is cut hands back no `context.log`, and `build.log` gets `no context figures are handed back: the session's stream could not be filtered`. Like the other hand-back files, a `context.log` the builder planted in the output is removed before the filter runs. A job killed during the session hands back none.
+The filter splits each line at its quotes, which `awk` does in one pass, and keeps at most 4 KiB of any string, so a stream of 20 MB with a result of 20 MB is read in about a second.
+
+A filter that fails or is cut hands back no `context.log`, and `build.log` gets `no context figures are handed back: the session's stream could not be filtered`. Like the other hand-back files, a `context.log` the builder planted in the output is removed before the filter runs. A job killed during the session hands back none.
 
 ## How Intakt reads it
 
-The builder can write the stream, so the figures are untrusted: they are recorded for people to read and never feed a decision. `RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/ContextFigures::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and their sum no more than the total. Anything else is `malformed`, with no figures.
+The builder can write the stream, so the figures are untrusted: they are recorded for people to read and never feed a decision.
+
+`RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/ContextFigures::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and their sum no more than the total. Anything else is `malformed`, with no figures.
 
 The outcome carries it as `BuildJobOutcome::$context`: null when the job handed back no `context.log` (an older script, a killed job, a refused output).
 
