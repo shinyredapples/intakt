@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -127,7 +128,9 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $statusAt = $connection->fetchOne('SELECT published_status_at FROM review_round');
         self::assertIsString($statusAt);
-        $connection->executeStatement('UPDATE review_round SET published_at = ?', [new DateTimeImmutable($statusAt)->modify('-1 second')->format('Y-m-d H:i:s')]);
+        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $statusAt, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $parsed);
+        $connection->executeStatement('UPDATE review_round SET published_at = ?', [$parsed->modify('-1 second')->format('Y-m-d H:i:s')]);
 
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
