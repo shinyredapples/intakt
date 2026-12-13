@@ -320,7 +320,9 @@ A whole task, and a split part whose task names no such part, keep the rule, als
 
 ## Scope a decision moves to a successor
 
-The task's recorded decisions extend the same exception (#4990, part 1 of #4935). When a Decisions section of the task text moves a piece of work out of the task to a successor issue it names by number, the code lane's instructions call that work the successor's accepted scope: the reviewer leaves its absence out of `findings` and writes a `follow_ups` note naming the successor issue and the work. A decision that names no successor issue, or only promises the work for later, moves nothing.
+The task's recorded decisions extend the same exception (#4990, part 1 of #4935). When a Decisions section of the task text moves a piece of work out of the task to a successor issue it names by number, the code lane's instructions call that work the successor's accepted scope: the reviewer leaves its absence out of `findings` and writes a `follow_ups` note naming the successor issue and the work.
+
+A decision that names no successor issue, or only promises the work for later, moves nothing.
 
 The reviewer still reports the finding when the diff changes that boundary: it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor. From round two, an open finding a decision moves goes under `resolved` with the same note while the boundary holds, and is held again only when the diff changed it.
 
