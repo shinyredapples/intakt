@@ -123,11 +123,10 @@ final readonly class GateChildren
             $ended = $this->reportsOfTheEnded($running, $scratch, $stderr);
             $running = array_diff_key($running, $ended);
             $reports += $ended;
-            $stderr->writeWhatFitsNow();
             usleep(self::POLL_MICROSECONDS);
         }
 
-        $stderr->writeTheRest();
+        $stderr->writeAll();
         $forwarding->end();
 
         return $reports;
@@ -195,7 +194,7 @@ final readonly class GateChildren
 
             if ($result instanceof ProcessResult) {
                 $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
-                // Because writing the child's stderr blocks for as long as nobody reads it, it only joins the queue here, so nothing stands between a child's end and its line.
+                // Because writing the child's stderr blocks for as long as nobody reads it, it only joins the queue here, so nothing stands between a later child's end and its line.
                 $stderr->queue($gate, $result->errors);
             }
         }

@@ -310,7 +310,7 @@ final readonly class CheckCommand
      */
     private function summaryOf(array $reports, ?FullReport $fullReport, ?PassedTree $passed): array
     {
-        $failed = $this->reportOn($reports);
+        $failed = $this->failedGatesOf($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
         $file = $fullReport?->write();
         RawResult::asked()?->write($failed, $reports);
@@ -339,7 +339,7 @@ final readonly class CheckCommand
      * @return list<string>
      */
     // Because the verdict, the failed list and the exit code come from the gate lines alone, before any report is written, and name the failed gates in gate order whatever order they ended in.
-    private function reportOn(array $reports): array
+    private function failedGatesOf(array $reports): array
     {
         return array_values(array_map(static fn (GateReport $report): string => $report->gate, array_filter($reports, static fn (GateReport $report): bool => !$report->isPassing())));
     }

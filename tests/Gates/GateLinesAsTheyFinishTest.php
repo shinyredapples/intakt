@@ -47,6 +47,8 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
 
     private const int SAFETY_LIMIT_NANOSECONDS = 90_000_000_000;
 
+    private const int STDERR_WAIT_NANOSECONDS = 1_000_000_000;
+
     public function testTheLineOfAGateIsWrittenWhileAnEarlierGateIsStillRunning(): void
     {
         $home = $this->fakeGatesHome();
@@ -64,7 +66,7 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
             self::SECRETS_LINE,
             '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
             '{"result":"fail","failed":["secrets"],"report":"var/check/report-<name>.json"}',
-        ], array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($check->getOutput())));
+        ], $this->linesNamingAnyReport($check->getOutput()));
         self::assertSame(1, $check->getExitCode());
     }
 
@@ -110,30 +112,32 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
         self::assertSame(['{"gate":"comments","ok":true,"findings":[],"omitted":0}'], $this->linesOf($output));
     }
 
-    public function testAGateThatEndsWhileAnEarlierGatesStderrWaitsForItsReaderStillGetsItsLine(): void
+    public function testInALogThatSharesOnePipeAnEarlierGatesStderrNeverComesBeforeTheLineOfAGateStillRunning(): void
     {
         $home = $this->fakeGatesHome();
-        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,comments'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '2']);
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,comments'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '2']);
         self::assertIsResource($check);
         stream_set_blocking($pipes[1], false);
 
         try {
-            $early = $this->outputOnceItHolds(1, $pipes[1], '');
+            $log = $this->outputOnceItHolds(1, $pipes[1], '');
+            // Because a stderr line written while cs runs shows up within a few polls, cs is released only once one has, or once the wait proves none came.
+            $log = $this->outputOnceItContains('[comments] ', $pipes[1], $log, self::STDERR_WAIT_NANOSECONDS);
             $home->write('cs-release', '');
-            $both = $this->outputOnceItHolds(2, $pipes[1], $early);
+            $log = $this->outputOnceItContains('{"gate":"cs"', $pipes[1], $log, self::LINE_LIMIT_NANOSECONDS);
         } finally {
             $home->write('cs-release', '');
             proc_terminate($check, 15);
-            stream_get_contents($pipes[2]);
+            stream_set_blocking($pipes[1], true);
+            stream_get_contents($pipes[1]);
             fclose($pipes[1]);
-            fclose($pipes[2]);
             proc_close($check);
         }
 
         self::assertSame([
             '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
             '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
-        ], $this->linesOf($both));
+        ], array_slice($this->linesOf($log), 0, 2));
     }
 
     public function testAChildsStderrInTheMergedLogNamesItsGateAndNeverJoinsTheNextLine(): void
@@ -152,7 +156,7 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
             '{"gate":"audit","ok":true,"findings":[],"omitted":0}',
             '[audit] {"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
             '{"result":"pass","failed":[],"report":"var/check/report-<name>.json"}',
-        ], array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($log)));
+        ], $this->linesNamingAnyReport($log));
         self::assertSame(['audit'], CheckResultLine::in($log)?->passedGates);
     }
 
@@ -169,6 +173,29 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
         }
 
         return $output;
+    }
+
+    /**
+     * @param resource $stdout
+     */
+    private function outputOnceItContains(string $text, mixed $stdout, string $output, int $limit): string
+    {
+        $until = hrtime(true) + $limit;
+
+        while (!str_contains($output, $text) && hrtime(true) < $until) {
+            $output .= (string) stream_get_contents($stdout);
+            usleep(10000);
+        }
+
+        return $output;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesNamingAnyReport(string $output): array
+    {
+        return array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($output));
     }
 
     private function fakeGatesHome(): Sandbox

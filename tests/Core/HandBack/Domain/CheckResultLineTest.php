@@ -61,6 +61,31 @@ final class CheckResultLineTest extends TestCase
         self::assertSame(['cs', 'secrets'], $line?->passedGates);
     }
 
+    public function testADiagnosticThatNamesAResultBetweenTwoGateLinesKeepsTheFirstGateLine(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"diagnostic"}',
+            '{"result":"pass","detail":"no failed list"}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs', 'secrets'], $line?->passedGates);
+    }
+
+    public function testAnUnreadableResultLineWithAFailedListStillEndsTheGateLinesBeforeIt(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"fail","failed":[]}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['secrets'], $line?->passedGates);
+    }
+
     public function testAShellTraceTheStepPrintsAfterTheResultLineKeepsTheResult(): void
     {
         $line = CheckResultLine::in($this->log(

@@ -21,26 +21,26 @@ final class ChildStderrTest extends TestCase
         self::assertSame('', $this->written('cs', ''));
     }
 
-    public function testALineLongerThanAPipeTakesWholeIsSplitIntoLinesThatEachFitAndNameTheGate(): void
-    {
-        $lines = explode("\n", rtrim($this->written('cs', str_repeat('x', 5000)), "\n"));
-
-        self::assertCount(2, $lines);
-        self::assertSame(4095, strlen($lines[0]));
-        self::assertStringStartsWith('[cs] x', $lines[1]);
-        self::assertSame(5000, substr_count(implode('', $lines), 'x'));
-    }
-
-    public function testWhatFitsNowIsWrittenWithoutWaitingForTheRest(): void
+    public function testAQueuedLineIsNotWrittenBeforeEveryChildHasEnded(): void
     {
         [$writer, $reader] = $this->pair();
         $stderr = new ChildStderr($writer);
         $stderr->queue('cs', 'warned');
-
-        $stderr->writeWhatFitsNow();
         fclose($writer);
 
-        self::assertSame("[cs] warned\n", stream_get_contents($reader));
+        self::assertSame('', stream_get_contents($reader));
+    }
+
+    public function testTheLinesOfTwoGatesGoOutInTheOrderTheirChildrenEnded(): void
+    {
+        [$writer, $reader] = $this->pair();
+        $stderr = new ChildStderr($writer);
+        $stderr->queue('secrets', 'first');
+        $stderr->queue('cs', 'second');
+        $stderr->writeAll();
+        fclose($writer);
+
+        self::assertSame("[secrets] first\n[cs] second\n", stream_get_contents($reader));
     }
 
     private function written(string $gate, string $errors): string
@@ -48,7 +48,7 @@ final class ChildStderrTest extends TestCase
         [$writer, $reader] = $this->pair();
         $stderr = new ChildStderr($writer);
         $stderr->queue($gate, $errors);
-        $stderr->writeTheRest();
+        $stderr->writeAll();
         fclose($writer);
 
         return (string) stream_get_contents($reader);

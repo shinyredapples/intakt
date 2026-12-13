@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// Because the parent must publish each gate's line the moment its child ends, a child's stderr waits here and goes out only while the stream takes it without blocking.
+// Because a log that merges stdout and stderr shares one pipe, a child's stderr written while gates still run could fill it and hold back the next gate's line; it waits here until every child has ended.
 final class ChildStderr
 {
-    // Because a pipe takes a write of at most PIPE_BUF bytes whole or not at all, a line that size never leaves half of itself in a merged log.
-    private const int LINE_BYTES = 4096;
-
     /** @var list<string> */
     private array $pending = [];
 
@@ -28,38 +25,17 @@ final class ChildStderr
             return;
         }
 
-        $tag = '['.$gate.'] ';
-        $room = max(1, self::LINE_BYTES - strlen($tag) - 1);
-
         foreach (explode("\n", rtrim($errors, "\n")) as $line) {
-            foreach ('' === $line ? [''] : str_split($line, $room) as $part) {
-                $this->pending[] = $tag.$part."\n";
-            }
+            $this->pending[] = '['.$gate.'] '.$line."\n";
         }
     }
 
-    public function writeWhatFitsNow(): void
-    {
-        while ([] !== $this->pending && $this->takesAWriteNow()) {
-            fwrite($this->stream, array_shift($this->pending));
-        }
-    }
-
-    public function writeTheRest(): void
+    public function writeAll(): void
     {
         foreach ($this->pending as $line) {
             fwrite($this->stream, $line);
         }
 
         $this->pending = [];
-    }
-
-    private function takesAWriteNow(): bool
-    {
-        $read = [];
-        $write = [$this->stream];
-        $except = [];
-
-        return 0 !== stream_select($read, $write, $except, 0);
     }
 }

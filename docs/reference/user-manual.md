@@ -1087,7 +1087,7 @@ When that does not fit the finding's 300 characters, only its end is kept, after
 
 When a gate's process ends or is stopped, or `bin/check` is interrupted (Ctrl-C), any program the gate started and left running is stopped with it. One exception: a program the gate started in a contained run of its own (such as a journey's instance) may keep running if the gate's process is killed outright (signal 9), because then it has no chance to stop it.
 
-Warnings and notices a gate's process gives appear on `bin/check`'s error output, not in its lines, each line starting with the gate's name in brackets, such as `[tests] `. They come after that gate's line, sometimes after later gates' lines too. To resolve a failed gate process, read the quoted output, fix its cause, and run the gate alone with `bin/check --only=<gate>`.
+Warnings and notices a gate's process gives appear on `bin/check`'s error output, not in its lines, each line starting with the gate's name in brackets, such as `[tests] `. They come once every gate has ended, after the last gate's line and before the result line, so a run stopped or cancelled earlier shows none of them. To resolve a failed gate process, read the quoted output, fix its cause, and run the gate alone with `bin/check --only=<gate>`.
 
 When `INTAKT_CHECK_RESULT` names a file, `bin/check` also sets `INTAKT_GATE_TEST_IDS` for each gate's process, which must then print a second line after its result line, `{"tests":[...]}` with the ids of the failed tests. A gate whose process leaves out that line, or prints it without being asked, fails the same way.
 
