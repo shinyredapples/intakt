@@ -212,11 +212,28 @@ final class GitHubFailedJobsTest extends TestCase
     public function testANewerRunThatGitHubListsFirstForAnotherPullRequestDoesNotReplaceThisPullRequestsCancelledRun(): void
     {
         $this->answers = [
-            'runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'cancelled')]),
-            'jobs/701' => $this->listing('jobs', [['id' => 1, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+            'runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(703, 9, 'success'), $this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
         ];
 
-        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(CiRunState::Cancelled), $this->requests]);
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(CiRunState::Cancelled), $this->requests]);
+    }
+
+    /**
+     * @param array<string, mixed> $replacement
+     */
+    #[TestWith([['status' => 'queued', 'conclusion' => null]], 'queued')]
+    #[TestWith([['conclusion' => 'success']], 'success')]
+    #[TestWith([['conclusion' => 'cancelled']], 'cancelled')]
+    public function testARunThatReplacedTheCancelledRunAfterTheLaneReadFailsTheReadInsteadOfCountingForTheCancel(array $replacement): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(703, 9, 'cancelled'), $replacement), $this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/703' => $this->listing('jobs', [['id' => 1, 'run_id' => 703, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
     }
 
     public function testANewerPassedRunThatGitHubListsFirstForAnotherPullRequestStillReplacesThisPullRequestsOlderFailure(): void
@@ -418,7 +435,7 @@ final class GitHubFailedJobsTest extends TestCase
         // The recorded workflow's origin, because a cancelled lane state refuses a run of an origin it did not read.
         $origin = CiRunState::Cancelled === $state ? new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)) : new CiRunOrigin('ci', 'pull_request', null);
 
-        return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 1)]);
+        return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);
     }
 
     /**

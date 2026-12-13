@@ -37,10 +37,11 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $head = $ci->head;
         $repository = $this->repositories->addressOf($project);
         $runs = $this->listing->runsOfChange($repository, $change, $head);
-        $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
-        foreach ($failedRuns as $run) {
+        $deciding = $this->decidingRunOfEachOrigin($repository, $head, $runs);
+        foreach ($deciding as $run) {
             $this->checkLaneSaw($repository, $ci, $run);
         }
+        $failedRuns = array_filter($deciding, fn (array $run): bool => $this->failed($run, self::PASSED));
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
     }
@@ -87,8 +88,16 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $origin = $this->origins->workflowOriginOf($repository, $run);
         $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
+        $failed = $this->failed($run, self::PASSED);
+        $lane = new CiState($ci->head, $held);
         // An origin the lane did not read is refused only under a cancelled cause, because a newer failed run's jobs agree with ci_failed.
-        if ([] === $held ? CiRunState::Cancelled === $ci->decidingState() : new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
+        $refused = match (true) {
+            [] === $held => $failed && CiRunState::Cancelled === $ci->decidingState(),
+            // Only the very run the lane saw cancelled, because a replacement queued, passed or cancelled since means CI moved on.
+            CiRunState::Cancelled === $lane->decidingState() => [CiRunState::Cancelled, $held[DecidingWorkflowRun::indexIn($lane)]->number] !== [$this->stateOf($run), $this->positive($run, 'run_number')],
+            default => $failed && $lane->decidingState() !== $this->stateOf($run),
+        };
+        if ($refused) {
             throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
         }
     }
