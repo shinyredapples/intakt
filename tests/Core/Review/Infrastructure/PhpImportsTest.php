@@ -13,30 +13,47 @@ use PHPUnit\Framework\TestCase;
 final class PhpImportsTest extends TestCase
 {
     /**
-     * @return iterable<string, array{string, string, string, string}>
+     * @return iterable<string, array{string, string, string}>
      */
-    public static function imports(): iterable
+    public static function classImports(): iterable
     {
-        yield 'a class under its last part' => ['Shop\Money', PhpImports::CLASS_TYPE, 'Money', 'Shop\Money'];
-        yield 'a fully qualified class' => ['\Shop\Money', PhpImports::CLASS_TYPE, 'Money', 'Shop\Money'];
-        yield 'a class under its alias' => ['Shop\Money as Cash', PhpImports::CLASS_TYPE, 'Cash', 'Shop\Money'];
-        yield 'a class alias in upper case' => ['Shop\Money AS Cash', PhpImports::CLASS_TYPE, 'Cash', 'Shop\Money'];
-        yield 'a class alias across lines' => ["Shop\\Money\n    as   Cash", PhpImports::CLASS_TYPE, 'Cash', 'Shop\Money'];
-        yield 'a function' => ['function Lib\helper', PhpImports::FUNCTION_TYPE, 'helper', 'Lib\helper'];
-        yield 'a function under its alias in upper case' => ['FUNCTION \Lib\helper AS run', PhpImports::FUNCTION_TYPE, 'run', 'Lib\helper'];
-        yield 'a constant' => ['const Lib\LIMIT as MAX', PhpImports::CONSTANT_TYPE, 'MAX', 'Lib\LIMIT'];
-        yield 'the second of a list' => ['Shop\Money, Shop\Cart as Basket', PhpImports::CLASS_TYPE, 'Basket', 'Shop\Cart'];
-        yield 'a member of a group' => ['Shop\{Money, Cart as Basket}', PhpImports::CLASS_TYPE, 'Basket', 'Shop\Cart'];
-        yield 'a group with spaces before its brace' => ['Shop \ {Money}', PhpImports::CLASS_TYPE, 'Money', 'Shop\Money'];
-        yield 'a group with a trailing comma' => ['Shop\{Money, Cart,}', PhpImports::CLASS_TYPE, 'Cart', 'Shop\Cart'];
-        yield 'a function group' => ['function Lib\{helper as run}', PhpImports::FUNCTION_TYPE, 'run', 'Lib\helper'];
-        yield 'a function inside a mixed group' => ['Lib\{Cart, function helper}', PhpImports::FUNCTION_TYPE, 'helper', 'Lib\helper'];
+        yield 'a class under its last part' => ['Shop\Money', 'Money', 'Shop\Money'];
+        yield 'a fully qualified class' => ['\Shop\Money', 'Money', 'Shop\Money'];
+        yield 'a class under its alias' => ['Shop\Money as Cash', 'Cash', 'Shop\Money'];
+        yield 'a class alias in upper case' => ['Shop\Money AS Cash', 'Cash', 'Shop\Money'];
+        yield 'a class alias across lines' => ["Shop\\Money\n    as   Cash", 'Cash', 'Shop\Money'];
+        yield 'the second of a list' => ['Shop\Money, Shop\Cart as Basket', 'Basket', 'Shop\Cart'];
+        yield 'a member of a group' => ['Shop\{Money, Cart as Basket}', 'Basket', 'Shop\Cart'];
+        yield 'a group with spaces before its brace' => ['Shop \ {Money}', 'Money', 'Shop\Money'];
+        yield 'a group with a trailing comma' => ['Shop\{Money, Cart,}', 'Cart', 'Shop\Cart'];
     }
 
-    #[DataProvider('imports')]
-    public function testAnImportStatementNamesItsNameUnderItsAlias(string $statement, string $type, string $alias, string $name): void
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function functionImports(): iterable
     {
-        self::assertSame($name, PhpImports::none()->with($statement)->nameFor($type, $alias));
+        yield 'a function' => ['function Lib\helper', 'helper', 'Lib\helper'];
+        yield 'a function under its alias in upper case' => ['FUNCTION \Lib\helper AS run', 'run', 'Lib\helper'];
+        yield 'a function group' => ['function Lib\{helper as run}', 'run', 'Lib\helper'];
+        yield 'a function inside a mixed group' => ['Lib\{Cart, function helper}', 'helper', 'Lib\helper'];
+    }
+
+    #[DataProvider('classImports')]
+    public function testAClassImportNamesItsClassUnderItsAlias(string $statement, string $alias, string $name): void
+    {
+        self::assertSame($name, PhpImports::none()->with($statement)->nameFor(PhpImports::CLASS_TYPE, $alias));
+    }
+
+    #[DataProvider('functionImports')]
+    public function testAFunctionImportNamesItsFunctionUnderItsAlias(string $statement, string $alias, string $name): void
+    {
+        self::assertSame($name, PhpImports::none()->with($statement)->nameFor(PhpImports::FUNCTION_TYPE, $alias));
+    }
+
+    public function testAConstantImportNamesItsConstantUnderItsAlias(): void
+    {
+        self::assertSame('Lib\LIMIT', PhpImports::none()->with('const Lib\LIMIT as MAX')->nameFor(PhpImports::CONSTANT_TYPE, 'MAX'));
     }
 
     public function testAClassOrFunctionAliasMatchesInAnyLetterCase(): void

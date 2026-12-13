@@ -25,13 +25,13 @@ final readonly class PhpNameScope
         return new self($namespace, $imports);
     }
 
-    // For a cited file that is missing, no PHP file or has no single scope (two namespaces, an import below code, no parse).
+    // Because a cited file that is missing, no PHP file or has no single scope (two namespaces, an import below code, no parse) gives a relative name no meaning.
     public static function unknown(): self
     {
         return new self('', null);
     }
 
-    // The names come in the order PHP tries them; null when the scope is unknown and the name is not fully qualified.
+    // In the order PHP tries them, because a plain function or constant falls back to the global name; null for a relative name in an unknown scope, since it may mean anything.
     /**
      * @return list<string>|null
      */
