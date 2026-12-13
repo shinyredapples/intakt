@@ -10,6 +10,8 @@ final readonly class GateChildren
 {
     public const string FULL_RESULT_VARIABLE = 'INTAKT_GATE_FULL_RESULT';
 
+    public const string TEST_IDS_VARIABLE = 'INTAKT_GATE_TEST_IDS';
+
     private const string ENTRY = 'config/gates/run-gate.php';
 
     private const string SCRATCH_PREFIX = 'intakt-gate-results';
@@ -32,6 +34,7 @@ final readonly class GateChildren
         },
         private Closure $afterEachEnd = static function (GateReport $report): void {
         },
+        private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
     }
 
@@ -79,8 +82,12 @@ final readonly class GateChildren
         $children = [];
 
         foreach ($gates as $gate) {
-            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder.
-            $handOff = [self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $gate) : false];
+            // Because a child inherits bin/check's environment, a hand-off set outside would otherwise still name a file when there is no scratch folder, or ask for test ids this run does not read.
+            $handOff = [
+                self::FULL_RESULT_VARIABLE => $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $gate) : false,
+                self::TEST_IDS_VARIABLE => TestIdsLine::Asked === $this->testIds ? '1' : false,
+                RawResult::VARIABLE => false,
+            ];
             $children[$gate] = new ChildCommand([PHP_BINARY, $this->home.'/'.self::ENTRY, $gate, ...$arguments], $this->directory(), [...LowPriority::environmentFor($gate, $this->runningTheChangesCode, $this->slots), ...$handOff]);
         }
 
@@ -116,7 +123,7 @@ final readonly class GateChildren
             $running = array_diff_key($running, $ended);
 
             foreach ($ended as $gate => $result) {
-                $reports[$gate] = $this->keptIn($scratch, GateReport::fromChild($gate, $result));
+                $reports[$gate] = $this->keptIn($scratch, GateReport::fromChild($gate, $result, $this->testIds));
                 ($this->afterEachEnd)($reports[$gate]);
             }
 

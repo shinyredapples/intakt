@@ -82,9 +82,21 @@ final readonly class CheckCommand
         // Because a gate may start a nested bin/check or gate child of its own, none of them may write in place of this child's whole result.
         putenv(GateChildren::FULL_RESULT_VARIABLE);
         unset($_ENV[GateChildren::FULL_RESULT_VARIABLE], $_SERVER[GateChildren::FULL_RESULT_VARIABLE]);
+        $withTestIds = null !== $this->variable(GateChildren::TEST_IDS_VARIABLE);
+        putenv(GateChildren::TEST_IDS_VARIABLE);
+        unset($_ENV[GateChildren::TEST_IDS_VARIABLE], $_SERVER[GateChildren::TEST_IDS_VARIABLE]);
+
+        if ($withTestIds && $gate instanceof TestsGate) {
+            $gate = $gate->askingForTestIds();
+        }
 
         $result = $this->resultOf($gate, new Workspace($options->root ?? $this->home, $this->home, $options->mode, $options->base));
         fwrite(STDOUT, $result->toJson()."\n");
+
+        // Because the ids leave on stdout, they reach the parent also when there is no scratch folder for the whole result.
+        if ($withTestIds) {
+            fwrite(STDOUT, $result->toTestIdsJson()."\n");
+        }
 
         if (null !== $wholeResultFile) {
             $this->keep($result, $wholeResultFile);
@@ -231,6 +243,7 @@ final readonly class CheckCommand
         $toRun = $reused ? array_values(array_filter($selected, static fn (Gate $gate): bool => $gate instanceof ComposerAuditGate)) : $selected;
 
         if ($reused && [] === $toRun) {
+            RawResult::asked()?->write([], []);
             $this->print(['result' => 'pass', 'failed' => [], 'reused' => true]);
 
             return 0;
@@ -238,7 +251,7 @@ final readonly class CheckCommand
 
         $runningTheChangesCode = array_map(static fn (Gate $gate): string => $gate->name(), array_values(array_filter($toRun, static fn (Gate $gate): bool => $gate instanceof RunsTheChangesCode)));
 
-        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode, afterEachEnd: $this->printLineOf(...));
+        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode, afterEachEnd: $this->printLineOf(...), testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked);
         $scratch = $children->scratchOutsideTheTree();
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
@@ -293,6 +306,7 @@ final readonly class CheckCommand
         $failed = $this->failedAmong($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
         $file = $fullReport?->write();
+        RawResult::asked()?->write($failed, $reports);
 
         // Because a pass is recorded only beside the report that holds it, a run that could not keep its report leaves nothing to reuse.
         if ([] === $failed && null !== $file) {

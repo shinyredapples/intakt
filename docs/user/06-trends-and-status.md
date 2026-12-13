@@ -57,7 +57,7 @@ Add `?project=` and a project name to the address to open the page with that pro
 
 While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
 
-A change made while the live updates are down, or one the page misses, shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
+A change the page missed shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
@@ -73,7 +73,7 @@ A small map above a wide board names the columns in view; click one to jump to i
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed.
+A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. These banners read only each pull request's latest lines.
 
 ## When the Status page says new work is paused
 
