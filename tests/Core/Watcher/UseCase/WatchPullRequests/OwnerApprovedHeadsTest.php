@@ -147,7 +147,7 @@ final class OwnerApprovedHeadsTest extends TestCase
     {
         $ledger = $this->ledger;
         $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('ownerApprovalAwaited')->willReturnCallback(fn (): ?AwaitedOwnerApproval => null === $ledger->newestOfKind(LedgerEventKind::OwnerApprovedHead) ? $this->awaited(self::ROUND) : null);
+        $statuses->method('ownerApprovalAwaited')->willReturnCallback(fn (): ?AwaitedOwnerApproval => $ledger->newestOfKind(LedgerEventKind::OwnerApprovedHead) instanceof RecordedEvent ? null : $this->awaited(self::ROUND));
 
         return $statuses;
     }

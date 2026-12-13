@@ -67,6 +67,6 @@ final readonly class OwnerApprovedHeads
     {
         $awaited = $this->statuses->ownerApprovalAwaited($project, $change->id->value);
 
-        return null !== $awaited && $awaited->head->equals($change->head) ? $awaited : null;
+        return $awaited instanceof AwaitedOwnerApproval && $awaited->head->equals($change->head) ? $awaited : null;
     }
 }
