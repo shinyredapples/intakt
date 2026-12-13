@@ -46,7 +46,7 @@ final readonly class SteeringTrustCheck
         return $this->trustOfIdentity($repository, $login, $identity);
     }
 
-    // Apart from check(), because only a pull request's author is trusted for its App installation's write access, while a foreign App's labels and comments keep not steering: docs/design/05-architecture/14-threat-model.md
+    // Apart from check(), because only a pull request's author is trusted for the write access GitHub reports for its App, while a foreign App's labels and comments keep not steering: docs/design/05-architecture/14-threat-model.md
     /**
      * @throws TrustNotChecked
      */

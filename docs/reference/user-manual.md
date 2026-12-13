@@ -1551,7 +1551,7 @@ That check also reads the new head from the local repository and fetches it as d
 
 A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text.
 
-The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App whose installation can write it) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App that GitHub reports with write access to it) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 

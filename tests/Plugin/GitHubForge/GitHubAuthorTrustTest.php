@@ -130,13 +130,13 @@ final class GitHubAuthorTrustTest extends TestCase
     public function testAnAppWithWriteAccessWhosePullRequestComesFromAForkIsNotTrustedAndAsksNoPermission(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_FROM_FORK));
-        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+        $this->assertNoPermissionWasAsked();
     }
 
     public function testAnAuthorOfAnUnknownTypeIsNotTrustedAndAsksNoPermission(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_ORGANIZATION));
-        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+        $this->assertNoPermissionWasAsked();
     }
 
     public function testABotAuthorWhosePermissionAnswerNamesAPersonIsNotTrusted(): void
@@ -154,7 +154,7 @@ final class GitHubAuthorTrustTest extends TestCase
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WITHOUT_ACCOUNT));
         self::assertCount(1, $this->logger->lines);
-        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+        $this->assertNoPermissionWasAsked();
     }
 
     public function testATrustedAppsWatchedPullRequestGetsItsTitleAndDescriptionBeforeTheConfiguredInstruction(): void
@@ -269,6 +269,11 @@ final class GitHubAuthorTrustTest extends TestCase
     private function isTrusted(string $change): bool
     {
         return $this->trust()->isAuthorTrusted(new ChangeId($change));
+    }
+
+    private function assertNoPermissionWasAsked(): void
+    {
+        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
     }
 
     private function trust(): GitHubAuthorTrust

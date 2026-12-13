@@ -469,7 +469,9 @@ A project's Dockerfile or devcontainer runs its `RUN` steps on the engine's host
 
 On a clean hosted runner a CI log excerpt still holds what the job printed, and redaction knows only credentials of known shapes ([CI log excerpts](#ci-log-excerpts)).
 
-Booting a pull request head runs its code, so it runs in a job container, never in Intakt's own process. The watcher's boot gate boots a head only when its pull request author is trusted: a person with write access, or a GitHub App (Intakt's own and the Maintainer's included) whose installation on that repository can write its contents, read from the forge on each check and bound to the author's account id, not only its login (#4967).
+Booting a pull request head runs its code, so it runs in a job container, never in Intakt's own process. The watcher's boot gate boots a head only when its pull request author is trusted: a person with write access, or a GitHub App (Intakt's own and the Maintainer's included) for which GitHub reports `write` or `admin` permission on that repository, read from the forge on each check and bound to the author's account id, not only its login (#4967).
+
+The App's permission comes from GitHub's collaborator permission read for the App's login (`GET /repos/{owner}/{repo}/collaborators/{login}/permission`, with `user.type` `Bot`), the repository role GitHub reports for that account. Intakt does not read the installation's `contents` permission separately: the Maintainer accepted that reported role as the App's write access (#4967, maintainer decision 2 of 2026-12-13), and any other answer or a failed read is untrusted.
 
 A head in a fork never counts, not even the author's own, because the fork's owner can push new heads under the author's name.
 
