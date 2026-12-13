@@ -449,8 +449,8 @@ jobs:
       matrix:
         engine: [mysql, mariadb, postgresql]
     services:
-      # Each image reads only its own variables, so one list serves all three; the data directory and the health check
-      # are the engine's own.
+      # Each image reads its own variables, so one list serves all three; MariaDB's also reads the MYSQL_* aliases, which
+      # is harmless because their values agree. The data directory and the health check are the engine's own.
       database:
         image: ${{ needs.changes.outputs[matrix.engine] }} # zizmor: ignore[unpinned-images] tag only until digests come, docs/architecture/README.md
         env:
@@ -498,8 +498,9 @@ jobs:
         run: .github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"
   # The one required status of the engines. Its if is the one the single engine job had, with the failed main and ref
   # jobs named instead of failure(), which would count a failed engine job and skip this one (a skipped required check
-  # reads as green). So it is skipped exactly when that job was, passes as a no-op when the changes job answers that the
-  # change does not touch persistence, and otherwise fails unless every engine job succeeded.
+  # reads as green). So it is skipped exactly when that job was, passes as a no-op when the changes job answers false
+  # (the change does not touch persistence), fails on any answer but true or false, and otherwise fails unless every
+  # engine job succeeded.
   persistence:
     needs: [main, changes, ref, persistence-engine]
     if: ${{ !cancelled() && needs.main.result != 'failure' && needs.ref.result != 'failure' && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
@@ -513,9 +514,13 @@ jobs:
           NEEDED: ${{ needs.changes.outputs.persistence }}
           ENGINES: ${{ needs.persistence-engine.result }}
         run: |
-          if [ "$NEEDED" != true ]; then
+          if [ "$NEEDED" = false ]; then
             echo "persistence engines not needed"
             exit 0
+          fi
+          if [ "$NEEDED" != true ]; then
+            echo "::error::the changes job gave no answer on persistence ($NEEDED)"
+            exit 1
           fi
           if [ "$ENGINES" != success ]; then
             echo "::error::an engine job did not succeed ($ENGINES)"

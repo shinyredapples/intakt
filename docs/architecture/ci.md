@@ -2,14 +2,14 @@
 
 ### In short
 
-CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, the five check jobs run on the newest main commit (`main` runs on pushes only); when one fails at night, `nightly-failed` opens or updates one issue.
+CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, the six check jobs run on the newest main commit (`main` runs on pushes only); when one fails at night, `nightly-failed` opens or updates one issue.
 
 Worth knowing:
 
 - A push to main skips the other jobs when its commit already passed as the head of a pull request into main and that run tested exactly the same tree; the `main` job only saves caches. When that cannot be established, everything runs.
 - A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly full run on main, also gets `issues: write`.
 - No job of `ci.yml` runs for a fork's pull request.
-- Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
+- Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref`, `persistence` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
 
 ### The workflows
 
@@ -55,7 +55,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
 `.github/workflows/ci-image.yml` publishes the CI image to `ghcr.io/shinyredapples/intakt-ci:<hash>`, the hash `.github/ci/build-image.sh --print-hash` names it by, so a build loop can run `bin/check` in exactly CI's environment (thread-safe PHP 8.5 from the FrankenPHP image, the same extensions, ini profile and tools) instead of a local PHP that can behave differently. It runs on a push to main that changes one of the image's inputs, and on demand; its one job runs only on main (`if: github.ref == 'refs/heads/main'`), never for a pull request, since a pull request runs its own workflow and could plant an image a loop then trusts. `.github/ci/publish-ci-image.sh` leaves an image already published for the hash as it is, builds and pushes only when the registry confirms it missing (buildx's not found for that exact reference, or the registry's `manifest unknown` message; an answer with only the code `MANIFEST_UNKNOWN` fails closed), and fails on any other registry error. The job has `packages: write` beside `contents: read`; on a self-hosted runner it would publish an `intakt-ci:<hash>` image already on the runner, which is one more reason the runner must be ephemeral ([setup and reasons](../reference/self-hosted-ci.md)). `tests/Gates/CiImagePublishTest.php` runs the script with a fake `docker` and checks the triggers and permissions.
 
-- **Runner:** every job of `ci.yml` except `ref` and `nightly-failed` (its `journeys` job included), the `journeys` job of `journeys.yml`, the `image` job of `release-image.yml`, the `publish` job of `ci-image.yml` and the `publish` job of `highlights.yml` have `runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}`. Eight jobs always run on GitHub's `ubuntu-24.04`, each for the reason its workflow states.
+- **Runner:** every job of `ci.yml` except `ref`, `persistence` and `nightly-failed` (its `journeys` job included), the `journeys` job of `journeys.yml`, the `image` job of `release-image.yml`, the `publish` job of `ci-image.yml` and the `publish` job of `highlights.yml` have `runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}`. Nine jobs always run on GitHub's `ubuntu-24.04`, each for the reason its workflow states.
 
   The `ref` job of `ci.yml` runs no repository code and stays independent of a self-hosted runner, so a broken one does not fail it. The `install-check` job of `install-check.yml` needs a fresh GitHub-hosted machine on every run, as a stranger's is.
 
@@ -173,7 +173,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
   On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved by full push runs on main and by the nightly and manual runs on exactly `refs/heads/main` (each run its own entry), so pull requests restore the newest such entry with their own hash, or main's newest entry of any hash when none has it.
 
   They also save after `Run the gates` failed or timed out (not when cancelled), as each analyser's cache is named after its own code, config and lock. On nightly and manual runs `Time the gates` ends the gates 16 minutes into the job (at most 15; 20 elsewhere) and fails with under a minute left. A timeout stops only the `docker run` client, so `Stop the gates container` removes the container first; nothing is saved unless Docker reports it gone.
-- **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the five check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
+- **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the six check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
 
   Each decision step takes the path of a direct push to main: the `main` job is skipped (it runs on `push` only), so `full` is unset and `check`, `journeys`, `changes`, `persistence-engine`, `persistence` and `image` all run, with the engines, the journeys, the app image and the upgrade check against `HEAD~1`.
 
