@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Core\HandBack\Domain\CheckResultLine;
 use Intakt\Gates\CheckCommand;
 use Intakt\Gates\ChildCommand;
+use Intakt\Gates\ChildStderr;
 use Intakt\Gates\GateChildren;
 use Intakt\Gates\GateReport;
 use Intakt\Gates\GateSlots;
@@ -23,6 +25,8 @@ use Symfony\Component\Process\Process;
 
 #[CoversClass(GateChildren::class)]
 #[CoversClass(CheckCommand::class)]
+#[CoversClass(ChildStderr::class)]
+#[UsesClass(CheckResultLine::class)]
 #[UsesClass(ChildCommand::class)]
 #[UsesClass(GateReport::class)]
 #[UsesClass(GateSlots::class)]
@@ -104,6 +108,64 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
         proc_close($check);
 
         self::assertSame(['{"gate":"comments","ok":true,"findings":[],"omitted":0}'], $this->linesOf($output));
+    }
+
+    public function testAGateThatEndsWhileAnEarlierGatesStderrWaitsForItsReaderStillGetsItsLine(): void
+    {
+        $home = $this->fakeGatesHome();
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,comments'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '2']);
+        self::assertIsResource($check);
+        stream_set_blocking($pipes[1], false);
+
+        try {
+            $early = $this->outputOnceItHolds(1, $pipes[1], '');
+            $home->write('cs-release', '');
+            $both = $this->outputOnceItHolds(2, $pipes[1], $early);
+        } finally {
+            $home->write('cs-release', '');
+            proc_terminate($check, 15);
+            stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($check);
+        }
+
+        self::assertSame([
+            '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+        ], $this->linesOf($both));
+    }
+
+    public function testAChildsStderrInTheMergedLogNamesItsGateAndNeverJoinsTheNextLine(): void
+    {
+        $home = $this->fakeGatesHome();
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=audit'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '1']);
+        self::assertIsResource($check);
+        $log = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        proc_close($check);
+
+        self::assertSame([
+            '{"gate":"audit","ok":true,"findings":[],"omitted":0}',
+            '[audit] {"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[],"report":"var/check/report-<name>.json"}',
+        ], array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($log)));
+        self::assertSame(['audit'], CheckResultLine::in($log)?->passedGates);
+    }
+
+    /**
+     * @param resource $stdout
+     */
+    private function outputOnceItHolds(int $lines, mixed $stdout, string $output): string
+    {
+        $until = hrtime(true) + self::LINE_LIMIT_NANOSECONDS;
+
+        while (substr_count($output, "\n") < $lines && hrtime(true) < $until) {
+            $output .= (string) stream_get_contents($stdout);
+            usleep(10000);
+        }
+
+        return $output;
     }
 
     private function fakeGatesHome(): Sandbox

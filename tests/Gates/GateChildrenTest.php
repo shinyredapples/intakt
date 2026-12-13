@@ -221,7 +221,7 @@ final class GateChildrenTest extends SandboxTestCase
     {
         $run = $this->runWithFakeGates('--only=cs');
 
-        self::assertSame('Warning: the cs child warned', trim($run->errors));
+        self::assertSame('[cs] Warning: the cs child warned', trim($run->errors));
         self::assertSame(0, $run->exitCode, $run->output);
     }
 

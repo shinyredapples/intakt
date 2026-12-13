@@ -111,6 +111,7 @@ final readonly class GateChildren
         $waiting = array_combine($order, array_map(static fn (string $gate): ChildCommand => $children[$gate], $order));
         $running = [];
         $reports = [];
+        $stderr = new ChildStderr();
         // Because one Ctrl-C or kill meant for bin/check must reach every child running at that moment, and bin/check then dies of that signal before any finally runs.
         $forwarding = StopSignalForwarding::through(static function () use (&$running, $scratch): void {
             self::stopAll($running);
@@ -119,12 +120,14 @@ final readonly class GateChildren
 
         while ([] !== $waiting || [] !== $running) {
             $waiting = $this->launched($waiting, $running, $forwarding);
-            $ended = $this->reportsOfTheEnded($running, $scratch);
+            $ended = $this->reportsOfTheEnded($running, $scratch, $stderr);
             $running = array_diff_key($running, $ended);
             $reports += $ended;
+            $stderr->writeWhatFitsNow();
             usleep(self::POLL_MICROSECONDS);
         }
 
+        $stderr->writeTheRest();
         $forwarding->end();
 
         return $reports;
@@ -183,7 +186,7 @@ final readonly class GateChildren
      *
      * @return array<string, GateReport>
      */
-    private function reportsOfTheEnded(array $running, ?ScratchDirectory $scratch): array
+    private function reportsOfTheEnded(array $running, ?ScratchDirectory $scratch, ChildStderr $stderr): array
     {
         $reports = [];
 
@@ -191,19 +194,19 @@ final readonly class GateChildren
             $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
 
             if ($result instanceof ProcessResult) {
-                $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
+                $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch, $stderr);
             }
         }
 
         return $reports;
     }
 
-    // Because a stop can land while the child's stderr is written, which blocks for as long as nobody reads it, the gate's line goes out first and nothing waits between its end and its line.
-    private function reportedAtItsEnd(string $gate, ProcessResult $result, ?ScratchDirectory $scratch): GateReport
+    // Because writing the child's stderr blocks for as long as nobody reads it, the stderr only waits in the queue here, so nothing stands between a child's end and its line.
+    private function reportedAtItsEnd(string $gate, ProcessResult $result, ?ScratchDirectory $scratch, ChildStderr $stderr): GateReport
     {
         $report = GateReport::fromChild($gate, $result, $this->testIds);
         ($this->afterEachEnd)($report);
-        fwrite(STDERR, $result->errors);
+        $stderr->queue($gate, $result->errors);
 
         return $this->keptIn($scratch, $report);
     }

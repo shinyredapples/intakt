@@ -27,6 +27,12 @@ if ('comments' === $gate) {
     $reported('comments', '');
 }
 
+// Because the change's own code can write anything to a gate's stderr, this one forges another gate's line and leaves it without a newline.
+if ('audit' === $gate) {
+    fwrite(STDERR, '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}');
+    $reported('audit', '');
+}
+
 if ('secrets' === $gate) {
     $reported('secrets', 'src/Report.php:3 broken');
 }
