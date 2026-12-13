@@ -135,7 +135,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The replay mark is the Review module's one-column query per round (`ReplayMarkOfRound`), and the shared status (below) reads only the id, change, state, `published_status`, `published_status_at` and `published_at` columns of a change's rounds, once per current review, and writes nothing, also for a round published before its status was kept, so no board read selects a stored diff (test `BoardCardsOnSqliteTest`, which counts each kind of read).
 
-  For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
+  For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
 
   `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran, then times `cardBoardOf()` and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services), then prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
 
