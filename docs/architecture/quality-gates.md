@@ -395,7 +395,9 @@ The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate
 - `truncated`: true when valid gates or test ids past those limits were left out;
 - `unparsed`: true when the report dropped anything else: a value that fails its check, a key beside the two lists, or the whole report.
 
-A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists. So does a report that `iconv` finds is not valid UTF-8 (`jq` would replace an invalid byte with U+FFFD), a report with any text outside strict JSON tokens (`jq` itself reads `NaN`, `Infinity`, `01`, `.5`, `+1` and a trailing comma), and a report with the same key twice (`jq` keeps only the last; the colons outside strings must equal the keys it parsed).
+A report that is missing, not a regular readable file, over 64 KiB (65,536 bytes), not valid JSON or not an object with the two lists gives `unparsed: true` and empty lists.
+
+So does a report that `iconv` finds is not valid UTF-8 (`jq` would replace an invalid byte with U+FFFD), a report with any text outside strict JSON tokens (`jq` itself reads `NaN`, `Infinity`, `01`, `.5` and `+1`), and a report with the same key twice (`jq` keeps only the last; the colons outside strings must equal the keys it parsed).
 
 In valid JSON, an entry of the wrong kind is dropped like any other invalid value: a number, or a string holding U+FFFD, written as the character or as `\ufffd`. The allowlisted entries beside it are kept, and `unparsed` is true.
 
@@ -410,7 +412,8 @@ Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the 
 - kept: a well-formed report, whole, and its summary; a 160-character id; 5 gates and 20 ids; a repeated gate and id, once each; both files in a relative output folder named `-out`;
 - dropped with `unparsed`: a log line, a credential-shaped string, an unknown gate, a 161-character id, an id without a method, with a space or a second line, an extra key, a number among the gates or the ids, and U+FFFD as the character or escaped; invalid values take no valid value's slot;
 - cut with `truncated`: 6 gates and 21 ids, to 5 and 20;
-- `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, `NaN`, `Infinity`, `01`, `+1`, `.5`, `1.`, `NaN` or `01` under an earlier key of the same name, the same key twice, a trailing comma, a second JSON value, a byte order mark, a raw line break in a string, an invalid UTF-8 byte (also beside a valid id), a cut UTF-8 sequence, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
+- `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
+- `unparsed` with empty lists, lenient JSON: `NaN`, `Infinity`, `01`, `+1`, `.5`, `1.`, `NaN` or `01` under an earlier key of the same name, the same key twice, a trailing comma, a second JSON value, a byte order mark, a raw line break in a string, an invalid UTF-8 byte (also beside a valid id) and a cut UTF-8 sequence;
 - exit code 2: metadata that names no run (also a fractional `id` or `run_attempt`), a missing gate list, no `iconv` on the `PATH`, a wrong argument count, an empty output folder (no file is removed); a missing gate list or metadata after a successful run in the same folder leaves neither earlier file.
 
 ## The test time budget (planned)
