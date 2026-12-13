@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
 use Intakt\Plugin\Forge\Contract\HeadMove;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
@@ -58,9 +59,8 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(options: ['default' => false])]
     private bool $replay = false;
 
-    // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
-    #[ORM\Column(name: 'published_at', nullable: true)]
-    private ?DateTimeImmutable $publishedAt = null;
+    #[ORM\Embedded(class: KeptPublication::class, columnPrefix: false)]
+    private KeptPublication $publication;
 
     public function __construct(
         #[ORM\Id]
@@ -71,6 +71,7 @@ final class ReviewRound implements HasPlace
         private ChangeRound $change,
     ) {
         $this->reviewers = new ArrayCollection();
+        $this->publication = new KeptPublication();
         $this->subject = $target->subject;
         $this->identity = $target->identity->recorded();
     }
@@ -120,14 +121,14 @@ final class ReviewRound implements HasPlace
         return $this->verdictsStale;
     }
 
-    public function recordPublication(DateTimeImmutable $at): void
+    public function recordPublication(DateTimeImmutable $at, HeadStatus $status): void
     {
-        $this->publishedAt = $at;
+        $this->publication = KeptPublication::taken($at, $status);
     }
 
     public function publishedAt(): ?DateTimeImmutable
     {
-        return $this->publishedAt;
+        return $this->publication->at();
     }
 
     public function markAsReplay(): void

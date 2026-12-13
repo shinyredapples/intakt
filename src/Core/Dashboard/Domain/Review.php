@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 
 final readonly class Review
@@ -15,7 +16,7 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current)
+    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private ChangeState $pullRequest = ChangeState::Open)
     {
         $this->project = $rounds[0]->project;
         $this->change = $rounds[0]->change;
@@ -42,10 +43,24 @@ final readonly class Review
         return array_last($this->rounds);
     }
 
-    // Only In review and Done, because a review is all the ledger knows of a change until intake and the build lane place tasks in the other columns.
+    // From the status the forge label reads, so the two never disagree; a review without a published verdict (a local branch, a replay, history kept apart) is In review until judged and Done after.
     public function column(): BoardColumn
     {
-        return $this->latest()->isChecked() ? BoardColumn::Done : BoardColumn::InReview;
+        // A judged review of a closed or merged pull request waits on nobody, whatever its status says, because no builder, CI run or owner acts on it any more.
+        if (ChangeState::Closed === $this->pullRequest && $this->latest()->isChecked()) {
+            return BoardColumn::Done;
+        }
+
+        // Whatever the status says, because a round is published only after it is judged, so a status read after the ledger snapshot can belong to a publication the snapshot does not show yet.
+        if (!$this->latest()->isChecked()) {
+            return BoardColumn::InReview;
+        }
+
+        return match ($this->status) {
+            ReviewStatus::WithBuilder => BoardColumn::InReview,
+            ReviewStatus::WaitingOnYou => BoardColumn::WaitingOnYou,
+            ReviewStatus::Approved, ReviewStatus::InReview, null => BoardColumn::Done,
+        };
     }
 
     // Only the latest round counts, because the button starts the round after it on the head the change has now.
