@@ -29,6 +29,7 @@ final class MissingNameClaimTest extends TestCase
         yield 'missing from the head' => ['The class `Thing` is missing from the head.', 'Thing', 'class'];
         yield 'named as missing' => ['The handler calls a missing class `Thing`.', 'Thing', 'class'];
         yield 'no class named' => ['There is no class named Thing.', 'Thing', 'class'];
+        yield 'a lowercase class name spelled as code' => ['The class `map` is missing.', 'map', 'class'];
         yield 'an interface' => ['The interface `Thing` is missing.', 'Thing', 'interface'];
         yield 'the qualified owner named before the last part' => ['The call to `Shop\Cart` uses a missing method `save`.', 'Shop\Cart::save()', 'method'];
         yield 'instantiating a missing type means a class' => ['The handler instantiates a missing type `Thing`.', 'Thing', 'class'];
@@ -143,6 +144,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'an instantiated enum' => ['The handler instantiates a missing enum `Thing`.', 'Thing'];
         yield 'a call marker only the target carries' => ['`Cart::STATUS` is undefined.', 'Cart::STATUS()'];
         yield 'a call marker only the target carries, beside a constant word' => ['The constant `Cart::STATUS` is undefined.', 'Cart::STATUS()'];
+        yield 'a lowercase plain word after a kind word, as in a class map' => ['The class map is missing.', 'map'];
+        yield 'a question after the claim' => ['The `Cart` class is missing...?', 'Cart'];
+        yield 'a question mark ending the claim' => ['The `Cart` class is missing?', 'Cart'];
     }
 
     /**

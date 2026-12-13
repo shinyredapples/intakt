@@ -9,7 +9,7 @@ use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// A finding's claim that a name is missing, with the kind word its text gives the name ("class", "method"; empty when it gives none), because the kind decides which declaration disproves the claim; a value built per finding, not a service; nothing outside the tests builds it yet, because the verdict step that drops a refuted finding wires it in through issue #4848, so until then it drops no finding.
+// Keeps the kind word the finding's text gives the name (empty when it gives none), because the kind decides which declaration disproves the claim; excluded, because it is built per finding, not by the container; only the tests build it until the verdict step that drops a refuted finding wires it in through issue #4848, so until then it drops no finding.
 #[Exclude]
 final readonly class MissingNameClaim
 {
@@ -152,13 +152,13 @@ final readonly class MissingNameClaim
         return '' === ($match['missing'][0] ?? '') || '' !== self::kindWordOf($match);
     }
 
-    // Without a kind word, a name counts only when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word.
+    // A name counts when the text spells it as code or it is qualified, because a bare word ("Order does not exist", a capital at the start of a sentence too) is as likely a plain word; beside a kind word a capitalized bare name counts too ("no class named Thing"), but a lowercase one does not, because "the class map is missing" names a class map, not a class `map`.
     /**
      * @param array<int|string, array{string, int}> $match
      */
     private static function namesCode(array $match, string $target): bool
     {
-        return '' !== self::kindWordOf($match) || str_contains($match[0][0], '`') || 1 === preg_match('/\\\\|::/', $target);
+        return str_contains($match[0][0], '`') || 1 === preg_match('/\\\\|::/', $target) || ('' !== self::kindWordOf($match) && 1 === preg_match('/^[A-Z]/', $target));
     }
 
     // A target's call marker counts only when the text writes it or says method or function, because "`Cart::STATUS` is undefined" with the target `Cart::STATUS()` may mean a constant, which a method declaration cannot disprove.
@@ -180,12 +180,13 @@ final readonly class MissingNameClaim
         return null === $lead || 1 === preg_match($lead, self::clauseEnding($before));
     }
 
-    // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class") or a hypothetical ("if the loader meets a missing class") is not the reviewer saying the name is absent.
+    // Because a reported diagnostic or tool failure ("PHPStan fails on an undefined method"), a negation ("there is no missing class"), a hypothetical ("if the loader meets a missing class") or a question ("The `Cart` class is missing...?") is not the reviewer saying the name is absent.
     private static function isAsserted(string $before, string $after): bool
     {
         $clause = self::clauseEnding($before);
 
         return self::isAloneInText($before, $clause, $after)
+            && !str_contains($after, '?')
             && 1 !== preg_match(self::DIAGNOSTIC, $before)
             && 1 !== preg_match(self::JOINED_ALLEGATION, $clause)
             && 1 !== preg_match(self::NEGATION, $clause)
