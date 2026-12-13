@@ -11,13 +11,14 @@ use Intakt\Core\Review\Contract\FindingKind;
 final readonly class MissingCallerClaims
 {
     private const string RULE = '/\bno\s+overengineering\b/i';
-    // Wording that says the symbol itself has no caller, with the symbol as the subject or object of that absence, because "Cart::total calls an adapter", "an unused parameter" or "Cart::total creates a formatter that is never used" under the same rule is another claim that keeps its severity. %1$s is the symbol in any of its written forms; at most three words between it and the absence, none of them one that starts another clause.
-    private const string ABSENT_CALLER = '/\b(?:no|nothing|nobody)\b(?:\s+[^\s;]*[^\s.;]){0,3}?\s+(?:calls|uses|invokes|reaches)\s+(?:the\s+)?%1$s'
-        .'|\bno\s+(?:production\s+)?(?:callers?|call\s+sites?|usages?)\s+(?:of|for)\s+(?:the\s+)?%1$s'
-        .'|%1$s%2$s\s+(?:has|have)\s+(?:no|not\s+(?:a|any))\s+(?:production\s+)?(?:callers?|call\s+sites?|usages?)\b'
-        .'|%1$s%2$s\s+(?:lacks?|is\s+(?:missing|without))\s+(?:an?\s+|any\s+)?(?:production\s+)?(?:callers?|call\s+sites?)\b'
-        .'|%1$s%2$s\s+(?:is|are|stays?|remains?)\s+(?:still\s+)?(?:(?:never|not)\s+(?:yet\s+)?(?:called|used|invoked|wired)|unused)\b/i';
-    private const string GAP = '(?:\s+(?!(?:that|which|who|whose|but|and|or|while|so|because|creates?|returns?|builds?|makes?)\b)[^\s;]*[^\s.;]){0,3}?';
+    // A few fixed sentences with the symbol right beside the absence and nothing after it but "in production" or "yet", because "Cart::total calls an adapter", "Cart::total output is never used" or "Cart::total exposes a formatter is unused" under the same rule is another claim that keeps its severity; any other wording counts at the reviewer's severity. %1$s is the symbol in any of its written forms.
+    private const string ABSENT_CALLER = '/(?:\b(?:nothing|nobody|no\s+production\s+code)\s+(?:calls|uses|invokes)\s+(?:the\s+)?%1$s'
+        .'|\bno\s+(?:production\s+)?(?:callers?|call\s+sites?)\s+(?:of|for)\s+(?:the\s+)?%1$s'
+        .'|%1$s\s+(?:has|have)\s+no\s+(?:production\s+)?(?:callers?|call\s+sites?)'
+        .'|%1$s\s+(?:lacks|is\s+missing)\s+an?\s+(?:production\s+)?caller'
+        .'|%1$s\s+is\s+(?:never|not)\s+called'
+        .'|%1$s\s+is\s+unused)'
+        .'(?:\s+(?:in|from)\s+production(?:\s+code)?)?(?:\s+yet)?\s*(?:[.;:]|$)/i';
     private const string OTHER_SUBJECT = '/\b(?:parameters?|arguments?|variables?|propert(?:y|ies)|imports?|options?)\b/i';
 
     // Length-prefixed, so no file or symbol can pass for another pair.
@@ -51,7 +52,7 @@ final readonly class MissingCallerClaims
             return null;
         }
 
-        return 1 === preg_match(sprintf(self::ABSENT_CALLER, $this->writtenFormsOf($symbol), self::GAP), $finding->text) && 1 !== preg_match(self::OTHER_SUBJECT, $finding->text) ? $symbol : null;
+        return 1 === preg_match(sprintf(self::ABSENT_CALLER, $this->writtenFormsOf($symbol)), $finding->text) && 1 !== preg_match(self::OTHER_SUBJECT, $finding->text) ? $symbol : null;
     }
 
     // Cart::total, Cart->total(), App\Cart::total or a bare total, in backticks or not, but never Invoice::total, because the absence must be said of this symbol.

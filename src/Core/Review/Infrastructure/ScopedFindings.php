@@ -58,17 +58,17 @@ final readonly class ScopedFindings
         return $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open));
     }
 
-    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only an open finding of the brief's backInScope, so a claim a reviewer graded P3 by itself still keeps it.
-    private function restored(ReviewBrief $brief, Verdict $answer): Verdict
+    private function staysOutOfScope(Finding $finding, ChangeUnderReview $change): bool
     {
-        $open = array_intersect_key($this->openById($brief), array_column(array_map(static fn (Finding $finding): array => [$finding->id, true], $brief->backInScope), 1, 0));
-        $ended = array_filter($answer->findings, fn (Finding $finding): bool => Severity::P3 !== $finding->severity
-            && $this->repeatsOpenClaim($finding, $open, $this->keysOf($open)));
+        $symbol = $this->claims->symbolOf($finding);
+        $name = $this->claims->calledNameOf($finding);
 
-        return $this->startedAgain($answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
+        return null !== $symbol && null !== $name
+            && $this->decisions->moveTheCallerOf($change->task, $symbol)
+            && !$this->callers->addedFor($change->diff, $name);
     }
 
-    // As the round that first recorded it would have lowered it: a claim of the same key recorded before that round and out of scope on that round's task and diff; a round no longer stored lowered nothing, so the P3 stays.
+    // As the round that first recorded it would have lowered it: a claim of the same key recorded before that round and out of scope on that round's task and diff; a round no longer stored lowered nothing, so the P3 stays. A P3 the reviewer gave on a round the scope also held is read as lowered, because nothing is stored to tell the two apart and erring that way only lets the claim block again once the scope ended (maintainer decision on #4991).
     /**
      * @param list<TrackedFinding>          $recorded
      * @param array<int, ChangeUnderReview> $earlier
@@ -84,6 +84,16 @@ final readonly class ScopedFindings
         $before = array_map(static fn (TrackedFinding $other): Finding => $other->latest, array_filter($recorded, static fn (TrackedFinding $other): bool => $other->firstRound() < $first));
 
         return in_array($this->claims->keyOf($tracked->latest), $this->keysOf($this->outOfScope($earlier[$first], array_values($before))), true);
+    }
+
+    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only an open finding of the brief's backInScope, so a claim a reviewer graded P3 by itself still keeps it.
+    private function restored(ReviewBrief $brief, Verdict $answer): Verdict
+    {
+        $open = array_intersect_key($this->openById($brief), array_column(array_map(static fn (Finding $finding): array => [$finding->id, true], $brief->backInScope), 1, 0));
+        $ended = array_filter($answer->findings, fn (Finding $finding): bool => Severity::P3 !== $finding->severity
+            && $this->repeatsOpenClaim($finding, $open, $this->keysOf($open)));
+
+        return $this->startedAgain($answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
     }
 
     private function lowered(ReviewBrief $brief, Verdict $verdict): Verdict
@@ -153,15 +163,5 @@ final readonly class ScopedFindings
         $findings = array_map(static fn (Finding $finding): Finding => $finding->repeat && in_array($finding->id, $closed, true) ? $finding->asNewFinding() : $finding, $verdict->findings);
 
         return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $closed)]);
-    }
-
-    private function staysOutOfScope(Finding $finding, ChangeUnderReview $change): bool
-    {
-        $symbol = $this->claims->symbolOf($finding);
-        $name = $this->claims->calledNameOf($finding);
-
-        return null !== $symbol && null !== $name
-            && $this->decisions->moveTheCallerOf($change->task, $symbol)
-            && !$this->callers->addedFor($change->diff, $name);
     }
 }

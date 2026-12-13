@@ -10,11 +10,11 @@ final readonly class SuccessorDecisions
     private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
     private const string HEADING = '/^#{1,6}[ \t]/m';
     private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';
-    private const string CALLER = '/\b(?:callers?|call\s+sites?|wiring|usages?)\b/i';
-    private const string TRANSFER = '/\b(?:move[sd]?|moving|defer(?:s|red)?|postpone[sd]?|left|leaves?|goes|go|belongs?|comes?|split(?:s)?(?:\s+out)?)\b(?:\s+\S+){0,3}?\s+(?:to|into|in|until|for)\s+(?:issue\s+|part\s+)?#\d+(?!\w)/i';
+    // One fixed form only, at the start of a sentence: the caller of the symbol is the subject and moves straight to an issue by number, and the sentence ends there, because a pattern that lets other words between the caller, the symbol and the transfer moves what the decision keeps ("The caller of Cart::total is required now, but rounding moves to #12."); any other wording leaves the claim to the reviewer.
+    private const string MOVED_CALLER = '/^\s*(?:(?:the\s+)?(?:production\s+)?(?:callers?|call\s+sites?)\s+of\s+%1$s|wiring\s+%1$s(?:\s+into\s+[\w`]+)?|%1$s\'s\s+(?:production\s+)?(?:callers?|call\s+sites?|wiring))'
+        .'\s+(?:moves?|(?:is|are)\s+(?:moved|deferred)|goes|go)\s+to\s+(?:issue\s+)?#\d+(?!\w)\s*(?:[.;]\s*)?$/i';
     private const string RETAINED = '/\b(?:not|never|no\s+longer|keeps?|kept|retains?|retained|stays?|remains?|here|this\s+(?:change|issue|part|pull\s+request))\b|n\'t\b/i';
     private const string SENTENCE_END = '/(?<=[.!?;])\s+/';
-    private const string QUALIFIED = '/(?<![\w$\\\\])[\w\\\\]+(?:::|->)\w+/';
 
     public function moveTheCallerOf(string $task, string $symbol): bool
     {
@@ -61,26 +61,16 @@ final readonly class SuccessorDecisions
         return false === $sentences ? [] : $sentences;
     }
 
-    // The caller and the symbol before the transfer in one sentence that names no other symbol, because "The caller of Cart::total belongs here. The caller of Invoice::total moves to #12." moves nothing of Cart::total.
     private function movesTheCallerIn(string $sentence, string $symbol): bool
     {
-        if (1 !== preg_match(self::TRANSFER, $sentence, $transfer, PREG_OFFSET_CAPTURE)) {
-            return false;
-        }
-
-        $before = substr($sentence, 0, $transfer[0][1]);
-        preg_match_all(self::QUALIFIED, $sentence, $named);
-
-        return 1 === preg_match($this->namePattern($symbol), $before)
-            && 1 === preg_match(self::CALLER, $before)
-            && array_all($named[0], fn (string $other): bool => 1 === preg_match($this->namePattern($symbol), $other));
+        return 1 === preg_match(sprintf(self::MOVED_CALLER, $this->writtenFormOf($symbol)), trim($sentence));
     }
 
-    // In the qualified form the claim names (Cart::total or Cart->total, with or without a namespace), and a bare name never as part of another class's, because Invoice::total moves nothing of Cart::total.
-    private function namePattern(string $symbol): string
+    // In the qualified form the claim names (Cart::total or Cart->total(), with or without a namespace, in backticks or not), and a bare name never, because Invoice::total or total() moves nothing of Cart::total.
+    private function writtenFormOf(string $symbol): string
     {
         $parts = array_map(static fn (string $part): string => preg_quote($part, '/'), explode('::', $symbol));
 
-        return '/(?<![\w$])(?<!::)(?<!->)'.implode('(?:::|->)', $parts).'(?!\w)(?!::|->)/';
+        return '`?(?<![\w$])(?:[\w\\\\]*\\\\)?(?<!::)(?<!->)'.implode('(?:::|->)', $parts).'(?:\(\))?`?(?![\w:-])';
     }
 }

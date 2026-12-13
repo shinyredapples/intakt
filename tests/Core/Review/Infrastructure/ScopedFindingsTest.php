@@ -90,6 +90,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'the caller in one sentence and the transfer in the next' => ["## Decisions\n\n1. The caller of Cart::total is wired later. The rounding moves to #12.\n"];
         yield 'another symbol in the moving sentence' => ["## Decisions\n\n1. The callers of Cart::total and Invoice::total move to #12.\n"];
         yield 'the symbol only after the transfer' => ["## Decisions\n\n1. The caller moves to #12, unlike Cart::total.\n"];
+        yield 'the caller kept while something else in the sentence moves' => ["## Decisions\n\n1. The caller of Cart::total is required now, but rounding moves to #12.\n"];
+        yield 'the transfer followed by a condition' => ["## Decisions\n\n1. The caller of Cart::total moves to #12 unless checkout needs it first.\n"];
     }
 
     #[DataProvider('tasksThatMoveNothing')]
@@ -112,6 +114,9 @@ final class ScopedFindingsTest extends TestCase
         yield 'a call after a quoted hash' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return sprintf('#%d', \$cart->total());\n"];
         yield 'a call after a quoted double slash' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \"//\".\$cart->total();\n"];
         yield 'a call after a quoted block comment opener' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return '/*'.\$cart->total();\n"];
+        yield 'a multiplication continued on the next line' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n x\n+        return \$quantity\n+            * \$cart->total();\n"];
+        yield 'a docblock line whose opener the hunk does not show' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+     * @see Cart::total()\n"];
+        yield 'a call after a block comment the hunk leaves open' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n     /* the sum\n+        \$cart->total();\n"];
         yield 'a call on a line that leaves a quote open' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        it's \$cart->total() # here\n"];
     }
 
@@ -130,7 +135,7 @@ final class ScopedFindingsTest extends TestCase
         yield 'a mention in the docs' => ["diff --git a/docs/cart.md b/docs/cart.md\n--- a/docs/cart.md\n+++ b/docs/cart.md\n@@ -1 +1,2 @@\n x\n+Call `total()` to read it.\n"];
         yield 'a comment' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        // total() is called by #12.\n"];
         yield 'a comment after code' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        \$sum = 0; // total() comes in #12.\n"];
-        yield 'a docblock line' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+     * @see Cart::total()\n"];
+        yield 'a docblock line' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1,3 @@\n     /**\n+     * @see Cart::total()\n      */\n"];
         yield 'a removed call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1 @@\n x\n-        return \$cart->total();\n"];
         yield 'a property of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    private int \$total = 0;\n"];
         yield 'another declaration of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return 0; }\n"];
@@ -151,7 +156,6 @@ final class ScopedFindingsTest extends TestCase
         yield 'never called' => ['Cart::total is never called in production.'];
         yield 'no production caller' => ['Cart::total has no production caller.'];
         yield 'unused' => ['Cart::total is unused.'];
-        yield 'with the file between' => ['Cart::total in src/Cart.php is never called.'];
         yield 'in backticks with an arrow' => ['Nothing calls `Cart->total()`.'];
         yield 'no caller of it' => ['There is no production caller of Cart::total.'];
     }
@@ -179,6 +183,10 @@ final class ScopedFindingsTest extends TestCase
         yield 'an object the symbol creates that is never used' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total creates a formatter that is never used.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'the result of the symbol unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', "Cart::total's result is never used.", FixableBy::Builder, false, 'No overengineering', null)];
         yield 'the same method of another class' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls Invoice::total.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'words between the symbol and the absence' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total in src/Cart.php is never called.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the output of the symbol unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total output is never used.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'another subject that is unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total exposes a formatter is unused.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the absence followed by a condition' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total is never called with a discount.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'nothing calls something the symbol builds' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls the formatter Cart::total builds.', FixableBy::Builder, false, 'No overengineering', null)];
     }
 

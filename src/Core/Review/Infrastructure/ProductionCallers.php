@@ -8,7 +8,6 @@ namespace Intakt\Core\Review\Infrastructure;
 final readonly class ProductionCallers
 {
     private const string TEST_OR_DOCS = '~(?:^|/)(?:tests|docs)/|Test\.php$|\.md$~i';
-    private const string DOC_LINE = '~^\s*\*.*$~';
     private const string DECLARATION = '/\b(?:function|class|interface|trait|enum|const|case)\s+(?:\w+\s+)?&?%s(?!\w)/i';
     private const string WORD = '/(?<![\w$])%s(?!\w)/';
 
@@ -20,48 +19,102 @@ final readonly class ProductionCallers
     public function addedFor(string $diff, string $name): bool
     {
         $quoted = preg_quote($name, '/');
-        $declaration = sprintf(self::DECLARATION, $quoted);
-        $word = sprintf(self::WORD, $quoted);
 
-        return array_any($this->productionLinesAddedIn($diff), fn (string $line): bool => 1 === preg_match($word, (string) preg_replace($declaration, '', $this->withoutComments((string) preg_replace(self::DOC_LINE, '', $line)))));
+        return array_any($this->productionCodeAddedIn($diff), fn (string $code): bool => $this->mentions($code, $quoted));
     }
 
     // Lines of files outside tests and docs, because a caller there is no production caller; a file whose path the diff does not name counts, so an unreadable header never keeps the exception alive.
     /**
      * @return list<string>
      */
-    private function productionLinesAddedIn(string $diff): array
+    private function productionCodeAddedIn(string $diff): array
     {
         $files = preg_split('~^(?=diff --git )~m', $diff);
-        $lines = [];
+        $code = [];
 
         foreach (false === $files ? [] : $files as $file) {
             $path = array_last($this->paths->in($file));
-            $lines = [...$lines, ...(null !== $path && 1 === preg_match(self::TEST_OR_DOCS, $path) ? [] : $this->addedLinesOf($file))];
+            $code = [...$code, ...(null !== $path && 1 === preg_match(self::TEST_OR_DOCS, $path) ? [] : $this->addedCodeOf($file))];
         }
 
-        return $lines;
+        return $code;
     }
 
-    // Only lines after the first hunk header, because the file header's "+++" line is no added line.
+    // The declaration is no caller of itself, so it is taken out before the name is searched.
+    private function mentions(string $code, string $quoted): bool
+    {
+        $withoutDeclaration = (string) preg_replace(sprintf(self::DECLARATION, $quoted), '', $code);
+
+        return 1 === preg_match(sprintf(self::WORD, $quoted), $withoutDeclaration);
+    }
+
+    // Each hunk after the file header, because the header's "+++" line is no added line.
     /**
      * @return list<string>
      */
-    private function addedLinesOf(string $file): array
+    private function addedCodeOf(string $file): array
     {
-        $hunks = preg_split('~^(?=@@)~m', $file, 2);
-        $body = false === $hunks || !isset($hunks[1]) ? '' : $hunks[1];
-        $added = array_filter(explode("\n", $body), static fn (string $line): bool => str_starts_with($line, '+'));
+        $hunks = preg_split('~^(?=@@)~m', $file);
+        $code = [];
 
-        return array_values(array_map(static fn (string $line): string => substr($line, 1), $added));
+        foreach (array_slice(false === $hunks ? [] : $hunks, 1) as $hunk) {
+            $code = [...$code, ...$this->codeOfAddedLines($hunk)];
+        }
+
+        return $code;
     }
 
-    // PHP's own tokenizer and not a pattern, because a comment marker inside a string such as sprintf('#%d', $cart->total()) starts no comment; a quote or comment the line leaves open keeps what the tokenizer reads as code or string, so an unclear line counts as a caller.
-    private function withoutComments(string $line): string
+    // The hunk's new side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; a token that spans an added line counts for it, so code on an added line is never lost.
+    /**
+     * @return list<string>
+     */
+    private function codeOfAddedLines(string $hunk): array
     {
-        $tokens = array_slice(token_get_all('<?php '.$line), 1);
-        $code = array_filter($tokens, static fn (array|string $token): bool => !is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true));
+        $source = [];
+        $added = [];
 
-        return implode('', array_map(static fn (array|string $token): string => is_array($token) ? $token[1] : $token, $code));
+        foreach (array_slice(explode("\n", $hunk), 1) as $line) {
+            if (str_starts_with($line, '+') || str_starts_with($line, ' ')) {
+                $source[] = substr($line, 1);
+                $added[count($source) + 1] = str_starts_with($line, '+');
+            }
+        }
+
+        $code = [];
+        $at = 1;
+
+        foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
+            [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
+            $line = $this->firstAddedLine($added, $at, $at + substr_count($text, "\n"));
+
+            if (null !== $line && !$this->isClosedComment($token)) {
+                $code[$line] = ($code[$line] ?? '').$text;
+            }
+
+            $at += substr_count($text, "\n");
+        }
+
+        return array_values($code);
+    }
+
+    /**
+     * @param array<int, bool> $added
+     */
+    private function firstAddedLine(array $added, int $from, int $to): ?int
+    {
+        return array_find(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
+    }
+
+    // A block comment the hunk leaves open counts as code, because the hunk may end before the comment does and a caller after it must not be hidden.
+    /**
+     * @param array{int, string, int}|string $token
+     */
+    private function isClosedComment(array|string $token): bool
+    {
+        if (!is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+            return false;
+        }
+
+        return !str_starts_with($token[1], '/*') || str_ends_with($token[1], '*/');
     }
 }
