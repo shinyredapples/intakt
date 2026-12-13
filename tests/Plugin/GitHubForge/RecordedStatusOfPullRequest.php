@@ -47,7 +47,7 @@ final class RecordedStatusOfPullRequest
         $this->written[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
     }
 
-    // Through this App, as Intakt posts its verdict comment, without counting among the comments the test made the adapter post.
+    // Through this App, as Intakt posts its verdict comment, because only an approval after the App's own verdict comment counts (GitHubOwnerApprovals); kept apart from the comments the test made the adapter post.
     public function postedByTheApp(string $body): void
     {
         $this->written[] = ['body' => $body, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];

@@ -455,7 +455,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    // A stale mark or a full review again asks the owner about findings of a new round on the same head, which the approval of the earlier round never saw.
+    // Approval first, then a new round, because a stale mark or a full review again asks the owner about findings of a new round on the same head, which the approval of the earlier round never saw.
     public function testAnOwnerApprovalOfTheSameHeadForAnEarlierRoundLeavesTheOwnerFindingsWaitingOnYou(): void
     {
         $earlier = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
@@ -510,7 +510,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    // The listing records the new head before any CI line names it, and a green head waiting for lane capacity may get none for long.
+    // Without a CI line, because the listing records the new head before any CI line names it, and a green head waiting for lane capacity may get none for long.
     public function testOwnerFindingsOfAHeadTheListingReplacedWaitForTheBuilderBeforeAnyCiLine(): void
     {
         $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
@@ -660,13 +660,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = '2099-01-01 10:00:00'");
     }
 
-    // Cleared in the database, because a round published before migration Version20261213100000 has no value in the column.
-    private function forgetTheOwnerFindings(): void
-    {
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL');
-    }
-
-    // With the status the round's verdict gives and the owner findings that verdict leaves, as PublishVerdictHandler records them.
+    // With the status the round's verdict gives and the owner findings that verdict leaves, because the read decides a round without stored owner findings from that same verdict, as PublishVerdictHandler records it.
     private function publishAsTheRoundsVerdict(): void
     {
         $rounds = $this->fixture->transactions();
@@ -677,6 +671,12 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $verdict = $verdicts->of($round);
 
         $rounds->recordPublication($round, $verdict->status, $verdicts->ownerFindingsOf($round, $verdict));
+    }
+
+    // Cleared in the database, because a round published before migration Version20261213100000 has no value in the column.
+    private function forgetTheOwnerFindings(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL');
     }
 
     private function listedAt(string $head): void
