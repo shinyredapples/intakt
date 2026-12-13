@@ -139,10 +139,13 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
     public function testAChildsStderrInTheMergedLogNamesItsGateAndNeverJoinsTheNextLine(): void
     {
         $home = $this->fakeGatesHome();
-        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=audit'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '1']);
+        $merged = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        self::assertIsArray($merged);
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=audit'], [1 => $merged[1], 2 => $merged[1]], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '1']);
         self::assertIsResource($check);
-        $log = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
+        fclose($merged[1]);
+        $log = (string) stream_get_contents($merged[0]);
+        fclose($merged[0]);
         proc_close($check);
 
         self::assertSame([
