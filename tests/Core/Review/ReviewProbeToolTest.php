@@ -23,19 +23,6 @@ final class ReviewProbeToolTest extends TestCase
 
     private string $output = '';
 
-    protected function setUp(): void
-    {
-        $folder = sys_get_temp_dir().'/intakt-probe-tool-'.bin2hex(random_bytes(8));
-        $this->answers = $folder.'/answers';
-        $this->output = $folder.'/output';
-        new Filesystem()->mkdir([$this->answers, $this->output]);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove(dirname($this->answers));
-    }
-
     public function testARestartedToolNeverReusesTheNumberOfARequestAnEarlierServerHandedOver(): void
     {
         file_put_contents($this->output.'/probe-1.json', '{"name":"OldProbe.php","content":"<?php echo 0;"}');
@@ -67,6 +54,19 @@ final class ReviewProbeToolTest extends TestCase
 
         self::assertSame(['code' => -32603, 'message' => 'the probe could not be handed to Intakt, so no probe ran'], $answer[1]['error'] ?? null);
         self::assertSame([], $answer[2]['result'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $folder = sys_get_temp_dir().'/intakt-probe-tool-'.bin2hex(random_bytes(8));
+        $this->answers = $folder.'/answers';
+        $this->output = $folder.'/output';
+        new Filesystem()->mkdir([$this->answers, $this->output]);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove(dirname($this->answers));
     }
 
     /**
