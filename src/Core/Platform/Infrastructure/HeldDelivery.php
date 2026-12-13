@@ -24,11 +24,29 @@ final readonly class HeldDelivery implements NonSendableStampInterface
         }
     }
 
-    // Removed while still locked, so a consumer that opens the name next gets a file nobody else can lock any more.
+    // Removed while still locked, so no probe that opens the name next takes a file nobody holds for a killed consumer's.
     public function release(): void
     {
         @unlink($this->marker);
+        $this->close();
+    }
+
+    public function close(): void
+    {
         flock($this->handle, LOCK_UN);
         fclose($this->handle);
+    }
+
+    public function isAt(string $marker): bool
+    {
+        return $marker === $this->marker;
+    }
+
+    // Whole seconds, as Doctrine stores delivered_at; a time that cannot be read counts as older, so doubt leaves the row alone.
+    public function writtenSince(DateTimeImmutable $deliveredAt): bool
+    {
+        $stat = @fstat($this->handle);
+
+        return false !== $stat && $stat['mtime'] >= $deliveredAt->getTimestamp();
     }
 }

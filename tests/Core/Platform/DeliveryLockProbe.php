@@ -6,7 +6,7 @@ namespace Intakt\Tests\Core\Platform;
 
 use RuntimeException;
 
-// Asks flock() directly instead of a production probe, because no production code reads a delivery's lock before queue recovery lands; flock tells apart open files, so a lock this process holds through another handle reads as held too.
+// Asks flock() directly instead of the production probe, so a test reads a lock without the code it tests; flock tells apart open files, so a lock this process holds through another handle reads as held too.
 final readonly class DeliveryLockProbe
 {
     public function __construct(private string $directory)
@@ -15,7 +15,21 @@ final readonly class DeliveryLockProbe
 
     public function heldElsewhere(string $deliveryId): bool
     {
-        $marker = $this->directory.'/'.$deliveryId.'.lock';
+        return array_any($this->markersOf($deliveryId), $this->isHeld(...));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function markersOf(string $deliveryId): array
+    {
+        $markers = glob($this->directory.'/'.$deliveryId.'-*.lock');
+
+        return false === $markers ? [] : $markers;
+    }
+
+    private function isHeld(string $marker): bool
+    {
         $handle = @fopen($marker, 're');
 
         if (false === $handle) {

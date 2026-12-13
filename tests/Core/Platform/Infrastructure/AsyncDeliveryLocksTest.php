@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
@@ -22,6 +24,8 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(DeliveryLockFailed::class)]
 final class AsyncDeliveryLocksTest extends TestCase
 {
+    private const string DELIVERED_AT = '2026-12-12 10:00:00';
+
     private string $folder;
     private MockClock $clock;
 
@@ -43,6 +47,24 @@ final class AsyncDeliveryLocksTest extends TestCase
         $locks->claimForFetch();
     }
 
+    public function testListingTheLockFilesBehindAnUnsearchableParentFailsInsteadOfFindingNone(): void
+    {
+        $locks = $this->locksIn($this->unsearchable().'/async-deliveries');
+
+        $this->expectException(DeliveryLockFailed::class);
+
+        $locks->deliveriesWithLockFiles();
+    }
+
+    public function testJudgingARowBehindAnUnsearchableParentFailsInsteadOfFindingNoLock(): void
+    {
+        $locks = $this->locksIn($this->unsearchable().'/async-deliveries');
+
+        $this->expectException(DeliveryLockFailed::class);
+
+        $locks->holdWhenNoConsumerIsAlive('7', $this->deliveredAt());
+    }
+
     public function testAMissingLockDirectoryIsMadeBeforeTheFirstHold(): void
     {
         $directory = $this->folder.'/data/locks/async-deliveries';
@@ -53,16 +75,23 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertDirectoryExists($directory);
     }
 
-    public function testASecondHoldOfAHeldDeliveryIsRefused(): void
+    public function testASecondHoldOfAHeldDeliveryIsRefusedAndLeavesNoFileOfItsOwn(): void
     {
         $held = $this->locks()->hold('7');
+        $refused = null;
 
         try {
-            $this->expectException(DeliveryLockFailed::class);
             $this->locks()->hold('7');
+        } catch (DeliveryLockFailed $failure) {
+            $refused = $failure;
         } finally {
+            $files = $this->probe()->markersOf('7');
             $held->release();
         }
+
+        self::assertInstanceOf(DeliveryLockFailed::class, $refused);
+        self::assertTrue($refused->liveElsewhere);
+        self::assertCount(1, $files);
     }
 
     public function testAnIdThatIsNoQueueRowIsRefused(): void
@@ -108,26 +137,38 @@ final class AsyncDeliveryLocksTest extends TestCase
         $holder->waitFor('held');
         $holder->abandon();
         clearstatcache();
+        [$marker] = $this->probe()->markersOf('7');
 
-        self::assertSame($this->clock->now()->getTimestamp(), filemtime($this->folder.'/locks/7.lock'));
-        self::assertFalse(new DeliveryLockProbe($this->folder.'/locks')->heldElsewhere('7'));
+        self::assertSame($this->clock->now()->getTimestamp(), filemtime($marker));
+        self::assertFalse($this->probe()->heldElsewhere('7'));
+    }
+
+    public function testAHoldAfterAKilledHolderTakesAFileOfItsOwnBesideTheFreeOne(): void
+    {
+        $abandoned = $this->abandonedFile('7', self::DELIVERED_AT);
+
+        $held = $this->locks()->hold('7');
+        $files = $this->probe()->markersOf('7');
+        $held->release();
+
+        self::assertCount(2, $files);
+        self::assertSame([$abandoned], $this->probe()->markersOf('7'));
     }
 
     public function testAReleasedDeliveryLeavesNoMarker(): void
     {
         $this->locks()->hold('7')->release();
 
-        self::assertFileDoesNotExist($this->folder.'/locks/7.lock');
+        self::assertSame([], $this->probe()->markersOf('7'));
     }
 
-    public function testAMarkerThatCannotBeOpenedFailsInsteadOfBeingHeld(): void
+    public function testAMarkerThatCannotBeOpenedFailsInsteadOfBeingTakenForFree(): void
     {
-        mkdir($this->folder.'/locks');
-        touch($this->folder.'/locks/7.lock');
-        chmod($this->folder.'/locks/7.lock', 0o000);
+        $marker = $this->abandonedFile('7', self::DELIVERED_AT);
+        chmod($marker, 0o000);
 
-        if (is_writable($this->folder.'/locks/7.lock')) {
-            self::markTestSkipped('This process bypasses file permissions, so the lock file stays writable.');
+        if (is_readable($marker)) {
+            self::markTestSkipped('This process bypasses file permissions, so the lock file stays readable.');
         }
 
         $this->expectException(DeliveryLockFailed::class);
@@ -135,47 +176,82 @@ final class AsyncDeliveryLocksTest extends TestCase
         $this->locks()->hold('7');
     }
 
-    public function testAMarkerReplacedOnEveryOpenFailsAfterABoundedNumberOfTries(): void
+    public function testTheLockFilesNameEachDeliveryOnceAndNotTheClaim(): void
     {
-        $this->expectException(DeliveryLockFailed::class);
+        $this->abandonedFile('7', self::DELIVERED_AT);
+        $this->abandonedFile('7', self::DELIVERED_AT);
+        $this->abandonedFile('12', self::DELIVERED_AT);
+        $this->locks()->claimForFetch()->release();
 
-        $this->shiftingLocks(ShiftingLockFiles::ALWAYS_REPLACED)->hold('7');
+        $deliveries = $this->locks()->deliveriesWithLockFiles();
+
+        self::assertEqualsCanonicalizing(['7', '12'], $deliveries);
+        self::assertCount(2, $deliveries);
     }
 
-    public function testAMarkerReplacedOnceIsHeldOnTheNextOpen(): void
+    public function testARowWithAHeldFileIsLeftAloneEvenBesideAFreeCurrentOne(): void
     {
-        $held = $this->shiftingLocks(ShiftingLockFiles::REPLACED_ONCE)->hold('7');
+        $this->abandonedFile('7', self::DELIVERED_AT);
+        $held = $this->locks()->hold('7');
+
+        try {
+            $judged = $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt());
+        } finally {
+            $held->release();
+        }
+
+        self::assertNull($judged);
+    }
+
+    public function testARowWithoutALockFileIsLeftAlone(): void
+    {
+        self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt()));
+    }
+
+    public function testARowWhoseFreeFilesAreAllOlderThanItsDeliveryIsLeftAlone(): void
+    {
+        $this->abandonedFile('7', '2026-12-12 09:59:59');
+
+        self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt()));
+        self::assertFalse($this->probe()->heldElsewhere('7'));
+    }
+
+    public function testAFreeFileWrittenInTheSecondOfTheDeliveryIsProofTheConsumerIsGone(): void
+    {
+        $this->abandonedFile('7', '2026-12-12 09:59:59');
+        $this->abandonedFile('7', self::DELIVERED_AT);
+
+        $held = $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt());
+        $whileJudged = $this->probe()->heldElsewhere('7');
+        array_map(static fn (HeldDelivery $lock) => $lock->close(), $held ?? []);
+
+        self::assertCount(2, $held ?? []);
+        self::assertTrue($whileJudged);
+        self::assertCount(2, $this->probe()->markersOf('7'));
+    }
+
+    public function testRemovingIdleFilesKeepsTheFileOfALiveHold(): void
+    {
+        $this->abandonedFile('7', self::DELIVERED_AT);
+        $held = $this->locks()->hold('7');
+
+        $this->locks()->removeIdle('7');
+        $left = $this->probe()->markersOf('7');
         $held->release();
 
-        self::assertFileExists($this->folder.'/'.ShiftingLockFiles::REPLACED_MARK);
-    }
-
-    public function testAnOpenMarkerWhoseMetadataCannotBeReadFails(): void
-    {
-        $this->expectException(DeliveryLockFailed::class);
-
-        $this->shiftingLocks(ShiftingLockFiles::FAILING_FSTAT)->hold('7');
-    }
-
-    public function testAMarkerNameWhoseMetadataCannotBeReadFails(): void
-    {
-        $this->expectException(DeliveryLockFailed::class);
-
-        $this->shiftingLocks(ShiftingLockFiles::FAILING_STAT)->hold('7');
+        self::assertCount(1, $left);
+        self::assertTrue($held->isAt($left[0]));
     }
 
     protected function setUp(): void
     {
-        ShiftingLockFiles::register();
         $this->folder = sys_get_temp_dir().'/intakt-delivery-locks-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
-        $this->clock = new MockClock('2026-12-12 10:00:00');
+        $this->clock = new MockClock(self::DELIVERED_AT);
     }
 
     protected function tearDown(): void
     {
-        ShiftingLockFiles::unregister();
-
         if (is_dir($this->folder.'/closed')) {
             chmod($this->folder.'/closed', 0o700);
         }
@@ -200,13 +276,31 @@ final class AsyncDeliveryLocksTest extends TestCase
         return new AsyncDeliveryLocks($directory, $this->clock);
     }
 
-    private function shiftingLocks(string $mode): AsyncDeliveryLocks
-    {
-        return $this->locksIn(ShiftingLockFiles::directory($mode, $this->folder));
-    }
-
     private function locks(): AsyncDeliveryLocks
     {
         return $this->locksIn($this->folder.'/locks');
+    }
+
+    private function probe(): DeliveryLockProbe
+    {
+        return new DeliveryLockProbe($this->folder.'/locks');
+    }
+
+    private function deliveredAt(): DateTimeImmutable
+    {
+        return new DateTimeImmutable(self::DELIVERED_AT, new DateTimeZone('UTC'));
+    }
+
+    // The file a killed consumer leaves: free, named for its row, with the time of its last touch.
+    private function abandonedFile(string $deliveryId, string $touchedAt): string
+    {
+        if (!is_dir($this->folder.'/locks')) {
+            mkdir($this->folder.'/locks');
+        }
+
+        $marker = sprintf('%s/locks/%s-%s.lock', $this->folder, $deliveryId, bin2hex(random_bytes(8)));
+        touch($marker, new DateTimeImmutable($touchedAt, new DateTimeZone('UTC'))->getTimestamp());
+
+        return $marker;
     }
 }

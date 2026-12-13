@@ -210,6 +210,11 @@ services:
         factory: ['Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration', 'sizeLimits']
         arguments: ['%intakt.review.size_limits%']
 
+    # Reviewer messages stay on redeliver_timeout until their reviewer holds are recovered with them (docs/architecture/queue-recovery.md).
+    Intakt\Core\Platform\Infrastructure\AbandonedAsyncDeliveries:
+        arguments:
+            $excluded: ['Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer']
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
