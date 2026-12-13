@@ -2981,6 +2981,14 @@ For the per-task totals, Intakt can add up the task's earlier build jobs from th
 
 To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <log>`: it prints `reading read`, each count and `total <sum>`, or `usage not read: <reading>` and exits with 1; a link, a named pipe or anything but a regular file is never read, also when it takes the file's place while the command opens it. See [Build usage](../architecture/build-usage.md).
 
+<a id="what-fills-a-builds-context"></a>After the session, the job also writes `context.log` from the same stream: what the first turn started with, and the largest tool results by size. Intakt records it in the `build_job` ledger line's `context` field, for a passed, failed or parked build:
+
+- `first_turn_tokens`: the input, cache read and cache write tokens of the session's first message, or null when it gave not all three.
+- `tool_results` and `tool_result_bytes`: how many tool results the session had and their bytes in all, counted as the JSON text of each result's content in the stream.
+- `largest`: the five largest results, largest first, each with its `bytes`, its `tool` (such as `Bash`, `Read` or `Grep`, otherwise `other`) and, for `Bash`, its `shape`: the program the command ran, such as `bin/check`, `vendor/bin/phpunit` or `git-diff`, otherwise `other`.
+
+No result text, argument or path leaves the job. The file is the Developer's to write, so Intakt accepts only its exact form and records `"reading":"malformed"` otherwise; a line without `context` comes from a job that handed back none (an older build, or one killed during its session). See [Build context](../architecture/build-context.md).
+
 It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
 
 ## Checking what a build hands back

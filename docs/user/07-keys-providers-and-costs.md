@@ -72,6 +72,14 @@ A Claude subscription does not tell Intakt, but the build hands back a small usa
 2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
 3. To check a kept file yourself, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
 
+## What fills a build's context
+
+Each turn of a build carries every earlier tool result again, so a few long results can cost more than the prompt. The build also hands back a short summary for this: sizes and labels only, never a result's text, a command's arguments or a path.
+
+1. Find the build's `build_job` ledger line and read its `context` field.
+2. `first_turn_tokens` is what the first turn started with: the prompt and the project's instructions.
+3. `largest` lists the five largest tool results in bytes, with the tool and, for a shell command, the program it ran, such as `bin/check` ([details](../reference/user-manual.md#what-fills-a-builds-context)).
+
 ## When a provider says "slow down"
 
 When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
