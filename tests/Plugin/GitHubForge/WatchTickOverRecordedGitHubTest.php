@@ -12,7 +12,9 @@ use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Infrastructure\BoardWatcherUpdates;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\LiveBoardHeadline;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -152,7 +154,12 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Intakt\Core\Watcher\Contract\ListedHeadsMoved;
+use Intakt\Tests\Core\Dashboard\Infrastructure\PublishedLiveEvents;
 use Psr\Log\NullLogger;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\DomCrawler\Crawler;
+use Twig\Environment;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -195,6 +202,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private string $repository = 'repo';
 
     private StandingQueryBus $queries;
+
+    private EventDispatcher $events;
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
@@ -410,6 +419,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $cards = $this->pages()->cardBoard();
         self::assertSame([['status:in-review'], 0, 1, 0], [$this->status->labels, $cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::InReview), $this->status->commentReads]);
+    }
+
+    // Evidence E1 of #4920 for decision 4: only the listing's event reaches the board here, no watcher line, so the push after the tick comes from the listing that moved #8 to its green replacement head alone.
+    public function testAListingOfAGreenReplacementHeadMovesTheOpenBoardOutOfWaitingOnYouWithTheLabel(): void
+    {
+        $owned = str_repeat('a', 40);
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->listing = 'pulls_open_8_at_owner_head.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedOwnerFinding($fixture, $owned);
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou)];
+        $live = new PublishedLiveEvents();
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+        $updates = new BoardWatcherUpdates(new LiveBoardHeadline($this->pages(), $twig, $live, new LockFactory(new InMemoryStore()), new ArrayAdapter(), new NullLogger()));
+        $this->events = new EventDispatcher();
+        $this->events->addListener(ListedHeadsMoved::class, $updates->listed(...));
+        $this->listing = 'pulls_open.json';
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $updates->published();
+
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 1], [$waiting, $this->status->labels, count($live->events)]);
+        $pushed = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="switch-waiting-on-you"] template');
+        self::assertSame('Waiting on you 0 tasks', trim((string) preg_replace('/\s+/', ' ', strip_tags($pushed->html()))));
     }
 
     // The close comes from the watcher's own listing, because the round started (so #8 has no pending head any more) before the pull request was closed or merged (#4932).
@@ -650,6 +687,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
+        $this->events = new EventDispatcher();
         EmptyDatabase::rowsIn(self::getContainer());
         $this->status = new RecordedStatusOfPullRequest('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
     }
@@ -689,7 +727,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $pending = new PendingHeads($this->entities, $clock);
         $rounds = new StartedRounds($this->entities, $pending, new DiscardedRounds($commands, $logger));
         $reads = $this->reads($clock);
-        $find = new FindChangedPullRequests($reads, new SeenListings($this->entities, $locks), $logger);
+        $find = new FindChangedPullRequests($reads, new SeenListings($this->entities, $locks), $logger, $this->events);
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
         $redactor = self::createStub(Redactor::class);

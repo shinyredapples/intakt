@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Watcher\Contract\ListedHeadsMoved;
 use Intakt\Core\Watcher\Contract\WatcherLineRecorded;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\FixedRoundCosts;
@@ -43,6 +44,7 @@ use Twig\Environment;
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(LiveEvent::class)]
+#[UsesClass(ListedHeadsMoved::class)]
 final class BoardWatcherUpdatesTest extends KernelTestCase
 {
     private const string ROUND = '0199a5b4-0000-7000-8000-000000000001';
@@ -75,6 +77,19 @@ final class BoardWatcherUpdatesTest extends KernelTestCase
 
         self::assertSame([0, 1], [$pushedBefore, count($this->live->events)]);
         self::assertSame(['In review 1 task', 'Done 0 tasks'], [$this->switchIn(0, 'in-review'), $this->switchIn(0, 'done')]);
+    }
+
+    // No state line at all, because a listing that moved a head away from the one the owner's findings wait on ends the wait by itself.
+    public function testAListingThatMovedAHeadPushesTheBoardOnlyOnceTheWorkerIsDone(): void
+    {
+        $this->status = ReviewStatus::WithBuilder;
+
+        $this->updates->listed(new ListedHeadsMoved('alpha'));
+        $pushedBefore = count($this->live->events);
+        $this->updates->published();
+
+        self::assertSame([0, 1], [$pushedBefore, count($this->live->events)]);
+        self::assertSame('In review 1 task', $this->switchIn(0, 'in-review'));
     }
 
     public function testTheNextTickWithoutAStateLinePushesNothingAgain(): void
