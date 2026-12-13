@@ -884,7 +884,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('', $page->filter('.board')->attr('data-scope'));
     }
 
-    // A live update replaces columns, so a column names no scope and the pushed one is the same markup as the loaded one.
+    // A live update replaces columns, so the board names the scope, not a column.
     public function testNoColumnNamesAScopeOfItsOwn(): void
     {
         $this->busyAndQuietReviews();
