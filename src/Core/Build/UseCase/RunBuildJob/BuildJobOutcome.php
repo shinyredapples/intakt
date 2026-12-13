@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Build\Domain\BuildContext;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
@@ -24,6 +25,8 @@ final readonly class BuildJobOutcome
         public ?SessionUsage $usage = null,
         // Null when the runner refused the output, because nothing of it can be read then.
         public ?BuildObservation $observation = null,
+        // Null when the job handed back no context.log (an older script, a killed job, a refused output), so such a row reads as no figures and not as malformed ones.
+        public ?BuildContext $context = null,
     ) {
     }
 
@@ -40,6 +43,11 @@ final readonly class BuildJobOutcome
     public function withUsage(SessionUsage $usage): self
     {
         return clone($this, ['usage' => $usage]);
+    }
+
+    public function withContext(?BuildContext $context): self
+    {
+        return clone($this, ['context' => $context]);
     }
 
     public function observedAs(BuildObservation $observation): self

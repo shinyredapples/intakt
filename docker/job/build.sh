@@ -6,7 +6,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -41,6 +41,7 @@ output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/build.log"
 usage="$output/usage.log"
+context="$output/context.log"
 # The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
@@ -364,6 +365,195 @@ END {
         printf "%s", text > (folder "/actions." written)
         close(folder "/actions." written)
         print (kinds[at] == "result" && failed ? "error" : kinds[at])
+    }
+}'
+# Writes the context figures of the stream after the session, so the context cost of a build can be read from its ledger row: what its first turn started with, and which tool results added the most.
+# Line one: first_turn and the input, cache read and cache creation tokens of the stream's first message, taken from its last record (the CLI writes one per content block), or - when that record lacks one of the three counts.
+# Line two: results, the number of tool results and their bytes. Then one largest line for each of the 5 largest tool results, largest first: its bytes, the tool of the call it answers and, for a Bash call, the command's shape.
+# The bytes of a result are those of its content as the stream holds it, JSON text with its quotes and escapes, since that is what stays in every later turn's context.
+# A result is matched to its call by the call's id, so an answer that comes in another order still gets its call's labels; one without a call is other -.
+# Tools and shapes are fixed labels, a name outside the list being other, and the shape is the program a command starts with after any cd and variable assignments in front of it, because arguments, paths and the results themselves must not leave the job.
+# The line is split at its quotes, which awk does in one pass, because a tool result can be megabytes long and walking it a character at a time takes longer than the filter may run;
+# of a string only its first 4 KiB are kept, since a name, an id or the start of a command is all that is read, and joining a long string piece by piece takes time that grows with its square.
+context_filter='
+function tool(name) {
+    return name ~ /^(Agent|Bash|Edit|Glob|Grep|MultiEdit|NotebookEdit|Read|Skill|Task|TodoWrite|ToolSearch|WebFetch|WebSearch|Write)$/ ? name : "other"
+}
+function shape(command,    rest, word) {
+    rest = command
+    gsub(/\\[nrt]/, " ", rest)
+    gsub(/\\\//, "/", rest)
+    sub(/^[ \t]+/, "", rest)
+    while (match(rest, /^cd [^ ;&|]+ *(&&|;) */) || match(rest, /^[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]* +/)) {
+        rest = substr(rest, RLENGTH + 1)
+    }
+    word = rest
+    sub(/[ ;&|<>()].*$/, "", word)
+    sub(/^\.\//, "", word)
+    if (word ~ /^(bin\/check|bin\/console|vendor\/bin\/(phpunit|phpstan|php-cs-fixer|rector))$/) {
+        return word
+    }
+    sub(/^.*\//, "", word)
+    if (word == "git") {
+        rest = substr(rest, 4)
+        sub(/^ +/, "", rest)
+        sub(/[ ;&|<>()].*$/, "", rest)
+        return rest ~ /^(add|commit|diff|grep|log|show|status)$/ ? "git-" rest : "git"
+    }
+    return word ~ /^(cat|composer|find|grep|head|loop-precheck|ls|php|rg|sed|tail|wc)$/ ? word : "other"
+}
+function block() {
+    return depth >= 4 && key[1] == "message" && key[2] == "content" && kinds[3] == "[" && kinds[4] == "{"
+}
+function value(text, from, to) {
+    if (depth == 2 && key[1] == "message" && key[2] == "id" && from) {
+        id = text
+    } else if (depth == 3 && key[1] == "message" && key[2] == "usage" && kinds[3] == "{" && !from && key[3] ~ /^(input_tokens|cache_read_input_tokens|cache_creation_input_tokens)$/ && text ~ /^(0|[1-9][0-9]*)$/) {
+        counts[key[3]] = text
+    } else if (depth == 4 && block()) {
+        if (key[4] == "content") {
+            bytes = from ? to - from + 1 : length(text)
+        } else if (from && key[4] ~ /^(type|id|name|tool_use_id)$/) {
+            field[key[4]] = text
+        }
+    } else if (depth == 5 && block() && key[4] == "input" && key[5] == "command" && from) {
+        command = text
+    }
+}
+function found(text, from, to) {
+    if (kinds[depth] == "{" && wanted[depth]) {
+        if (from) {
+            key[depth] = text
+            wanted[depth] = 0
+        }
+        return
+    }
+    value(text, from, to)
+}
+function opened(c, at) {
+    if (depth == 4 && block() && key[4] == "content") {
+        start = at
+    }
+    depth++
+    kinds[depth] = c
+    key[depth] = ""
+    wanted[depth] = c == "{"
+    if (depth == 4 && block()) {
+        split("", field)
+        command = ""
+        bytes = 0
+    }
+}
+function closed(at) {
+    if (depth == 5 && block() && key[4] == "content") {
+        bytes = at - start + 1
+    }
+    if (depth == 4 && block()) {
+        ended()
+    }
+    depth--
+}
+function ended(    label) {
+    if (kind == "assistant" && field["type"] == "tool_use" && field["id"] ~ /^[A-Za-z0-9_-]+$/) {
+        calls[field["id"]] = tool(field["name"]) " " (field["name"] == "Bash" ? shape(command) : "-")
+    } else if (kind == "user" && field["type"] == "tool_result") {
+        label = "other -"
+        if (field["tool_use_id"] != "" && field["tool_use_id"] in calls) {
+            label = calls[field["tool_use_id"]]
+            delete calls[field["tool_use_id"]]
+        }
+        results++
+        total += bytes
+        rank(bytes, label)
+    }
+}
+function rank(size, label,    k) {
+    if (top == 5 && size <= sizes[5]) {
+        return
+    }
+    if (top < 5) {
+        top++
+    }
+    for (k = top; k > 1 && sizes[k - 1] < size; k--) {
+        sizes[k] = sizes[k - 1]
+        labels[k] = labels[k - 1]
+    }
+    sizes[k] = size
+    labels[k] = label
+}
+function walk(line,    n, p, k, at, len, inside, text, from, j, c, literal) {
+    n = split(line, p, "\"")
+    at = 1
+    inside = 0
+    depth = 0
+    literal = ""
+    for (k = 1; k <= n; k++) {
+        len = length(p[k])
+        if (inside) {
+            if (length(text) < 4096) {
+                text = text p[k]
+            }
+            if (k < n && match(p[k], /\\+$/) && RLENGTH % 2 == 1) {
+                text = length(text) < 4096 ? text "\"" : text
+            } else if (k < n) {
+                inside = 0
+                found(text, from, at + len)
+            }
+        } else {
+            for (j = 1; j <= len; j++) {
+                c = substr(p[k], j, 1)
+                if (index("{}[],:", c) == 0) {
+                    if (c !~ /[ \t\r]/ && length(literal) < 64) {
+                        literal = literal c
+                    }
+                    continue
+                }
+                if (literal != "") {
+                    found(literal, 0, 0)
+                    literal = ""
+                }
+                if (c == "{" || c == "[") {
+                    opened(c, at + j - 1)
+                } else if (c == "}" || c == "]") {
+                    closed(at + j - 1)
+                } else if (c == "," && kinds[depth] == "{") {
+                    wanted[depth] = 1
+                }
+            }
+            if (k < n) {
+                inside = 1
+                text = ""
+                from = at + len
+            }
+        }
+        at += len + 1
+    }
+}
+substr($0, length($0)) != "}" {
+    next
+}
+index($0, "{\"type\":\"assistant\"") == 1 {
+    kind = "assistant"
+    id = ""
+    split("", counts)
+    walk($0)
+    if (!seen) {
+        seen = 1
+        first = id
+    }
+    if (id != "" && id == first) {
+        turn = ("input_tokens" in counts && "cache_read_input_tokens" in counts && "cache_creation_input_tokens" in counts) ? sprintf("%.0f", counts["input_tokens"] + counts["cache_read_input_tokens"] + counts["cache_creation_input_tokens"]) : ""
+    }
+    next
+}
+index($0, "{\"type\":\"user\"") == 1 {
+    kind = "user"
+    walk($0)
+}
+END {
+    printf "first_turn %s\nresults %.0f %.0f\n", turn == "" ? "-" : turn, results, total
+    for (k = 1; k <= top; k++) {
+        printf "largest %.0f %s\n", sizes[k], labels[k]
     }
 }'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
@@ -761,18 +951,19 @@ if ! replace_settings >> "$log" 2>&1; then
 fi
 
 # Only what this script writes after the session is handed back.
-for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage"; do
+for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"; do
     if [ -d "$planted" ] && [ ! -L "$planted" ]; then
         restore_folders "$planted"
     fi
 done
-rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage"
+rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"
 
 # The orchestrator reads this exit code as no result, because a planted file left here would otherwise be handed back.
 if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     || [ -e "$output/handback.bundle" ] || [ -L "$output/handback.bundle" ] \
     || [ -e "$output/question.json" ] || [ -L "$output/question.json" ] \
-    || [ -e "$usage" ] || [ -L "$usage" ]; then
+    || [ -e "$usage" ] || [ -L "$usage" ] \
+    || [ -e "$context" ] || [ -L "$context" ]; then
     echo 'the output folder could not be cleared' >> "$log"
     exit 3
 fi
@@ -787,6 +978,17 @@ elif [ ! -f "$stream" ] || [ -L "$stream" ] \
     echo 'no usage is handed back: the session'"'"'s stream could not be filtered' >> "$log"
     rm -f -- "$usage"
     if [ -e "$usage" ] || [ -L "$usage" ]; then
+        echo 'the output folder could not be cleared' >> "$log"
+        exit 3
+    fi
+fi
+
+# The context figures come from the same stream, after the usage and under the same bounds; a filter that failed or was cut may have seen only part of the stream, so none are handed back then.
+if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
+    && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$context_filter" < "$stream" > "$context" 2>> "$log"; then
+    echo 'no context figures are handed back: the session'"'"'s stream could not be filtered' >> "$log"
+    rm -f -- "$context"
+    if [ -e "$context" ] || [ -L "$context" ]; then
         echo 'the output folder could not be cleared' >> "$log"
         exit 3
     fi
