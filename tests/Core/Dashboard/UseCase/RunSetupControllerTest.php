@@ -36,11 +36,13 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
+use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnthropicDescriptor;
@@ -1076,6 +1078,8 @@ final class RunSetupControllerTest extends WebTestCase
         self::clockAt($this->now);
         // Answered without the database, because the first review step reads the ledger in memory and this test creates no schema.
         self::getContainer()->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
+        // No published verdict, for the same reason, so each card is placed by its judge's call.
+        self::getContainer()->set(StoredLatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
         if ($this->commands instanceof MessageBusInterface) {
             self::getContainer()->set('command.bus', $this->commands);
         }
