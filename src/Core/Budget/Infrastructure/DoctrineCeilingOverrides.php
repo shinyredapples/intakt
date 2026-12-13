@@ -64,7 +64,7 @@ final readonly class DoctrineCeilingOverrides implements CeilingOverrides
         $this->entities->flush();
 
         try {
-            $ended =$this->entities->getConnection()->transactional(fn (): bool => $this->insertEndingBudgetBackOffs($override, $positions));
+            $ended = $this->entities->getConnection()->transactional(fn (): bool => $this->insertEndingBudgetBackOffs($override, $positions));
         } catch (CeilingOverrideExpiredDuringWrite) {
             $this->entities->detach($override);
             $this->record($this->freshCopyOf($override));
