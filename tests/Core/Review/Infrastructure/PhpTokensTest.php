@@ -116,7 +116,7 @@ final class PhpTokensTest extends TestCase
         self::fail(sprintf('No token "%s".', $text));
     }
 
-    // Counted from 1 over the tokens that are not whitespace, comments or the open tag.
+    // Counted from 1 over the tokens a scan steps on, because whitespace, comments and the open tag never decide a declaration.
     private function nth(PhpTokens $tokens, int $n): int
     {
         $i = -1;
