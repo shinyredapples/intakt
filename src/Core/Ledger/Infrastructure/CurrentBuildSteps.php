@@ -28,64 +28,53 @@ final readonly class CurrentBuildSteps
     {
     }
 
-    // Under the mark's lock, so two appends of steps never compute a task from each other's missing rows: the later one reads after the earlier one committed. Every task with a step after the mark is kept again, so steps a release without the table stored are taken in by the next append of any task.
+    // Under the mark's lock, so two appends of steps never compute a task from each other's missing rows: the later one reads after the earlier one committed. Every task with a step after the mark is kept again, so steps a release without the table stored are taken in by the next append of any task; the appended step's task too when a later append already moved the mark past it.
     /**
      * @throws Exception
      */
     public function keepAfter(Connection $connection, int $appended): void
     {
         $mark = $this->lockedMark($connection);
-        $newer = $this->stepsWhere($connection, 'position > ? OR position = ?', [$mark ?? 0, $appended]);
+        $newer = $this->stepsWhere($connection, 'position > ? OR position = ?', [$mark, $appended]);
         $tasks = $this->tasksOf(array_column($newer, 0));
-
-        if ([] !== $tasks) {
-            $this->keep($connection, $tasks, $this->stepsMentioning($connection, array_values(array_unique(array_column($tasks, 1)))));
-        }
-
-        $this->store($connection, CurrentBuildStep::MARK, max($mark ?? 0, $appended, ...array_column($newer, 1)), null !== $mark);
+        $rows = [] === $tasks ? [] : $this->stepsMentioning($connection, array_values(array_unique(array_column($tasks, 1))));
+        $this->keep($connection, $tasks, $rows);
+        $this->store($connection, CurrentBuildStep::MARK, max($mark, $appended, ...array_column($newer, 1)));
     }
 
-    // Locked before any read of the rows, and the rows are read as the database stores them now, so a read sees every step an earlier holder of the lock wrote; SQLite already serializes the writers since the append wrote first.
+    // Locked before any read of the rows, so a read sees every step an earlier holder of the lock wrote; a missing mark counts as 0, because then no step was taken in yet.
     /**
      * @throws Exception
      */
-    private function lockedMark(Connection $connection): ?int
+    private function lockedMark(Connection $connection): int
     {
         $found = $connection->fetchOne('SELECT position FROM ledger_current_build_step WHERE task_key = ?'.$this->forUpdate($connection), [CurrentBuildStep::MARK]);
 
-        return is_numeric($found) ? (int) $found : null;
+        return is_numeric($found) ? (int) $found : 0;
     }
 
     /**
-     * @param array<string, array{string, string}> $tasks
-     * @param list<array{RecordedEvent, int}>      $rows
+     * @param list<int|string> $parameters
+     *
+     * @return list<array{RecordedEvent, int}>
      *
      * @throws Exception
      */
-    private function keep(Connection $connection, array $tasks, array $rows): void
+    private function stepsWhere(Connection $connection, string $condition, array $parameters): array
     {
-        $events = new RecordedEvents(array_column($rows, 0));
-        $positions = array_column(array_map(static fn (array $row): array => [$row[0]->id->toRfc4122(), $row[1]], $rows), 1, 0);
+        $sql = 'SELECT position, id, payload, recorded_at FROM ledger_event WHERE kind = ? AND ('.$condition.') ORDER BY position'.$this->asCommitted($connection);
+        $rows = [];
 
-        foreach ($tasks as $key => [$project, $task]) {
-            $current = $this->rule->currentOf($events, $project, $task);
-            $stored = false !== $connection->fetchOne('SELECT 1 FROM ledger_current_build_step WHERE task_key = ?', [$key]);
-            $this->store($connection, $key, $current instanceof RecordedEvent ? $positions[$current->id->toRfc4122()] ?? null : null, $stored);
-        }
-    }
+        foreach ($connection->fetchAllAssociative($sql, [LedgerEventKind::BuildStepEnded->value, ...$parameters]) as $row) {
+            $id = $connection->convertToPHPValue($row['id'], 'uuid');
+            $at = $connection->convertToPHPValue($row['recorded_at'], 'utc_datetime_immutable');
 
-    /**
-     * @throws Exception
-     */
-    private function store(Connection $connection, string $key, ?int $position, bool $stored): void
-    {
-        if ($stored) {
-            $connection->update('ledger_current_build_step', ['position' => $position], ['task_key' => $key]);
-
-            return;
+            if ($id instanceof Uuid && $at instanceof DateTimeImmutable && is_string($row['payload']) && is_numeric($row['position'])) {
+                $rows[] = [new RecordedEvent($id, new LedgerEvent(LedgerEventKind::BuildStepEnded, $row['payload']), $at), (int) $row['position']];
+            }
         }
 
-        $connection->insert('ledger_current_build_step', ['task_key' => $key, 'position' => $position]);
+        return $rows;
     }
 
     /**
@@ -141,37 +130,45 @@ final readonly class CurrentBuildSteps
     }
 
     /**
-     * @param list<int|string> $parameters
-     *
-     * @return list<array{RecordedEvent, int}>
+     * @param array<string, array{string, string}> $tasks
+     * @param list<array{RecordedEvent, int}>      $rows
      *
      * @throws Exception
      */
-    private function stepsWhere(Connection $connection, string $condition, array $parameters): array
+    private function keep(Connection $connection, array $tasks, array $rows): void
     {
-        $sql = 'SELECT position, id, payload, recorded_at FROM ledger_event WHERE kind = ? AND ('.$condition.') ORDER BY position'.$this->current($connection);
-        $rows = [];
+        $events = new RecordedEvents(array_column($rows, 0));
+        $positions = array_column(array_map(static fn (array $row): array => [$row[0]->id->toRfc4122(), $row[1]], $rows), 1, 0);
 
-        foreach ($connection->fetchAllAssociative($sql, [LedgerEventKind::BuildStepEnded->value, ...$parameters]) as $row) {
-            $id = $connection->convertToPHPValue($row['id'], 'uuid');
-            $at = $connection->convertToPHPValue($row['recorded_at'], 'utc_datetime_immutable');
-
-            if ($id instanceof Uuid && $at instanceof DateTimeImmutable && is_string($row['payload']) && is_numeric($row['position'])) {
-                $rows[] = [new RecordedEvent($id, new LedgerEvent(LedgerEventKind::BuildStepEnded, $row['payload']), $at), (int) $row['position']];
-            }
+        foreach ($tasks as $key => [$project, $task]) {
+            $current = $this->rule->currentOf($events, $project, $task);
+            $this->store($connection, $key, $current instanceof RecordedEvent ? $positions[$current->id->toRfc4122()] ?? null : null);
         }
-
-        return $rows;
     }
 
-    // SQLite has no row lock and needs none.
+    // Looked up and not taken from an update's count, because MySQL counts only the rows an update changed; the mark's lock keeps another append from storing the row in between.
+    /**
+     * @throws Exception
+     */
+    private function store(Connection $connection, string $key, ?int $position): void
+    {
+        if (false === $connection->fetchOne('SELECT 1 FROM ledger_current_build_step WHERE task_key = ?', [$key])) {
+            $connection->insert('ledger_current_build_step', ['task_key' => $key, 'position' => $position]);
+
+            return;
+        }
+
+        $connection->update('ledger_current_build_step', ['position' => $position], ['task_key' => $key]);
+    }
+
+    // SQLite has no row lock and needs none, because the append already holds its only write lock.
     private function forUpdate(Connection $connection): string
     {
         return $connection->getDatabasePlatform() instanceof SQLitePlatform ? '' : ' FOR UPDATE';
     }
 
-    // Only MySQL needs the rows read with a lock: its transaction may read from a snapshot taken before the mark was locked, while PostgreSQL reads what is committed at each statement.
-    private function current(Connection $connection): string
+    // Only MySQL needs the rows read with a lock, because its transaction may read from a snapshot taken before the mark was locked, while PostgreSQL reads what is committed at each statement.
+    private function asCommitted(Connection $connection): string
     {
         return $connection->getDatabasePlatform() instanceof AbstractMySQLPlatform ? ' LOCK IN SHARE MODE' : '';
     }
