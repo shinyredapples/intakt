@@ -42,6 +42,12 @@ final readonly class BoardColumnPage
         return $this->cardScopes[spl_object_id($card)] ?? [];
     }
 
+    // Strict, because Twig's `in` compares loosely and PHP 8 counts '1' and '01' as equal, so a card of project 1 would show on the page of project 01.
+    public function holdsIn(Review $card, string $scope): bool
+    {
+        return in_array($scope, $this->scopesOf($card), true);
+    }
+
     // The later page's scope comes last, beside the first pages, because the reader can choose another project and come back to the first page of its own (#4875).
     /**
      * @return list<string>

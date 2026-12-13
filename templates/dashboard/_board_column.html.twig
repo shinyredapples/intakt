@@ -31,7 +31,7 @@
     {# The later page belongs to the project choice the request named, so assets/column-more.js shows it only while that choice stays; the layout drops both marks when the reader chooses again. #}
     <div class="col-cards" id="cards-{{ slug }}"{% if not pushed and page.paged %} data-paged-scope="{{ page.shownScope }}" data-paged-project="{{ page.pagedProject }}"{% endif %}>
     {% for review in cards %}
-        {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? ['', review.project] : page.scopesOf(review), scope: scope}, with_context = false) }}
+        {{ include('dashboard/_board_card.html.twig', {review: review, scopes: pushed ? ['', review.project] : page.scopesOf(review), off_page: not pushed and not page.holdsIn(review, scope)}, with_context = false) }}
     {% else %}
         {# An empty column says what it will hold and when, so a reader learns the board from it on the first day and after (#2067, D7; #2731). #}
         {{ include('dashboard/components/column_empty.html.twig', {text: board.emptyLineOf(column)}, with_context = false) }}

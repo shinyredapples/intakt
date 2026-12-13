@@ -75,6 +75,20 @@ final class BoardColumnTemplateTest extends KernelTestCase
         self::assertSame([1, 13, 12], [$page->pageIn(''), $page->count, count($page->cards)]);
     }
 
+    // PHP 8 counts '1' and '01' as equal, so the card's scope check must be strict or a card of project 1 shows on the page of project 01.
+    public function testACardOfProjectOneIsOffThePageOfProjectZeroOne(): void
+    {
+        $now = new DateTimeImmutable('2026-10-28T12:00:00+00:00');
+        $board = new Board($now, array_map(
+            static fn (string $project): Review => new Review([new ReviewedRound(new RoundStart('round-'.$project, $project, 2), new RoundPlace('change-'.$project, 1), $now, null)->checkedWith([], $now)]),
+            ['1', '01'],
+        ));
+
+        $html = $this->rendered($board, $board->pageOf(BoardColumn::Done, '01'), true);
+
+        self::assertSame(['01'], $html->filter('#col-done article:not([data-off-page])')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')));
+    }
+
     public function testTheFirstDonePageStillStartsFoldedBesideOtherCards(): void
     {
         $board = $this->boardWithThirteenDoneCardsAndOneInReview();
