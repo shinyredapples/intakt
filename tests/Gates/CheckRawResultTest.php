@@ -5,10 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\GateSlots;
+use Intakt\Gates\JunitTestIds;
+use Intakt\Gates\PhpunitReport;
+use Intakt\Gates\RawResult;
 use Intakt\Gates\TestWorkerCount;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Symfony\Component\Clock\NativeClock;
 
 #[CoversClass(CheckCommand::class)]
+#[CoversClass(RawResult::class)]
+#[CoversClass(JunitTestIds::class)]
+#[CoversClass(PhpunitReport::class)]
 final class CheckRawResultTest extends SandboxTestCase
 {
     private const string MESSAGE = 'the distinctive assertion message';
@@ -24,24 +32,35 @@ final class CheckRawResultTest extends SandboxTestCase
         #[CoversNothing]
         final class SampleTest extends TestCase
         {
-            public function testReportsAnAssertionFailure(): void
+            public function testFirstFailure(): void
             {
-                self::fail('the distinctive assertion message');
+                self::fail("the distinctive assertion message\n\n1) SampleTest::testSecondFailure extra text");
+            }
+
+            public function testSecondFailure(): void
+            {
+                self::fail(getenv('INTAKT_CHECK_RESULT') === false ? 'second diagnostic' : 'the child saw the variable');
             }
         }
 
         FIXTURE;
 
-    public function testTheRawReportHoldsTheFailedGatesAndTestIdsAndNoMessage(): void
-    {
-        $cache = $this->emptySandbox();
-        $raw = $cache->root.'/raw.json';
+    private const string STALE = '{"failed":["tests"],"tests":["SampleTest::testStale"]}';
 
-        $run = $this->failingSandbox()->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw, TestWorkerCount::VARIABLE => '1'], '--only=tests');
+    // Because each nested check costs the gate suite seconds, this one run also covers a later test named in an earlier message and a temporary folder inside the tree, where there is no scratch folder for the whole result.
+    public function testTheRawReportHoldsTheFailedGatesAndOnlyThePlainTestIds(): void
+    {
+        $outside = $this->emptySandbox();
+        $raw = $outside->root.'/raw.json';
+        file_put_contents($raw, self::STALE);
+        $sandbox = $this->failingSandbox();
+
+        $run = $sandbox->checkWith(['TMPDIR' => $sandbox->root, 'INTAKT_GATES_CACHE' => $outside->root, RawResult::VARIABLE => $raw, TestWorkerCount::VARIABLE => '1'], '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
-        self::assertSame('{"failed":["tests"],"tests":["SampleTest::testReportsAnAssertionFailure"]}', file_get_contents($raw));
-        self::assertStringNotContainsString(self::MESSAGE, (string) file_get_contents($raw));
+        self::assertStringContainsString('second diagnostic', $run->output());
+        self::assertSame('{"failed":["tests"],"tests":["SampleTest::testFirstFailure","SampleTest::testSecondFailure"]}', file_get_contents($raw));
+        self::assertSame([], glob($outside->root.'/.raw-*'));
     }
 
     public function testWithoutTheVariableNothingIsWrittenAndTheMessageStaysInTheOutputAndTheFullReport(): void
@@ -49,7 +68,7 @@ final class CheckRawResultTest extends SandboxTestCase
         $cache = $this->emptySandbox();
         $sandbox = $this->failingSandbox();
 
-        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => '', TestWorkerCount::VARIABLE => '1'], '--only=tests');
+        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache->root, RawResult::VARIABLE => '', TestWorkerCount::VARIABLE => '1'], '--only=tests');
 
         self::assertSame(1, $run->exitCode(), $run->output());
         self::assertStringContainsString(self::MESSAGE, $run->findingsOf('tests'));
@@ -61,14 +80,26 @@ final class CheckRawResultTest extends SandboxTestCase
         self::assertStringNotContainsString('"tests":', (string) file_get_contents($reports[0]));
     }
 
-    public function testAPassingRunWritesEmptyLists(): void
+    public function testReusingAPassReplacesAnEarlierRawReportWithEmptyLists(): void
     {
-        $cache = $this->emptySandbox();
-        $raw = $cache->root.'/raw.json';
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('README.md', "clean\n");
+        $sandbox->write('.gitignore', "/var/\n");
+        mkdir($sandbox->root.'/var');
+        $sandbox->commitAll('feat: start');
+        // Because the fingerprint reads file times in whole seconds, a pass recorded in the second of the last write is not reused.
+        $clock = new NativeClock();
+        $clock->sleep(1.02 - (float) $clock->now()->format('0.u'));
+        $outside = $this->emptySandbox();
+        $raw = $outside->root.'/raw.json';
+        file_put_contents($raw, self::STALE);
+        self::assertSame(0, $sandbox->checkWith([GateSlots::VARIABLE => '1'], '--only=dashes')->exitCode());
 
-        $run = $this->sandboxWith('tests-clean')->checkWith(['INTAKT_GATES_CACHE' => $cache->root, 'INTAKT_CHECK_RESULT' => $raw, TestWorkerCount::VARIABLE => '1'], '--only=tests');
+        $reused = $sandbox->checkWith([GateSlots::VARIABLE => '1', RawResult::VARIABLE => $raw], '--only=dashes', '--reuse');
 
-        self::assertSame(0, $run->exitCode(), $run->output());
+        self::assertSame(0, $reused->exitCode(), $reused->output());
+        self::assertStringContainsString('"reused":true', $reused->output());
         self::assertSame('{"failed":[],"tests":[]}', file_get_contents($raw));
     }
 
