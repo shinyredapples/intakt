@@ -25,9 +25,9 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
-use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Domain\CurrentBuildStep;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use NoDiscard;
@@ -55,6 +55,7 @@ final readonly class DoctrineLedger implements Ledger, BoardLedger
     {
         $record = $this->recordOf($event);
         $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
 
         try {
             // One transaction, so a build step is never stored without the step that shows its task.
@@ -91,9 +92,10 @@ final readonly class DoctrineLedger implements Ledger, BoardLedger
             .' OR event.position IN (SELECT shown.position FROM ledger_current_build_step shown WHERE shown.position IS NOT NULL)'
             .' OR event.position > COALESCE((SELECT MAX(kept.seen) FROM ledger_current_build_step kept), 0)'
             .' ORDER BY event.position';
+        /** @var list<EventRecord> $records */
         $records = $manager->createNativeQuery($sql, $mapping)->setParameter('step', LedgerEventKind::BuildStepEnded->value)->getResult();
 
-        return $this->eventsOf(is_array($records) ? $records : []);
+        return $this->eventsOf($records);
     }
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
@@ -163,46 +165,6 @@ final readonly class DoctrineLedger implements Ledger, BoardLedger
         $values = array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)));
 
         return $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values));
-    }
-
-    // The rows of the task are read here, at the write, so a request never reads them; the task's name is matched as the build writes it, and the rule keeps only the exact project and task.
-    private function keepCurrentStep(EntityManagerInterface $manager, EventRecord $record): void
-    {
-        // Without the rule nothing is kept, and the board read then returns every step stored after the newest one kept, which is every step: wider, never wrong.
-        $stored = null === $this->currentStep ? null : $this->eventOf($record);
-        $fields = null === $stored || LedgerEventKind::BuildStepEnded !== $stored->event->kind ? null : PayloadFields::of($stored);
-        $project = $fields?->text('project') ?? '';
-        $task = $fields?->text('task') ?? '';
-
-        if ('' === $project || '' === $task) {
-            return;
-        }
-
-        /** @var list<EventRecord> $records */
-        $records = $this->queryMentioningAnyOf([sprintf('"task":"%s"', $task)])
-            ->andWhere('event.kind = :kind')
-            ->setParameter('kind', LedgerEventKind::BuildStepEnded->value)
-            ->orderBy('event.position')
-            ->getQuery()
-            ->getResult();
-        $positions = [];
-
-        foreach ($records as $found) {
-            $positions[$found->id()->toRfc4122()] = $found->position;
-        }
-
-        $current = $this->currentStep->currentOf($this->eventsOf($records), $project, $task);
-        $position = null === $current ? null : $positions[$current->id->toRfc4122()];
-        $key = CurrentBuildStep::keyOf($project, $task);
-        $kept = $manager->find(CurrentBuildStep::class, $key);
-
-        if ($kept instanceof CurrentBuildStep) {
-            $kept->moveTo($position, $record->position);
-        } else {
-            $manager->persist(new CurrentBuildStep($key, $position, $record->position));
-        }
-
-        $manager->flush();
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
@@ -297,5 +259,80 @@ final readonly class DoctrineLedger implements Ledger, BoardLedger
         $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
 
         return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
+    }
+
+    // The rows of the task are read here, at the write, so a request never reads them.
+    private function keepCurrentStep(EntityManagerInterface $manager, EventRecord $record): void
+    {
+        $task = $this->buildTaskOf($record);
+
+        if (null === $task) {
+            return;
+        }
+
+        [$project, $name] = $task;
+        $records = $this->stepRowsOf($name);
+        $current = $this->currentStep?->currentOf($this->eventsOf($records), $project, $name);
+        $position = $current instanceof RecordedEvent ? $this->positionOf($records, $current) : null;
+        $key = CurrentBuildStep::keyOf($project, $name);
+        $kept = $manager->find(CurrentBuildStep::class, $key);
+
+        if ($kept instanceof CurrentBuildStep) {
+            $kept->moveTo($position, $record->position);
+        } else {
+            $manager->persist(new CurrentBuildStep($key, $position, $record->position));
+        }
+
+        $manager->flush();
+    }
+
+    // Null without the rule, because nothing is kept then and the board read returns every step stored after the newest one kept, which is every step: wider, never wrong.
+    /**
+     * @return array{string, string}|null
+     */
+    private function buildTaskOf(EventRecord $record): ?array
+    {
+        $stored = $this->currentStep instanceof CurrentBuildStepRule ? $this->eventOf($record) : null;
+
+        if (!$stored instanceof RecordedEvent || LedgerEventKind::BuildStepEnded !== $stored->event->kind) {
+            return null;
+        }
+
+        $fields = PayloadFields::of($stored);
+        $project = $fields->text('project') ?? '';
+        $task = $fields->text('task') ?? '';
+
+        return '' === $project || '' === $task ? null : [$project, $task];
+    }
+
+    // Matched on the task's name as the build writes it; the rule keeps only the exact project and task.
+    /**
+     * @return list<EventRecord>
+     */
+    private function stepRowsOf(string $task): array
+    {
+        /** @var list<EventRecord> $records */
+        $records = $this->queryMentioningAnyOf([sprintf('"task":"%s"', $task)])
+            ->andWhere('event.kind = :kind')
+            ->setParameter('kind', LedgerEventKind::BuildStepEnded->value)
+            ->orderBy('event.position')
+            ->getQuery()
+            ->getResult();
+
+        return $records;
+    }
+
+    /**
+     * @param list<EventRecord> $records
+     */
+    private function positionOf(array $records, RecordedEvent $current): ?int
+    {
+        foreach ($records as $found) {
+            if ($found->id()->equals($current->id)) {
+                return $found->position;
+            }
+        }
+
+        return null;
     }
 }

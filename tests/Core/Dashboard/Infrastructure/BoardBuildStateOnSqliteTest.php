@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
-use Doctrine\DBAL\Connection;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\WhoIsWorking;
 use Intakt\Core\Dashboard\Infrastructure\FinalBuildStep;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
+use Intakt\Core\Dashboard\Infrastructure\LedgerCurrentBuildStep;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Ledger\Contract\BoardLedger;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\CurrentBuildStep;
 use Intakt\Core\Ledger\Infrastructure\AnnouncedLedger;
@@ -35,6 +36,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LedgerBuildSteps::class)]
 #[UsesClass(LatestBuildRun::class)]
 #[UsesClass(FinalBuildStep::class)]
+#[UsesClass(LedgerCurrentBuildStep::class)]
+#[UsesClass(PayloadFields::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(WhoIsWorking::class)]
@@ -45,12 +48,6 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
     private const string NEWER = 'f1d0e2c4-5b6a-4c8d-9e0f-000000000001';
 
     private const array STEPS = ['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'];
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        EmptyDatabase::rowsIn(self::getContainer());
-    }
 
     public function testTheNewerRunStaysInFlightWhenAnOlderRunWritesItsFinalStepAfterwards(): void
     {
@@ -111,7 +108,6 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
     {
         $this->step('42', 'task', self::NEWER);
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        assert($connection instanceof Connection);
 
         $connection->beginTransaction();
         $this->step('42', 'mirror', self::NEWER);
@@ -125,29 +121,22 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
     {
         $this->taskRuns('42', 2);
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        assert($connection instanceof Connection);
         $connection->executeStatement('DELETE FROM ledger_current_build_step');
 
         self::assertSame(16, $this->buildRowsOf($this->board()->readForBoard()));
     }
 
-    // Every step of each run in order, the last run's steps stopping at its mirror step, so the task is in flight.
-    private function taskRuns(string $task, int $runs): void
+    protected function setUp(): void
     {
-        for ($run = 1; $run <= $runs; ++$run) {
-            $id = sprintf('f1d0e2c4-5b6a-4c8d-9e0f-%012d', 100 + $run + (int) $task * 1000);
-
-            foreach (self::STEPS as $step) {
-                $this->step($task, $step, $id);
-            }
-        }
+        parent::setUp();
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function step(string $task, string $step, string $run): void
     {
         $payload = ['project' => 'alpha', 'task' => $task, 'step' => $step, 'outcome' => 'passed', 'run' => $run];
 
-        // The build names the step after a push, and a push without that name ends a run recorded before the pull request step existed.
+        // The build names the step after a push, because a push without that name ends a run recorded before the pull request step existed.
         $this->row('push' === $step ? $payload + ['next' => 'pull_request'] : $payload);
     }
 
@@ -159,35 +148,9 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
         self::assertNotNull($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->id);
     }
 
-    private function buildRowsOf(RecordedEvents $events): int
-    {
-        return count(array_filter([...$events], static fn ($recorded): bool => LedgerEventKind::BuildStepEnded === $recorded->event->kind));
-    }
-
-    private function shownStepOf(RecordedEvents $events): ?string
-    {
-        foreach ($events as $recorded) {
-            if (LedgerEventKind::BuildStepEnded === $recorded->event->kind) {
-                return json_decode($recorded->event->payload, true, 8, JSON_THROW_ON_ERROR)['step'];
-            }
-        }
-
-        return null;
-    }
-
-    private function replayedBoard(): Board
-    {
-        return $this->pages()->cardBoardOf($this->ledger()->readInOrder());
-    }
-
     private function pages(): LedgerReviewPages
     {
         return self::getContainer()->get(LedgerReviewPages::class);
-    }
-
-    private function ledger(): Ledger
-    {
-        return self::getContainer()->get(Ledger::class);
     }
 
     private function board(): BoardLedger
@@ -196,5 +159,43 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(BoardLedger::class, $ledger);
 
         return $ledger;
+    }
+
+    private function replayedBoard(): Board
+    {
+        return $this->pages()->cardBoardOf($this->ledger()->readInOrder());
+    }
+
+    private function buildRowsOf(RecordedEvents $events): int
+    {
+        return count(array_filter([...$events], static fn ($recorded): bool => LedgerEventKind::BuildStepEnded === $recorded->event->kind));
+    }
+
+    // Every step of each run, because the last step of the last run is what ends the task.
+    private function taskRuns(string $task, int $runs): void
+    {
+        for ($run = 1; $run <= $runs; ++$run) {
+            $id = sprintf('f1d0e2c4-5b6a-4c8d-9e0f-%012d', 100 + $run + (int) $task * 1000);
+
+            foreach (self::STEPS as $step) {
+                $this->step($task, $step, $id);
+            }
+        }
+    }
+
+    private function ledger(): Ledger
+    {
+        return self::getContainer()->get(Ledger::class);
+    }
+
+    private function shownStepOf(RecordedEvents $events): ?string
+    {
+        foreach ($events as $recorded) {
+            if (LedgerEventKind::BuildStepEnded === $recorded->event->kind) {
+                return PayloadFields::of($recorded)->text('step');
+            }
+        }
+
+        return null;
     }
 }

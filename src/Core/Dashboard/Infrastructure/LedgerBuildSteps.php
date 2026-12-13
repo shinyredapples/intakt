@@ -6,17 +6,14 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
-use Intakt\Core\Ledger\Contract\CurrentBuildStepRule;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
-use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 
 // The latest step of a task's latest run decides, because a build run stops at its first failed step, a new run of the task starts again at its first step, and an older run can still write after a newer one started.
-#[AsAlias(CurrentBuildStepRule::class)]
-final readonly class LedgerBuildSteps implements CurrentBuildStepRule
+final readonly class LedgerBuildSteps
 {
     /**
      * @return list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>
@@ -42,19 +39,32 @@ final readonly class LedgerBuildSteps implements CurrentBuildStepRule
         return LatestBuildRun::of($this->rowsOf($events, $project, $task));
     }
 
-    // The last row that shows the step in() reports for the task, so the ledger can keep that row and the board read the row alone.
-    public function currentOf(RecordedEvents $rowsOfTheTask, string $project, string $task): ?RecordedEvent
+    // A row whose step, outcome or failure is not one the build writes is left out, so a malformed row cannot reach the status as it was stored.
+    /**
+     * @return array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}|null
+     */
+    public function stepOf(RecordedEvent $recorded): ?array
     {
-        $current = array_last($this->latestRunOf($rowsOfTheTask, $project, $task));
-        $found = null;
+        $payload = PayloadFields::of($recorded);
+        $project = $payload->text('project');
+        $task = $payload->text('task');
+        $step = BuildStep::tryFrom($payload->text('step') ?? '');
+        $outcome = BuildStepOutcome::tryFrom($payload->text('outcome') ?? '');
+        $failure = $payload->text('failure');
 
-        foreach ($rowsOfTheTask as $recorded) {
-            if (null !== $current && LedgerEventKind::BuildStepEnded === $recorded->event->kind && $current === $this->stepOf($recorded)) {
-                $found = $recorded;
-            }
+        if (null === $project || '' === $project || null === $task || '' === $task || null === $step || null === $outcome) {
+            return null;
         }
 
-        return $found;
+        if (null === $failure && !$payload->lacks('failure')) {
+            return null;
+        }
+
+        if (!$this->isWrittenByTheBuild($step, $outcome, $failure)) {
+            return null;
+        }
+
+        return ['project' => $project, 'task' => $task, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'ended_at' => $recorded->recordedAt->format(DATE_ATOM), 'run' => $this->namedRunOf($recorded), 'final' => FinalBuildStep::is($step, $outcome, $payload)];
     }
 
     /**
@@ -113,34 +123,6 @@ final readonly class LedgerBuildSteps implements CurrentBuildStepRule
         $run = $payload->text('run');
 
         return null !== $run && Uuid::isValid($run) ? strtolower($run) : false;
-    }
-
-    // A row whose step, outcome or failure is not one the build writes is left out, so a malformed row cannot reach the status as it was stored.
-    /**
-     * @return array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}|null
-     */
-    private function stepOf(RecordedEvent $recorded): ?array
-    {
-        $payload = PayloadFields::of($recorded);
-        $project = $payload->text('project');
-        $task = $payload->text('task');
-        $step = BuildStep::tryFrom($payload->text('step') ?? '');
-        $outcome = BuildStepOutcome::tryFrom($payload->text('outcome') ?? '');
-        $failure = $payload->text('failure');
-
-        if (null === $project || '' === $project || null === $task || '' === $task || null === $step || null === $outcome) {
-            return null;
-        }
-
-        if (null === $failure && !$payload->lacks('failure')) {
-            return null;
-        }
-
-        if (!$this->isWrittenByTheBuild($step, $outcome, $failure)) {
-            return null;
-        }
-
-        return ['project' => $project, 'task' => $task, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'ended_at' => $recorded->recordedAt->format(DATE_ATOM), 'run' => $this->namedRunOf($recorded), 'final' => FinalBuildStep::is($step, $outcome, $payload)];
     }
 
     private function isRowOf(RecordedEvent $recorded, string $project, string $task): bool
