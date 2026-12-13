@@ -150,6 +150,14 @@ final readonly class CeilingStartGuard
         return true;
     }
 
+    // The decision's own second, or the first whole second of a later cooldown end, because the account starts again only once both allow it.
+    private function searchStartOf(DateTimeImmutable $at, ?DateTimeImmutable $notBefore): DateTimeImmutable
+    {
+        $now = $at->setTimestamp($at->getTimestamp());
+
+        return $notBefore instanceof DateTimeImmutable && $notBefore > $now ? $this->firstWholeSecondFrom($notBefore) : $now;
+    }
+
     private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
     {
         return $this->windowAtCeiling($this->stillRunningAt($readings->uses, $at), $this->limitsAt($readings, $at), 0.0);
@@ -163,14 +171,6 @@ final readonly class CeilingStartGuard
         }
 
         return $this->holdingAt($readings->withUses(array_filter($readings->uses, static fn (WindowUse $use): bool => $use->trustedAt($from, self::TRUSTED_FOR_SECONDS))), $from);
-    }
-
-    // The decision's own second, or the first whole second of a later cooldown end, because the account starts again only once both allow it.
-    private function searchStartOf(DateTimeImmutable $at, ?DateTimeImmutable $notBefore): DateTimeImmutable
-    {
-        $now = $at->setTimestamp($at->getTimestamp());
-
-        return $notBefore instanceof DateTimeImmutable && $notBefore > $now ? $this->firstWholeSecondFrom($notBefore) : $now;
     }
 
     // The release is the first whole second at which a solo start is admitted, since a start is decided at the second the clock shows, found in one walk over every instant the decision can change at: the account's own resets and override expiries, another account's weekly reset or override expiry, and a weekly reading leaving its trust; the window holding the account in the last stretch is the cause.
