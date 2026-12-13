@@ -221,7 +221,7 @@ When one project rests while another works, picking the resting project at the t
 
 A column's count is every card in it, of every project. A busy column shows its newest 12 cards and a link, such as **Show 12 more**, that opens the next 12; pick one project at the top and it shows that project's newest 12.
 
-When a review starts or finishes while the board is open, the column it lands in is sent fresh with its first 12 cards and each project's first 12, so the project you picked still shows its own newest 12 and its own link for the next 12.
+When a review starts or finishes while the board is open, the column it lands in is sent fresh with its first 12 cards and each project's first 12.
 
 A long title wraps to at most three lines, and a long project name or change number on a card is cut short with "…" (point at it to read it whole).
 
