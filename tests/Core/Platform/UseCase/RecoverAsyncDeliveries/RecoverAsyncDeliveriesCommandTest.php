@@ -16,7 +16,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
-use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -71,21 +71,21 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // Touched a minute after Doctrine's delivery, because a consumer always touches its file after delivered_at is written; the recovery's clock stands at that minute too, since a file from its future proves nothing.
+    // Touched right after Doctrine's delivery on the clock Doctrine writes by, as a consumer touches its file, because only a file within moments of delivered_at proves its consumer gone.
     private function deliveredWithAFreeLockFile(): string
     {
         $transport = new DoctrineTransport($this->queue(), new PhpSerializer());
         $id = $transport->send(new Envelope(new stdClass()))->last(TransportMessageIdStamp::class)?->getId();
         self::assertIsNumeric($id);
         $transport->get();
-        touch(sprintf('%s/locks/%s-%s.lock', $this->folder, $id, bin2hex(random_bytes(8))), new MockClock('+1 minute')->now()->getTimestamp());
+        touch(sprintf('%s/locks/%s-%s.lock', $this->folder, $id, bin2hex(random_bytes(8))), new NativeClock()->now()->getTimestamp());
 
         return (string) $id;
     }
 
     private function tester(string $lockDirectory): CommandTester
     {
-        $deliveries = new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), new AsyncDeliveryLocks($lockDirectory, new MockClock('+1 minute')), []);
+        $deliveries = new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), new AsyncDeliveryLocks($lockDirectory, new NativeClock()), []);
         $tester = new CommandTester(new Command(null, new RecoverAsyncDeliveriesCommand($deliveries)));
         $tester->execute([]);
 

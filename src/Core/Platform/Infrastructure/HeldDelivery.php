@@ -10,6 +10,9 @@ use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
 // The lock of one delivery, carried on its envelope until the consumer settles it; never sent, because a lock belongs to the process that took it.
 final readonly class HeldDelivery implements NonSendableStampInterface
 {
+    // A consumer touches its file right after Doctrine writes delivered_at, in the same fetch or keepalive. Far below redeliver_timeout, so a retake's delivered_at lies beyond this window of any earlier delivery's file, whatever the clock did since.
+    public const int TOUCHED_WITHIN_SECONDS = 10;
+
     /**
      * @param resource $handle
      */
@@ -43,10 +46,11 @@ final readonly class HeldDelivery implements NonSendableStampInterface
     }
 
     // Whole seconds, as Doctrine stores delivered_at; a time that cannot be read counts as outside, so doubt leaves the row alone.
-    public function writtenBetween(DateTimeImmutable $deliveredAt, DateTimeImmutable $now): bool
+    public function touchedFor(DateTimeImmutable $deliveredAt, DateTimeImmutable $now): bool
     {
         $stat = @fstat($this->handle);
+        $latest = min($deliveredAt->getTimestamp() + self::TOUCHED_WITHIN_SECONDS, $now->getTimestamp());
 
-        return false !== $stat && $stat['mtime'] >= $deliveredAt->getTimestamp() && $stat['mtime'] <= $now->getTimestamp();
+        return false !== $stat && $stat['mtime'] >= $deliveredAt->getTimestamp() && $stat['mtime'] <= $latest;
     }
 }

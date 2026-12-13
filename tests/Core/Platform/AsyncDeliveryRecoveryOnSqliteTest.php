@@ -21,7 +21,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
@@ -47,7 +49,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private const string DELIVERED_LONG_AGO = '2026-01-01 00:00:00';
 
     private string $folder;
-    private MockClock $clock;
+    private ClockInterface $clock;
 
     public function testRecoveryGivesBackTheDeliveryOfAKilledConsumerBeforeTheTimeoutAndNothingOnTheNextRun(): void
     {
@@ -105,14 +107,13 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame([], $this->probe()->markersOf($id));
     }
 
-    // Taken long ago and kept alive until now, so only the keepalive's touch is newer than the delivered_at that keepalive moved forward.
+    // Taken long ago and kept alive until now, so only the keepalive's touch lies within moments of the delivered_at that keepalive moved forward.
     public function testATrackedDeliveryKeptAliveAndThenLeftByAKilledConsumerIsGivenBack(): void
     {
         $id = $this->queued();
-        $consumerClock = new MockClock(self::DELIVERED_LONG_AGO);
-        $this->takenByAKilledConsumer($consumerClock, function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($consumerClock, $id): void {
+        $this->takenByAKilledConsumer($this->clock, function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($id): void {
             $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
-            $consumerClock->sleep($this->clock->now()->getTimestamp() - $consumerClock->now()->getTimestamp());
+            array_map(static fn (string $marker): bool => touch($marker, new MockClock(self::DELIVERED_LONG_AGO)->now()->getTimestamp()), $this->probe()->markersOf($id));
             $receiver->keepalive($envelope);
         });
         $keptAliveAt = $this->deliveredAt($id);
@@ -171,6 +172,38 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame(0, $given);
         self::assertGreaterThan(self::DELIVERED_LONG_AGO, $retakenAt);
         self::assertSame($retakenAt, $this->deliveredAt($id));
+    }
+
+    // The consumer's clock ran a minute ahead and stepped back after it was killed; once the clock caught up, its file lies between the live retake and now, and only its distance from that delivered_at gives it away.
+    public function testAFileOfAConsumerKilledBeforeTheClockSteppedBackDoesNotGiveBackALiveRetakeOnceTheClockCaughtUp(): void
+    {
+        $id = $this->queued();
+        $this->takenByAKilledConsumer(new MockClock('+1 minute', 'UTC'), static function (): void {});
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
+        $this->transport(new PhpSerializer())->get();
+        $retakenAt = $this->deliveredAt($id);
+
+        $given = $this->recovery(new MockClock('+61 seconds', 'UTC'))->giveBack();
+
+        self::assertSame(0, $given);
+        self::assertGreaterThan(self::DELIVERED_LONG_AGO, $retakenAt);
+        self::assertSame($retakenAt, $this->deliveredAt($id));
+    }
+
+    public function testADeliveryTimeWithANulByteLeavesThatRowAloneAndGivesBackTheRest(): void
+    {
+        $abandoned = $this->queued();
+        $this->takenByAKilledConsumer($this->clock, static function (): void {});
+        $malformed = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', ["2026-02-28 00:00:00\0", $malformed]);
+        $this->abandonedLockFile($malformed);
+
+        $given = $this->recovery()->giveBack();
+
+        self::assertSame(1, $given);
+        self::assertSame("2026-02-28 00:00:00\0", $this->deliveredAt($malformed));
+        self::assertNull($this->deliveredAt($abandoned));
     }
 
     public function testADeliveryTimeThatIsNoCalendarDateLeavesTheRowAlone(): void
@@ -342,11 +375,12 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testKeepaliveMovesTheRowsDeliveryAndItsMarkerForward(): void
     {
         $id = $this->queued();
-        $receiver = $this->receiver();
+        $clock = new MockClock('now', 'UTC');
+        $receiver = $this->receiver(new PhpSerializer(), $clock);
         [$envelope] = $receiver->get();
         $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
         $markedAtTheFetch = $this->markerTimeOf($id);
-        $this->clock->sleep(600);
+        $clock->sleep(600);
 
         $receiver->keepalive($envelope);
 
@@ -384,12 +418,12 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertFalse($held);
     }
 
-    // A minute ahead of the database, because a consumer touches its lock file only after Doctrine wrote delivered_at, so a test clock behind the database would make every current file look stale.
+    // The time Doctrine writes delivered_at by, because a current file must lie within moments after it: a frozen clock falls behind the database, one ahead of it looks like a clock that stepped back.
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-async-deliveries-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
-        $this->clock = new MockClock('+1 minute', 'UTC');
+        $this->clock = new NativeClock('UTC');
         $this->queue($this->connection())->setup();
     }
 
@@ -414,7 +448,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     /**
      * @param Closure(TrackedAsyncReceiver, Envelope): void $whileHeld
      */
-    private function takenByAKilledConsumer(MockClock $clock, Closure $whileHeld): void
+    private function takenByAKilledConsumer(ClockInterface $clock, Closure $whileHeld): void
     {
         $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($clock, $whileHeld): string {
             $receiver = $this->receiver(new PhpSerializer(), $clock);
@@ -429,9 +463,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $consumer->abandon();
     }
 
-    private function recovery(): AbandonedAsyncDeliveries
+    private function recovery(?ClockInterface $clock = null): AbandonedAsyncDeliveries
     {
-        return new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), $this->locks(), [ReviewWithReviewer::class]);
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $clock ?? $this->clock);
+
+        return new AbandonedAsyncDeliveries($this->connection(), new PhpSerializer(), $locks, [ReviewWithReviewer::class]);
     }
 
     private function deliveredAt(string $id): ?string
@@ -446,7 +482,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return new DeliveryLockProbe($this->folder.'/locks');
     }
 
-    private function receiver(SerializerInterface $serializer = new PhpSerializer(), ?MockClock $clock = null): TrackedAsyncReceiver
+    private function receiver(SerializerInterface $serializer = new PhpSerializer(), ?ClockInterface $clock = null): TrackedAsyncReceiver
     {
         $clock ??= $this->clock;
 

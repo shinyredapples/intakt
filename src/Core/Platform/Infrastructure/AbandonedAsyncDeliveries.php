@@ -12,6 +12,7 @@ use JsonException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use ValueError;
 
 // Gives back the async queue rows whose consumers are gone, so a restart does not leave their messages waiting for redeliver_timeout. A row is given back only on proof: no lock file of the row is held and one was written at or after its delivered_at.
 final readonly class AbandonedAsyncDeliveries
@@ -88,7 +89,13 @@ final readonly class AbandonedAsyncDeliveries
 
         $storedAt = is_string($row['delivered_at']) ? $row['delivered_at'] : '';
         $format = $this->connection->getDatabasePlatform()->getDateTimeFormatString();
-        $deliveredAt = DateTimeImmutable::createFromFormat('!'.$format, $storedAt, new DateTimeZone('UTC'));
+
+        try {
+            $deliveredAt = DateTimeImmutable::createFromFormat('!'.$format, $storedAt, new DateTimeZone('UTC'));
+            // A NUL byte in the stored text throws instead of failing: that row is left alone, and the rest of the queue is still judged.
+        } catch (ValueError) {
+            $deliveredAt = false;
+        }
 
         return [
             'body' => is_string($row['body']) ? $row['body'] : '',

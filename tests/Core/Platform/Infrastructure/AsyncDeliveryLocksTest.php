@@ -238,6 +238,26 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertFalse($this->probe()->heldElsewhere('7'));
     }
 
+    public function testAFreeFileTouchedAtTheLastSecondOfTheWindowAfterTheDeliveryIsProof(): void
+    {
+        $this->abandonedFile('7', '2026-12-12 10:00:10');
+        $this->clock->sleep(60);
+
+        $held = $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt());
+        array_map(static fn (HeldDelivery $lock) => $lock->close(), $held ?? []);
+
+        self::assertCount(1, $held ?? []);
+    }
+
+    public function testAFreeFileTouchedASecondAfterTheWindowAfterTheDeliveryIsLeftAlone(): void
+    {
+        $this->abandonedFile('7', '2026-12-12 10:00:11');
+        $this->clock->sleep(60);
+
+        self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt()));
+        self::assertCount(1, $this->probe()->markersOf('7'));
+    }
+
     public function testAHoldIsRefusedWhileAConsumerOfTheEarlierReleaseHoldsTheRowsBareLockFile(): void
     {
         mkdir($this->folder.'/locks');

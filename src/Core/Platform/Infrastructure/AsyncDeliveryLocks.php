@@ -72,7 +72,7 @@ final readonly class AsyncDeliveryLocks
         return array_values(array_unique(array_map($this->deliveryIdOf(...), $markers)));
     }
 
-    // Null once any file of the row is held. Otherwise the locks of its files, but only when one of them was written between the row's delivered_at and now: an older file belongs to an earlier delivery, and the current one may be a live consumer that takes no lock; a newer one was written before the clock stepped back, so its order against delivered_at proves nothing.
+    // Null once any file of the row is held. Otherwise the locks of its files, but only when one of them was touched within moments after the row's delivered_at and not after now: an older file belongs to an earlier delivery, and the current one may be a live consumer that takes no lock; a later one was written before the clock stepped back, so its order against delivered_at proves nothing.
     /**
      * @return list<HeldDelivery>|null
      */
@@ -99,7 +99,7 @@ final readonly class AsyncDeliveryLocks
         }
 
         $now = $this->clock->now();
-        $current = array_filter($held, static fn (HeldDelivery $probe): bool => $probe->writtenBetween($deliveredAt, $now));
+        $current = array_filter($held, static fn (HeldDelivery $probe): bool => $probe->touchedFor($deliveredAt, $now));
 
         return [] === $current ? $this->closed($held, []) : $held;
     }
