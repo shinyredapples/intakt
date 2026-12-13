@@ -64,19 +64,18 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
-    // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; the test environment's in-memory transport has no keepalive.
-    // Only while the marker was touched less than the margin before this start: a consumer without locks retakes the row only once delivered_at is past redeliver_timeout, so a keepalive that comes later may refresh that consumer's live delivery, and its touch would date this marker into the retake's window.
+    // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row (the test environment's in-memory transport has no keepalive); only while its last touch lies within the margin before this start, because a consumer without locks may retake the row once delivered_at is past redeliver_timeout, and a later touch would date this marker into that live retake's window.
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
         $begunAt = $this->clock->now();
         $held = $envelope->last(HeldDelivery::class);
-        $stillOwn = $held?->touchedWithin($begunAt, self::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS) ?? false;
+        $stillOwn = $held instanceof HeldDelivery && $held->touchedWithin($begunAt, self::REDELIVER_TIMEOUT_SECONDS - 2 * HeldDelivery::TOUCHED_WITHIN_SECONDS);
 
         if ($this->receiver instanceof KeepaliveReceiverInterface) {
             $this->receiver->keepalive($envelope, $seconds);
         }
 
-        if ($stillOwn && $held instanceof HeldDelivery) {
+        if ($stillOwn) {
             $held->touch($begunAt, $this->clock->now());
         }
     }

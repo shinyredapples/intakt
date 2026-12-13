@@ -136,8 +136,7 @@ final readonly class AsyncDeliveryLocks
         }
     }
 
-    // Created exclusively (mode x) under a random name, and opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
-    // The leading dot keeps the file out of every listing until hold() has dated it and moved it to its marker name: a consumer killed in between leaves no file whose creation time could fall in the window of a later retake.
+    // Created exclusively (mode x) under a random name, and opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive; the leading dot keeps it out of every listing until hold() has dated it and given it its marker name, so a consumer killed in between leaves no file whose creation time could fall in a later retake's window.
     private function newHold(string $deliveryId): HeldDelivery
     {
         if (1 !== preg_match('/^\d+$/', $deliveryId)) {
