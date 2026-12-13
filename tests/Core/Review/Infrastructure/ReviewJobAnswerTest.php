@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeWholeFileResults;
+use Intakt\Core\Review\Infrastructure\CodexDiffRead;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -21,12 +22,15 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
 #[CoversClass(ClaudeCodeWholeFileResults::class)]
+#[CoversClass(CodexDiffRead::class)]
 #[CoversClass(ReportedUsage::class)]
 #[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]
 final class ReviewJobAnswerTest extends TestCase
 {
     private const string CART = ReviewJob::CHECKOUT.'/src/Cart.php';
+
+    private const string WHOLE_DIFF = "diff --git a/src/Cart.php b/src/Cart.php\n+added line\n";
 
     public function testClaudeCodesResultIsTheAnswer(): void
     {
@@ -464,6 +468,122 @@ final class ReviewJobAnswerTest extends TestCase
         self::assertSame([[1200, 50, 800], [1300, 60, 0]], array_map(static fn ($usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $answer->usage));
         self::assertSame([], $answer->readFiles);
         self::assertSame([], $answer->completelyReadFiles);
+    }
+
+    public function testACompletedCallOfTheDiffReaderShowsAWholeReadOfTheTextItReturned(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::Codex, $this->codexStream(self::diffRead()), strval(...));
+
+        self::assertTrue($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+        self::assertSame([], $answer->readFiles);
+        self::assertSame([], $answer->completelyReadFiles);
+    }
+
+    public function testADiffReaderResultCutShortShowsNoWholeReadOfTheDiff(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::Codex, $this->codexStream(self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => substr(self::WHOLE_DIFF, 0, 20)]]]])), strval(...));
+
+        self::assertFalse($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    // Compared before redaction, because the diff is the change's own text and a redacted copy is no longer the file Intakt placed.
+    public function testTheDiffReadIsComparedWithTheTextTheReaderReturnedBeforeRedaction(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::Codex, $this->codexStream(self::diffRead()), static fn (string $text): string => str_replace('added', '[redacted]', $text));
+
+        self::assertTrue($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function eventsWithoutAWholeDiffRead(): iterable
+    {
+        yield 'a call that only started' => [self::diffRead(['status' => 'in_progress'], 'item.started')];
+        yield 'a call still in progress' => [self::diffRead(['status' => 'in_progress'])];
+        yield 'a failed call' => [self::diffRead(['status' => 'failed', 'result' => null, 'error' => ['message' => 'refused']])];
+        yield 'a completed call that reports an error' => [self::diffRead(['error' => ['message' => 'refused']])];
+        yield 'another server' => [self::diffRead(['server' => 'other'])];
+        yield 'another tool' => [self::diffRead(['tool' => 'read_file'])];
+        yield 'a result in two blocks' => [self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => substr(self::WHOLE_DIFF, 0, 20)], ['type' => 'text', 'text' => substr(self::WHOLE_DIFF, 20)]]]])];
+        yield 'a block that is no text' => [self::diffRead(['result' => ['content' => [['type' => 'image', 'text' => self::WHOLE_DIFF]]]])];
+        yield 'a result without content' => [self::diffRead(['result' => ['text' => self::WHOLE_DIFF]])];
+        yield 'a model message claiming the read' => [['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => self::WHOLE_DIFF]]];
+        yield 'a result marked as an error' => [self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => self::WHOLE_DIFF]], 'isError' => true]])];
+        yield 'a result marked as an error in snake case' => [self::diffRead(['result' => ['content' => [['type' => 'text', 'text' => self::WHOLE_DIFF]], 'is_error' => true]])];
+    }
+
+    public function testADiffReadLoggedAfterTheAnsweringMessageShowsNoWholeReadOfTheDiff(): void
+    {
+        $output = implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'looks fine']],
+            self::diffRead(),
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+        ]))."\n";
+
+        $answer = ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
+
+        self::assertSame('looks fine', $answer->text);
+        self::assertFalse($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    public function testADiffReadInAnEarlierTurnThanTheAnsweringMessageShowsAWholeReadOfTheDiff(): void
+    {
+        $output = implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [
+            ['type' => 'turn.started'],
+            self::diffRead(),
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'reading']],
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'looks fine']],
+            ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]],
+        ]))."\n";
+
+        $answer = ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
+
+        self::assertSame('looks fine', $answer->text);
+        self::assertTrue($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     */
+    #[DataProvider('eventsWithoutAWholeDiffRead')]
+    public function testACodexEventThatIsNoCompletedWholeDiffReaderResultShowsNoWholeReadOfTheDiff(array $event): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::Codex, $this->codexStream($event), strval(...));
+
+        self::assertFalse($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    public function testAClaudeCodeStreamShowsNoWholeReadOfTheDiffThroughTheReader(): void
+    {
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::diffRead()), strval(...));
+
+        self::assertFalse($answer->showsAWholeDiffRead(self::WHOLE_DIFF));
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     *
+     * @return array<string, mixed>
+     */
+    private static function diffRead(array $overrides = [], string $type = 'item.completed'): array
+    {
+        $item = ['id' => 'item_0', 'type' => 'mcp_tool_call', 'server' => 'intakt_diff', 'tool' => 'read_diff', 'arguments' => [], 'result' => ['content' => [['type' => 'text', 'text' => self::WHOLE_DIFF]]], 'error' => null, 'status' => 'completed'];
+
+        return ['type' => $type, 'item' => [...$item, ...$overrides]];
+    }
+
+    /**
+     * @param array<string, mixed> ...$events
+     */
+    private function codexStream(array ...$events): string
+    {
+        $answer = [['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'looks fine']], ['type' => 'turn.completed', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]]];
+
+        return implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [['type' => 'turn.started'], ...array_values($events), ...$answer]))."\n";
     }
 
     /**

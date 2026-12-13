@@ -35,11 +35,15 @@ use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\BuildWatch;
+use Intakt\Core\Build\Domain\CommandShape;
+use Intakt\Core\Build\Domain\ContextFigures;
+use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
@@ -194,6 +198,10 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildProgress::class)]
 #[UsesClass(BuildObservation::class)]
+#[UsesClass(ContextFigures::class)]
+#[UsesClass(ContextReading::class)]
+#[UsesClass(ToolLabel::class)]
+#[UsesClass(CommandShape::class)]
 final class BuildTaskParksOnSqliteTest extends KernelTestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -279,6 +287,60 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertIsString($payload);
         self::assertStringEndsWith('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question","usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
         self::assertStringNotContainsString('PLANT', $payload);
+    }
+
+    public function testTheContextFiguresAJobThatAsksHandsBackAreStoredInTheAskedBuildJobLedgerRow(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::CONTEXT, "first_turn 32104\nresults 2 900\nlargest 600 Bash bin/check\nlargest 300 Read -\n");
+
+        (void) $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question",'.self::NOT_REPORTED.',"context":{"reading":"read","first_turn_tokens":32104,"tool_results":2,"tool_result_bytes":900,"largest":[{"tool":"Bash","shape":"bin\/check","bytes":600},{"tool":"Read","shape":null,"bytes":300}]}}', $payload);
+    }
+
+    public function testContextFiguresOutsideTheScriptsFormAreStoredAsMalformedWithoutTheirText(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::CONTEXT, "first_turn 1\nresults 1 9\nlargest 9 Bash PLANT-command\n");
+
+        (void) $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+        self::assertStringEndsWith(self::NOT_REPORTED.',"context":{"reading":"malformed"}}', $payload);
+        self::assertStringNotContainsString('PLANT', $payload);
+    }
+
+    public function testAScriptedBuildStoresOnlyContextMetadataInTheLedger(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $usage = static fn (int $input): array => ['input_tokens' => $input, 'output_tokens' => 1, 'cache_read_input_tokens' => 30000, 'cache_creation_input_tokens' => 2000];
+        $result = static fn (string $id, string $content): array => ['type' => 'user', 'message' => ['role' => 'user', 'content' => [['tool_use_id' => $id, 'type' => 'tool_result', 'content' => $content, 'is_error' => false]]], 'session_id' => '5e55'];
+        $records = [
+            ['type' => 'assistant', 'message' => ['id' => 'msg_01', 'type' => 'message', 'content' => [['type' => 'tool_use', 'id' => 'toolu_a', 'name' => 'Bash', 'input' => ['command' => 'bin/check --fast PLANT-raw-command', 'description' => 'PLANT-description']]], 'usage' => $usage(104)], 'session_id' => '5e55'],
+            ['type' => 'assistant', 'message' => ['id' => 'msg_02', 'type' => 'message', 'content' => [['type' => 'tool_use', 'id' => 'toolu_b', 'name' => 'Read', 'input' => ['file_path' => '/work/clone/PLANT-path']]], 'usage' => $usage(900)], 'session_id' => '5e55'],
+            $result('toolu_b', 'PLANT-result-body '.str_repeat('r', 281)),
+            $result('toolu_a', 'PLANT-result-body '.str_repeat('a', 581)),
+        ];
+        $printed = implode("\n", array_map(static fn (array $record): string => "printf '%s\\n' ".escapeshellarg(json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)), $records));
+
+        [, $payload] = $this->buildJobRowOfAWatchedScript($printed."\n".<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\n' > PR.md
+            exec sleep 120
+            SH);
+
+        $row = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($row);
+        self::assertSame(
+            ['reading' => 'read', 'first_turn_tokens' => 32104, 'tool_results' => 2, 'tool_result_bytes' => 902, 'largest' => [['tool' => 'Bash', 'shape' => 'bin/check', 'bytes' => 601], ['tool' => 'Read', 'shape' => null, 'bytes' => 301]]],
+            $row['context'] ?? null,
+        );
+        self::assertStringNotContainsString('PLANT', $payload);
+        self::assertStringNotContainsString('toolu_', $payload);
     }
 
     public function testABugTaskWithAnEmptyPartIsParkedWithAQuestionNamingIt(): void
