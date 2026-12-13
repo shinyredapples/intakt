@@ -11,6 +11,7 @@ use Intakt\Gates\GateSlots;
 use Intakt\Gates\JsonNode;
 use Intakt\Gates\Options;
 use Intakt\Gates\PassedTree;
+use Intakt\Gates\RawResult;
 use Intakt\Gates\TreeFingerprint;
 use Intakt\Gates\TreeWalk;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,6 +23,7 @@ use Symfony\Component\Clock\NativeClock;
 #[CoversClass(Options::class)]
 #[UsesClass(FoldersOnce::class)]
 #[UsesClass(PassedTree::class)]
+#[UsesClass(RawResult::class)]
 #[UsesClass(TreeFingerprint::class)]
 #[UsesClass(TreeWalk::class)]
 #[UsesClass(JsonNode::class)]
@@ -35,13 +37,17 @@ final class CheckReuseTest extends SandboxTestCase
     public function testASecondCheckOfAnIdenticalTreeThatAsksForReusePrintsAPassingSummaryThatSaysSoAndStartsNoGate(): void
     {
         $sandbox = $this->committedSandbox("clean\n");
+        $raw = $this->emptySandbox()->root.'/raw.json';
+        file_put_contents($raw, '{"failed":["tests"],"tests":["SampleTest::testStale"]}');
         $first = $this->check($sandbox);
 
-        $second = $this->check($sandbox, '--reuse');
+        // Because each nested check costs the gate suite seconds, the reused pass that asks for a raw report shares this one.
+        $second = $sandbox->checkWith([GateSlots::VARIABLE => '1', RawResult::VARIABLE => $raw], '--only=dashes', '--reuse');
 
         self::assertSame([0, 0], [$first->exitCode(), $second->exitCode()], $first->output().$second->output());
         self::assertTrue($first->passed('dashes'), $first->output());
         self::assertSame([self::REUSED], $second->lines(), $second->output());
+        self::assertSame('{"failed":[],"tests":[]}', file_get_contents($raw));
     }
 
     public function testASecondCheckThatDoesNotAskForReuseRunsEveryGateAgain(): void

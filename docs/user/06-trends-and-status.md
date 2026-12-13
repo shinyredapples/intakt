@@ -73,7 +73,7 @@ A map above a wide board names the columns; click one to jump to it. A phone sho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch. Nothing failed.
+A "waits for its head" banner means a pull request waits for a fetch. Nothing failed. These banners read only each pull request's latest lines.
 
 ## When the Status page says new work is paused
 

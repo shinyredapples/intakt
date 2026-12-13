@@ -4,6 +4,15 @@
 declare(strict_types=1);
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\RawResult;
+
+// Because the earlier raw report must go before the first way out, its class is loaded without the packages, which may be missing.
+require_once __DIR__.'/../config/gates/src/RawResult.php';
+
+if (!RawResult::removeEarlier()) {
+    fwrite(STDOUT, '{"error":"cannot remove the earlier raw report"}'."\n");
+    exit(2);
+}
 
 $autoload = __DIR__.'/../vendor/autoload.php';
 

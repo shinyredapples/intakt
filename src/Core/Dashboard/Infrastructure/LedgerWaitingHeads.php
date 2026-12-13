@@ -61,7 +61,7 @@ final readonly class LedgerWaitingHeads
 
             if (in_array($recorded->event->kind, WatcherLines::ALL, true) && null !== $project && null !== $change) {
                 $key = json_encode([$project, $change], JSON_THROW_ON_ERROR);
-                $runs = $this->notFetched($recorded->event->kind, $payload->text('cause')) ? [...$runs, $key => [
+                $runs = self::notFetched($recorded->event->kind, $payload->text('cause')) ? [...$runs, $key => [
                     'project' => $project,
                     'change' => $change,
                     'waiting_since' => $this->runStart($heads[$key] ?? null, $payload->text('head'), $runs[$key]['waiting_since'] ?? null) ?? $recorded->recordedAt,
@@ -74,7 +74,8 @@ final readonly class LedgerWaitingHeads
         return array_values($runs);
     }
 
-    private function notFetched(LedgerEventKind $kind, ?string $cause): bool
+    // Public for HeadBannerChain, so the lines the board picks for this reader follow the same rule.
+    public static function notFetched(LedgerEventKind $kind, ?string $cause): bool
     {
         return LedgerEventKind::HeadPending === $kind && HeadPendingCause::HeadNotFetched->value === $cause;
     }
