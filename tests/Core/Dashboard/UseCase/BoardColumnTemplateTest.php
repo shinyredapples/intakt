@@ -91,7 +91,7 @@ final class BoardColumnTemplateTest extends KernelTestCase
 
         foreach (range(1, 14) as $number) {
             $round = new ReviewedRound(new RoundStart('round-'.$number, 'alpha', 2), new RoundPlace((string) $number, 1), $now, null);
-            $reviews[] = new Review([$number < 14 ? $round->judgedWith([], $now) : $round]);
+            $reviews[] = new Review([$number < 14 ? $round->checkedWith([], $now) : $round]);
         }
 
         return new Board($now, $reviews);
