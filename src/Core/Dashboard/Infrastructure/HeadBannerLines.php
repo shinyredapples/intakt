@@ -126,7 +126,7 @@ final readonly class HeadBannerLines
     }
 
     /**
-     * @param list<RecordedEvent>                                                                     $lines
+     * @param list<RecordedEvent>                                                                    $lines
      * @param array<string, array{open: bool, wait: bool, head: ?string, newest: ?int, start: ?int}> $chains
      *
      * @return list<RecordedEvent>
