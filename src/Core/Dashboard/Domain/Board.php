@@ -65,22 +65,13 @@ final readonly class Board
         );
     }
 
-    // The first page across every project, because a pushed column goes to every page on the shell topic and must not grow with the install's history.
-    /**
-     * @return list<Review>
-     */
-    public function pushedCardsIn(BoardColumn $column): array
-    {
-        return array_slice($this->cardsIn($column), 0, self::PAGE_LIMIT);
-    }
-
-    // Every card a push shows with its cost and mark, so the push prices and marks no other card (#4858).
+    // Every card a push shows with its cost and mark, the first pages the stream renders for each pushed column, so the push prices and marks no other card (#4858).
     /**
      * @return list<Review>
      */
     public function pushedCards(): array
     {
-        return array_merge([], ...array_map($this->pushedCardsIn(...), self::PUSHED_COLUMNS));
+        return array_merge([], ...array_map(fn (BoardColumn $column): array => $this->pageOf($column)->cards, self::PUSHED_COLUMNS));
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
