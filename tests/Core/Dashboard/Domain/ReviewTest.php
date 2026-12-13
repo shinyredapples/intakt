@@ -186,7 +186,7 @@ final class ReviewTest extends TestCase
         self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview)->column());
     }
 
-    // A status read after the ledger can name a publication the rounds do not show judged yet.
+    // Because a status read after the ledger can name a publication the rounds do not show judged yet.
     #[DataProvider('statusesAPublicationKeeps')]
     public function testARunningRoundSitsInReviewWhateverTheStatusReadAfterIt(ReviewStatus $status): void
     {

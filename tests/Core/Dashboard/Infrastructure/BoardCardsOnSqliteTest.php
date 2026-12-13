@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -168,16 +169,14 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame([], $full->cardsIn(BoardColumn::WaitingOnYou));
     }
 
-    // The ledger read before the judge's line and the status read after the publication, as a board read racing a publication takes them.
+    // Ledger first and status after the publication, because a board read racing a publication takes them in that order (decision 1 of the fourth round on #4932).
     public function testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $sent = count($fixture->bus->messages);
-        $judged = count($fixture->judgings());
-        $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
+        $judgeAndPublish = $this->openedRound($fixture, []);
         $snapshot = $fixture->ledger()->readInOrder();
 
-        $this->judgeAndPublish($fixture, new VerdictPerRole([]), $roundId, $sent, $judged, HeadStatus::Pending);
+        $judgeAndPublish(HeadStatus::Pending);
 
         self::assertSame([0, 1], [$this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::WaitingOnYou), $this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::InReview)]);
         self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
@@ -219,26 +218,35 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
      */
     private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status = null): void
     {
+        $this->openedRound($fixture, $verdicts)($status);
+    }
+
+    // The judging and publication handed back undone, so a test can read the ledger while the round is open and only then let the judge call it and the forge take it.
+    /**
+     * @param array<string, Verdict> $verdicts
+     *
+     * @return Closure(?HeadStatus): void
+     */
+    private function openedRound(RoundFixture $fixture, array $verdicts): Closure
+    {
+        $vendor = new VerdictPerRole($verdicts);
         $sent = count($fixture->bus->messages);
         $judged = count($fixture->judgings());
         $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
-        $this->judgeAndPublish($fixture, new VerdictPerRole($verdicts), $roundId, $sent, $judged, $status);
-    }
 
-    // Split from the start, so a test can read the ledger while the round is open and only then let the judge call it and the forge take it.
-    private function judgeAndPublish(RoundFixture $fixture, VerdictPerRole $vendor, string $roundId, int $sent, int $judged, ?HeadStatus $status): void
-    {
-        foreach (array_slice($fixture->bus->messages, $sent) as $message) {
-            $fixture->deliver($message, $vendor);
-        }
-        foreach (array_slice($fixture->judgings(), $judged) as $judging) {
-            $fixture->judge($vendor)($judging);
-        }
+        return function (?HeadStatus $status) use ($fixture, $vendor, $sent, $judged, $roundId): void {
+            foreach (array_slice($fixture->bus->messages, $sent) as $message) {
+                $fixture->deliver($message, $vendor);
+            }
+            foreach (array_slice($fixture->judgings(), $judged) as $judging) {
+                $fixture->judge($vendor)($judging);
+            }
 
-        $rounds = $fixture->transactions();
-        $round = $rounds->stored($roundId);
-        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+            $rounds = $fixture->transactions();
+            $round = $rounds->stored($roundId);
+            $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+            $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+        };
     }
 
     private function queries(): DebugDataHolder
