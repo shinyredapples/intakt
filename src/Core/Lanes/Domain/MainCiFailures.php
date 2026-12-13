@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -20,7 +21,7 @@ final readonly class MainCiFailures
     public function __construct(ForgeBranch $main, array $evidence)
     {
         $own = array_filter($evidence, static fn (FailedCiGate $failed): bool => $failed->head->hash === $main->head->hash
-            && null === $failed->origin->change
+            && !$failed->origin->change instanceof ChangeId
             && !CiRunOrigin::isPullRequestEvent($failed->origin->event));
 
         $this->gates = array_values(array_unique(array_map(static fn (FailedCiGate $failed): string => $failed->gate, $own)));
