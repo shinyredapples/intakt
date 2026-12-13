@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeWholeFileResults;
+use Intakt\Core\Review\Infrastructure\CodexDiffRead;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -21,6 +22,7 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
 #[CoversClass(ClaudeCodeWholeFileResults::class)]
+#[CoversClass(CodexDiffRead::class)]
 #[CoversClass(ReportedUsage::class)]
 #[CoversClass(UnreadableJobAnswer::class)]
 #[UsesClass(ReviewJob::class)]

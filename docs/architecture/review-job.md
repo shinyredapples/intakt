@@ -175,7 +175,7 @@ Before the checkout checks, the script refuses any name but `intakt-diff-`, 32 l
 
 `ReviewJobAnswer::read()` takes that proof from the raw events, before redaction, because a redacted copy is no longer the file's text.
 
-It keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`, logged before the agent message that answers. A started or failed call, a result marked `isError`, a result split into several blocks or cut short, a call logged after that message, and an agent message keep nothing. Only the digest is kept, not the text.
+Through `CodexDiffRead::digestOf()` it keeps the SHA-256 of each `item.completed` event of type `mcp_tool_call` whose `server` is `intakt_diff`, `tool` is `read_diff`, `status` is `completed` and `error` is null, and whose `result.content` is one block of type `text`, logged before the agent message that answers. A started or failed call, a result marked `isError`, a result split into several blocks or cut short, a call logged after that message, and an agent message keep nothing. Only the digest is kept, not the text.
 
 The note and the plain form's instructions say that the whole read is what lets the approval count. The read of a regular file of the head (`readFiles`) is a separate check and still applies to `claude_code`; a `codex` approval still needs its cited changed line (`JobVerdict::counted()`).
 

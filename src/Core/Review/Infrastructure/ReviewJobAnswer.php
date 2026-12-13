@@ -20,13 +20,6 @@ final readonly class ReviewJobAnswer
     // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
     private const string BLANK = " \t\r";
 
-    // Fixed, because docker/job/review.sh gives the diff reader these names and only a call of that server's tool proves a read.
-    private const string DIFF_SERVER = 'intakt_diff';
-
-    private const string DIFF_TOOL = 'read_diff';
-
-    private const string DIGEST = 'sha256';
-
     /**
      * @param list<string>              $readFiles
      * @param list<string>              $completelyReadFiles
@@ -81,7 +74,7 @@ final readonly class ReviewJobAnswer
     // Byte for byte, because a read the log shows cut short, split or changed is no proof that the reviewer saw the whole diff.
     public function showsAWholeDiffRead(#[SensitiveParameter] string $wholeDiff): bool
     {
-        return in_array(hash(self::DIGEST, $wholeDiff), $this->diffReads, true);
+        return in_array(hash(CodexDiffRead::DIGEST, $wholeDiff), $this->diffReads, true);
     }
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.
@@ -177,11 +170,10 @@ final readonly class ReviewJobAnswer
         return $events;
     }
 
-    // The last message answers only once its own turn completed, because a turn that failed or was cut off may end on a message the reviewer had not finished, and a later turn's turn.completed says nothing about it.
-    // With it, the diff reads logged before that message alone, because a read after the verdict was written cannot have informed it.
+    // The last message answers only once its own turn completed, because a turn that failed or was cut off may end on a message the reviewer had not finished; it comes with the diff reads of the raw events logged before it alone, because a read after the verdict was written cannot have informed it.
     /**
      * @param list<array<mixed>> $events
-     * @param list<array<mixed>> $raw    the same events before redaction
+     * @param list<array<mixed>> $raw
      *
      * @return array{string, list<string>}|null
      */
@@ -192,7 +184,7 @@ final readonly class ReviewJobAnswer
         $reads = [];
 
         foreach ($events as $index => $event) {
-            $read = self::diffReadOf($raw[$index] ?? []);
+            $read = CodexDiffRead::digestOf($raw[$index] ?? []);
             if (null !== $read) {
                 $reads[] = $read;
                 continue;
@@ -259,27 +251,6 @@ final readonly class ReviewJobAnswer
         $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event['item'] ?? null : null;
 
         return is_array($item) && $type === ($item[self::TYPE] ?? null) ? $item : null;
-    }
-
-    // Only a completed call of the reader's one tool, without an error, in the result or beside it, and with one text block, because a started, failed or split call shows no whole read in one call.
-    /**
-     * @param array<mixed> $event
-     */
-    private static function diffReadOf(#[SensitiveParameter] array $event): ?string
-    {
-        $call = self::completedItemOf($event, 'mcp_tool_call');
-        $isTheReader = null !== $call && self::DIFF_SERVER === ($call['server'] ?? null) && self::DIFF_TOOL === ($call['tool'] ?? null);
-        if (!$isTheReader || 'completed' !== ($call['status'] ?? null) || null !== ($call['error'] ?? null)) {
-            return null;
-        }
-        $result = is_array($call['result'] ?? null) ? $call['result'] : [];
-        if (in_array(true, [$result['isError'] ?? null, $result['is_error'] ?? null], true)) {
-            return null;
-        }
-        $content = $result['content'] ?? null;
-        $block = is_array($content) && array_is_list($content) && 1 === count($content) ? $content[0] : null;
-
-        return is_array($block) && 'text' === ($block[self::TYPE] ?? null) && is_string($block['text'] ?? null) ? hash(self::DIGEST, $block['text']) : null;
     }
 
     /**

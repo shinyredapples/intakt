@@ -1936,7 +1936,9 @@ The job is refused before Codex starts when the reader is missing (`a diff file 
 An `approve` of a review whose diff was cut counts only when the job's own record (never the model's text) shows one whole, uncut read of that file, and partial reads never add up:
 
 - for Claude Code, the CLI's result for the `Read` call must show the file from its first line through its last;
-- for Codex, the CLI's event for a completed `read_diff` call of the `intakt_diff` server, without an error, must hold one text that is byte for byte the file Intakt wrote, and come before the answer. A started or failed call, a result marked as an error, cut short or split into several parts, a call after the answer, and lines the answer cites do not count. The job raises Codex's limit on a tool result in the model's context (`tool_output_token_limit`) so that a result the log holds whole reached the model whole; a diff over 1 MiB is logged cut and stays refused.
+- for Codex, the CLI's event for a completed `read_diff` call of the `intakt_diff` server, without an error, must hold one text that is byte for byte the file Intakt wrote, and come before the answer. A started or failed call, a result marked as an error, cut short or split into several parts, a call after the answer, and lines the answer cites do not count.
+
+The job raises Codex's limit on a tool result in the model's context (`tool_output_token_limit`) so that a result the log holds whole reached the model whole; a diff over 1 MiB is logged cut and stays refused.
 
 Without that read, or when the task was cut too, it stays `blocked` with `cut-approval`. A Codex approval that passes this check still needs a cited changed line, as above.
 
