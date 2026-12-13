@@ -204,13 +204,15 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
     }
 
-    // The reviewer follows the persistent-id instructions: the first head records the claim, the second repeats it under its open id, which the scope resolves and starts again as a P3.
+    // As a reviewer that follows the persistent-id instructions would, because the scope then resolves the open id and starts the claim again as a P3 the goalpost rule would keep.
     private function restartTheClaimOnTheSecondHead(): string
     {
         $this->recordTheClaimAtHead();
         $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim('F1')]));
+        $restarted = array_last($this->fixture->storedFindings(RoundFixture::CHANGE));
+        self::assertNotNull($restarted);
 
-        return array_last($this->fixture->storedFindings(RoundFixture::CHANGE))->id;
+        return $restarted->id;
     }
 
     /**

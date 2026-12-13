@@ -78,6 +78,24 @@ final readonly class ScopedFindings
         return $this->startedAgain($lowered, array_map(static fn (Finding $finding): string => $finding->id, $repeats));
     }
 
+    /**
+     * @param array<Finding> $findings
+     *
+     * @return list<string>
+     */
+    private function keysOf(array $findings): array
+    {
+        return array_values(array_filter(array_map($this->claims->keyOf(...), $findings), static fn (?string $claim): bool => null !== $claim));
+    }
+
+    /**
+     * @return array<string, Finding>
+     */
+    private function openById(ReviewBrief $brief): array
+    {
+        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
+    }
+
     // Only under the same claim as the open finding of that id, because a reviewer that repeats an open defect's id with a moved claim's words must not close the defect.
     /**
      * @param array<string, Finding> $open
@@ -110,24 +128,6 @@ final readonly class ScopedFindings
         $findings = array_map(static fn (Finding $finding): Finding => $finding->repeat && in_array($finding->id, $closed, true) ? $finding->asNewFinding() : $finding, $verdict->findings);
 
         return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $closed)]);
-    }
-
-    /**
-     * @return array<string, Finding>
-     */
-    private function openById(ReviewBrief $brief): array
-    {
-        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
-    }
-
-    /**
-     * @param array<Finding> $findings
-     *
-     * @return list<string>
-     */
-    private function keysOf(array $findings): array
-    {
-        return array_values(array_filter(array_map($this->claims->keyOf(...), $findings), static fn (?string $claim): bool => null !== $claim));
     }
 
     private function staysOutOfScope(Finding $finding, ChangeUnderReview $change): bool

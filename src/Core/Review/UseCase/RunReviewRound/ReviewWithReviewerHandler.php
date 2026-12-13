@@ -179,11 +179,6 @@ final readonly class ReviewWithReviewerHandler
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
     }
 
-    private function diffFor(ReviewLane $lane, string $diff): string
-    {
-        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
-    }
-
     // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller.
     /**
      * @return array{list<Finding>, list<Finding>}
@@ -194,6 +189,11 @@ final readonly class ReviewWithReviewerHandler
         $recorded = $this->rounds->recordedFindingsBefore($round);
 
         return [$this->scoped->outOfScope($whole, $recorded), $this->scoped->backInScope($whole, $recorded)];
+    }
+
+    private function diffFor(ReviewLane $lane, string $diff): string
+    {
+        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
     }
 
     // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.

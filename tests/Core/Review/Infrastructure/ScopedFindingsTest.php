@@ -275,11 +275,6 @@ final class ScopedFindingsTest extends TestCase
         return new ScopedFindings()->outOfScope(new ChangeUnderReview('alpha', $task, $diff), [$recorded]);
     }
 
-    private function counted(ReviewBrief $brief, Verdict $answer): Verdict
-    {
-        return new ScopedFindings()->counted($brief, $answer, new GoalpostRule());
-    }
-
     /**
      * @param list<Finding> $scoped
      */
@@ -302,16 +297,21 @@ final class ScopedFindingsTest extends TestCase
         return new Verdict(Decision::Changes, [$finding], [], []);
     }
 
+    private function counted(ReviewBrief $brief, Verdict $answer): Verdict
+    {
+        return new ScopedFindings()->counted($brief, $answer, new GoalpostRule());
+    }
+
+    private function repeated(string $id): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null);
+    }
+
     /**
      * @return list<string>
      */
     private function resolvedIds(Verdict $verdict): array
     {
         return array_map(static fn (ResolvedFinding $resolved): string => $resolved->id, $verdict->resolved);
-    }
-
-    private function repeated(string $id): Finding
-    {
-        return new Finding($id, Severity::P2, 'src/Cart.php', 7, 'Cart::total', 'Still no production code calls Cart::total.', FixableBy::Builder, true, 'No overengineering', null);
     }
 }
