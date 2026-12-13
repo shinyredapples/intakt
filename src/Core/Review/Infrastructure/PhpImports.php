@@ -81,6 +81,7 @@ final readonly class PhpImports
 
         $type = strtolower(trim($parts['type']));
         $name = ltrim($prefix.$parts['name'], '\\');
+
         return [$this->typeOf('' !== $type ? $type : $groupType), $parts['alias'] ?? PhpDeclaration::lastPartOf($name), $name];
     }
 
