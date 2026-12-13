@@ -246,6 +246,19 @@ final readonly class RoundFixture
         return $this->startWith(new RunReviewRound($target, $command->panel, $command->round), $this->bus);
     }
 
+    // As startAtHead(), on a task and diff the test writes and onto the queue it hands in, so each head of a change can carry its own decisions and code.
+    public function startSubjectAtHead(ReviewSubject $subject, string $head, MessageBusInterface $queue): string
+    {
+        $panel = $this->panelOf(2);
+
+        return $this->startWith(new RunReviewRound(new ReviewTarget($subject, $this->identityFor($subject->task, $head)), $panel, new RequestedRound(self::CHANGE)), $queue);
+    }
+
+    public function identityFor(string $task, string $head): VerdictIdentity
+    {
+        return SampleIdentity::of($task, $this->panelOf(2), $head);
+    }
+
     // As startAtHead(), read from a repository, so the ledger holds the source a next round of the change starts from.
     public function startFromRepositoryAtHead(string $change, string $head, Labels $labels = new Labels()): string
     {

@@ -104,6 +104,12 @@ final readonly class Finding
         return clone ($this, ['severity' => $severity]);
     }
 
+    // Not a repeat, so the ledger starts it under a new id instead of keeping the severity the open finding was first stored with.
+    public function asNewFinding(): self
+    {
+        return clone ($this, ['repeat' => false]);
+    }
+
     // The security kind counts as its tag, because a reviewer that names the kind has named the risk; ignored, so stored JSON and the schema never hold it.
     #[Ignore]
     public function isTagged(): bool

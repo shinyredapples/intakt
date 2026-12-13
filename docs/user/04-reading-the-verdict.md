@@ -59,7 +59,7 @@ The owl marks each finding to fix now, to defer to a follow-up, or to reject. It
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
-A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it, and then has to show why the reason no longer holds.
+A rejected finding is also remembered, when the project memory has an embedding model. Reviewers of later changes to the same file are told it is settled and why, until that file changes. A reviewer may still raise it if it shows the reason no longer holds.
 
 ## When the change is too long
 
@@ -69,11 +69,11 @@ An approval counts only when the job's record shows one whole read of that file;
 
 ## The next pass keeps the ids
 
-You fix F1 and F2, commit to the same branch, and press **Start round 2** on the review page. The path grows: Pass 1, Fix, Pass 2.
+You fix F1 and F2, commit to the same branch, and press **Start round 2**. The path grows: Pass 1, Fix, Pass 2.
 
-In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer, which reads only the docs, is shown only the open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round.
+In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer is shown only open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round.
 
-Missing work your Decisions move to a named later issue stays a follow-up; a bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
+Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number; a bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks.
 

@@ -117,7 +117,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertSame('Show 12 more', $more->text());
     }
 
-    // The project filter alone picks among a pushed column's cards until live updates page by project, so no card of it is off the page.
+    // A card sits on the all-projects first page and on its own project's first page, so the filter finds it in both scopes.
     public function testAPushedDoneColumnsCardsAreOnThePageOverEveryProjectAndTheirOwn(): void
     {
         $card = $this->pushedDoneColumnOf(2)->filter('article[data-project]')->first();
@@ -146,7 +146,7 @@ final class LiveBoardHeadlineTest extends KernelTestCase
         self::assertCount(0, $done->filter('.more-link'));
     }
 
-    public function testAPushedDoneColumnLeavesOutAProjectsCardsPastTheLimitAndCountsThemInItsLink(): void
+    public function testAPushedDoneColumnKeepsAQuieterProjectsCardsBesideAFullPageOfAnother(): void
     {
         $ledger = new DashboardLedger();
         $this->judgeRoundsOf($ledger, Board::PAGE_LIMIT);
@@ -155,8 +155,8 @@ final class LiveBoardHeadlineTest extends KernelTestCase
 
         $done = $this->pushedDoneColumnFrom($ledger);
 
-        self::assertCount(0, $done->filter('article[data-project="beta"]'));
-        self::assertSame('Show 1 more', $done->filter('.col-cards > a.more-link')->text());
+        self::assertCount(1, $done->filter('article[data-project="beta"]'));
+        self::assertSame('Show 1 more', $done->filter('.col-cards > a.more-link[data-scopes=\'[""]\']')->text());
     }
 
     public function testAnEmptyDoneColumnPushedAfterTheFirstRoundStillSaysWhatLandsThere(): void
