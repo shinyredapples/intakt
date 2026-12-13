@@ -861,7 +861,7 @@ final class ReviewScriptTest extends TestCase
         $this->givenACodexThatCalls([['run_probe', ['name' => 'CartProbe.php', 'content' => self::PROBE]]]);
         $folder = $this->probeFolder();
 
-        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $folder, answer: json_encode(['text' => 'The probe CartProbe.php ran and exited with 0.'], JSON_THROW_ON_ERROR));
+        $run = $this->whenTheCodexReviewRunsAndIntaktAnswersTheFirstProbe($folder, json_encode(['text' => 'The probe CartProbe.php ran and exited with 0.'], JSON_THROW_ON_ERROR));
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame(['name' => 'CartProbe.php', 'content' => self::PROBE], json_decode($this->outputFile('probe-1.json'), true, flags: JSON_THROW_ON_ERROR));
@@ -898,7 +898,7 @@ final class ReviewScriptTest extends TestCase
         $this->givenACodexThatCalls([['run_probe', ['name' => 'Exact.php', 'content' => str_repeat('a', 65536)]]]);
         $folder = $this->probeFolder();
 
-        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $folder, answer: '{"text":"ran"}');
+        $run = $this->whenTheCodexReviewRunsAndIntaktAnswersTheFirstProbe($folder, '{"text":"ran"}');
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame([['type' => 'text', 'text' => 'ran']], $this->mcpSession('intakt_probe')['calls'][0]['result']['content'] ?? null);
@@ -1757,19 +1757,20 @@ final class ReviewScriptTest extends TestCase
     /**
      * @param list<string> $before
      */
-    private function whenTheReviewRunsWithTheProbeFolder(string $provider, string $folder, array $before = ['', '', ''], ?string $answer = null): Process
+    private function whenTheReviewRunsWithTheProbeFolder(string $provider, string $folder, array $before = ['', '', '']): Process
     {
-        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, self::MODEL_OF[$provider], ...$before, $folder], [], meanwhile: null === $answer ? null : $this->answeringTheFirstProbe($folder, $answer));
+        return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, self::MODEL_OF[$provider], ...$before, $folder], []);
     }
 
-    // Only once the request is there, as Intakt does, because the tool skips a number whose answer already exists.
-    private function answeringTheFirstProbe(string $folder, string $answer): Closure
+    // Answered only once the request is there, as Intakt does, because the tool skips a number whose answer already exists; renamed into place, so the tool never reads half of it.
+    private function whenTheCodexReviewRunsAndIntaktAnswersTheFirstProbe(string $folder, string $answer): Process
     {
-        return function () use ($folder, $answer): void {
-            if (is_file($this->output.'/probe-1.json') && !is_file($folder.'/answer-1.json')) {
-                file_put_contents($folder.'/answer-1.json', $answer);
-            }
-        };
+        $intakt = new Process(['/bin/sh', '-c', 'until [ -f "$1" ]; do sleep 0.05; done; printf %s "$3" > "$2.part" && mv "$2.part" "$2"', 'intakt', $this->output.'/probe-1.json', $folder.'/answer-1.json', $answer], timeout: 20);
+        $intakt->start();
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $folder);
+        $intakt->stop(0);
+
+        return $run;
     }
 
     /**
@@ -1792,14 +1793,14 @@ final class ReviewScriptTest extends TestCase
      * @param list<string>                $arguments
      * @param array<string, string|false> $environment
      */
-    private function runOnAReadOnlyCheckout(array $arguments, array $environment, ?string $writable = null, ?Closure $meanwhile = null): Process
+    private function runOnAReadOnlyCheckout(array $arguments, array $environment, ?string $writable = null): Process
     {
         $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode & ~0o222);
         if (null !== $writable) {
             chmod($this->checkout.'/'.$writable, fileperms($this->checkout.'/'.$writable) | 0o200);
         }
 
-        return $this->runTheScript($arguments, $environment, meanwhile: $meanwhile);
+        return $this->runTheScript($arguments, $environment);
     }
 
     // Only the write bits change, so the files keep the modes git compares.
@@ -1826,7 +1827,7 @@ final class ReviewScriptTest extends TestCase
      * @param list<string>                $arguments
      * @param array<string, string|false> $environment
      */
-    private function runTheScript(array $arguments, array $environment, ?string $directory = null, ?Closure $meanwhile = null): Process
+    private function runTheScript(array $arguments, array $environment, ?string $directory = null): Process
     {
         $run = new Process(
             [...$this->shell, '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', ...$arguments],
@@ -1834,15 +1835,7 @@ final class ReviewScriptTest extends TestCase
             [...$this->jobEnvironment(), ...$environment],
             timeout: 20,
         );
-        $run->start();
-
-        while (null !== $meanwhile && $run->isRunning()) {
-            $meanwhile();
-            $run->checkTimeout();
-            usleep(50_000);
-        }
-
-        $run->wait();
+        $run->run();
 
         return $run;
     }
