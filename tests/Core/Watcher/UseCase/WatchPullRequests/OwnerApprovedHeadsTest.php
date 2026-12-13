@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -96,6 +97,6 @@ final class OwnerApprovedHeadsTest extends TestCase
     {
         $line = $this->ledger->newestOfKind(LedgerEventKind::OwnerApprovedHead);
 
-        return null === $line ? [] : [$line->event->payload];
+        return $line instanceof RecordedEvent ? [$line->event->payload] : [];
     }
 }
