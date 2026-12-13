@@ -316,6 +316,7 @@ final class ProbeTest extends TestCase
         new Filesystem()->mkdir($project);
         ProjectCopy::refresh(self::ROOT, $project, 'bin', 'src', 'config', 'public', 'composer.json', '.env', '.env.test');
         new Filesystem()->copy(self::ROOT.'/tests/bootstrap.php', $project.'/tests/bootstrap.php');
+        new Filesystem()->copy(self::ROOT.'/tests/Application/SchemaRebuildTime.php', $project.'/tests/Application/SchemaRebuildTime.php');
         new Filesystem()->remove($project.'/config/reference.php');
 
         return $project;
