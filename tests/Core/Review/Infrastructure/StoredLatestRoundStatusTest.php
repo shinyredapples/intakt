@@ -316,6 +316,8 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture->clock->modify('+100 milliseconds');
 
         $this->watcherLine(LedgerEventKind::HeadRed);
+        // Cleared, because the board's worker reads the line from the database, where its time is kept to the second, not from the watcher's identity map.
+        self::getContainer()->get(EntityManagerInterface::class)->clear();
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
