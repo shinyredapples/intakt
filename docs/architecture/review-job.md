@@ -27,7 +27,7 @@ Its events show no read of the checkout, so its prompt ends with the schema of `
 
 For that form `JobPrompt::textOf()` also replaces the instructions' sentence on read-only repository tools (`ReviewerPrompt::READ_TOOLS`) with one that says it has no tool that reads a file, judges the diff it was given and cites the diff's lines with their side. It replaces the advice to read a cut text with tools (`ReviewerPrompt::READ_WHAT_WAS_CUT`) with one to report findings from the text given.
 
-With a diff file (`JobPrompt::withTheDiffIn()`) the tools sentence instead names `read_diff` as its one tool, which returns the named file whole, the advice becomes to read the part of the diff left out with `read_diff`, and `CUT_APPROVAL_REFUSED` becomes a sentence that lifts the refusal after one `read_diff` call returned the whole file.
+With a diff file (`JobPrompt::withTheDiffIn()`) the tools sentence instead names `read_diff` as its one tool that reads the change (beside the [probe tool](#the-probe-tool), which reads nothing), which returns the named file whole, the advice becomes to read the part of the diff left out with `read_diff`, and `CUT_APPROVAL_REFUSED` becomes a sentence that lifts the refusal after one `read_diff` call returned the whole file.
 
 A `claude_code` job's prompt keeps both and replaces the sentence that refuses an approval of cut input (`ReviewerPrompt::CUT_APPROVAL_REFUSED`) with one that lifts the refusal for a cut diff after one whole read of the named file.
 

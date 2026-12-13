@@ -23,7 +23,7 @@ final readonly class JobPrompt
     private const string DIFF_ONLY = 'You have no tool that reads a file: judge the change by the diff and the other texts given to you.';
 
     // %s is the diff file's name, which Intakt gives (intakt-diff-, hex digits, .diff), so it holds nothing a replacement pattern would read.
-    private const string DIFF_READER = 'Your one tool is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file %s that a note below names. You have no other tool that reads a file: judge the change by that diff and the other texts given to you.';
+    private const string DIFF_READER = 'Your one tool that reads the change is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file %s that a note below names. You have no other tool that reads a file: judge the change by that diff and the other texts given to you.';
 
     private const string CITED_LINES = 'Put the lines of the diff you judged in "cited", each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. A finding\'s file and line name a place in the changed file. You change no file.';
 
@@ -65,7 +65,7 @@ final readonly class JobPrompt
         return implode(self::SEPARATOR, [...array_filter($texts, static fn (string $text): bool => '' !== $text), self::UNTRUSTED_CHECKOUT, self::PROBE_TOOL, $this->answerForm($form)]);
     }
 
-    // The citing form is the answer of a job whose CLI has no tool that reads a file of the checkout, so its instructions must not promise one: it is told to judge and cite the diff it was given, and, with a diff file, that its one tool reads that file whole.
+    // The citing form is the answer of a job whose CLI has no tool that reads a file of the checkout, so its instructions must not promise one: it is told to judge and cite the diff it was given, and, with a diff file, that its one tool that reads the change reads that file whole (run_probe runs a probe and reads nothing).
     /**
      * @param class-string<Verdict|CitingVerdict> $form
      */

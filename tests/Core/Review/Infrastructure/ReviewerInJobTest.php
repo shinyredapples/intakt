@@ -400,9 +400,9 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/^intakt-diff-[0-9a-f]{32}\.diff$/', $this->seen['root']);
         self::assertSame(new Fence()->wrap(UntrustedSource::Diff, $diff)->rendered(), $this->seen['diffFile']);
         self::assertStringContainsString('The whole text is in the file '.$this->seen['root'].' at the root of the checkout', $this->seen['prompt']);
-        self::assertStringContainsString('Your one tool is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file '.$this->seen['root'], $this->seen['prompt']);
+        self::assertStringContainsString('Your one tool that reads the change is read_diff: it takes no argument and returns, in one call, the whole diff of the change from the file '.$this->seen['root'], $this->seen['prompt']);
         self::assertStringNotContainsString('You have no tool that reads a file', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n".$this->seen['root']."\n".ReviewJob::DIFF_READER."\n".ReviewJob::PROBES, $this->seen['command']);
         self::assertSame($this->seen['diffFile'], $this->mcpCalls()[0]['result']['content'][0]['text']);
     }
 
@@ -422,7 +422,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('0', $this->seen['exit'], $this->seen['log']);
         self::assertSame('', $this->seen['root']);
         self::assertStringNotContainsString('read_diff', $this->seen['prompt']);
-        self::assertStringEndsWith("\n".ReviewJob::LOGIN, $this->seen['command']);
+        self::assertStringEndsWith("\n".ReviewJob::LOGIN."\n\n\n".ReviewJob::PROBES, $this->seen['command']);
     }
 
     public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
