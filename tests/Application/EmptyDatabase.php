@@ -41,11 +41,19 @@ final class EmptyDatabase
 
         // Comparing the schema with the mapping costs about as much as rebuilding it, so the file header keeps a fingerprint of the mapping's create statements and of the definitions the tool wrote: a changed mapping and a test that altered the schema both force a rebuild.
         if (!is_numeric($stored) || self::fingerprint($mapping, $connection) !== (int) $stored) {
-            self::in($container);
-            $tool->createSchema($metadata);
+            $rebuild = static function () use ($container, $tool, $metadata): void {
+                self::in($container);
+                $tool->createSchema($metadata);
+            };
             if ($sqlite) {
+                $rebuild();
                 $connection->executeStatement(sprintf('PRAGMA user_version = %d', self::fingerprint($mapping, $connection)));
+
+                return;
             }
+
+            // Measured on the server engines, so that whether to keep their schema between tests is decided from data (#4948).
+            SchemaRebuildTime::ofThisRun()->measure($rebuild);
 
             return;
         }

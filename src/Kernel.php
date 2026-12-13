@@ -6,6 +6,7 @@ namespace Intakt;
 
 use Intakt\Core\Build\Infrastructure\CheckBuildLimitsPass;
 use Intakt\Core\Mcp\Infrastructure\AuthorizeToolCallsPass;
+use Intakt\Core\Platform\Infrastructure\RegisterTrackedAsyncReceiverPass;
 use Intakt\Core\Server\Infrastructure\ProcessSettings;
 use Intakt\Core\Server\Infrastructure\ProfileOnlyRequestMeasuresPass;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -45,6 +46,8 @@ final class Kernel extends BaseKernel
         // At 10, because autoconfiguration (100) must have tagged the collectors and FrameworkBundle's ProfilerPass (0) reads the tags afterwards.
         $container->addCompilerPass(new ProfileOnlyRequestMeasuresPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         $container->addCompilerPass(new CheckBuildLimitsPass());
+        // Below MessengerPass (0, registered earlier by its bundle), because it rewires the receivers that pass collects.
+        $container->addCompilerPass(new RegisterTrackedAsyncReceiverPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -20);
     }
 
     protected function build(ContainerBuilder $container): void

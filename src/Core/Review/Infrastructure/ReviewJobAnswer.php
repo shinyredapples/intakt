@@ -24,6 +24,7 @@ final readonly class ReviewJobAnswer
      * @param list<string>              $readFiles
      * @param list<string>              $completelyReadFiles
      * @param list<TokenUsageInterface> $usage
+     * @param list<string>              $diffReads
      */
     private function __construct(
         public string $text,
@@ -33,6 +34,8 @@ final readonly class ReviewJobAnswer
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
+        // Digests of the texts the diff reader returned, one per successful call logged before the answering message, so the raw text, which may hold a login, is not kept.
+        private array $diffReads = [],
     ) {
     }
 
@@ -43,11 +46,13 @@ final readonly class ReviewJobAnswer
      */
     public static function read(Provider $provider, #[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): self
     {
-        $events = self::redacted(self::events($output) ?? [], $redacted);
+        $raw = self::events($output) ?? [];
+        $events = self::redacted($raw, $redacted);
         $claudeCode = new ClaudeCodeJobEvents($events);
+        $codex = Provider::Codex === $provider ? self::codexAnswer($events, $raw) : null;
         $text = match ($provider) {
             Provider::ClaudeCode => $claudeCode->answer(),
-            Provider::Codex => self::codexMessage($events),
+            Provider::Codex => $codex[0] ?? null,
             default => null,
         };
 
@@ -58,12 +63,18 @@ final readonly class ReviewJobAnswer
             throw new UnreadableJobAnswer($provider, $usage);
         }
 
-        // No read counts for Codex, because the job's Codex has its shell and every other tool off, so its events can show no file it read.
+        // No read of the checkout counts for Codex, because the job's Codex has its shell and every file tool off; its one read is the diff reader's, taken before redaction, because a redacted copy is no longer the file Intakt placed.
         if (Provider::ClaudeCode !== $provider) {
-            return new self($text, [], [], $usage);
+            return new self($text, [], [], $usage, $codex[1] ?? []);
         }
 
         return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage);
+    }
+
+    // Byte for byte, because a read the log shows cut short, split or changed is no proof that the reviewer saw the whole diff.
+    public function showsAWholeDiffRead(#[SensitiveParameter] string $wholeDiff): bool
+    {
+        return in_array(hash(CodexDiffRead::DIGEST, $wholeDiff), $this->diffReads, true);
     }
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.
@@ -159,19 +170,29 @@ final readonly class ReviewJobAnswer
         return $events;
     }
 
-    // The last message answers only once its own turn completed, because a turn that failed or was cut off may end on a message the reviewer had not finished, and a later turn's turn.completed says nothing about it.
+    // The last message answers only once its own turn completed, because a turn that failed or was cut off may end on a message the reviewer had not finished; it comes with the diff reads of the raw events logged before it alone, because a read after the verdict was written cannot have informed it.
     /**
      * @param list<array<mixed>> $events
+     * @param list<array<mixed>> $raw
+     *
+     * @return array{string, list<string>}|null
      */
-    private static function codexMessage(array $events): ?string
+    private static function codexAnswer(array $events, #[SensitiveParameter] array $raw): ?array
     {
         $answer = null;
         $pending = null;
+        $reads = [];
 
-        foreach ($events as $event) {
+        foreach ($events as $index => $event) {
+            $read = CodexDiffRead::digestOf($raw[$index] ?? []);
+            if (null !== $read) {
+                $reads[] = $read;
+                continue;
+            }
+
             $message = self::agentMessageOf($event);
             if (null !== $message) {
-                [$answer, $pending] = [null, $message];
+                [$answer, $pending] = [null, [$message, $reads]];
                 continue;
             }
 
@@ -215,13 +236,21 @@ final readonly class ReviewJobAnswer
      */
     private static function agentMessageOf(array $event): ?string
     {
-        $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event['item'] ?? null : null;
-
-        if (!is_array($item) || 'agent_message' !== ($item[self::TYPE] ?? null)) {
-            return null;
-        }
+        $item = self::completedItemOf($event, 'agent_message');
 
         return is_string($item['text'] ?? null) ? $item['text'] : null;
+    }
+
+    /**
+     * @param array<mixed> $event
+     *
+     * @return array<mixed>|null
+     */
+    private static function completedItemOf(array $event, string $type): ?array
+    {
+        $item = 'item.completed' === ($event[self::TYPE] ?? null) ? $event['item'] ?? null : null;
+
+        return is_array($item) && $type === ($item[self::TYPE] ?? null) ? $item : null;
     }
 
     /**
