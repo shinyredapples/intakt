@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Domain;
 
-// The context figures build.sh hands back in context.log: the first turn's input context and the largest tool results by size, labelled by tool and command shape only.
-// The builder can write the stream they come from, so they are only recorded for people to read, never used for a decision, and anything outside the script's exact form is malformed.
+// Only recorded for people to read and malformed outside the script's exact form, because the builder can write the stream build.sh takes context.log from (docs/architecture/build-context.md).
 final readonly class BuildContext
 {
     // Far above the largest text the script writes (about 400 bytes), so the form is never matched on a text the builder made large.
@@ -87,7 +86,7 @@ final readonly class BuildContext
         return $largest;
     }
 
-    // A Bash call always has a shape and no other tool has one, as the script writes them.
+    // A shape on Bash lines only, because the script writes one for Bash calls and for no other tool.
     /**
      * @return array{tool: ToolLabel, shape: ?CommandShape, bytes: int}|null
      */

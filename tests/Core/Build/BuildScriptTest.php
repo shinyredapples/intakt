@@ -175,13 +175,11 @@ final class BuildScriptTest extends TestCase
      */
     public static function labelsTheLedgerAccepts(): iterable
     {
-        foreach (ToolLabel::cases() as $tool) {
-            if (ToolLabel::Bash !== $tool) {
-                yield $tool->value => [ToolLabel::Other === $tool ? 'mcp__synthetic' : $tool->value, ['path' => 'x'], $tool->value.' -'];
-            }
+        foreach (array_filter(ToolLabel::cases(), static fn (ToolLabel $tool): bool => ToolLabel::Bash !== $tool) as $tool) {
+            yield $tool->value => [str_replace(ToolLabel::Other->value, 'mcp__synthetic', $tool->value), ['path' => 'x'], $tool->value.' -'];
         }
         foreach (CommandShape::cases() as $shape) {
-            yield 'Bash '.$shape->value => ['Bash', ['command' => CommandShape::Other === $shape ? 'make all' : str_replace('git-', 'git ', $shape->value).' --x'], 'Bash '.$shape->value];
+            yield 'Bash '.$shape->value => ['Bash', ['command' => str_replace(['git-', CommandShape::Other->value], ['git ', 'make'], $shape->value).' --x'], 'Bash '.$shape->value];
         }
     }
 
@@ -2438,15 +2436,6 @@ final class BuildScriptTest extends TestCase
         chmod($this->bin.'/claude', 0o755);
     }
 
-    // Each record as one line of compact JSON with its type first and slashes unescaped, as the CLI writes its stream.
-    /**
-     * @param array<string, mixed> ...$records
-     */
-    private function printed(array ...$records): string
-    {
-        return implode("\n", array_map(static fn (array $record): string => 'printf "%s\n" '.escapeshellarg(json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)), $records));
-    }
-
     /**
      * @param array<string, int>                          $usage
      * @param array{string, string, array<string, mixed>} ...$calls
@@ -2470,6 +2459,15 @@ final class BuildScriptTest extends TestCase
         $content = array_map(static fn (array $result): array => ['tool_use_id' => $result[0], 'type' => 'tool_result', 'content' => $result[1], 'is_error' => false], $results);
 
         return ['type' => 'user', 'message' => ['role' => 'user', 'content' => $content], 'session_id' => '5e55', 'tool_use_result' => ['stdout' => 'SYNTHETIC_PRIVATE_COPY']];
+    }
+
+    // One line of compact JSON with its type first and slashes unescaped for each record, because the filters read the stream as the CLI writes it.
+    /**
+     * @param array<string, mixed> ...$records
+     */
+    private function printed(array ...$records): string
+    {
+        return implode("\n", array_map(static fn (array $record): string => 'printf "%s\n" '.escapeshellarg(json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)), $records));
     }
 
     private function givenTheTimeout(string $script): void

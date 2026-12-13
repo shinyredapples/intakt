@@ -54,7 +54,7 @@ final readonly class RunBuildJob
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
     public const string USAGE = 'usage.log';
 
-    // The first turn's context and the largest tool results by size, which build.sh writes from the stream after the session, labels only and never their text.
+    // Apart from the usage, because build.sh writes it from the stream only after the session, so a job killed during it hands back usage without these figures.
     public const string CONTEXT = 'context.log';
 
     // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
@@ -249,13 +249,6 @@ final readonly class RunBuildJob
         return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
-    private function contextIn(JobOutput $output): ?BuildContext
-    {
-        $context = $output->contents(self::CONTEXT);
-
-        return null === $context ? null : BuildContext::fromHandedBack($context);
-    }
-
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
     private function removeQuietly(string $prompt): void
     {
@@ -322,5 +315,12 @@ final readonly class RunBuildJob
         } catch (QuestionRefused $refusal) {
             return new BuildJobOutcome(BuildVerdict::QuestionRefused, log: $log.'question refused: '.$refusal->getMessage()."\n");
         }
+    }
+
+    private function contextIn(JobOutput $output): ?BuildContext
+    {
+        $context = $output->contents(self::CONTEXT);
+
+        return null === $context ? null : BuildContext::fromHandedBack($context);
     }
 }

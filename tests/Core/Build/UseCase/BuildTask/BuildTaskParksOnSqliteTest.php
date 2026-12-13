@@ -315,15 +315,15 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     public function testAScriptedBuildStoresOnlyContextMetadataInTheLedger(): void
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
-        $call = static fn (string $message, int $input, string $id, string $name, array $tool): string => json_encode(['type' => 'assistant', 'message' => ['id' => $message, 'type' => 'message', 'content' => [['type' => 'tool_use', 'id' => $id, 'name' => $name, 'input' => $tool]], 'usage' => ['input_tokens' => $input, 'output_tokens' => 1, 'cache_read_input_tokens' => 30000, 'cache_creation_input_tokens' => 2000]], 'session_id' => '5e55'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        $result = static fn (string $id, string $content): string => json_encode(['type' => 'user', 'message' => ['role' => 'user', 'content' => [['tool_use_id' => $id, 'type' => 'tool_result', 'content' => $content, 'is_error' => false]]], 'session_id' => '5e55'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $usage = static fn (int $input): array => ['input_tokens' => $input, 'output_tokens' => 1, 'cache_read_input_tokens' => 30000, 'cache_creation_input_tokens' => 2000];
+        $result = static fn (string $id, string $content): array => ['type' => 'user', 'message' => ['role' => 'user', 'content' => [['tool_use_id' => $id, 'type' => 'tool_result', 'content' => $content, 'is_error' => false]]], 'session_id' => '5e55'];
         $records = [
-            $call('msg_01', 104, 'toolu_a', 'Bash', ['command' => 'bin/check --fast PLANT-raw-command', 'description' => 'PLANT-description']),
-            $call('msg_02', 900, 'toolu_b', 'Read', ['file_path' => '/work/clone/PLANT-path']),
+            ['type' => 'assistant', 'message' => ['id' => 'msg_01', 'type' => 'message', 'content' => [['type' => 'tool_use', 'id' => 'toolu_a', 'name' => 'Bash', 'input' => ['command' => 'bin/check --fast PLANT-raw-command', 'description' => 'PLANT-description']]], 'usage' => $usage(104)], 'session_id' => '5e55'],
+            ['type' => 'assistant', 'message' => ['id' => 'msg_02', 'type' => 'message', 'content' => [['type' => 'tool_use', 'id' => 'toolu_b', 'name' => 'Read', 'input' => ['file_path' => '/work/clone/PLANT-path']]], 'usage' => $usage(900)], 'session_id' => '5e55'],
             $result('toolu_b', 'PLANT-result-body '.str_repeat('r', 281)),
             $result('toolu_a', 'PLANT-result-body '.str_repeat('a', 581)),
         ];
-        $printed = implode("\n", array_map(static fn (string $record): string => "printf '%s\\n' ".escapeshellarg($record), $records));
+        $printed = implode("\n", array_map(static fn (array $record): string => "printf '%s\\n' ".escapeshellarg(json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)), $records));
 
         [, $payload] = $this->buildJobRowOfAWatchedScript($printed."\n".<<<'SH'
             echo 'built' > built.txt
