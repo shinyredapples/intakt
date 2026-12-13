@@ -41,7 +41,7 @@ final readonly class ReviewJobAnswer
         public array $completelyReadFiles,
         // What the CLI reported it spent; empty when it reported nothing, so the vendor leaves the call unsettled instead of settling it as zero.
         public array $usage,
-        // Digests of the texts the diff reader returned, one per successful call, so the raw text, which may hold a login, is not kept.
+        // Digests of the texts the diff reader returned, one per successful call logged before the answering message, so the raw text, which may hold a login, is not kept.
         private array $diffReads = [],
     ) {
     }
@@ -56,9 +56,10 @@ final readonly class ReviewJobAnswer
         $raw = self::events($output) ?? [];
         $events = self::redacted($raw, $redacted);
         $claudeCode = new ClaudeCodeJobEvents($events);
+        $codex = Provider::Codex === $provider ? self::codexAnswer($events, $raw) : null;
         $text = match ($provider) {
             Provider::ClaudeCode => $claudeCode->answer(),
-            Provider::Codex => self::codexMessage($events),
+            Provider::Codex => $codex[0] ?? null,
             default => null,
         };
 
@@ -71,7 +72,7 @@ final readonly class ReviewJobAnswer
 
         // No read of the checkout counts for Codex, because the job's Codex has its shell and every file tool off; its one read is the diff reader's, taken before redaction, because a redacted copy is no longer the file Intakt placed.
         if (Provider::ClaudeCode !== $provider) {
-            return new self($text, [], [], $usage, self::diffReadsIn($raw));
+            return new self($text, [], [], $usage, $codex[1] ?? []);
         }
 
         return new self($text, $claudeCode->readFiles(), $claudeCode->completelyReadFiles(), $usage);
@@ -177,18 +178,29 @@ final readonly class ReviewJobAnswer
     }
 
     // The last message answers only once its own turn completed, because a turn that failed or was cut off may end on a message the reviewer had not finished, and a later turn's turn.completed says nothing about it.
+    // With it, the diff reads logged before that message alone, because a read after the verdict was written cannot have informed it.
     /**
      * @param list<array<mixed>> $events
+     * @param list<array<mixed>> $raw    the same events before redaction
+     *
+     * @return array{string, list<string>}|null
      */
-    private static function codexMessage(array $events): ?string
+    private static function codexAnswer(array $events, #[SensitiveParameter] array $raw): ?array
     {
         $answer = null;
         $pending = null;
+        $reads = [];
 
-        foreach ($events as $event) {
+        foreach ($events as $index => $event) {
+            $read = self::diffReadOf($raw[$index] ?? []);
+            if (null !== $read) {
+                $reads[] = $read;
+                continue;
+            }
+
             $message = self::agentMessageOf($event);
             if (null !== $message) {
-                [$answer, $pending] = [null, $message];
+                [$answer, $pending] = [null, [$message, $reads]];
                 continue;
             }
 
@@ -249,17 +261,7 @@ final readonly class ReviewJobAnswer
         return is_array($item) && $type === ($item[self::TYPE] ?? null) ? $item : null;
     }
 
-    /**
-     * @param list<array<mixed>> $events
-     *
-     * @return list<string>
-     */
-    private static function diffReadsIn(#[SensitiveParameter] array $events): array
-    {
-        return array_values(array_filter(array_map(self::diffReadOf(...), $events), is_string(...)));
-    }
-
-    // Only a completed call of the reader's one tool, without an error and with one text block, because a started, failed or split call shows no whole read in one call.
+    // Only a completed call of the reader's one tool, without an error, in the result or beside it, and with one text block, because a started, failed or split call shows no whole read in one call.
     /**
      * @param array<mixed> $event
      */
@@ -270,7 +272,11 @@ final readonly class ReviewJobAnswer
         if (!$isTheReader || 'completed' !== ($call['status'] ?? null) || null !== ($call['error'] ?? null)) {
             return null;
         }
-        $content = is_array($call['result'] ?? null) ? $call['result']['content'] ?? null : null;
+        $result = is_array($call['result'] ?? null) ? $call['result'] : [];
+        if (in_array(true, [$result['isError'] ?? null, $result['is_error'] ?? null], true)) {
+            return null;
+        }
+        $content = $result['content'] ?? null;
         $block = is_array($content) && array_is_list($content) && 1 === count($content) ? $content[0] : null;
 
         return is_array($block) && 'text' === ($block[self::TYPE] ?? null) && is_string($block['text'] ?? null) ? hash(self::DIGEST, $block['text']) : null;
