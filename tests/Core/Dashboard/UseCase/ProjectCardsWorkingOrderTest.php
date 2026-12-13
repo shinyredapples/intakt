@@ -17,6 +17,8 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -49,6 +51,8 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $slots = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $slots->executeStatement('CREATE TABLE build_slot (number INTEGER PRIMARY KEY, task BLOB, project TEXT, branch TEXT, on_expiring_room BOOLEAN NOT NULL DEFAULT 0)');
         $container->set(BuildSlots::class, new BuildSlots($slots));
+        // No stored publication status either, for the same reason: the cards read it for the review's latest round.
+        $container->set(StoredLatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
         $cards = $container->get(ProjectCards::class);
         self::assertInstanceOf(ProjectCards::class, $cards);
         $pages = $container->get(LedgerReviewPages::class);
