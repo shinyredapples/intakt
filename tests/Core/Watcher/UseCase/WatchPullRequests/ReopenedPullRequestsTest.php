@@ -87,6 +87,11 @@ final class ReopenedPullRequestsTest extends KernelTestCase
         $this->watcher = new WatcherLedger(new PayloadScanRefusingLedger($ledger));
     }
 
+    private function change(string $id): OpenChange
+    {
+        return new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
+    }
+
     /**
      * @return list<string|null>
      */
@@ -101,10 +106,5 @@ final class ReopenedPullRequestsTest extends KernelTestCase
     private function linesOf(LedgerEventKind $kind): array
     {
         return iterator_to_array($this->ledger->readOfKind($kind), false);
-    }
-
-    private function change(string $id): OpenChange
-    {
-        return new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-02T09:00:00Z'));
     }
 }
