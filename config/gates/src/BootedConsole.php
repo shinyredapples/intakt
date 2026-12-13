@@ -50,7 +50,9 @@ final readonly class BootedConsole
             return $result;
         }
 
-        return is_array($this->decoded($result->output)) ? $this->routesListedIn($result->output) : $this->unreadable(self::NO_ROUTE_LIST, $result);
+        $routes = $this->routesListedIn($result->output);
+
+        return self::NO_ROUTE_LIST === $routes ? $this->unreadable(self::NO_ROUTE_LIST, $result) : $routes;
     }
 
     // Because a hook that holds the router's collection lists it the way debug:router does, its listing is read like that command's output.
