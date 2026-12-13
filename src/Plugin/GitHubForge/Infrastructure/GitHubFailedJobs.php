@@ -15,7 +15,6 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
-use JsonException;
 use Override;
 
 // Through the same REST reads as the CI start nudges, because both read one pull request of the project's own repository and check every answer the same way.
@@ -26,7 +25,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
     public function __construct(
-        private PartIssueCalls $calls,
+        private GitHubRunListing $listing,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
         private GitHubCiRuns $origins,
@@ -39,7 +38,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $head = $ci->head;
         $repository = $this->repositories->addressOf($project);
         $number = $this->numberIn($repository, $change);
-        $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
+        $listed = $this->listing->of($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
         foreach ($failedRuns as $run) {
@@ -58,28 +57,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $address = PullRequestAddress::of($change);
 
         return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
-    }
-
-    /**
-     * @param array<string, int|string> $query
-     *
-     * @return list<array<mixed>>
-     */
-    private function listed(string $path, array $query, string $key): array
-    {
-        $read = $this->calls->read($path, $query);
-        $answer = $this->decoded($read->body);
-        $entries = $answer[$key] ?? null;
-        if (!is_array($entries) || !array_is_list($entries) || !$this->listsAreArrays($read->body, $key)) {
-            throw new ForgeReadFailed(sprintf('GitHub answered without a list of "%s".', $key));
-        }
-
-        // A count from the first page alone would leave failed jobs out, so a listing GitHub pages is no read.
-        if ($read->hasNextPage || (is_int($answer['total_count'] ?? null) && $answer['total_count'] > count($entries))) {
-            throw new ForgeReadFailed(sprintf('GitHub listed more "%s" than one page for one head.', $key));
-        }
-
-        return array_map(static fn (mixed $entry): array => is_array($entry) ? $entry : throw new ForgeReadFailed(sprintf('GitHub listed a "%s" entry that is not an object.', $key)), $entries);
     }
 
     /**
@@ -127,6 +104,19 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
     }
 
+    // A rerun that finished after the lane's read would pair the lane's cause with another attempt's jobs, so the head waits for the lane's next look.
+    /**
+     * @param array<mixed> $run
+     */
+    private function checkLaneSaw(RepositoryAddress $repository, CiState $ci, array $run): void
+    {
+        $origin = $this->origins->workflowOriginOf($repository, $run);
+        $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
+        if ([] !== $held && new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
+            throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
+        }
+    }
+
     /**
      * @param array<mixed> $run
      */
@@ -134,7 +124,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
-        $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        $jobs = $this->listing->of($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
         // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
@@ -143,30 +133,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $passed = DecidingWorkflowRun::countsCancelledJobs($this->stateOf($run), $headState) ? self::PASSED : [...self::PASSED, self::CANCELLED];
 
         return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
-    }
-
-    /**
-     * @return array<mixed>
-     */
-    private function decoded(string $body): array
-    {
-        try {
-            $answer = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered a CI read with something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        // `[]` decodes to the same empty array as `{}`, so only the answer's first character tells a listing object from a list.
-        return is_array($answer) && str_starts_with(ltrim($body), '{') ? $answer : throw new ForgeReadFailed('GitHub answered a CI read with something other than an object.');
-    }
-
-    // Associative decoding turns `{"0":{}}` and `{}` into lists, so the object form is told apart on a second decode.
-    private function listsAreArrays(string $body, string $key): bool
-    {
-        $shape = json_decode($body, false);
-        $entries = is_object($shape) ? (get_object_vars($shape)[$key] ?? null) : null;
-
-        return is_array($entries) && array_all($entries, static fn (mixed $entry): bool => !is_object($entry) || !array_key_exists('pull_requests', get_object_vars($entry)) || is_array(get_object_vars($entry)['pull_requests']));
     }
 
     /**
@@ -202,19 +168,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
-    }
-
-    // A rerun that finished after the lane's read would pair the lane's cause with another attempt's jobs, so the head waits for the lane's next look.
-    /**
-     * @param array<mixed> $run
-     */
-    private function checkLaneSaw(RepositoryAddress $repository, CiState $ci, array $run): void
-    {
-        $origin = $this->origins->workflowOriginOf($repository, $run);
-        $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
-        if ([] !== $held && new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
-            throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
-        }
     }
 
     /**

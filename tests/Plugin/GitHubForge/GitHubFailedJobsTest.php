@@ -20,6 +20,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubRunListing;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
@@ -44,6 +45,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubFailedJobs::class)]
 #[CoversClass(DecidingWorkflowRun::class)]
+#[CoversClass(GitHubRunListing::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(IssueRead::class)]
 #[UsesClass(NextLinks::class)]
@@ -410,7 +412,7 @@ final class GitHubFailedJobsTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
 
-        return new GitHubFailedJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
+        return new GitHubFailedJobs(new GitHubRunListing(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks())), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
     }
 
     private function answer(string $method, string $url): ResponseInterface
