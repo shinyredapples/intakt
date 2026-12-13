@@ -87,7 +87,7 @@ The dashboard's own address (`/`, for example `http://localhost:7781` in the con
 
 On a phone (a browser that sends the hint `Sec-CH-UA-Mobile: ?1`, or whose user agent contains `Mobi`, as iPhone Safari and Firefox on Android do), the address opens **Waiting on you** (`/waiting`) instead, also from a link in another app. The exception is a quiet install: when the board holds at least one review, every card on it is Done, nothing is running (no review and no build) and nothing waits on you, it opens the newest review instead.
 
-So a board with no review yet still opens Waiting on you, and the demo's Ready step still comes first. The Now entry of the menu, **Back to the board** and **Show N more** open the board on a phone too (they link to `/?board=1`), while the Intakt logo opens the dashboard's address.
+So a board with no review yet still opens Waiting on you, and the demo's Ready step still comes first. The Now entry of the menu, **Back to the board**, **Show N more** and **Show the newest 12** open the board on a phone too (they link to `/?board=1`, the column links with the page added), while the Intakt logo opens the dashboard's address.
 
 The board has nine columns (Waiting on you, Backlog, Ready, Planned, Building, Checking, In review, Merging, Done) and shows them side by side, each with its name and the number of cards in it across all projects. Waiting on you, In review and Done are always shown. The other six hold the tasks of features that do not run yet, so while one of them holds no card it is left out.
 
@@ -107,7 +107,13 @@ The role doing the work stands on the current step: the beaver on Build, the mee
 
 While a review runs, the part that names what the Code reviewers are reviewing is a link: clicking it opens the review page of the first change it names. It keeps up as reviewers start and rounds change while the live connection is up. On a phone (narrower than 761 pixels) it counts the running changes instead of naming them ("The Code reviewers are reviewing 3 changes."), so it stays within two lines; the Status page names them.
 
-Each change under review is one card, in In review while its latest round runs and in Done once that round is judged. The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
+Each change under review is one card, in In review while its latest round runs and in Done once that round is judged.
+
+Once the forge took the verdict, a pull request's card and its status label ([The status label of a pull request](#the-status-label-of-a-pull-request)) both follow the status Intakt stored with that publication: a request for changes stays in In review while it waits for its builder, an approval goes to Done while it waits for CI or the merge, and only an ask for your approval of a protected head goes to Waiting on you.
+
+A finished review goes to Done once the watcher's next listing no longer names its pull request (closed or merged), whatever the status said; the watcher records that close in the ledger as `head_forgotten`. If the pull request is reopened, the watcher records `head_reopened` and the card goes back to the column of its status. A verdict published before this upgrade has no stored status: its card stays in Done, as before, until the next publication.
+
+The card shows the change's number and its project. Once the latest round has an outcome, that outcome is its headline (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, in larger type on its own line above the title).
 
 The card then shows "Review of" the change, its round (with the word's explanation when you point at it), the number of reviewers and the cost so far, and opens the review page of its latest round. A round from before Intakt recorded its change shows its round id instead.
 
@@ -115,15 +121,19 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. No card waits there yet (hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards), so it holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests whose protected head Intakt approved and that wait for your approval (a `status:waiting-on-you` label); hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
-A column with more than 12 cards shows its first 12 and a **Show 28 more** button (the number is the cards left) under them, which shows the rest. With a project chosen, the 12 and the number count only that project's cards, the button disappears when 12 or fewer are left, and choosing a project never folds an opened column back.
+A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards of the next page, at most 12), which opens the board on that column's next page. A later page also has **Show the newest 12**, back to the first page.
 
-When a column changes while the board is open (a review starts or is judged), the live update brings only its first 12 cards. The button is then a **Show 3 more** link that reloads the board, where **Show more** shows the rest. Its number counts the cards left out of every project, also with a project chosen; a column you opened with **Show more** shows its first 12 again.
+With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
+
+When a column changes while the board is open (a review starts or is judged), the live update brings only its newest 12 cards across every project, also with a project chosen. Its **Show 12 more** link opens the next page across every project; a column showing a later page shows its first 12 again.
+
+A page that **Show more** or **Show the newest 12** opened shows its column open, Done too, and shows **All projects** when the link names no project, whatever project you chose before. Choosing a project there takes the page out of the address, so a reload opens the first page.
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
@@ -544,7 +554,7 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
 
     A failed step is where the run stopped; a passed `pull_request` means every step of the command passed. A task built again shows its latest run.
   - `guard_decisions`: the pull requests the watcher holds back: `pending` (CI still runs, with when it reads again), `red` (CI failed), `waiting_for_head` (the clone could not fetch the head yet, or could not bring the base current from its origin, with when it tries again) or `failed` (the head could not be read, with the cause, the failures in a row and the next try).
-  - `waiting_for_owner`: the changes on the board's Waiting on you column; empty for now, since Intakt places nothing there yet.
+  - `waiting_for_owner`: the changes on the board's Waiting on you column: the pull requests whose status is waiting on the owner (`status:waiting-on-you`, [The status label of a pull request](#the-status-label-of-a-pull-request)).
   - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures, and the tasks handed over to you, with the task number and the cause.
   - `last_outcomes`: the last ended round of each change, newest first by when it was judged or ended (a judging parked in the failure transport without a ledger record still counts as failed when it is among the 500 parked messages Intakt reads there, with `end` `judging_failed`, and sorts by when its round started), at most ten. `end` says how it ended: `judged`, `judging_failed` (the judging failed for good, after the worker's retries; the dashboard shows such a round as **Failed**) or `no_outcome_in_time` (neither judged nor failed in its judging within its upper wait). A judged round has its outcome (`approve`, `changes`, `blocked`, or `null` for a round started before Intakt recorded its quorum policy) and when it was judged; a round that ended without the judge has `null` for both and is placed by when it ended (when its failed judging was recorded, or when its upper wait ran out). Such a round is no longer in `lanes.review`, and it stays the change's outcome while a next round of the change runs. A judging that failed for good is read from the ledger (event `judging_failed`), not from the `failed` queue, which no longer holds it.
 
@@ -859,7 +869,7 @@ Crashed means the boot step itself could not run, for example because the commit
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, Intakt's own identity or the maintainer's identity, and only when the head is a branch of the project's own repository.
+The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that can write to the repository, and only when the head is a branch of the project's own repository.
 
 A head from a fork is never booted, also when a trusted author opened it and also when the fork was deleted, because the fork's owner can push new heads to it. Any other author's head (also when the trust check fails or cannot answer) is never booted either: its review still starts, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author` ([Boot step](../architecture/boot-step.md#in-the-watcher)).
 
@@ -1541,7 +1551,7 @@ The latest failure of each head is shown as a card at the top of `/reviews`. Suc
 
 A head whose CI is still running starts nothing and is read again a minute later. A head whose CI failed starts nothing either, and is recorded once as `head_red`; it is still read again every minute while it is the pull request's head, because rerunning a failed workflow can turn the same commit green, and its review then starts once the review lane lets it in, at the next read or a later one.
 
-A head that failed Intakt's start-up check is not read again until the pull request changes. A pull request closed before its CI finished is no longer read, and the ledger records `head_forgotten` for its queued head, which also takes its card off `/reviews`.
+A head that failed Intakt's start-up check is not read again until the pull request changes. A closed pull request is no longer read, and the ledger records `head_forgotten` for it (its queued head, or the head last listed), which also takes a failed head's card off `/reviews`.
 
 A head gets one round, however often it is seen, also when two ticks run at once, except that a head that returns after its round was reported stale (the pull request moved to another head and back) gets a fresh round, because the old verdicts no longer count. The ledger records `round_queued` for each round; when the ledger cannot take that line, the round still starts, the tick reports the failure, and a later tick writes the line once.
 
@@ -1549,7 +1559,9 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
-A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
+A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text.
+
+The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App that GitHub reports with write access to it) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 
@@ -1622,7 +1634,7 @@ Each finding line is redacted like a review, as a whole and on its own, so a red
 
 Since #4609, the open P2 section, when there is one, is scanned with the comment, and a secret found posts no section either. The section is one more write Intakt makes to the pull request, next to the comment and the status (see the list above).
 
-A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, Intakt's own GitHub App or the maintainer) and the head is a branch of the project's own repository.
+A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that can write to the repository, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
@@ -1640,7 +1652,19 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round: `status:in-review` while the round is running or its verdict is not yet published, and `status:waiting-on-you` once the forge took the verdict (an `error` status does not count as published). The label comes from the round Intakt stores, never from the labels that are on the pull request. It is reconciled when a worker takes up a round's queued start message (after the round is stored, so a round that was never stored gets no label), right after a verdict is published, and on every watcher pass over the project's open pull requests. Every watcher pass tries the label, but a label someone changed is repaired only by the first pass that writes it successfully (a pass that reaches GitHub without writing does not repair it), and that pass posts one comment saying so when a person's change was undone. The comment is attempted right after the first label write of that pass; if posting it fails it is not retried (so it is never doubled), and any remaining label write of that pass waits for a later pass, which posts no comment. A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status).
+
+Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
+
+An `error` status does not count as published. A round published before Intakt kept the status the forge took, or published again by an older release after a rollback, has no stored status: it keeps `status:in-review` until its next publication.
+
+The board places the pull request's card from the same status ([The dashboard](#the-dashboard)). The label comes from the round Intakt stores, never from the labels that are on the pull request.
+
+The label is reconciled when a worker takes up a round's queued start message (after the round is stored, so a round that was never stored gets no label), right after a verdict is published, and on every watcher pass over the project's open pull requests. Every watcher pass tries the label, but a label someone changed is repaired only by the first pass that writes it successfully (a pass that reaches GitHub without writing does not repair it).
+
+That pass posts one comment saying so when a person's change was undone. The comment is attempted right after the first label write of that pass; if posting it fails it is not retried (so it is never doubled), and any remaining label write of that pass waits for a later pass, which posts no comment.
+
+A step that finds another writer holding the change's lock writes nothing and leaves the label to that writer and the next pass; a failed label write never fails the round or its publication.
 
 A watcher pass that starts while the network is offline reconciles no labels and leaves the pending heads as they were.
 
