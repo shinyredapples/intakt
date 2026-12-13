@@ -16,7 +16,8 @@ final class JobProbes
 
     private ?ProbeOutcome $canary = null;
 
-    /** @var array<string, ProbeRan> by the identifier the reviewer cites */
+    // By the identifier the reviewer cites, because a finding names the run it proves, not the probe's file.
+    /** @var array<string, ProbeRan> */
     private array $runs = [];
 
     public function __construct(

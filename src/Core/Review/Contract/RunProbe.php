@@ -15,7 +15,7 @@ final readonly class RunProbe implements QueryMessage
         public CommitId $harness,
         public ProbeFile $probe,
         public ProbeBudget $budget,
-        // The most the install and the run may take together, for a caller with a deadline of its own (a review job); null leaves each its own limit.
+        // One limit for the install and the run together, because a review job's probe must end before the job does; null leaves each its own limit.
         public ?int $withinSeconds = null,
     ) {
     }

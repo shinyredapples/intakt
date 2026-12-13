@@ -74,9 +74,15 @@ final readonly class ReviewProbes
             return sprintf(self::UNAVAILABLE, self::CANARY_FAILED);
         }
 
-        $left = $secondsLeft();
+        return $this->ranWithin($probes, static fn (int $left): RunProbe => $target->run($probe, new ProbeBudget($budget->runs, $budget->limitFor($left)), $left), $secondsLeft());
+    }
 
-        return $left > 0 ? $this->ran($probes, $target->run($probe, new ProbeBudget($budget->runs, min($budget->seconds, $left)), $left)) : self::NO_TIME;
+    /**
+     * @param Closure(int): RunProbe $run
+     */
+    private function ranWithin(JobProbes $probes, Closure $run, int $secondsLeft): string
+    {
+        return $secondsLeft > 0 ? $this->ran($probes, $run($secondsLeft)) : self::NO_TIME;
     }
 
     // Once per review, with a budget of its own, because the canary checks the path, not the head's code, and is never charged to the reviewer.

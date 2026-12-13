@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\RunProbe;
 
+use Intakt\Core\Review\Contract\ProbeBudget;
 use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeState;
@@ -75,7 +76,7 @@ final readonly class ProbeRun
                 function (string $snapshot) use ($hidden, $harness, $run, $lockFailure, $started): ProbeOutcome {
                     $sandbox = $this->snapshots->sandboxOf($snapshot, $hidden);
 
-                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, min(self::INSTALL_SECONDS, $run->withinSeconds ?? self::INSTALL_SECONDS)) ?? $this->placedAndRunIn($sandbox, $harness, $run, $started);
+                    return $this->linkedFolderIn($sandbox) ?? $this->installFailureIn($sandbox, $lockFailure, min(self::INSTALL_SECONDS, $run->withinSeconds ?? self::INSTALL_SECONDS)) ?? $this->placedAndRunIn($sandbox, $harness, $this->afterTheInstall($run, $started));
                 },
             );
             // Boundary: turns any failure of the probe step into a broken path, so the caller records it instead of failing with it.
@@ -175,7 +176,7 @@ final readonly class ProbeRun
     /**
      * @param array<string, string> $harness
      */
-    private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run, int|float $started): ProbeOutcome
+    private function placedAndRunIn(ProbeSandbox $sandbox, array $harness, RunProbe $run): ProbeOutcome
     {
         $probe = $run->probe;
         $linked = $this->linkedFolderIn($sandbox);
@@ -189,15 +190,21 @@ final readonly class ProbeRun
         }
 
         $this->snapshots->place($sandbox->snapshot, $probe->path(), $probe->content);
-        $limit = $run->budget->limitFor($this->probeSecondsLeft($run, $started));
+        $limit = $run->budget->limitFor(self::PROBE_SECONDS);
 
         return $limit > 0 ? $this->ranIn($sandbox, $run, $limit) : ProbeOutcome::pathBroken(sprintf('The install took all of the %d seconds the probe was given, so the probe did not run.', $run->withinSeconds));
     }
 
-    // What the caller's own limit leaves after the install, so the install and the run together end within it.
-    private function probeSecondsLeft(RunProbe $run, int|float $started): int
+    // The budget cut to what the caller's own limit leaves after the install, so the install and the run together end within it; the budget was checked to allow a run before, so only this cut can leave it no seconds.
+    private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
     {
-        return null === $run->withinSeconds ? self::PROBE_SECONDS : min(self::PROBE_SECONDS, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
+        if (null === $run->withinSeconds) {
+            return $run;
+        }
+
+        $left = max(0, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
+
+        return new RunProbe($run->at, $run->harness, $run->probe, new ProbeBudget($run->budget->runs, $run->budget->limitFor($left)), $run->withinSeconds);
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only from the sandbox's ready line, because before that no probe ran, and the setup's mounts are not the probe's to pay.

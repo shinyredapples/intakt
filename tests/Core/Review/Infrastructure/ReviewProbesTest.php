@@ -210,14 +210,6 @@ final class ReviewProbesTest extends TestCase
         self::assertSame([null, null, null], [$probes->shownBy('run-0'), $probes->shownBy('run-2'), $probes->shownBy('CartProbe.php')]);
     }
 
-    /**
-     * @return Closure(): int
-     */
-    private function seconds(int $left): Closure
-    {
-        return static fn (): int => $left;
-    }
-
     private function givenTheCanaryPasses(): void
     {
         $this->outcomes[] = ProbeOutcome::ran(0, ProbeCanary::KNOWN_LINE."\n", 1.0);
@@ -243,5 +235,13 @@ final class ReviewProbesTest extends TestCase
     private function probe(): ProbeFile
     {
         return new ProbeFile('CartProbe.php', "<?php\necho 'total: ', 1 + 2, \"\\n\";\n");
+    }
+
+    /**
+     * @return Closure(): int
+     */
+    private function seconds(int $left): Closure
+    {
+        return static fn (): int => $left;
     }
 }

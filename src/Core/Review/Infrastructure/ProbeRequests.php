@@ -12,10 +12,13 @@ use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ProbeFile;
 use JsonException;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 // The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget.
+// Built by ProbeFolder for one job and never a service, so what it keeps ends with the job.
+#[Exclude]
 final class ProbeRequests implements JobWatcher
 {
     public const string REQUEST = '/\Aprobe-([1-9][0-9]{0,5})\.json\z/D';
@@ -26,10 +29,13 @@ final class ProbeRequests implements JobWatcher
     public const int LONGEST_CONTENT_BYTES = 65536;
 
     private const string REFUSED = 'The probe request was refused: %s No probe ran, and there is no output.';
-    /** @var array<int, true> the requests handed to the probes already, by number */
+
+    // By request number, because a request handed to the probes once must never run or be charged again.
+    /** @var array<int, true> */
     private array $handled = [];
 
-    /** @var array<int, string> answers of handled requests not written yet, by number */
+    // By request number, kept until written, because an answer that could not be written must not cost a second run.
+    /** @var array<int, string> */
     private array $undelivered = [];
 
     public function __construct(
