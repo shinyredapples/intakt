@@ -29,7 +29,7 @@ final readonly class GitHubDefaultBranches implements DefaultBranches
         $repository = $this->repositories->addressOf($project)->path();
         $name = $this->calls->text($this->calls->object($repository), 'default_branch');
         $branch = $this->calls->object($repository.'/branches/'.implode('/', array_map(rawurlencode(...), explode('/', $name))));
-        // GitHub answers a renamed branch by redirecting to its new name, whose runs belong to another branch name.
+        // Refused, because GitHub answers a renamed branch by redirecting to its new name, and main's runs are read by the name asked for.
         if ($this->calls->text($branch, 'name') !== $name) {
             throw new ForgeReadFailed(sprintf('GitHub answered another branch than the default branch "%s".', $name));
         }
