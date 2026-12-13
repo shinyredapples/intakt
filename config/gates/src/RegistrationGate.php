@@ -184,6 +184,14 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                             $replaced[$at] = true;
                         }
                     }
+                    // Because a route whose marker the attribute declared or import defaults overwrote may also have been added under a second name, and only name prefixes, which end each name with the one it was loaded under, rename a route, a configured route under any name that ends with that one may hold the slot it was registered under, so the slot is unknown and the gate fails closed.
+                    if (null === $at) {
+                        foreach (array_keys($routes->all()) as $other) {
+                            if ((string) $other !== $finalNames[$route] && str_ends_with((string) $other, (string) $name) && $isConfigured($routes->get((string) $other))) {
+                                $lost[(string) $other] = true;
+                            }
+                        }
+                    }
                     $prefixes[] = str_ends_with($finalNames[$route], (string) $name) ? substr($finalNames[$route], 0, strlen($finalNames[$route]) - strlen((string) $name)) : null;
                 }
                 // Because the route that displaces another takes its key in the same collection, and from then on gets every name prefix its served siblings get, a displaced route's slot is its name when displaced under the prefixes its siblings got later, known only when they all carry the same prefix that ends with the one it had.

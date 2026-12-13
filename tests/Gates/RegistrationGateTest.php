@@ -477,6 +477,28 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertContains(self::REPLACEMENT, $findings, implode("\n", $findings));
     }
 
+    #[DataProvider('markersTheHookDidNotWrite')]
+    public function testAVendorRouteUnderTheNameOfAnAttributeRouteWithAMarkerTheHookDidNotWriteThatConfigAlsoAddsUnderASecondNameFailsTheGate(string $attribute, string $defaults): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe'", "name: 'probe_show_probe'".$attribute);
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own');");
+        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = \$this->import(__DIR__.'/ShowProbeController.php', 'attribute');".$defaults."\n        \$routes->add('probe_alias', \$routes->get('probe_show_probe'));\n        \$routes->add('probe_show_probe', new \\Symfony\\Component\\Routing\\Route('/probe', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        return \$routes;");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertContains(self::LOST, $findings, implode("\n", $findings));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function markersTheHookDidNotWrite(): iterable
+    {
+        yield 'a canonical route the attribute declares' => [", defaults: ['_canonical_route' => 'probe_show_probe']", ''];
+        yield 'a canonical route import defaults overwrite' => ['', "\n        \$routes->addDefaults(['_canonical_route' => 'other_probe_show_probe']);"];
+    }
+
     #[DataProvider('importDefaultsThatSetTheCanonicalRoute')]
     public function testAnImportDefaultThatSetsTheCanonicalRouteCannotHideAReplacement(string $import, string $expected): void
     {
