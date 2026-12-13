@@ -211,7 +211,7 @@ final readonly class ProjectStatuses
             $outcomes[$round->project] ??= [];
 
             if (count($outcomes[$round->project]) < self::LAST_OUTCOMES) {
-                $outcomes[$round->project][] = ['change' => $round->change, 'mark' => $round->replayMark()->value, 'round' => $round->round, 'number' => $round->number, 'end' => ($round->ending->end ?? RoundEnds::Judged)->value, 'decision' => $round->outcome?->value, 'judged_at' => $round->judgedAt?->format(DATE_ATOM)];
+                $outcomes[$round->project][] = ['change' => $round->change, 'mark' => $round->replayMark()->value, 'round' => $round->round, 'number' => $round->number, 'end' => ($round->ending->end ?? RoundEnds::Judged)->value, 'decision' => $round->outcome?->value, 'judged_at' => $round->checkedAt?->format(DATE_ATOM)];
             }
         }
 
@@ -224,13 +224,13 @@ final readonly class ProjectStatuses
      */
     private function endedRounds(Board $board): array
     {
-        return array_values(array_filter(array_map(static fn (Review $card): ?ReviewedRound => array_last(array_values(array_filter($card->rounds, static fn (ReviewedRound $round): bool => $round->isJudged() || $round->hasEnded()))), $this->cardsOf($board))));
+        return array_values(array_filter(array_map(static fn (Review $card): ?ReviewedRound => array_last(array_values(array_filter($card->rounds, static fn (ReviewedRound $round): bool => $round->isChecked() || $round->hasEnded()))), $this->cardsOf($board))));
     }
 
     // A failure is placed by its ledger record rather than the round's start, because ten judgments since the start must not push a new failure off the list.
     private static function endedAt(ReviewedRound $round): DateTimeImmutable
     {
-        return $round->judgedAt ?? $round->ending->endedAt ?? $round->startedAt;
+        return $round->checkedAt ?? $round->ending->endedAt ?? $round->startedAt;
     }
 
     /**

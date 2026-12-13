@@ -9,7 +9,7 @@ use DateTimeImmutable;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\LiveTrends;
-use Intakt\Core\Dashboard\Infrastructure\ReplayedJudgedState;
+use Intakt\Core\Dashboard\Infrastructure\ReplayedCheckedState;
 use Intakt\Core\Dashboard\Infrastructure\ReplayedStart;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\TourCaptionUpdates;
@@ -38,7 +38,7 @@ final readonly class ReplaysRecording
         private LockFactory $locks,
         private ReplayMarks $marks,
         private TourCaptionUpdates $captions,
-        private ReplayedJudgedState $judged,
+        private ReplayedCheckedState $checkedStates,
         private LiveTrends $trends,
     ) {
     }
@@ -115,7 +115,7 @@ final readonly class ReplaysRecording
         $steps = $this->timelineOf($recording);
         $start = $this->clock->now();
         $number = 0;
-        $judgedAfter = new JudgedRoundEnds()->of($steps);
+        $checkedAfter = new CheckedRoundEnds()->of($steps);
 
         foreach ($steps as $index => $step) {
             $due = $this->secondsBetween($this->momentOf($steps[0]), $this->momentOf($step)) / $factor;
@@ -127,7 +127,7 @@ final readonly class ReplaysRecording
                 $this->append(new LedgerEvent($step->kind, $this->asReplayed($step, $recording->project, $factor), $this->subjectOf($step)), $recording, $number++);
             }
 
-            $this->judged->publishEach($judgedAfter[$index] ?? []);
+            $this->checkedStates->publishEach($checkedAfter[$index] ?? []);
         }
     }
 

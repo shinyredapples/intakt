@@ -120,7 +120,7 @@ Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and log
 
 ### Reading a CI job's log
 
-`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin and nothing calls it yet: the exact-head CI result that reads through it, with redaction, is a later part.
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin. Its only caller is the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only; the exact-head CI result that reads through it, with redaction, is a later part.
 
 - **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
 - **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
@@ -139,7 +139,7 @@ Tests: `tests/Plugin/GitHubForge/GitHubJobLogsTest.php`, over recorded GitHub-sh
 
 The review lane's `Lanes/UseCase/LookAtQueuedHead/SendBackRedCi` calls it for each red look (issue #4672, part 2 of #4428; [Lanes](lanes.md#sending-red-ci-back)); any of the three failures leaves the head queued for the next turn, and a returned 0 is a valid count.
 
-`GitHubFailedJobs` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
+`GitHubFailedJobs` implements it through `GitHubCiJobs`, which reads through `PartIssueCalls` and which the gate evidence read below shares, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing read). It reads `GET /repos/{owner}/{name}/actions/runs?head_sha=<sha>&per_page=100` and keeps the runs whose `head_sha` is the head and whose `pull_requests` list holds the pull request's number anywhere.
 
 A run of another pull request on the same head thus neither hides nor adds a failure, and a run from a fork, whose `pull_requests` GitHub leaves empty, never counts. Every run of the listing is validated before that filter, so a malformed run of another head fails the read too.
 
@@ -150,6 +150,33 @@ For each deciding run that is `completed` with a conclusion other than `success`
 These are each `ForgeReadFailed`: a failed run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
+
+### Failed gates of an exact head
+
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; marking blockers is a later part.
+
+- **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
+- **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
+- **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
+- **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
+- **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
+- **From the step's start:** `GateStepWindow` holds the step's `started_at` and `completed_at`. Up to and including the second of the step's `started_at`, every `##[group]Run ` header is read to its `##[endgroup]`. One whose lines name `bin/check` opens the gate step again, because an earlier step whose command mentions `bin/check` must not hold it open. One that does not, inside the gate step and before its completion second, was printed by the step itself, so the step goes on.
+- **An error in a header:** a line starting with `##[error]` inside any header drops a summary held until then, because no real header carries one: after a header the gate step printed, it is the step's kill, timeout or cancel.
+- **Before the step's start:** a summary or exit line stamped before the second of `started_at` (`GateStepWindow::hasNotStartedBy()`) is dropped. It belongs to an earlier step and must not keep the gate step's own header in the completion second from opening it.
+- **Unstamped lines:** a line without a stamp takes the moment of the last stamped line before it, as `CiLogExcerpt` does when it bounds a step, so an earlier step's unstamped summary is dropped too. A line before the log's first stamped line counts as before the step's start.
+- **To the step's completion:** after the second of `started_at` and before the second of the step's `completed_at`, a `##[group]Run ` header never ends the gate step, because code under test can print one of its own. The read stops at the first line stamped after `completed_at` (`LogMoment::isPast()`), because code under test cannot set a stamp.
+- **In the completion second:** GitHub gives `completed_at` in whole seconds, so within that second a `##[group]Run ` header inside the gate step can end it: every step `ci.yml` runs after a failed gate step opens with one. A header after the second of `started_at` ends the gate step at once.
+- **A gate step within one second:** a header in the second of `started_at` is classified by its whole group at its `##[endgroup]` (`GateStepReading` keeps the vouched summary until then). One whose lines name `bin/check` is the gate step's own and drops any earlier summary; one that does not is the next step's. No step after `Run the gates` in `ci.yml` names `bin/check`.
+- **A failure behind that header:** a later step's output after that header changes nothing, but a line starting with `##[error]` after it, still in that second, names no gate: it is the next step's failure when the header is real and the gate step's own kill, timeout or cancel when code under test printed the header. A later step that fails or prints another summary after that second changes nothing.
+- **Unvouched summaries:** one a step before the gate step prints, one followed by other output, and one after which the step is killed, times out or is cancelled (a later `##[error]` line, or another exit code) name no gate. A summary printed before a printed exit and a printed step header is replaced by the check's own summary when the check prints one after it.
+- **Untrusted summaries:** that line must be JSON with `result` `pass` and an empty `failed`, or `fail` and a non-empty `failed` JSON array of names matching `[a-z][a-z0-9-]*` (at most 64 characters); anything else is `ForgeReadFailed`, without the log text in the exception or its trace. A failed job whose log holds no vouched summary names no gate.
+- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, and the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch). No log text leaves the plugin.
+
+**Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
+
+On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
+
+Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
 ### Forge budget
 
@@ -173,35 +200,51 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, then a blank line, then the project's `watch.task`.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title counts only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and no title is read. The title is read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both to each `WatchedProject`. The body is not part of the task yet.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) says the author has write access; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read. Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
-A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title stays out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+The reviewer prompt keeps the first `PromptCut::CEILING_BYTES` (100000 bytes) of a task and cuts the rest, so when the whole task would pass the ceiling, `WatchedTaskText` changes its order: the title, the part of the description that fits (cut at a UTF-8 character boundary), the `watch.task`, then the rest of the description, a blank line between each.
 
-The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title on its first use, so a head with no earlier round and no start asks and reads nothing.
+The title, that part and the `watch.task` take at most the first 100000 bytes, so the reviewers get the `watch.task` whole; with no room for any of the description, the `watch.task` follows the title directly. No byte of the description is dropped: the stored task, and so the verdict identity, holds all of it.
+
+Such a task is over the ceiling, so the review cuts it like any long task: `FencedText` puts the notice `Intakt cut this text: <shown> of <all> bytes are shown ...` after the task fence, and `ReviewerAgent` and `ReviewerInJob` turn an approval into `cut-approval` (`blocked`). The verdict step wraps the whole stored task without a cut.
+
+A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title and description stay out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+
+The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
 `RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
 
 It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
-A failed read of the title fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
+A failed read of the title and description fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
-`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
+`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title, description and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
 
-A head's stale check and round start share one title read, so a title edited during the settling cannot make the stale check judge a task other than the one the new round starts with. A title a person edits between two heads changes the task revision, so the earlier round's verdicts are `stale` once the head moves.
+A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
 
-In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
+In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 
-`RecordedPullRequests` answers a recorded pull request's `title` and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
+`RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
 
-Tests: `WatchedProjectTest` (no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws) and `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
+Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only description, one of only Unicode whitespace (also over the ceiling), and Unicode whitespace around text and a description that is not valid UTF-8, both kept.
+
+It also covers the ceiling: the title, description and instruction in order, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
+
+Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
+
+Also `GitHubAuthorTrustTest` (a pull request a foreign GitHub App opened fails `GitHubAuthorTrust`, so its watched task is the instruction alone, with no title and no description).
+
+Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
 Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none).
 
-Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, and the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
+Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
+
+`WatchTickWithFailedBootTest` also covers a 144000-byte description: the whole stored task given to a real `ReviewerAgent` on a scripted platform (`ScriptedReviewRun`), whose captured task message holds the whole instruction at the end of the task fence and the prompt cut's notice after it, and whose approval ends as `cut-approval`; with `WATCH_TASK_EVIDENCE` naming a folder it writes `stored-task.txt` and `reviewer-input.txt` there.
 
 ### Open issue listing
 
