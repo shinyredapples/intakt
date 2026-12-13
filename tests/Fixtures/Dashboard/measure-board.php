@@ -6,7 +6,11 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
+use Intakt\Core\Ledger\Contract\BoardLedger;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
 use Symfony\Component\DomCrawler\Crawler;
@@ -27,6 +31,8 @@ const REVIEWERS = 5;
 const CALLS_PER_ROUND = 18;
 const DIFF_BYTES = 256 * 1024;
 const RUNS = 3;
+// Old runs added to each build task by the opt-in build state check.
+const BUILD_RUNS = 200;
 const QUIET_PROJECT = 'gadgets';
 // More than one page, so the quieter project has a next page to follow.
 const QUIET_CHANGES = 14;
@@ -91,9 +97,10 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
 
 // Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
 $controller = $container->get(ShowBoardController::class);
-$ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
 $pages = new ReflectionProperty($controller, 'reviewPages')->getValue($controller);
-assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
+assert($pages instanceof LedgerReviewPages);
+$ledger = new ReflectionProperty($pages, 'ledger')->getValue($pages);
+assert($ledger instanceof Ledger);
 $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
@@ -116,6 +123,36 @@ if (in_array('--verify-project-pages', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// Opt-in and after the measurement, so the default run keeps its baseline: active and ended tasks, then many more old steps of the same tasks. The board's build read must not grow with them. Rolled back, so a later measurement reads the same data.
+if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
+    $connection->beginTransaction();
+
+    try {
+        $seed->buildTasks($ledger, 0, 1);
+        printf("build state with %d runs per task: %s\n", 1, buildReadOf($ledger, $pages, $kernel, $port));
+        $seed->buildTasks($ledger, 1, BUILD_RUNS);
+        printf("build state with %d runs per task: %s\n", 1 + BUILD_RUNS, buildReadOf($ledger, $pages, $kernel, $port));
+    } finally {
+        $connection->rollBack();
+    }
+}
+
+function buildReadOf(Ledger $ledger, LedgerReviewPages $pages, Kernel $kernel, string|int $port): string
+{
+    $events = $ledger instanceof BoardLedger ? $ledger->readForBoard() : $ledger->readInOrder();
+    $builds = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => LedgerEventKind::BuildStepEnded === $recorded->event->kind));
+    $all = count(array_filter([...$ledger->readInOrder()], static fn (RecordedEvent $recorded): bool => LedgerEventKind::BuildStepEnded === $recorded->event->kind));
+    $board = $pages->cardBoardOf($events);
+    $request = Request::create('http://localhost:'.$port.'/?board');
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $started = hrtime(true);
+    $response = $kernel->handle($request);
+    $elapsed = (hrtime(true) - $started) / 1e6;
+    $kernel->terminate($request, $response);
+
+    return sprintf('build rows stored %d, read by the board %d, working now %d, projects at rest %s, request %.0f ms (status %d)', $all, $builds, count($board->workingNow()), implode(',', $board->idleProjects()), $elapsed, $response->getStatusCode());
 }
 
 /**
@@ -221,6 +258,26 @@ final class LedgerSeed
             $this->append('review_started', ['round' => $id, 'project' => QUIET_PROJECT, 'reviewers' => REVIEWERS, 'change' => 'https://github.com/acme/'.QUIET_PROJECT.'/pull/'.$change, 'number' => 1, 'task' => 'Quiet task '.$change]);
             $this->append('judge_done', ['round' => $id, 'act' => [], 'follow_ups' => [], 'findings' => [], 'dropped' => [], 'fallback' => false]);
         }
+    }
+
+    // One active task and one ended task of the busy project, and one ended task of a project with no review, each with this many runs of every step; run ids sort in the order the runs were written. Written through the ledger, so the current step is kept as in a running install.
+    public function buildTasks(Ledger $ledger, int $from, int $runs): void
+    {
+        for ($number = $from; $number < $from + $runs; ++$number) {
+
+            foreach (['widgets' => ['9001', 7], 'gadgets' => ['9002', 8], 'sprockets' => ['9003', 8]] as $project => [$task, $steps]) {
+                for ($step = 0; $step < $steps; ++$step) {
+                    $this->buildStep($ledger, $project, $task, $number, $step);
+                }
+            }
+        }
+    }
+
+    private function buildStep(Ledger $ledger, string $project, string $task, int $run, int $step): void
+    {
+        $steps = ['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'];
+        $payload = ['project' => $project, 'task' => $task, 'step' => $steps[$step], 'outcome' => 'passed', 'run' => sprintf('f1d0e2c4-5b6a-4c8d-9e0f-%012d', $run + 1)];
+        $ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload + ('push' === $steps[$step] ? ['next' => 'pull_request'] : []), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)));
     }
 
     // The last round of every tenth change stays unjudged, so In review holds cards too.

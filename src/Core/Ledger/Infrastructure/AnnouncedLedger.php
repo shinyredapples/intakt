@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\BoardLedger;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
@@ -25,7 +26,7 @@ use Symfony\Component\Uid\Uuid;
 
 // Every door that appends goes through the ledger, so announcing here reaches every stored event without each caller dispatching its own.
 #[AsDecorator(Ledger::class)]
-final readonly class AnnouncedLedger implements Ledger
+final readonly class AnnouncedLedger implements Ledger, BoardLedger
 {
     private const string RECORDED_AT_TYPE = 'utc_datetime_immutable';
 
@@ -49,6 +50,12 @@ final readonly class AnnouncedLedger implements Ledger
         }
 
         return $result;
+    }
+
+    // Reads announce nothing, so it is the inner ledger's own; every row for an inner ledger that keeps no narrower read.
+    public function readForBoard(): RecordedEvents
+    {
+        return $this->inner instanceof BoardLedger ? $this->inner->readForBoard() : $this->inner->readInOrder();
     }
 
     #[Override]

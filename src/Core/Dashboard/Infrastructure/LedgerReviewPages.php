@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Ledger\Contract\BoardLedger;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -104,7 +105,13 @@ final readonly class LedgerReviewPages
      */
     public function builtProjects(): array
     {
-        return array_values(array_unique(array_map(static fn (array $step): string => $step['project'], $this->buildSteps->in($this->ledger->readInOrder()))));
+        return array_values(array_unique(array_map(static fn (array $step): string => $step['project'], $this->buildSteps->in($this->eventsForBoard()))));
+    }
+
+    // Without the build steps behind each task's showing one, because the board's build state is that step alone; a ledger without the narrowed read gives every row.
+    public function eventsForBoard(): RecordedEvents
+    {
+        return $this->ledger instanceof BoardLedger ? $this->ledger->readForBoard() : $this->ledger->readInOrder();
     }
 
     public function board(): Board
@@ -119,7 +126,7 @@ final readonly class LedgerReviewPages
 
     public function cardBoard(): Board
     {
-        return $this->cardBoardOf($this->ledger->readInOrder());
+        return $this->cardBoardOf($this->eventsForBoard());
     }
 
     // The board the page and its pushed columns show: the same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them; its review page reads them when the card is opened.

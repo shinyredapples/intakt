@@ -201,6 +201,28 @@ final class LedgerBuildStepsTest extends TestCase
         self::assertSame([['task', 'passed'], ['mirror', 'passed'], ['clone', 'failed']], $this->stepsAndOutcomes($steps));
     }
 
+    // The row the ledger keeps for the board, so the board's one row per task tells what the whole run history would.
+    public function testTheKeptRowIsTheLastStepOfTheLatestRunWhateverAnOlderRunWritesAfterwards(): void
+    {
+        $rows = array_map($this->row(...), [
+            ['run' => self::OLDER, 'step' => 'task'],
+            ['run' => self::NEWER, 'step' => 'task'],
+            ['run' => self::NEWER, 'step' => 'mirror'],
+            ['run' => self::OLDER, 'step' => 'mirror'],
+        ]);
+
+        $kept = new LedgerBuildSteps()->currentOf(new RecordedEvents($rows), 'sample', '42');
+
+        self::assertSame($rows[2], $kept);
+    }
+
+    public function testNoRowIsKeptForATaskWhoseRowsAreNoneTheBuildWrites(): void
+    {
+        $rows = array_map($this->row(...), [['run' => self::OLDER, 'step' => 'task', 'outcome' => 'malformed']]);
+
+        self::assertNull(new LedgerBuildSteps()->currentOf(new RecordedEvents($rows), 'sample', '42'));
+    }
+
     /**
      * @param list<array<string, mixed>> $rows
      *

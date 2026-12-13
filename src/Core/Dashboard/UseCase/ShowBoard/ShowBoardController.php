@@ -20,7 +20,6 @@ use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\RunSetup\RunSetupController;
-use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Core\Server\Contract\ServerStatus;
@@ -36,7 +35,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 final readonly class ShowBoardController
 {
     public function __construct(
-        private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
         private LedgerFailingHeads $failingHeads,
         private FailingMains $failingMains,
@@ -52,11 +50,11 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments.
+    // One read of the ledger for the cards, the build state and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the read leaves out the build steps behind each task's showing one.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $events = $this->ledger->readInOrder();
+        $events = $this->reviewPages->eventsForBoard();
         $board = $this->reviewPages->cardBoardOf($events);
 
         // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.

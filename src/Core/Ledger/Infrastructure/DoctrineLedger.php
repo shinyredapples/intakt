@@ -18,6 +18,8 @@ use Doctrine\ORM\Query\ResultSetMappingBuilder;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\BoardLedger;
+use Intakt\Core\Ledger\Contract\CurrentBuildStepRule;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -25,6 +27,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Domain\CurrentBuildStep;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
@@ -33,7 +37,7 @@ use Symfony\Component\Uid\UuidV7;
 
 // The ledger owns the default entity manager: append flushes every pending change in it and a failed append's reset discards them, so a second entity needs its own manager or a flush of only the ledger record.
 #[AsAlias(Ledger::class)]
-final readonly class DoctrineLedger implements Ledger
+final readonly class DoctrineLedger implements Ledger, BoardLedger
 {
     // SQLite refuses an expression deeper than 1000, and each text adds one LIKE to the OR chain, so a long list is read in parts.
     private const int TEXTS_PER_QUERY = 200;
@@ -41,6 +45,7 @@ final readonly class DoctrineLedger implements Ledger
     public function __construct(
         private ManagerRegistry $registry,
         private ClockInterface $clock,
+        private ?CurrentBuildStepRule $currentStep = null,
     ) {
     }
 
@@ -52,8 +57,12 @@ final readonly class DoctrineLedger implements Ledger
         $manager = $this->registry->getManager();
 
         try {
-            $manager->persist($record);
-            $manager->flush();
+            // One transaction, so a build step is never stored without the step that shows its task.
+            $manager->wrapInTransaction(function () use ($manager, $record): void {
+                $manager->persist($record);
+                $manager->flush();
+                $this->keepCurrentStep($manager, $record);
+            });
         } catch (Exception|EntityManagerClosed|LedgerEventsAreAppendOnly $failure) {
             // A failed flush closes the entity manager for every holder, and Doctrine refuses to reopen it, so the manager is reset.
             $this->registry->resetManager();
@@ -68,6 +77,23 @@ final readonly class DoctrineLedger implements Ledger
     public function readInOrder(): RecordedEvents
     {
         return $this->recordedEventsOf([]);
+    }
+
+    // One statement, so the rows come from one moment: every row except the build steps that do not show their task, and the steps stored after the newest one the derived rows have seen (written by a release that did not keep them).
+    public function readForBoard(): RecordedEvents
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $mapping = new ResultSetMappingBuilder($manager);
+        $mapping->addRootEntityFromClassMetadata(EventRecord::class, 'event');
+        $sql = 'SELECT '.$mapping->generateSelectClause().' FROM ledger_event event'
+            .' WHERE event.kind <> :step'
+            .' OR event.position IN (SELECT shown.position FROM ledger_current_build_step shown WHERE shown.position IS NOT NULL)'
+            .' OR event.position > COALESCE((SELECT MAX(kept.seen) FROM ledger_current_build_step kept), 0)'
+            .' ORDER BY event.position';
+        $records = $manager->createNativeQuery($sql, $mapping)->setParameter('step', LedgerEventKind::BuildStepEnded->value)->getResult();
+
+        return $this->eventsOf(is_array($records) ? $records : []);
     }
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
@@ -137,6 +163,46 @@ final readonly class DoctrineLedger implements Ledger
         $values = array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)));
 
         return $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values));
+    }
+
+    // The rows of the task are read here, at the write, so a request never reads them; the task's name is matched as the build writes it, and the rule keeps only the exact project and task.
+    private function keepCurrentStep(EntityManagerInterface $manager, EventRecord $record): void
+    {
+        // Without the rule nothing is kept, and the board read then returns every step stored after the newest one kept, which is every step: wider, never wrong.
+        $stored = null === $this->currentStep ? null : $this->eventOf($record);
+        $fields = null === $stored || LedgerEventKind::BuildStepEnded !== $stored->event->kind ? null : PayloadFields::of($stored);
+        $project = $fields?->text('project') ?? '';
+        $task = $fields?->text('task') ?? '';
+
+        if ('' === $project || '' === $task) {
+            return;
+        }
+
+        /** @var list<EventRecord> $records */
+        $records = $this->queryMentioningAnyOf([sprintf('"task":"%s"', $task)])
+            ->andWhere('event.kind = :kind')
+            ->setParameter('kind', LedgerEventKind::BuildStepEnded->value)
+            ->orderBy('event.position')
+            ->getQuery()
+            ->getResult();
+        $positions = [];
+
+        foreach ($records as $found) {
+            $positions[$found->id()->toRfc4122()] = $found->position;
+        }
+
+        $current = $this->currentStep->currentOf($this->eventsOf($records), $project, $task);
+        $position = null === $current ? null : $positions[$current->id->toRfc4122()];
+        $key = CurrentBuildStep::keyOf($project, $task);
+        $kept = $manager->find(CurrentBuildStep::class, $key);
+
+        if ($kept instanceof CurrentBuildStep) {
+            $kept->moveTo($position, $record->position);
+        } else {
+            $manager->persist(new CurrentBuildStep($key, $position, $record->position));
+        }
+
+        $manager->flush();
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.

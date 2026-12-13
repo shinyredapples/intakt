@@ -6,14 +6,17 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Ledger\Contract\CurrentBuildStepRule;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 
 // The latest step of a task's latest run decides, because a build run stops at its first failed step, a new run of the task starts again at its first step, and an older run can still write after a newer one started.
-final readonly class LedgerBuildSteps
+#[AsAlias(CurrentBuildStepRule::class)]
+final readonly class LedgerBuildSteps implements CurrentBuildStepRule
 {
     /**
      * @return list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>
@@ -37,6 +40,21 @@ final readonly class LedgerBuildSteps
     public function latestRunOf(RecordedEvents $events, string $project, string $task): array
     {
         return LatestBuildRun::of($this->rowsOf($events, $project, $task));
+    }
+
+    // The last row that shows the step in() reports for the task, so the ledger can keep that row and the board read the row alone.
+    public function currentOf(RecordedEvents $rowsOfTheTask, string $project, string $task): ?RecordedEvent
+    {
+        $current = array_last($this->latestRunOf($rowsOfTheTask, $project, $task));
+        $found = null;
+
+        foreach ($rowsOfTheTask as $recorded) {
+            if (null !== $current && LedgerEventKind::BuildStepEnded === $recorded->event->kind && $current === $this->stepOf($recorded)) {
+                $found = $recorded;
+            }
+        }
+
+        return $found;
     }
 
     /**
