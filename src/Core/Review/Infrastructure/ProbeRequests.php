@@ -16,8 +16,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget.
-// Built by ProbeFolder for one job and never a service, so what it keeps ends with the job.
+// The job's probe tool reaches the app only through the job's own output, which the runner already reads while the job runs, and gets its answer through a read-only folder of this job alone, so the job needs no network, socket or port for it. Every request is the job's text, so it is checked as untrusted; one look answers its requests one after the other, so two calls never spend the same budget. Built by ProbeFolder for one job and never a service, so what it keeps ends with the job.
 #[Exclude]
 final class ProbeRequests implements JobWatcher
 {

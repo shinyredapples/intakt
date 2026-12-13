@@ -173,6 +173,18 @@ final readonly class ProbeRun
         };
     }
 
+    // The budget cut to what the caller's own limit leaves after the install, so the install and the run together end within it; the budget was checked to allow a run before, so only this cut can leave it no seconds.
+    private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
+    {
+        if (null === $run->withinSeconds) {
+            return $run;
+        }
+
+        $left = max(0, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
+
+        return new RunProbe($run->at, $run->harness, $run->probe, new ProbeBudget($run->budget->runs, $run->budget->limitFor($left)), $run->withinSeconds);
+    }
+
     /**
      * @param array<string, string> $harness
      */
@@ -193,18 +205,6 @@ final readonly class ProbeRun
         $limit = $run->budget->limitFor(self::PROBE_SECONDS);
 
         return $limit > 0 ? $this->ranIn($sandbox, $run, $limit) : ProbeOutcome::pathBroken(sprintf('The install took all of the %d seconds the probe was given, so the probe did not run.', $run->withinSeconds));
-    }
-
-    // The budget cut to what the caller's own limit leaves after the install, so the install and the run together end within it; the budget was checked to allow a run before, so only this cut can leave it no seconds.
-    private function afterTheInstall(RunProbe $run, int|float $started): RunProbe
-    {
-        if (null === $run->withinSeconds) {
-            return $run;
-        }
-
-        $left = max(0, $run->withinSeconds - (int) ceil((hrtime(true) - $started) / 1e9));
-
-        return new RunProbe($run->at, $run->harness, $run->probe, new ProbeBudget($run->budget->runs, $run->budget->limitFor($left)), $run->withinSeconds);
     }
 
     // A probe stopped at its limit is the probe's outcome, not a crash, so its review learns it ran out of time and is charged the time it took; only from the sandbox's ready line, because before that no probe ran, and the setup's mounts are not the probe's to pay.
