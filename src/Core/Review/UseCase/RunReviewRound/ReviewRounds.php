@@ -22,6 +22,7 @@ use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -253,7 +254,7 @@ final readonly class ReviewRounds
     }
 
     /**
-     * @return list<Finding>
+     * @return list<TrackedFinding>
      */
     public function recordedFindingsBefore(ReviewRound $round): array
     {

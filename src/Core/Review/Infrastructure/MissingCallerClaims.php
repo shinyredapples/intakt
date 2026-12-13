@@ -11,12 +11,13 @@ use Intakt\Core\Review\Contract\FindingKind;
 final readonly class MissingCallerClaims
 {
     private const string RULE = '/\bno\s+overengineering\b/i';
-    // Wording that says the symbol has no caller, never a mere word about calling, because "Cart::total calls an adapter" or "an unused parameter" under the same rule is another claim that keeps its severity.
-    private const string ABSENT_CALLER = '/\b(?:no|nothing|nobody)\b(?:\s+\S+){0,4}?\s+(?:calls|uses|invokes|reaches)\b'
-        .'|\bno\s+(?:production\s+)?(?:callers?|call\s+sites?|usages?)\b'
-        .'|\b(?:without|lacks?|lacking|missing)\s+(?:an?\s+|any\s+)?(?:production\s+)?(?:callers?|call\s+sites?)\b'
-        .'|\b(?:never|not)\s+(?:yet\s+)?(?:called|used|invoked|wired)\b'
-        .'|\b(?:is|are|stays?|remains?)\s+(?:still\s+)?unused\b/i';
+    // Wording that says the symbol itself has no caller, with the symbol as the subject or object of that absence, because "Cart::total calls an adapter", "an unused parameter" or "Cart::total creates a formatter that is never used" under the same rule is another claim that keeps its severity. %1$s is the symbol in any of its written forms; at most three words between it and the absence, none of them one that starts another clause.
+    private const string ABSENT_CALLER = '/\b(?:no|nothing|nobody)\b(?:\s+[^\s;]*[^\s.;]){0,3}?\s+(?:calls|uses|invokes|reaches)\s+(?:the\s+)?%1$s'
+        .'|\bno\s+(?:production\s+)?(?:callers?|call\s+sites?|usages?)\s+(?:of|for)\s+(?:the\s+)?%1$s'
+        .'|%1$s%2$s\s+(?:has|have)\s+(?:no|not\s+(?:a|any))\s+(?:production\s+)?(?:callers?|call\s+sites?|usages?)\b'
+        .'|%1$s%2$s\s+(?:lacks?|is\s+(?:missing|without))\s+(?:an?\s+|any\s+)?(?:production\s+)?(?:callers?|call\s+sites?)\b'
+        .'|%1$s%2$s\s+(?:is|are|stays?|remains?)\s+(?:still\s+)?(?:(?:never|not)\s+(?:yet\s+)?(?:called|used|invoked|wired)|unused)\b/i';
+    private const string GAP = '(?:\s+(?!(?:that|which|who|whose|but|and|or|while|so|because|creates?|returns?|builds?|makes?)\b)[^\s;]*[^\s.;]){0,3}?';
     private const string OTHER_SUBJECT = '/\b(?:parameters?|arguments?|variables?|propert(?:y|ies)|imports?|options?)\b/i';
 
     // Length-prefixed, so no file or symbol can pass for another pair.
@@ -50,6 +51,16 @@ final readonly class MissingCallerClaims
             return null;
         }
 
-        return 1 === preg_match(self::ABSENT_CALLER, $finding->text) && 1 !== preg_match(self::OTHER_SUBJECT, $finding->text) ? $symbol : null;
+        return 1 === preg_match(sprintf(self::ABSENT_CALLER, $this->writtenFormsOf($symbol), self::GAP), $finding->text) && 1 !== preg_match(self::OTHER_SUBJECT, $finding->text) ? $symbol : null;
+    }
+
+    // Cart::total, Cart->total(), App\Cart::total or a bare total, in backticks or not, but never Invoice::total, because the absence must be said of this symbol.
+    private function writtenFormsOf(string $symbol): string
+    {
+        $parts = array_map(static fn (string $part): string => preg_quote($part, '/'), explode('::', $symbol));
+        $name = array_pop($parts);
+        $owner = [] === $parts ? '' : '(?:(?:[\w\\\\]*\\\\)?'.implode('(?:::|->)', $parts).'(?:::|->))?';
+
+        return '`?(?<![\w$\\\\:>])'.$owner.$name.'(?:\(\))?`?(?![\w:-])';
     }
 }

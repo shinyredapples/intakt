@@ -61,7 +61,7 @@ final readonly class StoredFindings
 
     // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. Read without the lock, because the brief only lowers what the decisions already move.
     /**
-     * @return list<Finding>
+     * @return list<TrackedFinding>
      */
     public function recordedBefore(ReviewRound $round): array
     {
@@ -71,9 +71,7 @@ final readonly class StoredFindings
             return [];
         }
 
-        $earlier = array_filter($this->trackedIn($stored), static fn (TrackedFinding $tracked): bool => $tracked->firstRound() < $round->number());
-
-        return array_values(array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $earlier));
+        return array_values(array_filter($this->trackedIn($stored), static fn (TrackedFinding $tracked): bool => $tracked->firstRound() < $round->number()));
     }
 
     // Completing and recording are one step, so the verdicts of a round reach the ledger exactly once: a second completion finds the guard closed and reports nothing.

@@ -14,7 +14,9 @@ use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
+use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
@@ -33,6 +35,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(OpenFindingIds::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(GoalpostRule::class)]
+#[UsesClass(TrackedFinding::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(ReviewBrief::class)]
@@ -40,6 +43,8 @@ use PHPUnit\Framework\TestCase;
 final class ScopedFindingsTest extends TestCase
 {
     private const string TASK = "Add the total.\n\n## Maintainer decisions (2026-12-13)\n\n1. The production caller of `Cart::total` moves to #12.\n";
+
+    private const string UNLINKED = "Add the total.\n\n## Maintainer decisions (2026-12-13)\n\n1. The production caller of `Cart::total` comes later.\n";
 
     private const string DECLARED = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n@@ -1,2 +1,3 @@\n final class Cart\n+    public function total(): int { return 0; }\n }\n";
 
@@ -55,6 +60,7 @@ final class ScopedFindingsTest extends TestCase
     {
         yield 'a deferred caller' => ["## Decisions\n\n1. The caller of Cart::total is deferred to #12.\n"];
         yield 'the symbol with its namespace and arrow' => ["## Decisions\n\n- Wiring `App\\Cart->total()` into checkout goes to issue #12.\n"];
+        yield 'the possessive caller in the second sentence' => ["## Decisions\n\n1. The total sums every line. `Cart::total`'s caller moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
@@ -80,6 +86,10 @@ final class ScopedFindingsTest extends TestCase
         yield 'the same method of another class' => ["## Decisions\n\n1. The production caller of `Invoice::total` moves to #12.\n"];
         yield 'the bare method name' => ["## Decisions\n\n1. The production caller of `total()` moves to #12.\n"];
         yield 'the symbol moved without its caller' => ["## Decisions\n\n1. The rounding of `Cart::total` moves to #12.\n"];
+        yield 'the caller kept here while another symbol moves' => ["## Decisions\n\n1. The caller of Cart::total belongs here. The caller of Invoice::total moves to #12.\n"];
+        yield 'the caller in one sentence and the transfer in the next' => ["## Decisions\n\n1. The caller of Cart::total is wired later. The rounding moves to #12.\n"];
+        yield 'another symbol in the moving sentence' => ["## Decisions\n\n1. The callers of Cart::total and Invoice::total move to #12.\n"];
+        yield 'the symbol only after the transfer' => ["## Decisions\n\n1. The caller moves to #12, unlike Cart::total.\n"];
     }
 
     #[DataProvider('tasksThatMoveNothing')]
@@ -99,6 +109,10 @@ final class ScopedFindingsTest extends TestCase
         yield 'a call in a diff without file headers' => ["@@ -1 +1,2 @@\n x\n+\$cart->total();\n"];
         yield 'a same-name method that forwards to it' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return \$this->cart->total(); }\n"];
         yield 'a call after a closed block comment' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        /* the sum */ return \$cart->total();\n"];
+        yield 'a call after a quoted hash' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return sprintf('#%d', \$cart->total());\n"];
+        yield 'a call after a quoted double slash' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \"//\".\$cart->total();\n"];
+        yield 'a call after a quoted block comment opener' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return '/*'.\$cart->total();\n"];
+        yield 'a call on a line that leaves a quote open' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        it's \$cart->total() # here\n"];
     }
 
     #[DataProvider('addedCallers')]
@@ -137,6 +151,9 @@ final class ScopedFindingsTest extends TestCase
         yield 'never called' => ['Cart::total is never called in production.'];
         yield 'no production caller' => ['Cart::total has no production caller.'];
         yield 'unused' => ['Cart::total is unused.'];
+        yield 'with the file between' => ['Cart::total in src/Cart.php is never called.'];
+        yield 'in backticks with an arrow' => ['Nothing calls `Cart->total()`.'];
+        yield 'no caller of it' => ['There is no production caller of Cart::total.'];
     }
 
     #[DataProvider('wordingsOfAMissingCaller')]
@@ -159,6 +176,10 @@ final class ScopedFindingsTest extends TestCase
         yield 'a parameter that is unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'The $discount parameter of Cart::total is unused.', FixableBy::Builder, false, 'No overengineering', null)];
         yield 'a tagged risk' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls Cart::total.', FixableBy::Builder, false, 'No overengineering', null, tags: [FindingTag::DataLoss])];
         yield 'no symbol' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, null, 'Nothing calls Cart::total.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'an object the symbol creates that is never used' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Cart::total creates a formatter that is never used.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the result of the symbol unused' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', "Cart::total's result is never used.", FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'the same method of another class' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls Invoice::total.', FixableBy::Builder, false, 'No overengineering', null)];
+        yield 'nothing calls something the symbol builds' => [new Finding('F1', Severity::P2, 'src/Cart.php', 2, 'Cart::total', 'Nothing calls the formatter Cart::total builds.', FixableBy::Builder, false, 'No overengineering', null)];
     }
 
     #[DataProvider('findingsThatAreNoMissingCaller')]
@@ -238,14 +259,49 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame([['F2'], false, Severity::P2], [$this->resolvedIds($verdict), $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
     }
 
-    public function testAnOpenRepeatAReviewerGradedP3ByItselfKeepsItsSeverity(): void
+    public function testAnOpenP3RepeatOutsideTheBriefsBackInScopeKeepsItsSeverity(): void
     {
         $graded = $this->claim('Cart::total')->withId('F2')->withSeverity(Severity::P3);
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$graded], 3, backInScope: [$graded]);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', self::UNLINKED, self::DECLARED), [$graded], 3);
 
         $verdict = $this->counted($brief, $this->changes($this->repeated('F2')));
 
         self::assertSame([[], true, Severity::P3], [$this->resolvedIds($verdict), $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testAP3TheScopeLoweredWhenFirstRecordedIsBackInScopeOnceTheLinkIsLost(): void
+    {
+        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+
+        self::assertSame(['F2'], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK, 2 => self::TASK]));
+    }
+
+    public function testAP3TheScopeLoweredStaysOutOfBackInScopeWhileTheLinkHolds(): void
+    {
+        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+
+        self::assertSame([], $this->backInScopeIds(self::TASK, $history, [1 => self::TASK, 2 => self::TASK]));
+    }
+
+    public function testAP3RecordedBesideAResolvedBlockerWithoutAnySuccessorIsNeverBackInScope(): void
+    {
+        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+
+        self::assertSame([], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::UNLINKED, 2 => self::UNLINKED]));
+    }
+
+    public function testANewClaimTheScopeLoweredAfterAReviewersOwnP3IsBackInScopeAlone(): void
+    {
+        $history = [$this->tracked('F1', Severity::P3, 1), $this->tracked('F2', Severity::P3, 2)];
+
+        self::assertSame(['F2'], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK, 2 => self::TASK]));
+    }
+
+    public function testAP3WhoseFirstRoundIsNoLongerStoredKeepsItsSeverity(): void
+    {
+        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+
+        self::assertSame([], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK]));
     }
 
     public function testTheVendorCountsTheMovedClaimAsTheRoundStoresIt(): void
@@ -260,6 +316,24 @@ final class ScopedFindingsTest extends TestCase
         $verdict = new OpenFindingIds()->asTheRoundCounts($this->brief([]), $this->changes($this->claim('Cart::total')));
 
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
+    }
+
+    private function tracked(string $id, Severity $severity, int $round, FindingStatus $status = FindingStatus::Open): TrackedFinding
+    {
+        return new TrackedFinding($id, $this->claim('Cart::total')->withSeverity($severity), [$round], $status);
+    }
+
+    /**
+     * @param list<TrackedFinding> $history
+     * @param array<int, string>   $tasks   by round number
+     *
+     * @return list<string>
+     */
+    private function backInScopeIds(string $task, array $history, array $tasks): array
+    {
+        $earlier = array_map(static fn (string $earlierTask): ChangeUnderReview => new ChangeUnderReview('alpha', $earlierTask, self::DECLARED), $tasks);
+
+        return array_map(static fn (Finding $finding): string => $finding->id, new ScopedFindings()->backInScope(new ChangeUnderReview('alpha', $task, self::DECLARED), $history, $earlier));
     }
 
     private function claim(string $symbol): Finding

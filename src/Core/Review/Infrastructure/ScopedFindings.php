@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\GoalpostRule;
+use Intakt\Core\Review\Domain\TrackedFinding;
 
 // Plain code keeps a missing-caller claim the task's decisions move to a named successor from blocking a new head, because a prompt alone lets every reviewer raise it again under a new id at a new line; read from the task and the diff of each round, so nothing new is stored and a changed boundary ends it at once.
 final readonly class ScopedFindings
@@ -33,14 +34,22 @@ final readonly class ScopedFindings
         return array_values(array_filter($recorded, fn (Finding $finding): bool => $this->staysOutOfScope($finding, $change)));
     }
 
+    // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds already stored, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
     /**
-     * @param list<Finding> $recorded
+     * @param list<TrackedFinding>            $recorded
+     * @param array<int, ChangeUnderReview> $earlier  by round number
      *
      * @return list<Finding>
      */
-    public function backInScope(ChangeUnderReview $change, array $recorded): array
+    public function backInScope(ChangeUnderReview $change, array $recorded, array $earlier): array
     {
-        return array_values(array_filter($recorded, fn (Finding $finding): bool => null !== $this->claims->keyOf($finding) && !$this->staysOutOfScope($finding, $change)));
+        $ended = array_filter($recorded, fn (TrackedFinding $tracked): bool => $tracked->isOpen()
+            && Severity::P3 === $tracked->latest->severity
+            && null !== $this->claims->keyOf($tracked->latest)
+            && !$this->staysOutOfScope($tracked->latest, $change)
+            && $this->wasLoweredWhenFirstRecorded($tracked, $recorded, $earlier));
+
+        return array_values(array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $ended));
     }
 
     // A P3, never dropped, because the claim stays a follow-up for the successor; before the read and cut-input guards and before the verdict is stored, so the guards, the panel and the ledger count the same severities.
@@ -49,16 +58,32 @@ final readonly class ScopedFindings
         return $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open));
     }
 
-    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only when an earlier record of the same claim had a blocking severity, so a claim a reviewer graded P3 by itself still keeps it.
+    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only an open finding of the brief's backInScope, so a claim a reviewer graded P3 by itself still keeps it.
     private function restored(ReviewBrief $brief, Verdict $answer): Verdict
     {
-        $graded = $this->keysOf(array_filter($brief->backInScope, static fn (Finding $finding): bool => Severity::P3 !== $finding->severity));
-        $open = $this->openById($brief);
+        $open = array_intersect_key($this->openById($brief), array_column(array_map(static fn (Finding $finding): array => [$finding->id, true], $brief->backInScope), 1, 0));
         $ended = array_filter($answer->findings, fn (Finding $finding): bool => Severity::P3 !== $finding->severity
-            && Severity::P3 === ($open[$finding->id] ?? null)?->severity
-            && $this->repeatsOpenClaim($finding, $open, $graded));
+            && $this->repeatsOpenClaim($finding, $open, $this->keysOf($open)));
 
         return $this->startedAgain($answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
+    }
+
+    // As the round that first recorded it would have lowered it: a claim of the same key recorded before that round and out of scope on that round's task and diff; a round no longer stored lowered nothing, so the P3 stays.
+    /**
+     * @param list<TrackedFinding>            $recorded
+     * @param array<int, ChangeUnderReview> $earlier
+     */
+    private function wasLoweredWhenFirstRecorded(TrackedFinding $tracked, array $recorded, array $earlier): bool
+    {
+        $first = $tracked->firstRound();
+
+        if (!isset($earlier[$first])) {
+            return false;
+        }
+
+        $before = array_map(static fn (TrackedFinding $other): Finding => $other->latest, array_filter($recorded, static fn (TrackedFinding $other): bool => $other->firstRound() < $first));
+
+        return in_array($this->claims->keyOf($tracked->latest), $this->keysOf($this->outOfScope($earlier[$first], array_values($before))), true);
     }
 
     private function lowered(ReviewBrief $brief, Verdict $verdict): Verdict

@@ -26,6 +26,7 @@ use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
@@ -179,16 +180,23 @@ final readonly class ReviewWithReviewerHandler
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
     }
 
-    // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller.
+    // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller; the earlier rounds' task and diff too, so whether the scope lowered an open claim is read from the rounds already stored rather than stored again.
     /**
      * @return array{list<Finding>, list<Finding>}
      */
     private function scopedOf(ReviewRound $round): array
     {
         $whole = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
-        $recorded = $this->rounds->recordedFindingsBefore($round);
+        $tracked = $this->rounds->recordedFindingsBefore($round);
+        $earlier = [];
 
-        return [$this->scoped->outOfScope($whole, $recorded), $this->scoped->backInScope($whole, $recorded)];
+        foreach ($this->rounds->ofChange($round) as $stored) {
+            $earlier[$stored->number()] ??= new ChangeUnderReview($stored->project(), $stored->task(), $stored->diff());
+        }
+
+        $recorded = array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
+
+        return [$this->scoped->outOfScope($whole, $recorded), $this->scoped->backInScope($whole, $tracked, $earlier)];
     }
 
     private function diffFor(ReviewLane $lane, string $diff): string

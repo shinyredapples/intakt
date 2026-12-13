@@ -128,6 +128,30 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         self::assertSame([[FindingStatus::Resolved, Severity::P2], [FindingStatus::Resolved, Severity::P3], [FindingStatus::Open, Severity::P2]], $this->ledger());
     }
 
+    public function testAClaimTheScopeLoweredAfterAReviewersOwnP3CountsAsABlockerOnceTheLinkIsLost(): void
+    {
+        $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)->withSeverity(Severity::P3)]));
+        $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF), $this->changes(['F1'], [$this->claim('b2', 14)]));
+        $lowered = array_last($this->fixture->storedFindings(RoundFixture::CHANGE));
+        self::assertNotNull($lowered);
+
+        $roundId = $this->review(self::THIRD_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim($lowered->id)]));
+
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK_WITHOUT_SUCCESSOR));
+    }
+
+    public function testAReviewersOwnP3BesideAResolvedBlockerKeepsItsSeverityWithoutAnySuccessor(): void
+    {
+        $this->review(SampleIdentity::HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
+        $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes(['F1'], [$this->claim('b2', 14)->withSeverity(Severity::P3)]));
+        $graded = array_last($this->fixture->storedFindings(RoundFixture::CHANGE));
+        self::assertNotNull($graded);
+
+        $roundId = $this->review(self::THIRD_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->repeatedClaim($graded->id)]));
+
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, self::THIRD_HEAD, self::TASK_WITHOUT_SUCCESSOR));
+    }
+
     public function testARestartedClaimStaysAFollowUpWhileTheSuccessorLinkHolds(): void
     {
         $restarted = $this->restartTheClaimOnTheSecondHead();
