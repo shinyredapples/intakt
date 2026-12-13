@@ -138,6 +138,17 @@ The owner's one switch in the owner's config then turns it on, since turning it 
   - A replaced cancelled run is ignored whether it started or not. A not-started run with no newer run stays unfinished CI and takes the missed-start path above, unchanged. A failed run makes the head red even while another run is still going (queued or running), so red CI is never waited on.
 - **No runner is not a wait.** A run that cannot start because the plan's CI minutes are spent or no runner takes it is recorded with that cause and shown on the board, never as an endless "pending" (see [Budget and model planner](06-budget-and-model-planner.md#ci-design-for-later)).
 
+## Blockers
+
+A pull request is a **blocker** when the gate it fixes fails on main's own head: in main's CI, or as the same gate failing on heads whose change leaves that gate's inputs untouched. The loop marks the issue and its pull request itself; no hand label is needed. Reason: while a gate fails on main, every unrelated head fails it too, and each would be sent back for a failure its change did not cause.
+- **Evidence names the gate.** A red workflow, job or step names no gate, because one step runs every gate. The forge's gate evidence read takes the newest run of each workflow and event on one exact head (a branch's push, nightly and manual runs, or the runs that list a pull request), and reads the failed gates from the summary the check prints last in a job's failed gate step.
+- **Only a vouched summary counts.** The summary counts only when the step's own failing exit follows it directly. A malformed summary fails the read; a job without a vouched one names no gate, and so does a step that was killed, timed out or was cancelled after a summary.
+- **The gate step ends when the forge says it completed.** That completion time names only a whole second, so within that second the step also ends at the next step's header; a header anywhere earlier ends nothing. A later step's failure after that second hides nothing. A runner error after such a header within that second names no gate, because the next step's failure and a kill after a printed header look the same there.
+- **A summary is as trustworthy as the code that printed it.** On main's own head (its push, nightly and manual runs) that code was reviewed and merged; on a pull request's head it was not, and that head's code can print a summary of its own. The read does not try to tell the two apart from the log text. Each failed gate carries its origin, and part 3 of #4882 decides how much a pull request's head counts.
+- **Evidence names the exact head.** Each failed gate carries the commit and the run's origin, so a failure on one pull request's head is never read as main's or as another pull request's.
+- **Owners.** The Security engineer owns an advisory blocker from the audit finding to the merge ([Reviews](07-reviews.md#the-security-engineer)). The Maintainer owns the stall check of every blocker ([The Maintainer](09-maintainer-agent.md)).
+- **Built so far.** Only the gate evidence read (#4891, part 1 of #4882). Marking from main's CI and from heads that leave the gate's inputs untouched, the blockers' review and merge priority, rework suppression and CI retry for heads a blocker holds red, and the Maintainer's stall check are planned parts of #4880.
+
 ## Hands-off and take-over
 
 The labels are defined in [Labels](04-labels.md#who-drives-an-item); this is what they mean for the merge flow.

@@ -78,7 +78,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
         $at = new DateTimeImmutable('2026-12-08T10:00:00Z');
 
-        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities)->activeFor(new Account(Provider::Codex, 'spare'), $at)->under([], $at));
+        self::assertSame(['weekly' => 92.5], new DoctrineCeilingOverrides($this->entities, $this->clock)->activeFor(new Account(Provider::Codex, 'spare'), $at)->under([], $at));
     }
 
     public function testTheContainersStartGuardAdmitsUnderTheStoredRaisedCeilingAndRefusesFromItsExpiry(): void

@@ -42,16 +42,24 @@ final readonly class Board
         return array_values(array_filter($this->cards, static fn (Review $card): bool => $card->column() === $column));
     }
 
-    // Bounded by the projects, not by the install's history: the first page across every project, each project's own first page, and with a project named its requested page, so a quiet project keeps its cards beside a busy one and its Show more reads on (#4874).
+    // Bounded by the projects, not by the install's history: the first page across every project, each project's own first page, and the requested later page of the named project, or of every project when none is named, so a quiet project keeps its cards beside a busy one and its Show more reads on (#4874, #4875).
     public function pageOf(BoardColumn $column, ?string $project = null, int $page = 1): BoardColumnPage
     {
         $cards = $this->cardsIn($column);
         $byProject = $this->byProject($cards);
-        $boardFirstPage = array_slice($cards, 0, self::PAGE_LIMIT);
-        $projectFirstPages = array_merge([], ...array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), array_values($byProject)));
-        $requestedProjectPage = $this->requestedPage($byProject[$project ?? ''] ?? [], $page);
+        $firstPages = array_map(static fn (array $own): array => array_slice($own, 0, self::PAGE_LIMIT), ['' => $cards] + $byProject);
+        $requested = $this->requestedPage(null === $project ? $cards : $byProject[$project] ?? [], $page);
+        // The requested page comes beside its scope's first page, under a scope of its own, so choosing another project and back shows that first page again (#4875).
+        $shownPages = [] === $requested ? $firstPages : $firstPages + [BoardColumnPage::pageScope($project ?? '', $page) => $requested];
 
-        return new BoardColumnPage($this->inBoardOrder($cards, [...$boardFirstPage, ...$projectFirstPages, ...$requestedProjectPage]), count($cards), array_map(count(...), $byProject));
+        return new BoardColumnPage(
+            $this->inBoardOrder($cards, [...array_merge([], ...array_values($firstPages)), ...$requested]),
+            count($cards),
+            array_map(count(...), $byProject),
+            $this->scopesOfCards($shownPages),
+            $project ?? '',
+            [] === $requested ? 1 : $page,
+        );
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.
@@ -236,6 +244,25 @@ final readonly class Board
         $kept = array_flip(array_map(spl_object_id(...), $selected));
 
         return array_values(array_filter($cards, static fn (Review $card): bool => isset($kept[spl_object_id($card)])));
+    }
+
+    // A scope is a project, or '' for every project like the project filter's All projects, because no project name is empty; the browser shows the page of the scope the filter holds (assets/column-more.js).
+    /**
+     * @param array<array-key, list<Review>> $shownPages
+     *
+     * @return array<int, non-empty-list<string>>
+     */
+    private function scopesOfCards(array $shownPages): array
+    {
+        $scopes = [];
+
+        foreach ($shownPages as $scope => $cards) {
+            foreach ($cards as $card) {
+                $scopes[spl_object_id($card)][] = (string) $scope;
+            }
+        }
+
+        return $scopes;
     }
 
     /**
