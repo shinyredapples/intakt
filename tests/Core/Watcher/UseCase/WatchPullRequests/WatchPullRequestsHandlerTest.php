@@ -87,6 +87,7 @@ use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Core\Watcher\Domain\WatchedTaskText;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
@@ -192,6 +193,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[CoversClass(ChangesHandedToIntakt::class)]
 #[CoversClass(WatchedProjects::class)]
 #[CoversClass(WatchedProject::class)]
+#[CoversClass(WatchedTaskText::class)]
 #[CoversClass(StatusMirrors::class)]
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
@@ -269,6 +271,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private bool $trustCheckDown = false;
     private Labels $steering;
     private string $title = 'feat: add the thing';
+    private string $description = 'The body.';
     private int $titleReads = 0;
     private ?ChangeTexts $titleReader = null;
     // Read from its own ledger, because the in-memory one reads nothing back.
@@ -714,18 +717,40 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        $start = new StartReview('alpha', "feat: add the thing\n\nReview it.", new RequestedRound('7', null, new ChangeSource('repo', 'main')));
+        $start = new StartReview('alpha', "feat: add the thing\n\nThe body.\n\nReview it.", new RequestedRound('7', null, new ChangeSource('repo', 'main')));
         self::assertEquals([new StartReviewAtHead($start, new CommitId(str_repeat(self::GREEN, 40)))], $this->commands->started);
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
     }
 
-    public function testAWatchedStartGivesThePullRequestTitleFollowedByTheConfiguredInstructionAsItsTask(): void
+    public function testAWatchedStartGivesThePullRequestTitleAndDescriptionFollowedByTheConfiguredInstructionAsItsTask(): void
     {
         $this->title = 'fix: stop the leak';
+        $this->description = 'The cache now keeps a hundred entries.';
+
+        $this->startRoundOnGreenHead();
+
+        self::assertSame("fix: stop the leak\n\nThe cache now keeps a hundred entries.\n\nReview it.", $this->commands->started[0]->start->task);
+    }
+
+    public function testAWatchedStartOfAPullRequestWithoutADescriptionGivesTheTitleFollowedByTheConfiguredInstruction(): void
+    {
+        $this->title = 'fix: stop the leak';
+        $this->description = '';
 
         $this->startRoundOnGreenHead();
 
         self::assertSame("fix: stop the leak\n\nReview it.", $this->commands->started[0]->start->task);
+    }
+
+    public function testTheStaleCheckAsksWithTheEditedDescriptionOnceAPersonChangedIt(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->description = 'The body, with the migration named.';
+        $this->listing->opens('alpha', RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame("feat: add the thing\n\nThe body, with the migration named.\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
     }
 
     public function testTheStaleCheckAsksWithTheSameTaskTheRoundStartedWithWhileTheTitleAndInstructionStayTheSame(): void
@@ -746,7 +771,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
 
-        self::assertSame("feat: add the thing and its docs\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
+        self::assertSame("feat: add the thing and its docs\n\nThe body.\n\nReview it.", $this->queries->identitiesAsked[0]->round->start->task);
     }
 
     public function testTheStaleCheckAsksWithTheTaskTheNewRoundStartsWithWhenTheTitleIsEditedBetweenReads(): void
@@ -2933,7 +2958,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         ++$this->titleReads;
 
-        return new ChangeText($this->title, 'The body.');
+        return new ChangeText($this->title, $this->description);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.
