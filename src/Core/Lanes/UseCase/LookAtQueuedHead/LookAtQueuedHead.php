@@ -81,7 +81,7 @@ final readonly class LookAtQueuedHead
         try {
             $still = $this->changes->isHeadOf($queued->project, new ChangeId($queued->change), $queued->commitId());
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeIdEmpty $failure) {
-            $this->logger->warning('Could not confirm a cancelled queued head.',['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
+            $this->logger->warning('Could not confirm a cancelled queued head.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'reason' => $failure->getMessage()]);
 
             return false;
         }
