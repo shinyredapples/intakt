@@ -29,7 +29,7 @@ The calls are billed to whoever owns the key. With one key, both reviewers come 
 
 The page never shows the key again, only its provider and at most its last four characters. If you prefer a file, copy `.env.dist` to `.env.local` and put the key there instead.
 
-A restart while a review runs can hold up its reviewers: workers mark the messages they hold, but a message a stopped worker held still waits 90 minutes before another worker takes it.
+A restart while a review runs can hold up its reviewers: a reviewer message a stopped worker held still waits 90 minutes before another worker takes it. The recovery command in the [user manual](../reference/user-manual.md#restarts-and-the-queue) hands back other messages sooner, but not reviewer messages yet.
 
 ![The "First review" part of the setup wizard's last step: the line "No review has run yet: start the review of the change sample-change of the sample project", a Start the first review button and the note "Two reviewers read the sample change; its live page opens"](../assets/guide/first-review-button.webp)
 

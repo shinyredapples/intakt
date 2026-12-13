@@ -793,7 +793,19 @@ php bin/console messenger:consume async
 
 The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
 
-Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
+### Restarts and the queue
+
+Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database; the lock ends when the worker settles the message or its process ends. A message whose worker stopped is handed out again after ninety minutes, unless you give it back sooner:
+
+```
+php bin/console intakt:messenger:recover-async
+```
+
+It prints `given back: <count>`. Intakt does not run it at startup yet.
+
+The command gives back a message only when its worker's lock file is free and is at least as new as the message's delivery. Reviewer messages are never given back by it: they still wait the ninety minutes. A worker of an earlier release takes no lock, and a worker killed before it took its lock leaves none, so their messages wait too. A worker whose acknowledgement failed has dropped its lock, so its message waits as well.
+
+Run it in the same container or on the same volume as the workers, because the lock files tell it which workers still live. While it runs, workers wait to fetch their next message, and it fails with the reason when the lock folder cannot be read.
 
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
@@ -2921,7 +2933,7 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: 90 minutes after the killed worker took it, the message becomes eligible for redelivery (the queue's redelivery wait, `redeliver_timeout`), or at once after `php bin/console intakt:messenger:recover-async` gives it back ([Restarts and the queue](#restarts-and-the-queue)).
 
 A build can run longer than that wait, so a copy of its message may be handed out while it runs. That copy finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 
