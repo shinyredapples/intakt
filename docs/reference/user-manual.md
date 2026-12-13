@@ -1668,6 +1668,12 @@ A step that finds another writer holding the change's lock writes nothing and le
 
 A watcher pass that starts while the network is offline reconciles no labels and leaves the pending heads as they were.
 
+### The blocker label
+
+A pull request that fixes a gate failing on main's own head is a blocker (see [Merge](../design/05-architecture/08-merge.md#blockers)). Intakt marks such a pair with the label `blocker`: the issue first, then its pull request, keeping their other labels. If GitHub refuses the second write, the issue keeps its label and marking the same pair again completes it.
+
+Today only the marking itself is built and nothing calls it, so no label appears on its own yet. Noticing a gate that fails on main and marking its fix automatically is planned (part 2 of #4892). Also planned: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer checks every blocker for a stall.
+
 ### Project mode
 
 A project can carry `mode: live`, the same as leaving the key out, or `mode: reviewer-for-loop` (see [above](#reviewer-for-loop-mode)). Any other value stops Intakt from starting and names the key; that includes `mode: shadow`, which is no longer a mode, so set such a project to `live` or `reviewer-for-loop`. Every reviewer's verdict is recorded in the ledger with the project's mode at that moment (`"mode":"reviewer-for-loop"` or `"mode":"live"`); a verdict recorded earlier with `"mode":"shadow"` stays in the ledger as it was written. The mark is a record only: it never stops a verdict from counting, and a round reviewed before a switch to `reviewer-for-loop` is published like any other. Intakt can post a review to GitHub, but in a live project only a pull request [handed to Intakt](#pull-requests-handed-to-intakt) gets its verdict published; the loop's own pull requests get nothing, and nothing merges yet.

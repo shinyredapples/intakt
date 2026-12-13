@@ -153,7 +153,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; marking blockers is a later part.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; [marking a blocker pair](#marking-a-blocker-pair) is built, and calling both automatically is part 2 of #4892.
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
@@ -177,6 +177,16 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+
+### Marking a blocker pair
+
+`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing, and nothing calls it yet: automatic marking from main's CI is part 2 of #4892.
+
+- **GitHub:** `Infrastructure/GitHubBlockerMarks` adds the label `blocker` through `GitHubLabelWrites`: `POST /repos/<owner>/<repo>/issues/<issue>/labels`, then the same call on the pull request's issue number, each with `max_retries: 0`. Adding a label keeps the object's other labels.
+- **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
+- **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller. When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
+
+Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Forge budget
 

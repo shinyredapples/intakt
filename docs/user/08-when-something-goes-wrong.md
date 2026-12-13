@@ -105,6 +105,12 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
 - **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, fix the reason in the message (for example a full disk) and run it again.
 
+## A check fails on main itself
+
+- **What you see:** every pull request fails the same gate, also ones that do not touch what it checks, and main's own CI fails it too.
+- **Why:** the gate fails on main, for example `audit` after a new security advisory. The pull request that fixes it is a blocker. Planned: the Security engineer owns an advisory blocker until it merges.
+- **What to do:** get the fix merged first. Intakt does not yet notice this by itself: the `blocker` label on the fix's issue and pull request is planned to appear automatically ([details](../reference/user-manual.md#the-blocker-label)).
+
 ## Main does not boot: "Operation not permitted"
 
 - **What you see:** the boot gate says main does not boot; its log shows `exec: ... Operation not permitted`.
