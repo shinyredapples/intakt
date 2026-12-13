@@ -217,14 +217,6 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return list<string>
-     */
-    private function writes(): array
-    {
-        return array_values(array_filter($this->requests, static fn (string $request): bool => str_starts_with($request, 'label ')));
-    }
-
-    /**
      * @return array<string, string>
      */
     private function mainFailing(string $gate): array
@@ -310,26 +302,12 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         return new MarkMainCiBlockers($branches, $evidence, $this->work(), $this->marksFrom($container), new NullLogger());
     }
 
-    private function marks(): GitHubBlockerMarks
+    /**
+     * @return list<string>
+     */
+    private function writes(): array
     {
-        return $this->marksFrom($this->scriptedContainer());
-    }
-
-    // Built from GitHub's own reads, because the test environment binds their contracts to recorded answers for the queue tests.
-    private function marksFrom(ContainerInterface $container): GitHubBlockerMarks
-    {
-        $reads = $container->get('intakt.test.github_issue_reads');
-        $histories = $container->get('intakt.test.github_issue_histories');
-        $accounts = $container->get('intakt.test.github_steering_accounts');
-        $writes = $container->get(GitHubLabelWrites::class);
-        $repositories = $container->get(WatchedRepositories::class);
-        self::assertInstanceOf(IssueReads::class, $reads);
-        self::assertInstanceOf(IssueHistories::class, $histories);
-        self::assertInstanceOf(SteeringAccounts::class, $accounts);
-        self::assertInstanceOf(GitHubLabelWrites::class, $writes);
-        self::assertInstanceOf(WatchedRepositories::class, $repositories);
-
-        return new GitHubBlockerMarks($reads, $histories, $accounts, $writes, $repositories);
+        return array_values(array_filter($this->requests, static fn (string $request): bool => str_starts_with($request, 'label ')));
     }
 
     // The log reader is rebuilt around a scripted download, because the container gives it a bare client of its own that no test can reach.
@@ -363,6 +341,28 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         ], []));
 
         return $work;
+    }
+
+    // Built from GitHub's own reads, because the test environment binds their contracts to recorded answers for the queue tests.
+    private function marksFrom(ContainerInterface $container): GitHubBlockerMarks
+    {
+        $reads = $container->get('intakt.test.github_issue_reads');
+        $histories = $container->get('intakt.test.github_issue_histories');
+        $accounts = $container->get('intakt.test.github_steering_accounts');
+        $writes = $container->get(GitHubLabelWrites::class);
+        $repositories = $container->get(WatchedRepositories::class);
+        self::assertInstanceOf(IssueReads::class, $reads);
+        self::assertInstanceOf(IssueHistories::class, $histories);
+        self::assertInstanceOf(SteeringAccounts::class, $accounts);
+        self::assertInstanceOf(GitHubLabelWrites::class, $writes);
+        self::assertInstanceOf(WatchedRepositories::class, $repositories);
+
+        return new GitHubBlockerMarks($reads, $histories, $accounts, $writes, $repositories);
+    }
+
+    private function marks(): GitHubBlockerMarks
+    {
+        return $this->marksFrom($this->scriptedContainer());
     }
 
     private function github(RecordedTrust $trust, string $method, string $url): ResponseInterface

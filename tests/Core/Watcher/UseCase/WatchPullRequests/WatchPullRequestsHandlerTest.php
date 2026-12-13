@@ -293,27 +293,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ClosedChangeCleanup $closedHeads = null;
     private ?MainCiBlockers $blockers = null;
 
-    public function testATickMarksTheBlockersOfItsProjectFromMainsCi(): void
-    {
-        $blockers = $this->createMock(MainCiBlockers::class);
-        $blockers->expects($this->once())->method('markIn')->with('alpha');
-        $this->blockers = $blockers;
-        $this->handler = $this->handler();
-
-        $this->tick();
-    }
-
-    public function testATickWhileTheNetworkIsOfflineMarksNoBlockers(): void
-    {
-        $blockers = $this->createMock(MainCiBlockers::class);
-        $blockers->expects($this->never())->method('markIn');
-        $this->blockers = $blockers;
-        $this->handler = $this->handler();
-        $this->connectivity->answer = Reachability::Offline;
-
-        $this->tick();
-    }
-
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
@@ -2618,6 +2597,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertCount(1, $this->commands->started);
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
         self::assertTrue(array_any($this->logger->logged, static fn (array $line): bool => 'The boot gate failed, so the review starts without it.' === $line[0]));
+    }
+
+    public function testATickMarksTheBlockersOfItsProjectFromMainsCi(): void
+    {
+        $blockers = $this->createMock(MainCiBlockers::class);
+        $blockers->expects($this->once())->method('markIn')->with('alpha');
+        $this->blockers = $blockers;
+        $this->handler = $this->handler();
+
+        $this->tick();
+    }
+
+    public function testATickWhileTheNetworkIsOfflineMarksNoBlockers(): void
+    {
+        $blockers = $this->createMock(MainCiBlockers::class);
+        $blockers->expects($this->never())->method('markIn');
+        $this->blockers = $blockers;
+        $this->handler = $this->handler();
+        $this->connectivity->answer = Reachability::Offline;
+
+        $this->tick();
     }
 
     protected function setUp(): void
