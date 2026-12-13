@@ -27,4 +27,10 @@ final readonly class WindowUse
     {
         return $at->getTimestamp() <= $this->trustEndsAt($seconds);
     }
+
+    // A weekly reading paces the week only while its named reset is ahead, because the pace is read from the time left to that reset.
+    public function pacesAt(DateTimeImmutable $at): bool
+    {
+        return $this->usage->resetsAt instanceof DateTimeImmutable && $this->usage->resetsAt > $at;
+    }
 }

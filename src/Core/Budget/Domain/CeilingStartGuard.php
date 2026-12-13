@@ -63,7 +63,7 @@ final readonly class CeilingStartGuard
         $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->trustedAt($at, self::TRUSTED_FOR_SECONDS));
         $trusted = [] !== $uses && count($fresh) === count($uses);
         $from = $this->searchStartOf($at, $notBefore);
-        $holding = $this->holdingAt($readings->withUses($fresh), $at) ?? $this->projectedHoldAt($readings, $at, $from);
+        $holding = $this->trustedHoldAt($readings, $at) ?? ($from > $at ? $this->trustedHoldAt($readings, $from) : null);
         if ($holding instanceof UsageWindow) {
             [$cause, $release] = $this->holdOf($readings, $holding, $from);
 
@@ -158,19 +158,12 @@ final readonly class CeilingStartGuard
         return $notBefore instanceof DateTimeImmutable && $notBefore > $now ? $this->firstWholeSecondFrom($notBefore) : $now;
     }
 
-    private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
+    // Only a window whose reading is trusted at that second can hold the account in the ranking, but its ceiling is paced on every reading still running, as decide() paces it, so an old weekly reading of the account still sets the pace when no reading in the pool is trusted; an account free now is also judged at its cooldown end, because a peer's reading can leave its trust or reset before then.
+    private function trustedHoldAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
     {
-        return $this->windowAtCeiling($this->stillRunningAt($readings->uses, $at), $this->limitsAt($readings, $at), 0.0);
-    }
+        $trusted = array_filter($this->stillRunningAt($readings->uses, $at), static fn (WindowUse $use): bool => $use->trustedAt($at, self::TRUSTED_FOR_SECONDS));
 
-    // An account free now can be held once its cooldown ends, because a peer's reading can leave its trust or reset before then; it is judged on the readings still trusted at that second, as the account is judged now.
-    private function projectedHoldAt(DecisionReadings $readings, DateTimeImmutable $at, DateTimeImmutable $from): ?UsageWindow
-    {
-        if ($from <= $at) {
-            return null;
-        }
-
-        return $this->holdingAt($readings->withUses(array_filter($readings->uses, static fn (WindowUse $use): bool => $use->trustedAt($from, self::TRUSTED_FOR_SECONDS))), $from);
+        return $this->windowAtCeiling($trusted, $this->limitsAt($readings, $at), 0.0);
     }
 
     // The release is the first whole second at which a solo start is admitted, since a start is decided at the second the clock shows, found in one walk over every instant the decision can change at: the account's own resets and override expiries, another account's weekly reset or override expiry, and a weekly reading leaving its trust; the window holding the account in the last stretch is the cause.
@@ -236,6 +229,11 @@ final readonly class CeilingStartGuard
         $second = $change->setTimestamp($change->getTimestamp());
 
         return $second < $change ? $second->modify('+1 second') : $second;
+    }
+
+    private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
+    {
+        return $this->windowAtCeiling($this->stillRunningAt($readings->uses, $at), $this->limitsAt($readings, $at), 0.0);
     }
 
     // Between two changes the readings, the ceilings and the trusted set stand still and every pace only rises, so the paced ceiling only rises and a hold, once lifted, stays lifted: the first free second is found by halving, in about twenty steps for a week.
