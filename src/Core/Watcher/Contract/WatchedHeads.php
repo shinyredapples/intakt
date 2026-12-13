@@ -29,7 +29,7 @@ final readonly class WatchedHeads
         $red = false;
 
         foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
-            if (!self::names($line, $project, $change)) {
+            if (!$this->names($line, $project, $change)) {
                 continue;
             }
 
@@ -40,7 +40,7 @@ final readonly class WatchedHeads
             }
 
             // Skipped before the newest is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
-            if (self::isFailedBoot($line)) {
+            if ($this->isFailedBoot($line)) {
                 continue;
             }
 
@@ -50,7 +50,7 @@ final readonly class WatchedHeads
         return $red;
     }
 
-    private static function isFailedBoot(RecordedEvent $line): bool
+    private function isFailedBoot(RecordedEvent $line): bool
     {
         return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
     }
@@ -63,7 +63,7 @@ final readonly class WatchedHeads
         return new Mentions(null === $number ? '"change":'.json_encode($change, JSON_THROW_ON_ERROR) : trim(json_encode('/pull/'.$number, JSON_THROW_ON_ERROR), '"'));
     }
 
-    private static function names(RecordedEvent $line, string $project, string $change): bool
+    private function names(RecordedEvent $line, string $project, string $change): bool
     {
         $payload = PayloadFields::of($line);
         $named = $payload->text('change');
