@@ -47,7 +47,9 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   Below the rubric, the code lane says that an addition without a production caller breaks No overengineering, except in a split part whose task text names the later part that adds the caller: that caller goes under `follow_ups` as a note naming the part, not into `findings` (#4902, see [A caller in a later split part](review-flow.md#a-caller-in-a-later-split-part)).
 
-  The next paragraph extends that exception to the task's recorded decisions (#4990): work a Decisions section of the task text moves to a successor issue it names by number is the successor's accepted scope, so its absence goes under `follow_ups`; a defect in the code stays a finding whatever a decision defers. When the diff changes that boundary, the reviewer judges the work by the ordinary rules. The open-findings paragraph sends an open finding only about moved work to `resolved` while the boundary holds. The decisions stay inside the one task fence (see [Scope a decision moves to a successor](review-flow.md#scope-a-decision-moves-to-a-successor)).
+  The next paragraph extends that exception to the task's recorded decisions (#4990): work a Decisions section of the task text moves to a successor issue it names by number is the successor's accepted scope, so its absence goes under `follow_ups`; a defect in the code stays a finding whatever a decision defers. When the diff changes that boundary, the reviewer judges the work by the ordinary rules.
+
+  The open-findings paragraph sends an open finding only about moved work to `resolved` while the boundary holds. The decisions stay inside the one task fence (see [Scope a decision moves to a successor](review-flow.md#scope-a-decision-moves-to-a-successor)).
 
   Between the tools and the rubric, both lanes carry `ReviewerPrompt::CHECKS` (#2602), joined into each instructions constant by concatenation between two heredocs, so the answer rules stay last (`ReviewerPromptChecksTest` pins the code lane's ending).
 
