@@ -39,17 +39,38 @@ final class GitHubLabelWritesTest extends TestCase
         $this->writesAnswering(403)->remove('/repos/acme/widget/issues/7', 'model:light');
     }
 
-    private function writesAnswering(int $status): GitHubLabelWrites
+    public function testAShownAdditionPassesWhenTheAnswerListsTheLabel(): void
+    {
+        $this->writesAnswering(200, '[{"name":"intakt"},{"name":"blocker"}]')->addShown('/repos/acme/widget/issues/7', 'blocker');
+
+        self::assertSame(['POST /repos/acme/widget/issues/7/labels'], $this->writes);
+    }
+
+    public function testAShownAdditionAnsweredWithoutTheLabelFails(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the write of the blocker label without that label.'));
+
+        $this->writesAnswering(200, '[{"name":"intakt"}]')->addShown('/repos/acme/widget/issues/7', 'blocker');
+    }
+
+    public function testAShownAdditionAnsweredWithoutAListFails(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered a label write without a list of labels.'));
+
+        $this->writesAnswering(200, 'not json')->addShown('/repos/acme/widget/issues/7', 'blocker');
+    }
+
+    private function writesAnswering(int $status, string $answer = '[]'): GitHubLabelWrites
     {
         $identity = new RecordedTrust(TrustChecks::clock())->client();
-        $wiring = TrustChecks::wiring(new MockHttpClient(function (string $method, string $url, array $options) use ($identity, $status): ResponseInterface {
+        $wiring = TrustChecks::wiring(new MockHttpClient(function (string $method, string $url, array $options) use ($identity, $status, $answer): ResponseInterface {
             $path = (string) parse_url($url, PHP_URL_PATH);
-            if (!str_contains($path, '/issues/7/labels/')) {
+            if (!str_contains($path, '/issues/7/labels')) {
                 return $identity->request($method, $url, $options);
             }
             $this->writes[] = $method.' '.$path;
 
-            return new MockResponse('[]', ['http_code' => $status]);
+            return new MockResponse($answer, ['http_code' => $status]);
         }, 'https://api.github.com'));
 
         return new GitHubLabelWrites($wiring->calls, $wiring->tokens);
