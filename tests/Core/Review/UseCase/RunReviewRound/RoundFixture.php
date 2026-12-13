@@ -99,6 +99,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -506,7 +507,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions());
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.

@@ -390,7 +390,7 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`. The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`, an owner ask on an approved protected head.
 
-A round in review, a published request for changes waiting on the builder and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
+A round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
 A failed read, of the round or of the forge, is logged as a warning and writes nothing; a failed write can leave earlier label changes in place, and the next pass reconciles.
 
