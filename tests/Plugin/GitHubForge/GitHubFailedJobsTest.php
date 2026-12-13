@@ -284,6 +284,18 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    public function testARerunThatFailedAfterTheLaneReadTheRunAsCancelledFailsTheReadInsteadOfCountingItsJobs(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(702, 8, 'failure'), ['run_attempt' => 2])]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 2, 'status' => 'completed', 'conclusion' => 'failure']]),
+        ];
+        $ci = new CiState(new CommitId(self::HEAD), [new CiRun(new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)), CiRunState::Cancelled, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 702 in another state than the lane read.'));
+        $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $ci);
+    }
+
     public function testADecidingFailedRunOnItsSecondAttemptCountsTheFailedJobsOfThatAttempt(): void
     {
         $job = ['run_id' => 702, 'run_attempt' => 2, 'status' => 'completed'];

@@ -42,6 +42,9 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $listed = $this->listed($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
         $runs = $this->runsOfPullRequest($number, $head, $listed);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
+        foreach ($failedRuns as $run) {
+            $this->checkLaneSaw($repository, $ci, $run);
+        }
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
     }
@@ -199,6 +202,19 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    // A rerun that finished after the lane's read would pair the lane's cause with another attempt's jobs, so the head waits for the lane's next look.
+    /**
+     * @param array<mixed> $run
+     */
+    private function checkLaneSaw(RepositoryAddress $repository, CiState $ci, array $run): void
+    {
+        $origin = $this->origins->workflowOriginOf($repository, $run);
+        $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
+        if ([] !== $held && new CiState($ci->head, $held)->decidingState() !== $this->stateOf($run)) {
+            throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
+        }
     }
 
     /**
