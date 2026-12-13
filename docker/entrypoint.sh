@@ -273,9 +273,9 @@ as_job() {
 # The probe is one background job per attempt, collected on a later pass of the poll, so a slow probe never holds the restart of an ended consumer; it is limited to PROBE_SECONDS (then killed after as long again if it ignores TERM), and the stop ends it with the other jobs.
 # Attempts are spaced by a gap that doubles up to PROBE_MAX_GAP passes and there are PROBE_ATTEMPTS of them, so a server that never gets ready is not asked for days; after the last one the probe stops for this start and says so.
 # The three limits can be set in the environment so a test reaches the last attempt in seconds.
-PROBE_SECONDS=${INTAKT_PROBE_SECONDS:-10}
-PROBE_ATTEMPTS=${INTAKT_PROBE_ATTEMPTS:-10}
-PROBE_MAX_GAP=${INTAKT_PROBE_MAX_GAP:-30}
+PROBE_SECONDS=${INTAKT_PROBE_SECONDS-}
+PROBE_ATTEMPTS=${INTAKT_PROBE_ATTEMPTS-}
+PROBE_MAX_GAP=${INTAKT_PROBE_MAX_GAP-}
 # A value that is not a number would end the script under set -u and take the consumer restarts with it, and timeout 0 sets no limit while no attempts or no gap would never print the address, so each falls back to its default. Counts are read as base 10 so 08 is not octal.
 [[ $PROBE_SECONDS =~ ^([0-9]*[1-9][0-9]*(\.[0-9]+)?|0*\.[0-9]*[1-9][0-9]*)$ ]] || PROBE_SECONDS=10
 [[ $PROBE_ATTEMPTS =~ ^[0-9]{1,6}$ ]] && (( 10#$PROBE_ATTEMPTS > 0 )) && PROBE_ATTEMPTS=$((10#$PROBE_ATTEMPTS)) || PROBE_ATTEMPTS=10
