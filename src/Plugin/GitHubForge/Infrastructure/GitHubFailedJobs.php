@@ -6,7 +6,6 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
-use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -25,7 +24,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
 
     public function __construct(
-        private GitHubRunListing $listing,
+        private GitHubCiJobs $listing,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
         private GitHubCiRuns $origins,
@@ -37,37 +36,13 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $head = $ci->head;
         $repository = $this->repositories->addressOf($project);
-        $number = $this->numberIn($repository, $change);
-        $listed = $this->listing->of($repository->path().'/actions/runs', ['head_sha' => $head->hash, 'per_page' => GitHubWatchReads::PAGE_SIZE], 'workflow_runs');
-        $runs = $this->runsOfPullRequest($number, $head, $listed);
+        $runs = $this->listing->runsOfChange($repository, $change, $head);
         $failedRuns = array_filter($this->decidingRunOfEachOrigin($repository, $head, $runs), fn (array $run): bool => $this->failed($run, self::PASSED));
         foreach ($failedRuns as $run) {
             $this->checkLaneSaw($repository, $ci, $run);
         }
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
-    }
-
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
-    /**
-     * @throws ChangeNotFound
-     */
-    private function numberIn(RepositoryAddress $repository, ChangeId $change): int
-    {
-        $address = PullRequestAddress::of($change);
-
-        return $address->isIn($repository) ? $address->number : throw ChangeNotFound::named($change);
-    }
-
-    /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return list<array<mixed>>
-     */
-    private function runsOfPullRequest(int $number, CommitId $head, array $runs): array
-    {
-        // Membership, not the first listed pull request, because a run of another pull request on the same head must not hide this one's failure.
-        return array_values(array_filter($runs, fn (array $run): bool => strtolower($this->text($run, 'head_sha')) === $head->hash && in_array($number, $this->pullRequestsOf($run), true)));
     }
 
     /**
@@ -124,7 +99,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
     {
         $id = $this->positive($run, 'id');
         // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
-        $jobs = $this->listing->of($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        $jobs = $this->listing->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
         // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet; a run cancelled before any job started has none, and that is final: its count is 0.
         if ([] === $jobs) {
             return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
@@ -143,21 +118,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', $key));
-    }
-
-    /**
-     * @param array<mixed> $run
-     *
-     * @return list<int>
-     */
-    private function pullRequestsOf(array $run): array
-    {
-        $pulls = $run['pull_requests'] ?? null;
-        if (!is_array($pulls) || !array_is_list($pulls)) {
-            throw new ForgeReadFailed('GitHub listed a run without its pull requests.');
-        }
-
-        return array_map(static fn (mixed $pull): int => is_array($pull) && is_int($pull['number'] ?? null) && $pull['number'] > 0 ? $pull['number'] : throw new ForgeReadFailed('GitHub listed a pull request of a run without its number.'), $pulls);
     }
 
     /**

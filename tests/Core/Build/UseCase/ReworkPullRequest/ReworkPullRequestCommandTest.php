@@ -461,7 +461,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->rework();
 
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
-        self::assertSame([1, false], [preg_match_all("/its CI run was cancelled and no newer run replaced it .*the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
+        self::assertSame([1, false], [preg_match_all("/because its CI run was cancelled and no newer run replaced it \\(a job ran out of time, or someone stopped the run\\), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
     }
 
     public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void

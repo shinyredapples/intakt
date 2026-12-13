@@ -168,7 +168,7 @@ final readonly class GitHubCiJobs
      *
      * @throws ForgeReadFailed
      */
-    private function listed(string $path, array $query, string $key): array
+    public function listed(string $path, array $query, string $key): array
     {
         $read = $this->calls->read($path, $query);
         $answer = $this->decoded($read->body);

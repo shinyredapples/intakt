@@ -23,9 +23,9 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CommitId::class)]
 final class CiStateTest extends TestCase
 {
-    public function testAHeadWithoutRunsHasNoDecidingState(): void
+    public function testAHeadWithoutRunsHasNoDecidingStateAndHasNotSettled(): void
     {
-        self::assertNull($this->stateOf()->decidingState());
+        self::assertSame([null, false], [$this->stateOf()->decidingState(), $this->stateOf()->hasSettled()]);
     }
 
     public function testACancelledRunThatANewerRunOfTheSameOriginReplacedDecidesNothing(): void
@@ -41,11 +41,6 @@ final class CiStateTest extends TestCase
     public function testAFailedRunDecidesOverACancelledOne(): void
     {
         self::assertSame(CiRunState::Failed, $this->stateOf($this->ciRun(CiRunState::Cancelled, 60), $this->ciRun(CiRunState::Failed, 60))->decidingState());
-    }
-
-    public function testAHeadWithoutRunsHasNotSettled(): void
-    {
-        self::assertFalse($this->stateOf()->hasSettled());
     }
 
     public function testAQueuedRunANewerRunOfTheSameOriginReplacedDoesNotKeepTheHeadUnsettled(): void
