@@ -51,22 +51,36 @@ final class ReviewerPromptDecisionsTest extends TestCase
     {
         $system = $this->systemOf($this->promptFor(self::TASK));
 
-        self::assertStringContainsString('when a Decisions section of the task text moves a piece of work out of this task to a successor issue it names by number, that work is accepted scope of the successor: do not report its absence as a finding, and put a note in "follow_ups" that names the successor issue and the work', $system);
+        self::assertStringContainsString('when a Decisions section of the task text moves a piece of work out of this task to a successor issue it names by number, the absence of that work is accepted scope of the successor: do not report the absence as a finding, and put a note in "follow_ups" that names the successor issue and the work', $system);
         self::assertStringContainsString('A decision that names no successor issue, or only promises the work for later, moves nothing.', $system);
     }
 
-    public function testTheReviewerIsToldToRaiseTheFindingWhenTheDiffChangesTheBoundary(): void
+    public function testTheReviewerIsToldThatADeferredFixNeverExcusesADefectInTheCode(): void
     {
         $system = $this->systemOf($this->promptFor(self::TASK));
 
-        self::assertStringContainsString('Report the finding all the same when the diff changes that boundary: it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor.', $system);
+        self::assertStringContainsString('This covers only work that is missing, never a defect in the code the change adds or touches: a bug, a security or data-loss risk or a broken behavior stays a finding until the code is fixed, also when a decision defers its fix to a successor.', $system);
     }
 
-    public function testAnOpenFindingTheDecisionsMoveIsResolvedWithAFollowUpNoteWhileTheBoundaryHolds(): void
+    public function testTheReviewerIsToldToJudgeTheWorkByTheOrdinaryRulesWhenTheDiffChangesTheBoundary(): void
     {
         $system = $this->systemOf($this->promptFor(self::TASK));
 
-        self::assertStringContainsString('An open finding that the task\'s decisions move to a named successor issue goes under "resolved" with a note in "follow_ups" that names the successor, while the diff leaves that boundary as it was; hold it again only when the diff changed the boundary.', $system);
+        self::assertStringContainsString('When the diff changes that boundary (it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor), the exception no longer applies: judge that work by the ordinary rules and report only the problems that remain; a caller the diff now adds answers the missing-caller rule.', $system);
+    }
+
+    public function testAnOpenFindingAboutOnlyMovedWorkIsResolvedWithAFollowUpNoteWhileTheBoundaryHolds(): void
+    {
+        $system = $this->systemOf($this->promptFor(self::TASK));
+
+        self::assertStringContainsString('An open finding that is only about the absence of work the task\'s decisions move to a named successor issue goes under "resolved" with a note in "follow_ups" that names the successor, while the diff leaves that boundary as it was; when the diff changed the boundary, judge it again by the ordinary rules.', $system);
+    }
+
+    public function testAnOpenFindingAboutADefectStaysOpenWhateverTheDecisionsDefer(): void
+    {
+        $system = $this->systemOf($this->promptFor(self::TASK));
+
+        self::assertStringContainsString('An open finding about a defect in the code stays open until the code is fixed, whatever the decisions defer.', $system);
     }
 
     private function promptFor(string $task): MessageBag

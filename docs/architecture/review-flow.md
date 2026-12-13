@@ -322,9 +322,9 @@ A whole task, and a split part whose task names no such part, keep the rule, als
 
 The task's recorded decisions extend the same exception (#4990, part 1 of #4935). When a Decisions section of the task text moves a piece of work out of the task to a successor issue it names by number, the code lane's instructions call that work the successor's accepted scope: the reviewer leaves its absence out of `findings` and writes a `follow_ups` note naming the successor issue and the work.
 
-A decision that names no successor issue, or only promises the work for later, moves nothing.
+A decision that names no successor issue, or only promises the work for later, moves nothing. The exception covers only missing work: a defect in the code the change adds or touches (a bug, a security or data-loss risk) stays a finding until the code is fixed, also when a decision defers its fix.
 
-The reviewer still reports the finding when the diff changes that boundary: it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor. From round two, an open finding a decision moves goes under `resolved` with the same note while the boundary holds, and is held again only when the diff changed it.
+When the diff changes that boundary (it does part of the moved work, adds the production caller the decision left to the successor, or removes or changes the link to the successor), the exception ends: the reviewer judges that work by the ordinary rules and reports only the problems that remain, so a caller the diff adds answers the missing-caller rule. From round two, an open finding only about moved work goes under `resolved` with the same note while the boundary holds; an open finding about a defect stays open until the code is fixed.
 
 Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Plain code does not parse them, so no decision of the round depends on them. Matching a repeated finding across heads by claim and symbol, and suppressing a blocking repeat, are part 2 of #4935. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
 

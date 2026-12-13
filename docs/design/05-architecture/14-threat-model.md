@@ -78,9 +78,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
-  Accepted scope in the task's decisions (#4990): the code lane's instructions tell the reviewer to treat work that a Decisions section of the task text moves to a named successor issue as that issue's scope, and to raise it again when the diff changes that boundary. The decisions and the successor's number are no new input: they arrive only inside the one task fence, as task text, and no code parses them or decides anything on them.
+  Accepted scope in the task's decisions (#4990): the code lane's instructions tell the reviewer to treat work that a Decisions section of the task text moves to a named successor issue as that issue's scope, and to judge it by the ordinary rules again when the diff changes that boundary. The decisions and the successor's number are no new input: they arrive only inside the one task fence, as task text, and no code parses them or decides anything on them.
 
-  A steered Decisions section can at most talk a reviewer out of a finding into a follow-up note, as any task text can; tasks count only from people with write access, and the quorum, the verdict step's plain-code rules and green CI still hold.
+  A steered Decisions section can at most talk a reviewer out of a finding about missing work into a follow-up note, as any task text can; the instructions keep a defect in the code, such as a security or data-loss risk, a finding until it is fixed, whatever a decision defers; tasks count only from people with write access, and the quorum, the verdict step's plain-code rules and green CI still hold.
 
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
