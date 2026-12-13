@@ -880,6 +880,25 @@ test('a pushed column keeps the mark that this tab opened it from its strip', ()
     assert.equal(page.column('col-in-review').hasAttribute('data-opened'), true);
 });
 
+// A push shows the column's first pages, and Turbo only scrolls for a link that differs from the address by its fragment, so a later page left in the address would keep its pushed Show more link from opening it again.
+test('a pushed column drops its later page from the address and keeps the project', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+
+    page.pushColumn('col-done');
+
+    assert.deepEqual([browser.address, page.history.state], ['http://localhost/?board=1&project=alpha#col-done', { turbo: { restorationIdentifier: 'visit' } }]);
+});
+
+test('a pushed column leaves the later page of the other column in the address', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+
+    page.pushColumn('col-in-review');
+
+    assert.equal(browser.address, 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done');
+});
+
 test('a pushed column this tab never opened carries no such mark', () => {
     const page = new Browser('light').open();
 
