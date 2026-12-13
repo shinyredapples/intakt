@@ -36,7 +36,7 @@ final readonly class ScopedFindings
 
     // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds already stored, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
     /**
-     * @param list<TrackedFinding>            $recorded
+     * @param list<TrackedFinding>          $recorded
      * @param array<int, ChangeUnderReview> $earlier  by round number
      *
      * @return list<Finding>
@@ -70,7 +70,7 @@ final readonly class ScopedFindings
 
     // As the round that first recorded it would have lowered it: a claim of the same key recorded before that round and out of scope on that round's task and diff; a round no longer stored lowered nothing, so the P3 stays.
     /**
-     * @param list<TrackedFinding>            $recorded
+     * @param list<TrackedFinding>          $recorded
      * @param array<int, ChangeUnderReview> $earlier
      */
     private function wasLoweredWhenFirstRecorded(TrackedFinding $tracked, array $recorded, array $earlier): bool
