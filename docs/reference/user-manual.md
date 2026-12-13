@@ -125,7 +125,7 @@ A column with more than 12 cards shows its newest 12 and a **Show 12 more** link
 
 With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
 
-When a column changes while the board is open (a review starts or is judged), the live update brings only its newest 12 cards across every project, also with a project chosen. Its **Show 12 more** link opens the next page across every project; a column showing a later page shows its first 12 again.
+When a column changes while the board is open (a review starts or is judged), the live update brings its newest 12 cards across every project and each project's newest 12, so with a project chosen the column shows that project's newest 12 and its own **Show more** link, as on a loaded board. A column showing a later page shows its first page again.
 
 A page that **Show more** or **Show the newest 12** opened shows its column open, Done too, and shows **All projects** when the link names no project, whatever project you chose before. Choosing a project there takes the page out of the address, so a reload opens the first page.
 

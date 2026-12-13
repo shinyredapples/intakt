@@ -56,6 +56,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\DomCrawler\Crawler;
 use Twig\Environment;
 
 #[Group('persistence')]
@@ -119,6 +120,40 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->log->cleanLogs());
     }
 
+    public function testAPushedDoneColumnKeepsTheQuieterProjectsFirstPageAndItsShowMoreLink(): void
+    {
+        $live = new PublishedLiveEvents();
+        $this->judgeRounds('quiet', Board::PAGE_LIMIT + 3);
+        $this->judgeRounds('busy', Board::PAGE_LIMIT * 2 + 5);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"running","project":"quiet","reviewers":2,"change":"live","number":1}'))->succeeded());
+
+        $this->headline($live)->publishLatest(Uuid::v7());
+
+        $done = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="col-done"] section#col-done');
+        $quiet = $done->filter('article[data-project="quiet"]');
+        $more = $done->filter('a.more-link[data-scopes=\'["quiet"]\']');
+        self::assertSame(Board::PAGE_LIMIT, $quiet->count());
+        self::assertSame(['Show 3 more', '/?board=1&project=quiet&column=done&page=2#col-done'], [$more->text(), $more->attr('href')]);
+        self::assertSame((string) (Board::PAGE_LIMIT * 3 + 8), $done->filter('.col-head .count')->text());
+        self::assertSame(Board::PAGE_LIMIT * 2, $done->filter('article[data-project]')->count());
+        $this->assertWorkingNowHolds($live, 'running');
+    }
+
+    private function assertWorkingNowHolds(PublishedLiveEvents $live, string $round): void
+    {
+        $working = new Crawler($live->events[0]->turboStream)->filter('turbo-stream[target="working-now"]');
+        self::assertStringContainsString('quiet', $working->text());
+    }
+
+    private function judgeRounds(string $project, int $count): void
+    {
+        foreach (range(1, $count) as $number) {
+            $round = $project.'-'.$number;
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, json_encode(['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $round, 'number' => 1], JSON_THROW_ON_ERROR)))->succeeded());
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode(['round' => $round, 'act' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR)))->succeeded());
+        }
+    }
+
     protected function setUp(): void
     {
         $registry = self::getContainer()->get('doctrine');
@@ -135,7 +170,7 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         $this->log = new BufferingLogger();
     }
 
-    private function headline(): LiveBoardHeadline
+    private function headline(?PublishedLiveEvents $live = null): LiveBoardHeadline
     {
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
@@ -144,7 +179,7 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
         $lastPushed->clear();
         $pages = new LedgerReviewPages(new MockClock('2026-10-28 12:05:00', 'UTC'), $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
         // Shaped like a JWT only, because the hub refuses any other shape before it posts.
-        $updates = new MercureLiveUpdates(new Hub('http://localhost/.well-known/mercure', new StaticTokenProvider('publisher.token.unsigned'), httpClient: $this->hub), $this->log);
+        $updates = $live ?? new MercureLiveUpdates(new Hub('http://localhost/.well-known/mercure', new StaticTokenProvider('publisher.token.unsigned'), httpClient: $this->hub), $this->log);
 
         return new LiveBoardHeadline($pages, $twig, $updates, new LockFactory(new InMemoryStore()), $lastPushed, $this->log);
     }

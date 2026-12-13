@@ -312,7 +312,7 @@
             }
             if (event.target.getAttribute('action') === 'replace' && replaced?.matches('.board > .col')) {
                 const render = event.detail.render;
-                // The pushed column comes from the server with its start state and every card it carries shown, so the person's own fold and project choice are put back on it.
+                // The pushed column comes from the server with its start state and the first pages of every scope, so the person's own fold is put back and the project choice picks that project's first page and Show more link again.
                 event.detail.render = (stream) => {
                     const collapsed = replaced.classList.contains('collapsed');
                     const opened = replaced.hasAttribute('data-opened');
