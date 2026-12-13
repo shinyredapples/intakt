@@ -2967,7 +2967,7 @@ A queue worker that is killed loses no queued build: the slots and tasks are rea
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
 
-A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds). A keepalive that takes 10 seconds or more leaves the old date and is logged too. Either way the worker goes on handling the message and keeps its other messages alive.
+A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds). A keepalive that takes 10 seconds or more clears the mark and is logged too, and the later keepalives of that message are refused. Either way the worker goes on handling the message and keeps its other messages alive.
 
 During an update, a worker of this release and a worker of an earlier release that already marks its messages never handle the same message at once: both lock the same file for it.
 

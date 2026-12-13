@@ -343,7 +343,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame('2026-12-12 10:00:09', $this->markerDateOf($id));
     }
 
-    public function testAKeepaliveThatTakesTheWholeTouchWindowLeavesNoFreshMarkerDate(): void
+    public function testAKeepaliveThatTakesTheWholeTouchWindowLeavesTheMarkerUndated(): void
     {
         $id = $this->queued();
         $receiver = $this->probedReceiver(fn () => $this->clock->sleep(10));
@@ -357,7 +357,47 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         }
 
         self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
-        self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
+        self::assertSame('', $this->markerDateOf($id));
+    }
+
+    // Doctrine's keepalive writes delivered_at in the second the fetch dated the marker, so the fetch's date would read as written at or after the keepalive's delivery.
+    public function testALateKeepaliveInTheSecondOfItsFetchLeavesNoDateThatMatchesTheRow(): void
+    {
+        $id = $this->queued();
+        $receiver = $this->probedReceiver(function () use ($id): void {
+            $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::FETCHED_AT, $id]);
+            $this->clock->sleep(10);
+        });
+        [$envelope] = $receiver->get();
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The late keepalive was expected to be reported.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame(self::FETCHED_AT, $this->deliveredAt($id));
+        self::assertSame('', $this->markerDateOf($id));
+    }
+
+    // The wall clock steps five seconds back during an eleven-second keepalive, so only the monotonic clock sees the whole window pass.
+    public function testAKeepaliveThatTakesTheWholeTouchWindowIsRefusedThoughTheWallClockWentBack(): void
+    {
+        $id = $this->queued();
+        $monotonicClock = new MockClock(self::FETCHED_AT);
+        $receiver = $this->receiverOn(new TransportProbedAfterKeepalive($this->transport(new PhpSerializer()), function () use ($monotonicClock): void {
+            $monotonicClock->sleep(11);
+            $this->clock->sleep(6);
+        }), $this->clock, $monotonicClock);
+        [$envelope] = $receiver->get();
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The late keepalive was expected to be refused.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame('', $this->markerDateOf($id));
     }
 
     public function testAKeepaliveJustBeforeTheCutoffRefreshesTheDelivery(): void
@@ -497,9 +537,9 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return $this->receiverOn($this->transport(new PhpSerializer()), new NativeClock());
     }
 
-    private function receiverOn(ListableReceiverInterface&MessageCountAwareInterface $transport, ClockInterface $clock): TrackedAsyncReceiver
+    private function receiverOn(ListableReceiverInterface&MessageCountAwareInterface $transport, ClockInterface $clock, ?ClockInterface $monotonicClock = null): TrackedAsyncReceiver
     {
-        return new TrackedAsyncReceiver($transport, new AsyncDeliveryLocks($this->folder.'/locks', $clock, self::REDELIVER_TIMEOUT), $clock);
+        return new TrackedAsyncReceiver($transport, new AsyncDeliveryLocks($this->folder.'/locks', $clock, self::REDELIVER_TIMEOUT, $monotonicClock ?? $clock));
     }
 
     private function heldElsewhere(string $id): bool

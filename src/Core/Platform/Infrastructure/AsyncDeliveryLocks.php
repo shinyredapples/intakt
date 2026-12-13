@@ -7,6 +7,7 @@ namespace Intakt\Core\Platform\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
@@ -36,7 +37,16 @@ final readonly class AsyncDeliveryLocks
         private ClockInterface $clock,
         #[Autowire(param: PlatformServices::ASYNC_REDELIVER_TIMEOUT)]
         private int $redeliverTimeout,
+        // Monotonic, because a wall clock set back during a transport call would shorten it and let a late call date its marker.
+        #[Autowire(service: MonotonicClock::class)]
+        private ClockInterface $monotonicClock,
     ) {
+    }
+
+    // Read just before a transport call, on the clock the touch window is measured with.
+    public function transportAskedAt(): DateTimeImmutable
+    {
+        return $this->monotonicClock->now();
     }
 
     public function claimForFetch(): SharedLockInterface
@@ -57,9 +67,7 @@ final readonly class AsyncDeliveryLocks
         $held = new HeldDelivery($lockFile, $lock, $marker, $this->openedOrGivenBack($marker, $lockFile, $lock));
 
         try {
-            if (!$this->datedWithinTheWindow($held, $transportAskedAt)) {
-                $held->clearDate();
-            }
+            $this->dateWithinTheWindow($held, $transportAskedAt);
         } catch (DeliveryLockFailed $failure) {
             $held->release();
 
@@ -70,24 +78,26 @@ final readonly class AsyncDeliveryLocks
     }
 
     // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: the date is at most one window after the row's delivered_at, and the update takes at most one more.
-    public function mayKeepAlive(HeldDelivery $held, DateTimeImmutable $at): bool
+    public function mayKeepAlive(HeldDelivery $held): bool
     {
         $date = $held->writtenDate();
 
         return $date instanceof DateTimeImmutable
-            && $at < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
+            && $this->clock->now() < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
     }
 
-    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote; a clock that went back, or a call that took the whole window, writes nothing.
-    public function datedWithinTheWindow(HeldDelivery $held, DateTimeImmutable $transportAskedAt): bool
+    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote. A call that took the whole window empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's.
+    public function dateWithinTheWindow(HeldDelivery $held, DateTimeImmutable $transportAskedAt): bool
     {
-        $answeredAt = $this->clock->now();
+        $answeredAt = $this->monotonicClock->now();
 
         if ($answeredAt < $transportAskedAt || $answeredAt >= $transportAskedAt->modify(sprintf('+%d seconds', self::TOUCH_WINDOW))) {
+            $held->clearDate();
+
             return false;
         }
 
-        $held->writeDate($answeredAt);
+        $held->writeDate($this->clock->now());
 
         return true;
     }

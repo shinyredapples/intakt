@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Platform\Infrastructure;
 
 use DateTimeImmutable;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -23,7 +22,6 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         #[Autowire(service: self::TRANSPORT)]
         private ListableReceiverInterface&MessageCountAwareInterface $receiver,
         private AsyncDeliveryLocks $locks,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -36,7 +34,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         $claim = $this->locks->claimForFetch();
 
         try {
-            $askedAt = $this->clock->now();
+            $askedAt = $this->locks->transportAskedAt();
 
             return $this->heldDeliveries($this->receiver->get(...func_get_args()), $askedAt);
         } finally {
@@ -62,7 +60,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
-    // The marker is dated after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
+    // The marker is dated after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; a late keepalive empties it. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
     /**
      * @throws DeliveryLockFailed
      */
@@ -76,15 +74,14 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
             return;
         }
 
-        $askedAt = $this->clock->now();
-
-        if (!$this->locks->mayKeepAlive($held, $askedAt)) {
+        if (!$this->locks->mayKeepAlive($held)) {
             throw DeliveryLockFailed::pastKeepaliveCutoff($this->deliveryIdOf($envelope));
         }
 
+        $askedAt = $this->locks->transportAskedAt();
         $this->keepaliveAtTheTransport($envelope, $seconds);
 
-        if (!$this->locks->datedWithinTheWindow($held, $askedAt)) {
+        if (!$this->locks->dateWithinTheWindow($held, $askedAt)) {
             throw DeliveryLockFailed::outsideTouchWindow($this->deliveryIdOf($envelope));
         }
     }

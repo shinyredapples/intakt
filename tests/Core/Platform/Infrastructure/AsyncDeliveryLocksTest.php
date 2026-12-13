@@ -107,6 +107,29 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertSame('', file_get_contents($this->markerOf('7')));
     }
 
+    public function testAHoldWhoseTransportCallTookTheWholeWindowIsLeftUndatedThoughTheWallClockWentBack(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 10:00:00');
+        $askedAt = $monotonicClock->now();
+        $monotonicClock->sleep(10);
+        $this->clock->sleep(5);
+
+        new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock)->hold('7', $askedAt);
+
+        self::assertSame('', file_get_contents($this->markerOf('7')));
+    }
+
+    public function testAHoldIsDatedOnTheWallClockWhileTheWindowIsMeasuredOnTheMonotonicClock(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $askedAt = $monotonicClock->now();
+        $monotonicClock->sleep(9.5);
+
+        new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock)->hold('7', $askedAt);
+
+        self::assertSame('2026-12-12 10:00:00', file_get_contents($this->markerOf('7')));
+    }
+
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
     {
         $askedAt = $this->clock->now()->modify('+1 second');
@@ -316,7 +339,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     private function locksIn(string $directory): AsyncDeliveryLocks
     {
-        return new AsyncDeliveryLocks($directory, $this->clock, 5400);
+        return new AsyncDeliveryLocks($directory, $this->clock, 5400, $this->clock);
     }
 
     private function hold(string $deliveryId): HeldDelivery
