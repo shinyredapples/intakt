@@ -48,9 +48,9 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes, and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)). It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only: a changed one is put back by the next watcher pass that writes it successfully. Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.
 
-The reviewers of a watched pull request read its title and description first, when its author has write access, then the instruction you set in the project's `watch` section.
+The reviewers of a watched pull request read its title and description first, when its author has write access and its branch is in the project's own repository, then the instruction you set in the project's `watch` section.
 
-A pull request opened by a GitHub App counts the same way when the App's installation on the repository can write its contents and the pull request's branch is in the project's own repository, not a fork. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
+A pull request opened by a GitHub App counts the same way when the App's installation on the repository can write its contents. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
 A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work that waits for a reviewer.
 

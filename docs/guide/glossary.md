@@ -11,7 +11,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Approval on the spot** | Intakt approving a change to the rules itself, at once, when no hard limit is touched, a mechanical check proves the change harmless, the Security engineer's security review agrees and its penetration test fails to get around the change; otherwise you are asked (planned) | [safety](why-the-ai-cant-wreck-your-project.md#when-intakt-asks-you-and-why) |
 | **Back-off** | a short wait after a failure before trying again | [engine room](the-engine-room.md#budgets-windows-and-pace) |
 | **Blocking reviewer** | a reviewer that must approve before a merge | [how it works](how-intakt-works.md#which-reviewers-look-at-a-change) |
-| **Boot check** | starting the changed application to see that it still runs; Intakt does this only for a pull request by someone it trusts (a person or GitHub App with write access), and reviews anyone else's pull request without starting it | [journey](the-journey-of-a-task.md#3-checking) |
+| **Boot check** | starting the changed application to see that it still runs; Intakt does this only for a pull request by someone it trusts (a person or GitHub App with write access) whose branch is in the project's own repository, not a fork, and reviews anyone else's pull request without starting it | [journey](the-journey-of-a-task.md#3-checking) |
 | **Briefing** | the short summary of project memory every job starts with | [project memory](project-memory.md) |
 | **Build slot** | a bench where one Developer works on one task | [engine room](the-engine-room.md#lanes-and-slots-the-workbenches) |
 | **Bundle** | the sealed package of commits a Developer hands back | [journey](the-journey-of-a-task.md#2-building) |
