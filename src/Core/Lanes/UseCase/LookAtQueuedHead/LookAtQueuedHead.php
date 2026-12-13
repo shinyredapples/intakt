@@ -39,14 +39,13 @@ final readonly class LookAtQueuedHead
         // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
         $number = $this->heads->startLook($queued);
         $ci = $this->read($queued);
-        $look = $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
 
         // A look without a number found its entry replaced or taken, so it has nothing to write.
         if (null !== $number) {
-            $this->record($queued, $look, $number, $ci);
+            $this->record($queued, $ci, $number);
         }
 
-        return $look;
+        return $this->lookOf($ci);
     }
 
     private function read(ReviewLaneHead $queued): ?CiState
@@ -94,11 +93,11 @@ final readonly class LookAtQueuedHead
     }
 
     // The clock is read once, after the forge read, so every time the look writes is no earlier than what it saw.
-    private function record(ReviewLaneHead $queued, HeadLook $look, int $number, ?CiState $ci): void
+    private function record(ReviewLaneHead $queued, ?CiState $ci, int $number): void
     {
         $now = $this->clock->now();
 
-        match ($look) {
+        match ($this->lookOf($ci)) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number),
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
@@ -106,6 +105,11 @@ final readonly class LookAtQueuedHead
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
             HeadLook::Unread => null,
         };
+    }
+
+    private function lookOf(?CiState $ci): HeadLook
+    {
+        return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
     }
 
     // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.

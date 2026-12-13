@@ -63,7 +63,7 @@ final readonly class AdmitHeads
         return $this->changes->isHeadOf($project, $change->id, $change->head);
     }
 
-    // Red and cancelled CI too, because a CI rerun can turn the same head green (#4780).
+    // Red too, because a CI rerun can turn the same head green without a new head or a new listing (#4780).
     private function readAgainAtFor(HeadAdmission $admission): ?DateTimeImmutable
     {
         return in_array($admission, [HeadAdmission::Pending, HeadAdmission::Red, HeadAdmission::CiCancelled], true) ? $this->readAgainAt() : null;

@@ -244,7 +244,6 @@ final readonly class WatcherLedger
         return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
-    // The same cause too, so a change between red and cancelled writes a line.
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool
     {
         $fields = PayloadFields::of($line);

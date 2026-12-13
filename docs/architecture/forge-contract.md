@@ -364,8 +364,6 @@ It does so on every listing, so a reopening the release before recorded only as 
 
 Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads` gives either decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So such a head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
-`WatcherLedger` writes its `head_red` line once per head and cause: a cancelled answer after a red one, or the reverse, is a new line.
-
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
 Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a green head starts its round only with its own admission on finished CI ([Lanes](lanes.md#admission-in-the-watchers-tick)). Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.

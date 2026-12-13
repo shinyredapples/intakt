@@ -53,7 +53,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function decidingRunOfEachOrigin(RepositoryAddress $repository, CommitId $head, array $runs): array
     {
-        // By the watcher's origin, so the count groups runs as the watcher does.
         $groups = [];
         foreach ($runs as $run) {
             $origin = $this->origins->workflowOriginOf($repository, $run);
@@ -148,7 +147,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
     }
 
-    // Queued and running are one state here, because only a completed run can be counted.
     /**
      * @param array<mixed> $run
      */
@@ -187,7 +185,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
     }
 
-    // The number orders two runs of one second, because GitHub gives creation times in whole seconds.
     /**
      * @param array{origin: CiRunOrigin, run: array<mixed>} $entry
      */

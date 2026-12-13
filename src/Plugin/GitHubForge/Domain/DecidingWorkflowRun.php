@@ -9,7 +9,6 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 
-// Through the watcher's own fold, so the count follows the run that made the head red.
 final readonly class DecidingWorkflowRun
 {
     // The newest failed run instead of a cancelled newest one, when the fold still finds a failure, so the count matches ci_failed.

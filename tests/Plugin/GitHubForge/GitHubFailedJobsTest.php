@@ -203,7 +203,6 @@ final class GitHubFailedJobsTest extends TestCase
         $this->answers = [
             'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
             'jobs/701' => $this->listing('jobs', [['id' => 1, ...$job], ['id' => 2, ...$job], ['id' => 4, ...$job, 'conclusion' => 'cancelled']]),
-            'jobs/702' => $this->listing('jobs', [['id' => 3, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
         ];
 
         self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
@@ -417,7 +416,6 @@ final class GitHubFailedJobsTest extends TestCase
 
     private function ciOf(CiRunState $state): CiState
     {
-        // The recorded workflow's origin, because a cancelled state refuses unread origins.
         $origin = CiRunState::Cancelled === $state ? new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)) : new CiRunOrigin('ci', 'pull_request', null);
 
         return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);
