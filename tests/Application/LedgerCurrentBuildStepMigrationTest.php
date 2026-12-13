@@ -44,7 +44,7 @@ final class LedgerCurrentBuildStepMigrationTest extends TestCase
         $up ? $migration->up(new Schema()) : $migration->down(new Schema());
 
         foreach ($migration->getSql() as $query) {
-            $connection->executeStatement($query->getStatement(), $query->getParameters());
+            $connection->executeStatement($query->getStatement(), array_values($query->getParameters()));
         }
     }
 }

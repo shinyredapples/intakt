@@ -43,7 +43,7 @@ final readonly class DoctrineLedger implements Ledger, BoardLedger
 
     private ?CurrentBuildSteps $currentSteps;
 
-    // Without the rule nothing is kept, as by a release before the table: the board then reads every step stored after the mark, which is wider, never wrong.
+    // The rule is optional because a ledger built without it must act as a release before the table: it keeps nothing, and the board then reads every step stored after the mark, which is wider, never wrong.
     public function __construct(
         private ManagerRegistry $registry,
         private ClockInterface $clock,

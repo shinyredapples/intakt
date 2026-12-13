@@ -139,7 +139,7 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
 
     try {
         $builds = new BuildSeed($ledger);
-        $reading = new BuildReading($ledger, $pages, $connection);
+        $reading = new BuildReading($ledger, $pages, $seed);
         $builds->tasks(0, 1);
         printf("build state with %d runs per task: %s\n", 1, $reading->describe());
         $builds->tasks(1, BUILD_RUNS);
@@ -425,7 +425,7 @@ final readonly class BuildReading
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $pages,
-        private Connection $connection,
+        private LedgerSeed $seed,
     ) {
     }
 
@@ -438,8 +438,8 @@ final readonly class BuildReading
 
         return sprintf(
             "events stored %d, build rows stored %d\n  before: build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d\n  after:  build rows read %d, read %.0f ms, cards and build state %.0f ms, working now %d, projects at rest %s",
-            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'),
-            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ?', [LedgerEventKind::BuildStepEnded->value]),
+            $this->seed->number('SELECT COUNT(*) FROM ledger_event'),
+            $this->seed->number(sprintf("SELECT COUNT(*) FROM ledger_event WHERE kind = '%s'", LedgerEventKind::BuildStepEnded->value)),
             $this->buildRowsIn($before),
             median(fn (): mixed => $this->ledger->readInOrder()),
             median(fn (): mixed => $this->pages->cardBoardOf($before)),

@@ -175,7 +175,7 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
 
         $this->step('42', 'task', self::NEWER);
 
-        self::assertSame(1, (int) $connection->fetchOne("SELECT COUNT(*) FROM ledger_current_build_step WHERE task_key <> ''"));
+        self::assertEquals(1, $connection->fetchOne("SELECT COUNT(*) FROM ledger_current_build_step WHERE task_key <> ''"));
         self::assertSame('task', $this->shownStepOf($this->board()->readForBoard()));
     }
 
@@ -210,10 +210,14 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
 
         $logged = array_merge(...array_values($queries->getData()));
         self::assertCount(1, $logged);
-        $plan = array_column(self::getContainer()->get('doctrine.dbal.default_connection')->fetchAllAssociative('EXPLAIN QUERY PLAN '.$logged[0]['sql'], $logged[0]['params']), 'detail');
+        $sql = $logged[0]['sql'];
+        $parameters = $logged[0]['params'];
+        self::assertIsString($sql);
+        self::assertIsArray($parameters);
+        $plan = array_column(self::getContainer()->get('doctrine.dbal.default_connection')->fetchAllAssociative('EXPLAIN QUERY PLAN '.$sql, array_values($parameters)), 'detail');
         self::assertContains('SEARCH ledger_event USING INDEX ledger_event_kind_position (kind<?)', $plan);
         // The kept rows are one per task, so only their table may be scanned.
-        self::assertSame([], array_values(array_filter($plan, static fn (mixed $detail): bool => is_string($detail) && str_starts_with($detail, 'SCAN ') && 'SCAN shown' !== $detail)), implode("\n", array_map(strval(...), $plan)));
+        self::assertSame([], array_values(array_filter($plan, static fn (mixed $detail): bool => is_string($detail) && str_starts_with($detail, 'SCAN ') && 'SCAN shown' !== $detail)), json_encode($plan, JSON_THROW_ON_ERROR));
     }
 
     protected function setUp(): void
@@ -286,7 +290,7 @@ final class BoardBuildStateOnSqliteTest extends KernelTestCase
         return self::getContainer()->get(Ledger::class);
     }
 
-    // In the order the board lists them, newest shown step first.
+    // In the board's own order (newest shown step first), because the tests compare the order Working now lists the tasks in.
     /**
      * @return list<string>
      */

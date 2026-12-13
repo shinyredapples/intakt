@@ -6,7 +6,7 @@ namespace Intakt\Tests\Core\Ledger;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Platforms\MySQL80Platform;
+use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\CurrentBuildStepRule;
@@ -35,7 +35,7 @@ final class CurrentBuildStepsTest extends TestCase
 
     public function testOnMysqlTheStepsAreReadAsCommittedAfterTheMarkIsLocked(): void
     {
-        $this->keepOn(new MySQL80Platform());
+        $this->keepOn(new MySQLPlatform());
 
         self::assertStringEndsWith(' FOR UPDATE', $this->statements[0]);
         self::assertStringEndsWith(' LOCK IN SHARE MODE', $this->statements[1]);
@@ -51,7 +51,7 @@ final class CurrentBuildStepsTest extends TestCase
 
     private function keepOn(AbstractPlatform $platform): void
     {
-        $connection = $this->createStub(Connection::class);
+        $connection = self::createStub(Connection::class);
         $connection->method('getDatabasePlatform')->willReturn($platform);
         $connection->method('fetchOne')->willReturnCallback(function (string $sql): string {
             $this->statements[] = $sql;
@@ -64,6 +64,6 @@ final class CurrentBuildStepsTest extends TestCase
             return [];
         });
 
-        new CurrentBuildSteps($this->createStub(CurrentBuildStepRule::class))->keepAfter($connection, 8);
+        new CurrentBuildSteps(self::createStub(CurrentBuildStepRule::class))->keepAfter($connection, 8);
     }
 }
