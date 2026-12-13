@@ -456,6 +456,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheBuildJobOfAHeadSentBackForACancelledRunIsToldTheRunWasCancelledAndNotThatATestFailed(): void
     {
         $this->openedHere();
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Cancelled)];
         $this->sentBackForRedCi(self::HEAD, 1, RedCiCause::CiCancelled);
 
         $this->rework();

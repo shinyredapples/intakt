@@ -65,7 +65,11 @@ final readonly class SentBackHead implements SentBackHeads
             throw new ForgeReadFailed('The forge answered the CI state of another head.');
         }
 
-        return array_values(array_filter($this->latestRunsOf($this->runsOfThisChange($ci, $change)), static fn (CiRun $run): bool => CiRunState::Failed === $run->state));
+        $latest = $this->latestRunsOf($this->runsOfThisChange($ci, $change));
+        // The review lane sends a head back for this fold, so its cancelled runs are checks to rework.
+        $red = CiRunState::Cancelled === new CiState($ci->head, $latest)->decidingState() ? [CiRunState::Failed, CiRunState::Cancelled] : [CiRunState::Failed];
+
+        return array_values(array_filter($latest, static fn (CiRun $run): bool => in_array($run->state, $red, true)));
     }
 
     // Without the runs another pull request started, because two pull requests may share a commit, and a failure of the other one says nothing about this one. Each kept run of this pull request is named as the forge lists the pull request, because a rerun replaces a run of the same origin only, and the forge may spell one pull request in two ways.
