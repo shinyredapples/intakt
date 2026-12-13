@@ -262,16 +262,18 @@ final readonly class ReviewRounds
         return $this->findings->recordedBefore($round);
     }
 
-    // The task and the whole diff each stored round of the change reviewed, by its number, so the scope a round applied can be worked out again without storing it; the first of a number, as ofChange() orders them.
+    // The task and the whole diff each stored round of the change before this one reviewed, by its number, so the scope a round applied can be worked out again without storing it; the first of a number, as ofChange() orders them.
     /**
      * @return array<int, ChangeUnderReview>
      */
-    public function changesUnderReviewOf(ReviewRound $round): array
+    public function changesUnderReviewBefore(ReviewRound $round): array
     {
         $changes = [];
 
         foreach ($this->ofChange($round) as $stored) {
-            $changes[$stored->number()] ??= new ChangeUnderReview($stored->project(), $stored->task(), $stored->diff());
+            if ($stored->number() < $round->number()) {
+                $changes[$stored->number()] ??= new ChangeUnderReview($stored->project(), $stored->task(), $stored->diff());
+            }
         }
 
         return $changes;

@@ -359,7 +359,7 @@ The verdict step goes by the same rule: `DecideRoundHandler` marks `defer` every
 
 A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
 
-`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewOf()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
+`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewBefore()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
 
 A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 whose first round is no longer stored keeps it. A P3 a reviewer gave by itself on a round the scope also held reads as lowered: nothing stored tells the two apart, and that reading only lets the claim block again once the scope ended (maintainer decision on #4991). Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 

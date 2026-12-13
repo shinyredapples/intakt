@@ -189,12 +189,9 @@ final readonly class ReviewWithReviewerHandler
         $whole = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
         $tracked = $this->rounds->recordedFindingsBefore($round);
         $recorded = array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
-        $earlier = $this->rounds->changesUnderReviewOf($round);
+        $earlier = $this->rounds->changesUnderReviewBefore($round);
 
-        return [
-            $this->scoped->outOfScope($whole, $recorded, $this->scoped->previousOf($earlier, $round->number())),
-            $this->scoped->backInScope($whole, $round->number(), $tracked, $earlier),
-        ];
+        return [$this->scoped->outOfScope($whole, $recorded, $this->scoped->previousOf($earlier)), $this->scoped->backInScope($whole, $tracked, $earlier)];
     }
 
     private function diffFor(ReviewLane $lane, string $diff): string

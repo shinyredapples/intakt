@@ -34,27 +34,27 @@ final readonly class ScopedFindings
         return array_values(array_filter($recorded, fn (Finding $finding): bool => $this->staysOutOfScope($finding, $change, $previous)));
     }
 
-    // The latest stored round before the given number, because the successor a decision named there is the boundary the reviewers last saw.
+    // The latest stored round before the given number (by default the latest of all), because the successor a decision named there is the boundary the reviewers last saw.
     /**
      * @param array<int, ChangeUnderReview> $earlier
      */
-    public function previousOf(array $earlier, int $round): ?ChangeUnderReview
+    public function previousOf(array $earlier, int $round = PHP_INT_MAX): ?ChangeUnderReview
     {
         $before = array_filter(array_keys($earlier), static fn (int $number): bool => $number < $round);
 
         return [] === $before ? null : $earlier[max($before)];
     }
 
-    // The ids of the round's P3 findings that repeat a claim the scope holds, because plain code marks them defer before the act list is built: a verdict step that marked one act would send the builder back for work the decisions moved to the successor.
+    // The ids of the round's P3 findings that repeat a claim outOfScope() holds, because plain code marks them defer before the act list is built: a verdict step that marked one act would send the builder back for work the decisions moved to the successor.
     /**
-     * @param list<Finding> $recorded
+     * @param list<Finding> $scoped
      * @param list<Finding> $findings
      *
      * @return list<string>
      */
-    public function movedClaimIdsOf(ChangeUnderReview $change, array $recorded, ?ChangeUnderReview $previous, array $findings): array
+    public function movedClaimIdsOf(array $scoped, array $findings): array
     {
-        $claims = $this->keysOf($this->outOfScope($change, $recorded, $previous));
+        $claims = $this->keysOf($scoped);
         $moved = array_filter($findings, fn (Finding $finding): bool => Severity::P3 === $finding->severity && in_array($this->claims->keyOf($finding), $claims, true));
 
         return array_values(array_map(static fn (Finding $finding): string => $finding->id, $moved));
@@ -63,13 +63,13 @@ final readonly class ScopedFindings
     // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds already stored, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
     /**
      * @param list<TrackedFinding>          $recorded
-     * @param array<int, ChangeUnderReview> $earlier
+     * @param array<int, ChangeUnderReview> $earlier  the rounds stored before this one, by number
      *
      * @return list<Finding>
      */
-    public function backInScope(ChangeUnderReview $change, int $round, array $recorded, array $earlier): array
+    public function backInScope(ChangeUnderReview $change, array $recorded, array $earlier): array
     {
-        $previous = $this->previousOf($earlier, $round);
+        $previous = $this->previousOf($earlier);
         $ended = array_filter($recorded, fn (TrackedFinding $tracked): bool => $tracked->isOpen()
             && Severity::P3 === $tracked->latest->severity
             && null !== $this->claims->keyOf($tracked->latest)

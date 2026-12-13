@@ -149,7 +149,7 @@ final class ScopedFindingsTest extends TestCase
         $blocking = $this->claim('Cart::total')->withId('F3');
         $other = new Finding('F4', Severity::P3, 'src/Cart.php', 2, 'Cart::count', 'Nothing calls Cart::count.', FixableBy::Builder, false, 'No overengineering', null);
 
-        $ids = new ScopedFindings()->movedClaimIdsOf(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [$this->claim('Cart::total')->withId('F1')], null, [$lowered, $blocking, $other]);
+        $ids = new ScopedFindings()->movedClaimIdsOf([$this->claim('Cart::total')->withId('F1')], [$lowered, $blocking, $other]);
 
         self::assertSame(['F2'], $ids);
     }
@@ -417,7 +417,7 @@ final class ScopedFindingsTest extends TestCase
     {
         $earlier = array_map(static fn (string $earlierTask): ChangeUnderReview => new ChangeUnderReview('alpha', $earlierTask, self::DECLARED), $tasks);
 
-        return array_map(static fn (Finding $finding): string => $finding->id, new ScopedFindings()->backInScope(new ChangeUnderReview('alpha', $task, self::DECLARED), 3, $history, $earlier));
+        return array_map(static fn (Finding $finding): string => $finding->id, new ScopedFindings()->backInScope(new ChangeUnderReview('alpha', $task, self::DECLARED), $history, $earlier));
     }
 
     private function claim(string $symbol): Finding

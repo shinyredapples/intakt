@@ -27,40 +27,21 @@ final readonly class ProductionCallers
         return array_any(false === $files ? [] : $files, function (string $file) use ($quoted): bool {
             $path = array_last($this->paths->in($file));
 
-            return (null === $path || 1 !== preg_match(self::TEST_OR_DOCS, $path)) && $this->callsIn($file, null !== $path && 1 === preg_match(self::PHP, $path), $quoted);
+            return (null === $path || 1 !== preg_match(self::TEST_OR_DOCS, $path)) && $this->callsIn($file, $path, $quoted);
         });
     }
 
-    // Each hunk after the file header, because the header's "+++" line is no added line.
-    private function callsIn(string $file, bool $php, string $quoted): bool
+    // Each hunk after the file header, because the header's "+++" line is no added line; PHP's tokenizer only for a .php file.
+    private function callsIn(string $file, ?string $path, string $quoted): bool
     {
         $hunks = preg_split('~^(?=@@)~m', $file);
+        $codeOf = null !== $path && 1 === preg_match(self::PHP, $path) ? $this->phpCodeOf(...) : $this->textOf(...);
 
-        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), function (string $hunk) use ($php, $quoted): bool {
-            [$code, $addsCode] = $php ? $this->phpCodeOf($hunk) : $this->textOf($hunk);
+        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), function (string $hunk) use ($codeOf, $quoted): bool {
+            [$code, $addsCode] = $codeOf($hunk);
 
             return $addsCode && $this->mentions($code, $quoted);
         });
-    }
-
-    // The declaration is no caller of itself, so it is taken out before the name is searched; over the hunk's whole new side, so a declaration across lines is seen as one.
-    private function mentions(string $code, string $quoted): bool
-    {
-        $withoutDeclaration = (string) preg_replace(sprintf(self::DECLARATION, $quoted), '', $code);
-
-        return 1 === preg_match(sprintf(self::WORD, $quoted), $withoutDeclaration);
-    }
-
-    // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
-    /**
-     * @return array{string, bool}
-     */
-    private function textOf(string $hunk): array
-    {
-        [$source, $added] = $this->newSideOf($hunk);
-        $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
-
-        return [implode("\n", $source), $addsText];
     }
 
     // The hunk's new side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; the hunk adds code when a token that is no closed comment and no whitespace spans an added line.
@@ -83,6 +64,26 @@ final readonly class ProductionCallers
         }
 
         return [$code, $addsCode];
+    }
+
+    // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
+    /**
+     * @return array{string, bool}
+     */
+    private function textOf(string $hunk): array
+    {
+        [$source, $added] = $this->newSideOf($hunk);
+        $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
+
+        return [implode("\n", $source), $addsText];
+    }
+
+    // The declaration is no caller of itself, so it is taken out before the name is searched; over the hunk's whole new side, so a declaration across lines is seen as one.
+    private function mentions(string $code, string $quoted): bool
+    {
+        $withoutDeclaration = (string) preg_replace(sprintf(self::DECLARATION, $quoted), '', $code);
+
+        return 1 === preg_match(sprintf(self::WORD, $quoted), $withoutDeclaration);
     }
 
     // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.

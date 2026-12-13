@@ -115,10 +115,10 @@ final readonly class DecidedRounds
     public function movedClaimIdsOf(ReviewRound $round, array $findings): array
     {
         $change = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
-        $previous = $this->scoped->previousOf($this->rounds->changesUnderReviewOf($round), $round->number());
+        $previous = $this->scoped->previousOf($this->rounds->changesUnderReviewBefore($round));
         $recorded = array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $this->findings->recordedBefore($round));
 
-        return $this->scoped->movedClaimIdsOf($change, $recorded, $previous, $findings);
+        return $this->scoped->movedClaimIdsOf($this->scoped->outOfScope($change, $recorded, $previous), $findings);
     }
 
     public function changeOf(ReviewRound $round): string
