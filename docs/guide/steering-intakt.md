@@ -1,6 +1,6 @@
 # Steering Intakt
 
-You steer Intakt from GitHub (labels and comments on issues and pull requests, from any device) or from the dashboard. This page lists every way to tell it what you want. Intakt is still being built, so this describes the decided design ([labels](../design/05-architecture/04-labels.md), [questions and steering](../design/05-architecture/05-questions-and-steering.md)).
+You steer Intakt from GitHub (labels and comments on issues and pull requests, from any device) or from the dashboard; this page lists every way. Intakt is still being built, so this describes the decided design ([labels](../design/05-architecture/04-labels.md), [questions and steering](../design/05-architecture/05-questions-and-steering.md)).
 
 **Who can steer:** only people with write access to the repository. A label or comment from anyone else is ignored, whatever it says. Bot accounts never steer, even with write access, except Intakt's own and that of the Maintainer, and those two only while they have write access themselves. How the maintainers of Intakt's own repository handle an issue or pull request from someone without write access today is in the [contributor guide](../../CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled).
 
@@ -19,7 +19,7 @@ flowchart LR
 | Label | What it does |
 |---|---|
 | the project's eligibility label (`intakt` by default) | Intakt may build this task |
-| `idea` | for discussion only: Intakt never builds or plans it, even if the eligibility label is also set |
+| `idea` | for discussion only: Intakt never builds or plans it, even with the eligibility label |
 | `priority:urgent`, `high`, `normal`, `low` | its place in the queue; no label means `normal`. An urgent task may start even when the Developers are paused for review |
 | `class:core`, `feature`, `tooling`, `process` | what kind of work it is; Intakt proposes one when it is missing |
 | `model:strong`, `standard`, `light` | the AI model it starts on; Intakt can still move it up if it struggles |
@@ -27,15 +27,13 @@ flowchart LR
 | `review:full` | all the Code reviewers, specialists included, on every round, even for small changes (not the Technical writer) |
 | `review:<role>` | adds a specialist reviewer, for example `review:security` |
 | `keep` | on a closed pull request: don't delete its branch |
-| `fixes:<check>`, for example `fixes:audit` | on an issue: the check this task fixes. When that check fails on main itself, Intakt marks the issue and its pull request `blocker` |
+| `fixes:<check>`, for example `fixes:audit` | on an issue: Intakt labels it and its pull request `blocker` while that check fails on main |
 | `hands-off` | you work on this issue or pull request yourself: Intakt stays off it |
 | `take-over` | Intakt works on an issue or pull request it did not create |
 
-To park an idea, label the issue `idea`; to turn it into work, remove `idea` and add the project's eligibility label (`intakt` unless the project names another).
+To park an idea, label the issue `idea`; to turn it into work, remove `idea` and add the project's eligibility label.
 
-Intakt also writes `status:` labels (`queued`, `building`, `in-review`, `waiting-on-you`, ...) so the issue list shows where each task stands. Those are for reading only: changing one does nothing, and Intakt puts it back.
-
-Intakt writes `blocker` too, beside the status. It means the check this task fixes fails on main's own run, so every other change fails it as well until this one lands. A label you put on yourself does nothing; Intakt adds it only after main's run confirms the `fixes:` label.
+Intakt also writes `status:` labels (`queued`, `building`, `in-review`, `waiting-on-you`, ...) showing where each task stands. They are read-only: Intakt puts back any change.
 
 ## Taking an item over by hand and giving it back
 
