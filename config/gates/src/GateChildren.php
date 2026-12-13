@@ -20,6 +20,7 @@ final readonly class GateChildren
     /**
      * @param list<string>                              $runningTheChangesCode
      * @param Closure(RunningChild|ProcessResult): void $afterEachStart
+     * @param Closure(GateReport): void                 $afterEachEnd
      */
     public function __construct(
         private string $home,
@@ -28,6 +29,8 @@ final readonly class GateChildren
         private array $runningTheChangesCode,
         private ProcessRunner $runner = new ProcessRunner(),
         private Closure $afterEachStart = static function (RunningChild|ProcessResult $child): void {
+        },
+        private Closure $afterEachEnd = static function (GateReport $report): void {
         },
     ) {
     }
@@ -42,9 +45,9 @@ final readonly class GateChildren
     public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
     {
         try {
-            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
+            $reports = $this->reportsAsTheyEnd($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
 
-            return array_map(static fn (string $gate): GateReport => self::keptIn($scratch, GateReport::fromChild($gate, $results[$gate])), $gates);
+            return array_map(static fn (string $gate): GateReport => $reports[$gate], $gates);
         } finally {
             $scratch?->discard();
         }
@@ -93,13 +96,14 @@ final readonly class GateChildren
      * @param list<string>                $order
      * @param array<string, ChildCommand> $children
      *
-     * @return array<string, ProcessResult>
+     * @return array<string, GateReport>
      */
-    private function resultsOf(array $order, array $children, ?ScratchDirectory $scratch): array
+    // Because a run cancelled from outside never reaches its summary, each gate's report goes out the moment its child ends, so the log names every gate that finished.
+    private function reportsAsTheyEnd(array $order, array $children, ?ScratchDirectory $scratch): array
     {
         $waiting = array_combine($order, array_map(static fn (string $gate): ChildCommand => $children[$gate], $order));
         $running = [];
-        $results = [];
+        $reports = [];
         // Because one Ctrl-C or kill meant for bin/check must reach every child running at that moment, and bin/check then dies of that signal before any finally runs.
         $forwarding = StopSignalForwarding::through(static function () use (&$running, $scratch): void {
             self::stopAll($running);
@@ -110,14 +114,18 @@ final readonly class GateChildren
             $waiting = $this->launched($waiting, $running, $forwarding);
             $ended = $this->ended($running);
             $running = array_diff_key($running, $ended);
-            $results += $ended;
+
+            foreach ($ended as $gate => $result) {
+                $reports[$gate] = self::keptIn($scratch, GateReport::fromChild($gate, $result));
+                ($this->afterEachEnd)($reports[$gate]);
+            }
 
             usleep(self::POLL_MICROSECONDS);
         }
 
         $forwarding->end();
 
-        return $results;
+        return $reports;
     }
 
     private static function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport

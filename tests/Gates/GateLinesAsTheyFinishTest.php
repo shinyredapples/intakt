@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\CheckCommand;
+use Intakt\Gates\ChildCommand;
+use Intakt\Gates\GateChildren;
+use Intakt\Gates\GateReport;
+use Intakt\Gates\GateSlots;
+use Intakt\Gates\LowPriority;
+use Intakt\Gates\OwnCgroup;
+use Intakt\Gates\ProcessGroup;
+use Intakt\Gates\Processors;
+use Intakt\Gates\ProcessResult;
+use Intakt\Gates\ProcessRunner;
+use Intakt\Gates\RunningChild;
+use Intakt\Gates\StopSignalForwarding;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Process\Process;
+
+#[CoversClass(GateChildren::class)]
+#[CoversClass(CheckCommand::class)]
+#[UsesClass(ChildCommand::class)]
+#[UsesClass(GateReport::class)]
+#[UsesClass(GateSlots::class)]
+#[UsesClass(LowPriority::class)]
+#[UsesClass(OwnCgroup::class)]
+#[UsesClass(Processors::class)]
+#[UsesClass(RunningChild::class)]
+#[UsesClass(ProcessGroup::class)]
+#[UsesClass(ProcessRunner::class)]
+#[UsesClass(ProcessResult::class)]
+#[UsesClass(StopSignalForwarding::class)]
+final class GateLinesAsTheyFinishTest extends SandboxTestCase
+{
+    private const string SECRETS_LINE = '{"gate":"secrets","ok":false,"findings":["src/Report.php:3 broken"],"omitted":0}';
+
+    // Because a line held back until every gate ends never arrives within the limit, the limit decides only that it came too late, never the order.
+    private const int LINE_LIMIT_NANOSECONDS = 30_000_000_000;
+
+    private const int SAFETY_LIMIT_NANOSECONDS = 90_000_000_000;
+
+    public function testTheLineOfAGateIsWrittenWhileAnEarlierGateIsStillRunning(): void
+    {
+        $home = $this->fakeGatesHome();
+        $check = $this->startedCheck($home);
+
+        try {
+            $early = $this->outputOnceItHoldsALine($check, $home);
+        } finally {
+            $home->write('cs-release', '');
+            $check->wait();
+        }
+
+        self::assertSame([self::SECRETS_LINE], $this->linesOf($early));
+        self::assertSame([
+            self::SECRETS_LINE,
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"fail","failed":["secrets"],"report":"var/check/report-<name>.json"}',
+        ], array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $this->linesOf($check->getOutput())));
+        self::assertSame(1, $check->getExitCode());
+    }
+
+    public function testACancelledCheckStillShowsTheLinesOfTheGatesThatFinishedBeforeTheCancel(): void
+    {
+        $home = $this->fakeGatesHome();
+        $check = $this->startedCheck($home);
+
+        try {
+            $this->outputOnceItHoldsALine($check, $home);
+            $check->signal(15);
+            $check->wait();
+        } finally {
+            $home->write('cs-release', '');
+        }
+
+        self::assertSame([self::SECRETS_LINE], $this->linesOf($check->getOutput()));
+    }
+
+    private function fakeGatesHome(): Sandbox
+    {
+        $real = dirname(__DIR__, 2);
+        $home = $this->sandboxWith('gate-lines');
+        $home->write('bin/check', (string) file_get_contents($real.'/bin/check'));
+        $home->symlink('vendor', $real.'/vendor');
+
+        return $home;
+    }
+
+    private function startedCheck(Sandbox $home): Process
+    {
+        $check = new Process([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=cs,secrets'], $home->root, [GateSlots::VARIABLE => '2']);
+        $check->start();
+
+        return $check;
+    }
+
+    // Because cs waits for its release, it is still running for as long as the test has not written it.
+    private function outputOnceItHoldsALine(Process $check, Sandbox $home): string
+    {
+        $started = hrtime(true) + self::SAFETY_LIMIT_NANOSECONDS;
+
+        while (!file_exists($home->root.'/cs-started') && $check->isRunning() && hrtime(true) < $started) {
+            usleep(10000);
+        }
+
+        self::assertFileExists($home->root.'/cs-started', $check->getOutput().$check->getErrorOutput());
+        $until = hrtime(true) + self::LINE_LIMIT_NANOSECONDS;
+
+        while (!str_contains($check->getOutput(), "\n") && $check->isRunning() && hrtime(true) < $until) {
+            usleep(10000);
+        }
+
+        return $check->getOutput();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesOf(string $output): array
+    {
+        return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== $line));
+    }
+}

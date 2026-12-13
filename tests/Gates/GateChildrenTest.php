@@ -50,7 +50,7 @@ final class GateChildrenTest extends SandboxTestCase
         self::assertSame(1, $run->exitCode());
     }
 
-    public function testASlowPassingGateAndAFastFailingGateRunningAtOnceAreReportedInGateOrder(): void
+    public function testASlowPassingGateAndAFastFailingGateRunningAtOnceAreEachReportedOnceBeforeTheResult(): void
     {
         $run = $this->checkWithFakeGatesIn([GateSlots::VARIABLE => '2'], '--only=secrets,cs');
 
@@ -58,7 +58,7 @@ final class GateChildrenTest extends SandboxTestCase
             '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
             '{"gate":"secrets","ok":false,"findings":["src/Report.php:3 broken"],"omitted":0}',
             '{"result":"fail","failed":["secrets"],"report":"var/check/report-<name>.json"}',
-        ], $this->linesNamingAnyReport($run));
+        ], $this->gateLinesSortedBeforeTheResult($run));
         self::assertSame(1, $run->exitCode());
     }
 
@@ -121,11 +121,11 @@ final class GateChildrenTest extends SandboxTestCase
         $run = $this->checkWithFakeGatesIn([GateSlots::VARIABLE => '4'], '--only=tests,audit,comments');
 
         self::assertSame([
-            '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
             '{"gate":"audit","ok":true,"findings":[],"omitted":0}',
+            '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
             '{"gate":"tests","ok":true,"findings":[],"omitted":0}',
             '{"result":"pass","failed":[],"report":"var/check/report-<name>.json"}',
-        ], $this->linesNamingAnyReport($run));
+        ], $this->gateLinesSortedBeforeTheResult($run));
     }
 
     public function testTheContainerGateAlsoWaitsForTheStaticGates(): void
@@ -141,11 +141,11 @@ final class GateChildrenTest extends SandboxTestCase
         $run = $this->checkWithFakeGatesIn([GateSlots::VARIABLE => '4'], '--only=phpstan,audit,comments');
 
         self::assertSame([
-            '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
-            '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
             '{"gate":"audit","ok":true,"findings":[],"omitted":0}',
+            '{"gate":"comments","ok":true,"findings":[],"omitted":0}',
+            '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
             '{"result":"pass","failed":[],"report":"var/check/report-<name>.json"}',
-        ], $this->linesNamingAnyReport($run));
+        ], $this->gateLinesSortedBeforeTheResult($run));
     }
 
     public function testAnOverrideThatNamesNoNumberOfGatesStopsBeforeAnyGateStarts(): void
@@ -267,6 +267,19 @@ final class GateChildrenTest extends SandboxTestCase
     private function linesNamingAnyReport(CheckRun $run): array
     {
         return array_map(static fn (string $line): string => (string) preg_replace('~report-[0-9a-f]{16}\.json~', 'report-<name>.json', $line), $run->lines());
+    }
+
+    // Because gates running at once print their lines in the order they end, only the result line has a fixed place.
+    /**
+     * @return list<string>
+     */
+    private function gateLinesSortedBeforeTheResult(CheckRun $run): array
+    {
+        $lines = $this->linesNamingAnyReport($run);
+        $result = array_pop($lines);
+        sort($lines);
+
+        return [...$lines, (string) $result];
     }
 
     private function runWithFakeGates(string ...$arguments): ProcessResult
