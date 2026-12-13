@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Lanes\Contract\MainCiBlockers;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -21,6 +22,7 @@ final readonly class WatchPullRequestsHandler
         private LookAtHeads $heads,
         private StatusMirrors $statuses,
         private Connectivity $connectivity,
+        private MainCiBlockers $blockers,
     ) {
     }
 
@@ -38,6 +40,7 @@ final readonly class WatchPullRequestsHandler
         $project = $this->projects->named($tick->project);
 
         $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
+        $this->blockers->markIn($project->name);
     }
 
     // The whole tick waits, because every read of it goes to the forge and would only fail; the heads stay due as they were and the next tick after the outage looks at them.

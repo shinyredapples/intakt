@@ -1,0 +1,95 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\MarkMainCiBlockers;
+
+use Intakt\Core\Lanes\Contract\MainCiBlockers;
+use Intakt\Core\Lanes\Domain\MainCiFailures;
+use Intakt\Plugin\Forge\Contract\Blocker;
+use Intakt\Plugin\Forge\Contract\BlockerMarks;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
+use Intakt\Plugin\Forge\Contract\DefaultBranches;
+use Intakt\Plugin\Forge\Contract\FixClaim;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\WorkSource\Contract\OpenTask;
+use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+
+// Holds no lane lock and opens no transaction, because every step is a forge read or a label write and a slow forge must not hold a lane.
+#[AsAlias(MainCiBlockers::class)]
+final readonly class MarkMainCiBlockers implements MainCiBlockers
+{
+    public function __construct(
+        private DefaultBranches $branches,
+        private CiGateEvidence $evidence,
+        private WorkSource $work,
+        private BlockerMarks $marks,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    public function markIn(string $project): void
+    {
+        try {
+            $this->markConfirmedFixes($project);
+        } catch (ForgeReadFailed|ForgeRateLimited|ForgeWriteFailed $failure) {
+            // Logged and not raised, because the next tick reads main's CI again and makes the mark then.
+            $this->logger->warning('Blockers of project {project} were not marked: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+        }
+    }
+
+    private function markConfirmedFixes(string $project): void
+    {
+        $main = $this->branches->pinnedOf($project);
+        if (!$main instanceof ForgeBranch) {
+            return;
+        }
+
+        $failures = new MainCiFailures($main, $this->evidence->failedGatesOnBranch($project, $main));
+        // Checked before the open work is read, because main is green on almost every tick and the work listing costs forge calls.
+        if ($failures->isEmpty()) {
+            return;
+        }
+
+        foreach ($this->tasksWithAPullRequest($project) as $task) {
+            $this->markTheConfirmedClaimsOf($project, $task, $failures);
+        }
+    }
+
+    /**
+     * @return list<OpenTask>
+     */
+    private function tasksWithAPullRequest(string $project): array
+    {
+        $work = $this->work->openWork($project);
+        if (!$work instanceof OpenWork) {
+            return [];
+        }
+
+        return array_values(array_filter($work->tasks, static fn (OpenTask $task): bool => array_first($task->changes) instanceof TaskChange));
+    }
+
+    private function markTheConfirmedClaimsOf(string $project, OpenTask $task, MainCiFailures $failures): void
+    {
+        $change = array_first($task->changes);
+        if (!$change instanceof TaskChange) {
+            return;
+        }
+
+        $confirmed = array_find($this->marks->claimsOf($project, $task->number), static fn (FixClaim $claim): bool => $failures->confirm($claim->gate));
+        if (!$confirmed instanceof FixClaim || $confirmed->marked) {
+            return;
+        }
+
+        $this->marks->mark($project, new Blocker($confirmed, new ChangeId($change->address)));
+        $this->logger->info('Marked task {task} and its pull request {change} as a blocker: the {gate} gate fails on main.', ['task' => $task->number, 'change' => $change->address, 'gate' => $confirmed->gate]);
+    }
+}

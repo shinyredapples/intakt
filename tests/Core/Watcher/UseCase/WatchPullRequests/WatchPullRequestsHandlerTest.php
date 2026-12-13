@@ -25,6 +25,7 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
+use Intakt\Core\Lanes\Contract\MainCiBlockers;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -290,6 +291,28 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Only the watcher's own CI read, so a test can force a listing's close right after it.
     private ?HeadChecks $watcherChecks = null;
     private ?ClosedChangeCleanup $closedHeads = null;
+    private ?MainCiBlockers $blockers = null;
+
+    public function testATickMarksTheBlockersOfItsProjectFromMainsCi(): void
+    {
+        $blockers = $this->createMock(MainCiBlockers::class);
+        $blockers->expects($this->once())->method('markIn')->with('alpha');
+        $this->blockers = $blockers;
+        $this->handler = $this->handler();
+
+        $this->tick();
+    }
+
+    public function testATickWhileTheNetworkIsOfflineMarksNoBlockers(): void
+    {
+        $blockers = $this->createMock(MainCiBlockers::class);
+        $blockers->expects($this->never())->method('markIn');
+        $this->blockers = $blockers;
+        $this->handler = $this->handler();
+        $this->connectivity->answer = Reachability::Offline;
+
+        $this->tick();
+    }
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -2948,7 +2971,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $this->connectivity);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $this->connectivity, $this->blockers ?? self::createStub(MainCiBlockers::class));
     }
 
     // Counted, so a test sees how often a tick reads the title.

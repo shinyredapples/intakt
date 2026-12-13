@@ -15,3 +15,16 @@ services:
     intakt.test.ci_gate_evidence:
         alias: Intakt\Plugin\Forge\Contract\CiGateEvidence
         public: true
+    # Public, so the blocker test reaches main's pinned head and GitHub's own issue reads, history and trust, because the test environment binds the read contracts to recorded answers.
+    intakt.test.default_branches:
+        alias: Intakt\Plugin\Forge\Contract\DefaultBranches
+        public: true
+    intakt.test.github_issue_reads:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueReads
+        public: true
+    intakt.test.github_issue_histories:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueHistories
+        public: true
+    intakt.test.github_steering_accounts:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\ProjectSteeringAccounts
+        public: true
