@@ -362,7 +362,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The known project is also `linked_project`, so the project filter opens on it, and `scope`, which `div.board` carries as `data-scope` (a column carries none, because a live update replaces only columns). The controller also passes the `column` the request names as `paged_column`, and the column it names starts open, on a later page and on the first page the link back opens, also Done beside other cards (`BoardColumnTemplateTest`).
 
-  Each card carries `data-scopes` (a JSON list from `BoardColumnPage::scopesOf()`) and `data-off-page` when the request's scope, the later page's own scope in the paged column, is not among them, which `components.css` hides (`.col-cards > [data-off-page]`). The count stays `Board::countOf()`, the true total.
+  Each card carries `data-scopes` (a JSON list from `BoardColumnPage::scopesOf()`) and `data-off-page` when the request's scope, the later page's own scope in the paged column, is not among them (`BoardColumnPage::holdsIn()`, a strict check, so project `1` is not project `01`), which `components.css` hides (`.col-cards > [data-off-page]`). The count stays `Board::countOf()`, the true total.
 
   After the cards, each scope gets "Show the newest 12" on a later page (to the scope's first page, `page=1` with the same `column`, so the column stays open and the shell keeps the link's scope over a stored project) and "Show <n> more" while a next page exists (to `/?board=1&project=<scope>&column=<slug>&page=<next>#col-<slug>`, without `project` for every project), both full-width `a.btn.secondary.sm.more-link` marked with that scope like a card.
 
@@ -378,7 +378,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A pushed list that drops the linked project keeps it the same way, as a page option. Back to the page from Turbo's cache chooses the board's project again from the cached options, which carry no server mark after a push, still without storing it.
 
-  The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the project it pages, `BoardColumnPage::pagedProject()`), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''` and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
+  The paged column's `div.col-cards` carries `data-paged-scope` (the later page's scope) and `data-paged-project` (the project it pages, `BoardColumnPage::pagedProject()`), and the module shows the later page there only while the chosen scope is that project. A project choice sets `data-scope` to `''`, or to the chosen project when its option is the one the shell added for an unlisted linked project, and drops both marks before the filter runs, so a window narrowed later, or a choice back to the paged project, shows first pages, not the later page the reader left.
 
   The layout's shell script treats an address with both `column` and `page` as a board page link: without `project` it shows All projects over the stored choice (without storing it), so a Show more link from a pushed column opens on the every-project page it names. A project choice on such an address drops `project`, `column` and `page` from it (`history.replaceState`; a board option sets `project`), so a reload opens the first page of the chosen scope (tests in `shell.test.mjs`).
 
