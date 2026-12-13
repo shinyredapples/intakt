@@ -1,6 +1,6 @@
 // Stands in for the Codex CLI because no test may reach a model, yet the diff reader must run for real behind the CLI's own --config settings.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [record, scriptedCalls, ...cliArguments] = process.argv.slice(2);
@@ -21,7 +21,9 @@ for (const [name, session] of Object.entries(recorded.sessions)) {
         print({ type: 'item.completed', item: { id: `item_${index}`, type: 'mcp_tool_call', server: name, tool, arguments: args, result: failed ? null : answer.result, error: failed ? answer.error : null, status: failed ? 'failed' : 'completed' } });
     });
 }
-print({ type: 'item.completed', item: { id: 'item_answer', type: 'agent_message', text: 'answered' } });
+// A test that needs a verdict from the scripted turn puts it in final.txt, because the model's last message is the review's answer.
+const finalMessage = existsSync(`${record}/final.txt`) ? readFileSync(`${record}/final.txt`, 'utf8') : 'answered';
+print({ type: 'item.completed', item: { id: 'item_answer', type: 'agent_message', text: finalMessage } });
 print({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
 
 function serversIn(args) {
