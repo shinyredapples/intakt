@@ -818,9 +818,9 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-<a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI. It reads the pull request's `head_pending`, `head_red` and `round_queued` lines in append order (every spelling, compared canonically) and takes the newest: it must be `head_red` without a `cause` (a failed boot carries one) and recorded no earlier than the round's opening, cut to the whole second because the ledger keeps a line's time to the second.
+<a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI. It reads the pull request's `head_pending`, `head_red` and `round_queued` lines and the round's own `review_started` line in append order (every spelling, compared canonically). It skips a `head_red` with a `cause` (a failed boot, no CI result) and takes the newest of the rest: it must be `head_red` and appended after that `review_started` line, because the ledger keeps a line's time to the second, so only append order tells a red line just before the opening from one just after it. A round without its `review_started` line (the opening writes it in the round's transaction) gets no red CI.
 
-So a newer pending line or queued round, even in the same second, replaces the red one, and a red line from before the round opened does not count.
+So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
 
 Every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
@@ -846,9 +846,9 @@ The same test reads a round published before its status was kept as in review, w
 
 It also keeps a published owner ask and a published approval after the stale mark, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, or with a clock a second behind, as in review.
 
-For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, and counts a red line from the round's opening second, one naming another spelling, and one appended after a pending line.
+For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, and counts a red line from the round's opening second, one naming another spelling, one appended after a pending line, and one followed by a failed boot.
 
-It leaves an approval approved for a red line before the opening, a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`.
+It leaves an approval approved for a red line before the opening (a second before, or in the opening's second), a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`.
 
 `PublishVerdictTest` also checks that a recorded owner ask announces `VerdictPublished` with its round while its stored status already reads waiting on you, and that a publication the forge is never asked for announces nothing.
 

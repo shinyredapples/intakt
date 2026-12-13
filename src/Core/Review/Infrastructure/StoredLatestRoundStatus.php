@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use DateTimeImmutable;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
-use Symfony\Component\Uid\TimeBasedUidInterface;
 use Symfony\Component\Uid\Uuid;
 
 // From the status the forge took, because until then the people on the pull request cannot see the verdict, and after it an approval waits for CI or the merge while a request for changes waits for the builder.
@@ -52,7 +50,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         }
 
         // Before the verdict, because red CI on the head is the builder's to fix whatever the reviewers said, and nobody else can act until it is green again.
-        if ($this->heads->isRedSince($project, $change, $this->startOf($latest['id']))) {
+        if ($this->heads->isRedSince($project, $change, $latest['id']->toRfc4122())) {
             return ReviewStatus::WithBuilder;
         }
 
@@ -63,13 +61,5 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Pending => ReviewStatus::WaitingOnYou,
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
-    }
-
-    // Cut to the whole second, because the ledger keeps a line's time to the second, so a red line written in the second the round opened would otherwise read as older than the round. A round id without a time (none is written so) lets the newest CI line decide alone.
-    private function startOf(Uuid $round): DateTimeImmutable
-    {
-        $opened = $round instanceof TimeBasedUidInterface ? $round->getDateTime() : new DateTimeImmutable('@0');
-
-        return $opened->setTime((int) $opened->format('G'), (int) $opened->format('i'), (int) $opened->format('s'));
     }
 }

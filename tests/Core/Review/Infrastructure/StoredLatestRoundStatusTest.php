@@ -332,6 +332,30 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
+    // In the second the round opens, so only the order the ledger appended the red line and the round's start line in tells them apart.
+    public function testRedCiRecordedJustBeforeTheRoundOpenedInTheSameSecondLeavesItsApproval(): void
+    {
+        $this->fixture->clock->modify('+100 milliseconds');
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->fixture->clock->modify('+500 milliseconds');
+
+        $this->publishedRound(HeadStatus::Success);
+        self::getContainer()->get(EntityManagerInterface::class)->clear();
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // A failed boot after genuine red CI, because it is no CI result and so must not replace the red CI before it.
+    public function testAFailedBootAfterRedCiKeepsTheRedCi(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->watcherLine(LedgerEventKind::HeadRed, more: ['cause' => FailedBoot::CAUSE, 'reason' => 'The harness exited with 1.']);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
     // In the same second, so only the order the ledger appended them in tells which line is newer.
     public function testAPendingLineAppendedAfterTheRedLineInTheSameSecondEndsTheRedCi(): void
     {

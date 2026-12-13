@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Contract;
 
-use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -23,18 +22,37 @@ final readonly class WatchedHeads
     ) {
     }
 
-    // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it; a red line with a cause is a head that failed to boot, which is no CI result.
-    public function isRedSince(string $project, string $change, DateTimeImmutable $since): bool
+    // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it. It must come after the round's own start line in append order, because the ledger keeps a line's time to the second, so only that order tells a red line from just before the opening from one just after it in the same second. A round without its start line (the opening writes it in the round's own transaction) cannot be placed, so it keeps its publication's status.
+    public function isRedSince(string $project, string $change, string $round): bool
     {
-        $newest = array_last(array_values(array_filter(
-            [...$this->ledger->readOfKindsMentioning($this->mentionOf($change), ...self::CI_LINES)],
-            static fn (RecordedEvent $line): bool => self::names($line, $project, $change),
-        )));
+        $opened = false;
+        $red = false;
 
-        return $newest instanceof RecordedEvent
-            && LedgerEventKind::HeadRed === $newest->event->kind
-            && PayloadFields::of($newest)->lacks('cause')
-            && $newest->recordedAt >= $since;
+        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
+            if (!self::names($line, $project, $change)) {
+                continue;
+            }
+
+            if (LedgerEventKind::ReviewStarted === $line->event->kind) {
+                $opened = $opened || $round === PayloadFields::of($line)->text('round');
+
+                continue;
+            }
+
+            // Skipped before the newest is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
+            if (self::isFailedBoot($line)) {
+                continue;
+            }
+
+            $red = $opened && LedgerEventKind::HeadRed === $line->event->kind;
+        }
+
+        return $red;
+    }
+
+    private static function isFailedBoot(RecordedEvent $line): bool
+    {
+        return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
     }
 
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
