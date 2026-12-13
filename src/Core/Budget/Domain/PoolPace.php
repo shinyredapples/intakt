@@ -81,7 +81,7 @@ final readonly class PoolPace
         $own = $readings->uses[UsageWindow::Weekly->value] ?? null;
         $ownWeek = $own instanceof WindowUse ? [['use' => $own, 'ceiling' => $weeklyCeiling]] : [];
         $peerWeeks = array_map(fn (array $peer): array => ['use' => $peer['use'], 'ceiling' => $peer['overrides']->under($this->ceilings, $at)[UsageWindow::Weekly->value]], $readings->peers);
-        $trusted = array_filter([...$ownWeek, ...$peerWeeks], static fn (array $week): bool => $week['use']->usage->resetsAt > $at && $at->getTimestamp() <= $week['use']->trustEndsAt(CeilingStartGuard::TRUSTED_FOR_SECONDS));
+        $trusted = array_filter([...$ownWeek, ...$peerWeeks], static fn (array $week): bool => $week['use']->usage->resetsAt > $at && $week['use']->trustedAt($at, CeilingStartGuard::TRUSTED_FOR_SECONDS));
         $weeks = [];
         foreach ([] === $trusted ? $ownWeek : $trusted as $week) {
             $pace = $this->weeklyPace($week['ceiling'], $week['use'], $at);

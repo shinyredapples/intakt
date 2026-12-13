@@ -583,15 +583,62 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
     }
 
+    // The account alone at 20% against a pace of about 15.5 would stay held for hours; with the peer's 29% against its pace of about 28.4 the pool's rising pace frees it after 394 s.
     public function testARisingPoolPaceIsHeldOneSecondBeforeTheReportedReleaseAndStartsAtIt(): void
+    {
+        $this->read(80.9, 20.0);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(29.0, $this->clock->now()->modify('+5 days'))));
+        $room = $this->pooledGuard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 394], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
+    // The peer's 99% is ahead of its full pace of 90 by more than the account's 10% is behind its pace of about 15.5, until the peer's week resets at 600 s.
+    public function testAPeersWeeklyResetReleasesAnAccountItsPaceHeld(): void
+    {
+        $this->read(88.0, 10.0);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(99.0, $this->clock->now()->modify('+10 minutes'))));
+        $room = $this->pooledGuard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 600], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
+    // The peer's override of 50 lowers its pace to about 8.6, so its 20% is far ahead until the override expires at 600 s and its pace returns to about 15.5.
+    public function testAPeersOverrideExpiryReleasesAnAccountItsPaceHeld(): void
+    {
+        $this->read(88.0, 10.0);
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(20.0, $this->weekResets)));
+        $this->overrides->place(new CeilingOverrideRecord($this->peer(), UsageWindow::Weekly, 50.0, $this->clock->now()->modify('+10 minutes'), $this->clock->now()));
+        $room = $this->pooledGuard()->roomOf($this->account());
+
+        self::assertSame([UsageWindow::FiveHour, 600], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
+    // The rising pool pace frees the account at about 81 s, the 800 s old peer leaves the trust at 1001 s and holds it again, so after a cooldown ending at 1200 s only the short window's reset at 3 hours frees it.
+    public function testAReleaseSearchedFromACooldownEndSkipsAPooledReleaseThatEndsBeforeIt(): void
+    {
+        $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(10.0, $this->weekResets)));
+        $this->clock->sleep(800);
+        $this->read(70.5, 30.0);
+        $freedEarly = $this->secondsUntil($this->pooledGuard()->roomOf($this->account())->resetsAt);
+        $room = $this->pooledGuard()->roomOf($this->account(), $this->clock->now()->modify('+1200 seconds'));
+
+        self::assertLessThan(1200, $freedEarly);
+        self::assertSame([UsageWindow::FiveHour, 10800], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
+        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+    }
+
+    // The rising pool pace frees the account at 881 s, and both readings stay trusted to 1800 s, so a cooldown ending at 1000 s is the release.
+    public function testACooldownEndingWhileThePoolsPaceAdmitsIsTheRelease(): void
     {
         $this->read(70.5, 20.0);
         $this->readings->record(new WindowReading($this->peer(), UsageWindow::Weekly, new Usage(20.0, $this->weekResets)));
-        $room = $this->pooledGuard()->roomOf($this->account());
+        $room = $this->pooledGuard()->roomOf($this->account(), $this->clock->now()->modify('+1000 seconds'));
 
-        self::assertSame(UsageWindow::FiveHour, $room->atCeiling);
-        self::assertLessThan(CeilingStartGuard::TRUSTED_FOR_SECONDS, $this->secondsUntil($room->resetsAt));
-        self::assertSame([StartDecision::AtCeiling, StartDecision::Start], $this->pooledDecisionsAroundTheReleaseOf($room));
+        self::assertSame([UsageWindow::FiveHour, 1000], [$room->atCeiling, $this->secondsUntil($room->resetsAt)]);
     }
 
     public function testOnlyAStartDecisionAdmits(): void

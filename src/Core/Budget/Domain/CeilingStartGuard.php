@@ -54,18 +54,19 @@ final readonly class CeilingStartGuard
         };
     }
 
-    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room. Once a trusted reading holds the account, every reading still running sets the release, because decide() refuses a start on any of them, old or not.
-    public function roomOf(Account $account): AccountRoom
+    // A reading older than the probe interval counts as unknown, and so does an account without a current reading; unlike decide(), an old reading at the ceiling leaves no account out, because an unknown account must stay eligible when no trusted one has room. Once a trusted reading holds the account, every reading still running sets the release, because decide() refuses a start on any of them, old or not. The release is searched from $notBefore on, the end of the account's cooldown, because a pooled hold can lift and come back before the cooldown ends.
+    public function roomOf(Account $account, ?DateTimeImmutable $notBefore = null): AccountRoom
     {
         $at = $this->clock->now();
         $readings = $this->readingsOf($account, $at);
         $uses = $readings->uses;
-        $fresh = array_filter($uses, fn (WindowUse $use): bool => $this->trustedAt($use, $at, self::TRUSTED_FOR_SECONDS));
+        $fresh = array_filter($uses, static fn (WindowUse $use): bool => $use->trustedAt($at, self::TRUSTED_FOR_SECONDS));
         $trusted = [] !== $uses && count($fresh) === count($uses);
-        if ($this->holdingAt($readings->withUses($fresh), $at) instanceof UsageWindow) {
-            [$holding, $release] = $this->holdOf($readings, $at);
+        $holding = $this->holdingAt($readings->withUses($fresh), $at);
+        if ($holding instanceof UsageWindow) {
+            [$cause, $release] = $this->holdOf($readings, $holding, $this->searchStartOf($at, $notBefore));
 
-            return new AccountRoom($holding, $release, $trusted);
+            return new AccountRoom($cause, $release, $trusted);
         }
 
         $known = array_filter(array_map(static fn (WindowUse $use): ?DateTimeImmutable => $use->usage->resetsAt, $uses), static fn (?DateTimeImmutable $resetsAt): bool => $resetsAt instanceof DateTimeImmutable);
@@ -140,18 +141,12 @@ final readonly class CeilingStartGuard
     {
         foreach (UsageWindow::cases() as $window) {
             $use = $uses[$window->value] ?? null;
-            if (null === $use || !$this->trustedAt($use, $at, $seconds)) {
+            if (null === $use || !$use->trustedAt($at, $seconds)) {
                 return false;
             }
         }
 
         return true;
-    }
-
-    // The trust ends a whole number of seconds after the reading was taken, never the clock minus an age, so admission and the release search draw the line at the same second and a reading exactly at the limit still counts.
-    private function trustedAt(WindowUse $use, DateTimeImmutable $at, int $seconds): bool
-    {
-        return $at->getTimestamp() <= $use->trustEndsAt($seconds);
     }
 
     private function holdingAt(DecisionReadings $readings, DateTimeImmutable $at): ?UsageWindow
@@ -163,11 +158,9 @@ final readonly class CeilingStartGuard
     /**
      * @return array{?UsageWindow, DateTimeImmutable}
      */
-    private function holdOf(DecisionReadings $readings, DateTimeImmutable $at): array
+    private function holdOf(DecisionReadings $readings, UsageWindow $cause, DateTimeImmutable $from): array
     {
-        $cause = null;
-        $from = $at->setTimestamp($at->getTimestamp());
-        foreach ($this->changesAfter($readings, $at) as $change) {
+        foreach ($this->changesAfter($readings, $from) as $change) {
             $holding = $this->holdingAt($readings, $from);
             if (!$holding instanceof UsageWindow) {
                 return [$cause, $from];
@@ -183,6 +176,14 @@ final readonly class CeilingStartGuard
         }
 
         return [$cause, $from];
+    }
+
+    // The decision's own second, or the first whole second of a later cooldown end, because the account starts again only once both allow it.
+    private function searchStartOf(DateTimeImmutable $at, ?DateTimeImmutable $notBefore): DateTimeImmutable
+    {
+        $now = $at->setTimestamp($at->getTimestamp());
+
+        return $notBefore instanceof DateTimeImmutable && $notBefore > $now ? $this->firstWholeSecondFrom($notBefore) : $now;
     }
 
     // Every instant after $at at which a reading, a ceiling or the set of trusted weekly readings changes, once each per second and in order, because the decision can change only there.

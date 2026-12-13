@@ -22,4 +22,9 @@ final readonly class WindowUse
     {
         return $this->takenAt->getTimestamp() + $seconds;
     }
+
+    public function trustedAt(DateTimeImmutable $at, int $seconds): bool
+    {
+        return $at->getTimestamp() <= $this->trustEndsAt($seconds);
+    }
 }

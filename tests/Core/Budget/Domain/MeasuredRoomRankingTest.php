@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Budget\Domain;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
@@ -29,6 +30,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(AccountRoom::class)]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(ConfiguredAccounts::class)]
 #[UsesClass(AccountPick::class)]
 #[UsesClass(LeftOutAccount::class)]
 #[UsesClass(RankedAccounts::class)]
@@ -120,6 +122,21 @@ final class MeasuredRoomRankingTest extends TestCase
         $this->holds->coolDown(new Account(Provider::ClaudeCode, 'first'), $this->clock->now()->modify('+1 hour'));
 
         self::assertEquals($this->clock->now()->modify('+1 hour'), $this->rank('first')->leftOut[0]->resetsAt);
+    }
+
+    // The pool's rising pace frees the account at about 81 s, the 800 s old peer leaves the trust at 1001 s and holds it again, so the cooldown ending at 1200 s is not the release: the short window's reset at 3 hours is.
+    public function testAPooledReleaseThatEndsBeforeTheCooldownEndsLeavesTheAccountOutAtTheCeilingUntilTheNextRelease(): void
+    {
+        $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'second'), UsageWindow::Weekly, $this->usage(10.0, 144)));
+        $week = $this->clock->now()->modify('+144 hours');
+        $this->clock->sleep(800);
+        $this->both('first', $this->usage(70.5, 3), new Usage(30.0, $week));
+        $this->holds->coolDown(new Account(Provider::ClaudeCode, 'first'), $this->clock->now()->modify('+1200 seconds'));
+
+        $left = $this->pooledRanking()->rank([new Account(Provider::ClaudeCode, 'first')])->leftOut[0];
+
+        self::assertSame(LeftOutCause::AtShortWindowCeiling, $left->cause);
+        self::assertEquals($this->clock->now()->modify('+3 hours'), $left->resetsAt);
     }
 
     public function testAnAccountWhoseCeilingReadingIsOlderThanTheProbeIntervalIsStillRankedWhenItIsTheOnlyOne(): void
@@ -293,6 +310,13 @@ final class MeasuredRoomRankingTest extends TestCase
     private function guard(): CeilingStartGuard
     {
         return new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]);
+    }
+
+    private function pooledRanking(): MeasuredRoomRanking
+    {
+        $pool = new ConfiguredAccounts(['claude_code' => ['first', 'second']]);
+
+        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0], pool: $pool), $this->picks, $this->clock);
     }
 
     /**
