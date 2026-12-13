@@ -179,17 +179,17 @@ final class LiveBoardHeadlineOnSqliteTest extends KernelTestCase
 
     private function pushedColumn(Crawler $stream, string $id): Crawler
     {
-        return $stream->filter(\sprintf('turbo-stream[target="%s"] section#%1$s', $id));
+        return $stream->filter(sprintf('turbo-stream[target="%s"] section#%1$s', $id));
     }
 
     private function cardsOf(Crawler $column, string $project): Crawler
     {
-        return $column->filter(\sprintf('article[data-project="%s"]', $project));
+        return $column->filter(sprintf('article[data-project="%s"]', $project));
     }
 
     private function showMoreLinkOf(Crawler $column, string $project): Crawler
     {
-        return $column->filter(\sprintf('a.more-link[data-scopes=\'["%s"]\']', $project));
+        return $column->filter(sprintf('a.more-link[data-scopes=\'["%s"]\']', $project));
     }
 
     /**
