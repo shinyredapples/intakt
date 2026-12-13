@@ -53,4 +53,32 @@ final class JunitTestIdsTest extends SandboxTestCase
 
         self::assertSame(['SampleTest::testFailsWithData@named row', 'SampleTest::testFailsWithData#0', 'SampleTest::testErrors'], $ids);
     }
+
+    public function testAFailureMessageLargerThanTenMebibytesKeepsEveryFailedTestOfTheLog(): void
+    {
+        $folder = $this->emptySandbox();
+        $folder->write('junit.xml', <<<XML
+            <?xml version="1.0" encoding="UTF-8"?>
+            <testsuites>
+              <testsuite name="SampleTest" tests="2" assertions="0" errors="0" failures="2" skipped="0" time="0.001">
+                <testcase name="testReportsLongDiagnostic" line="8" class="SampleTest" classname="SampleTest" assertions="0" time="0.001">
+                  <failure type="PHPUnit\\Framework\\AssertionFailedError">{$this->longMessage()}</failure>
+                </testcase>
+                <testcase name="testReportsShortDiagnostic" line="9" class="SampleTest" classname="SampleTest" assertions="0" time="0.001">
+                  <failure type="PHPUnit\\Framework\\AssertionFailedError">short</failure>
+                </testcase>
+              </testsuite>
+            </testsuites>
+
+            XML);
+
+        $ids = PhpunitReport::testIds(JunitTestIds::failedIn([$folder->root.'/junit.xml']));
+
+        self::assertSame(['SampleTest::testReportsLongDiagnostic', 'SampleTest::testReportsShortDiagnostic'], $ids);
+    }
+
+    private function longMessage(): string
+    {
+        return str_repeat('a', 11 * 1024 * 1024);
+    }
 }

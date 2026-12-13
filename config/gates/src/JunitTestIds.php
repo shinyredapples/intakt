@@ -34,7 +34,8 @@ final class JunitTestIds
     {
         $document = new DOMDocument();
 
-        if (!is_file($report) || !@$document->load($report, LIBXML_NONET)) {
+        // Because one assertion message can pass libxml's 10 MiB text node limit, and PHPUnit already built this log in memory, the limit is lifted rather than losing every id in the log.
+        if (!is_file($report) || !@$document->load($report, LIBXML_NONET | LIBXML_PARSEHUGE)) {
             return [];
         }
 
