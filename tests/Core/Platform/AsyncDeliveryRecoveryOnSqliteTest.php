@@ -190,6 +190,31 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame($retakenAt, $this->deliveredAt($id));
     }
 
+    // The consumer's clock starts past the timeout behind the database's and catches up inside the fetch, as a pause or a forward step between Doctrine's write and the lock would, so a consumer without locks retakes the row in the second the killed consumer's file is written.
+    public function testAFetchThatPausedPastTheTimeoutBeforeItsLockDoesNotGiveBackTheLiveRetakeOfAConsumerWithoutLocks(): void
+    {
+        $id = $this->queued();
+        $clock = new MockClock(new NativeClock('UTC')->now()->modify('-5460 seconds'));
+        $retaken = false;
+        $paused = new SerializerPausedInsideTheFetch(function () use (&$retaken, $clock, $id): void {
+            if (!$retaken) {
+                $retaken = true;
+                $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$clock->now()->format('Y-m-d H:i:s'), $id]);
+                $clock->sleep(5461);
+                $this->transport(new PhpSerializer())->get();
+            }
+        });
+        [$envelope] = $this->receiver($paused, $clock)->get();
+        $envelope->last(HeldDelivery::class)?->close();
+        $retakenAt = $this->deliveredAt($id);
+
+        $given = $this->recovery(new MockClock('+2 seconds', 'UTC'))->giveBack();
+
+        self::assertTrue($retaken);
+        self::assertSame(0, $given);
+        self::assertSame($retakenAt, $this->deliveredAt($id));
+    }
+
     public function testADeliveryTimeWithANulByteLeavesThatRowAloneAndGivesBackTheRest(): void
     {
         $abandoned = $this->queued();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
@@ -33,9 +34,10 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     public function get(int $fetchSize = 1): iterable
     {
         $claim = $this->locks->claimForFetch();
+        $begunAt = $this->clock->now();
 
         try {
-            return $this->heldDeliveries($this->receiver->get(...func_get_args()));
+            return $this->heldDeliveries($this->receiver->get(...func_get_args()), $begunAt);
         } finally {
             $claim->release();
         }
@@ -62,11 +64,13 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; the test environment's in-memory transport has no keepalive.
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
+        $begunAt = $this->clock->now();
+
         if ($this->receiver instanceof KeepaliveReceiverInterface) {
             $this->receiver->keepalive($envelope, $seconds);
         }
 
-        $envelope->last(HeldDelivery::class)?->touch($this->clock->now());
+        $envelope->last(HeldDelivery::class)?->touch($begunAt, $this->clock->now());
     }
 
     public function getMessageCount(): int
@@ -90,13 +94,13 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
      *
      * @return list<Envelope>
      */
-    private function heldDeliveries(iterable $envelopes): array
+    private function heldDeliveries(iterable $envelopes, DateTimeImmutable $begunAt): array
     {
         $held = [];
 
         try {
             foreach ($envelopes as $envelope) {
-                $delivery = $this->holdOrSkip($envelope);
+                $delivery = $this->holdOrSkip($envelope, $begunAt);
 
                 if ($delivery instanceof HeldDelivery) {
                     $held[] = $envelope->with($delivery);
@@ -113,12 +117,12 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // A row another consumer still holds was redelivered after the timeout while its handler lives: it is skipped with that lock untouched, so the worker goes on with the rest of the fetch.
-    private function holdOrSkip(Envelope $envelope): ?HeldDelivery
+    private function holdOrSkip(Envelope $envelope, DateTimeImmutable $begunAt): ?HeldDelivery
     {
         $deliveryId = $this->deliveryIdOf($envelope);
 
         try {
-            $held = $this->locks->hold($deliveryId);
+            $held = $this->locks->hold($deliveryId, $begunAt);
         } catch (DeliveryLockFailed $failure) {
             return $failure->liveElsewhere ? null : throw $failure;
         }

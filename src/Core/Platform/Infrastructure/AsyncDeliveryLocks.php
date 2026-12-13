@@ -46,12 +46,12 @@ final readonly class AsyncDeliveryLocks
     }
 
     // Its own file, so a hold never shares a name with another consumer's or a killed one's, and a release removes only its own.
-    public function hold(string $deliveryId): HeldDelivery
+    public function hold(string $deliveryId, DateTimeImmutable $fetchBegunAt): HeldDelivery
     {
         $held = $this->newHold($deliveryId);
 
         try {
-            $held->touch($this->clock->now());
+            $held->touch($fetchBegunAt, $this->clock->now());
             $this->refuseWhileHeldElsewhere($deliveryId, $held);
         } catch (DeliveryLockFailed $failure) {
             $held->release();

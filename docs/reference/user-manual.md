@@ -805,7 +805,7 @@ It prints `given back: <count>`. Intakt does not run it at startup yet.
 
 The command gives back a message only when its worker's lock file is free, was touched within ten seconds after the message's delivery, and is not dated in the future. Reviewer messages are never given back by it: they still wait the ninety minutes.
 
-A worker of a release without lock files takes no lock, and a worker killed before it took its lock leaves none, so their messages wait too. A worker whose acknowledgement failed has dropped its lock, so its message waits as well.
+A worker of a release without lock files takes no lock, and a worker killed before it took its lock leaves none, so their messages wait too. A worker whose acknowledgement failed has dropped its lock, so its message waits as well. So does a worker that took more than ten seconds between fetching a message and touching its lock file (a long pause, or the clock jumping forward): it dates the file back to the fetch.
 
 Run it in the same container or on the same volume as the workers, because the lock files tell it which workers still live. While it runs, workers wait to fetch their next message, and it fails with the reason when the lock folder cannot be read.
 

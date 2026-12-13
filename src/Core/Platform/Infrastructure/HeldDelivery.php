@@ -20,8 +20,12 @@ final readonly class HeldDelivery implements NonSendableStampInterface
     {
     }
 
-    public function touch(DateTimeImmutable $at): void
+    // Dated back to the start of the fetch or keepalive when it comes later than the window after it (a pause, or a forward clock step), because a consumer without locks may have retaken the row by then, in this touch's very second; no retake's delivered_at reaches back to that start.
+    public function touch(DateTimeImmutable $begunAt, DateTimeImmutable $now): void
     {
+        $elapsed = $now->getTimestamp() - $begunAt->getTimestamp();
+        $at = $elapsed >= 0 && $elapsed <= self::TOUCHED_WITHIN_SECONDS ? $now : min($begunAt, $now);
+
         if (!@touch($this->marker, $at->getTimestamp())) {
             throw DeliveryLockFailed::unreachable($this->marker);
         }

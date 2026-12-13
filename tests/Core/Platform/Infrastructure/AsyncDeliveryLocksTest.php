@@ -35,7 +35,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         $this->expectException(DeliveryLockFailed::class);
 
-        $locks->hold('7');
+        $locks->hold('7', $this->clock->now());
     }
 
     public function testClaimingBehindAnUnsearchableParentFails(): void
@@ -69,7 +69,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $directory = $this->folder.'/data/locks/async-deliveries';
 
-        $held = $this->locksIn($directory)->hold('7');
+        $held = $this->locksIn($directory)->hold('7', $this->clock->now());
         $held->release();
 
         self::assertDirectoryExists($directory);
@@ -77,11 +77,11 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     public function testASecondHoldOfAHeldDeliveryIsRefusedAndLeavesNoFileOfItsOwn(): void
     {
-        $held = $this->locks()->hold('7');
+        $held = $this->locks()->hold('7', $this->clock->now());
         $refused = null;
 
         try {
-            $this->locks()->hold('7');
+            $this->locks()->hold('7', $this->clock->now());
         } catch (DeliveryLockFailed $failure) {
             $refused = $failure;
         } finally {
@@ -98,13 +98,13 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->locks()->hold('../7');
+        $this->locks()->hold('../7', $this->clock->now());
     }
 
     public function testAHoldIsRefusedWhileAnotherProcessHoldsTheDelivery(): void
     {
         $holder = SecondProcess::forked(function (SecondProcess $holder): string {
-            $held = $this->locks()->hold('7');
+            $held = $this->locks()->hold('7', $this->clock->now());
             $holder->mark('held');
             sleep(60);
 
@@ -114,7 +114,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         $refused = null;
 
         try {
-            $this->locks()->hold('7');
+            $this->locks()->hold('7', $this->clock->now());
         } catch (DeliveryLockFailed $failure) {
             $refused = $failure;
         } finally {
@@ -128,7 +128,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testAHolderThatDiedWithoutReleasingLeavesItsLastTouchAndNoLock(): void
     {
         $holder = SecondProcess::forked(function (SecondProcess $holder): string {
-            $held = $this->locks()->hold('7');
+            $held = $this->locks()->hold('7', $this->clock->now());
             $holder->mark('held');
             sleep(60);
 
@@ -147,7 +147,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $abandoned = $this->abandonedFile('7', self::DELIVERED_AT);
 
-        $held = $this->locks()->hold('7');
+        $held = $this->locks()->hold('7', $this->clock->now());
         $files = $this->probe()->markersOf('7');
         $held->release();
 
@@ -157,7 +157,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     public function testAReleasedDeliveryLeavesNoMarker(): void
     {
-        $this->locks()->hold('7')->release();
+        $this->locks()->hold('7', $this->clock->now())->release();
 
         self::assertSame([], $this->probe()->markersOf('7'));
     }
@@ -173,7 +173,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->locks()->hold('7');
+        $this->locks()->hold('7', $this->clock->now());
     }
 
     public function testTheLockFilesNameEachDeliveryOnceAndNotTheClaim(): void
@@ -192,7 +192,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testARowWithAHeldFileIsLeftAloneEvenBesideAFreeCurrentOne(): void
     {
         $this->abandonedFile('7', self::DELIVERED_AT);
-        $held = $this->locks()->hold('7');
+        $held = $this->locks()->hold('7', $this->clock->now());
 
         try {
             $judged = $this->locks()->holdWhenNoConsumerIsAlive('7', $this->deliveredAt());
@@ -266,7 +266,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         flock($earlier, LOCK_EX);
 
         try {
-            $this->locks()->hold('7');
+            $this->locks()->hold('7', $this->clock->now());
             self::fail('The hold was taken beside a held lock file of the earlier release.');
         } catch (DeliveryLockFailed $refused) {
             self::assertTrue($refused->liveElsewhere);
@@ -277,10 +277,41 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertSame(['7'], $this->locks()->deliveriesWithLockFiles());
     }
 
+    public function testAHoldTakenAtTheLastSecondOfTheWindowAfterItsFetchBeganIsDatedNow(): void
+    {
+        $fetchBegan = $this->clock->now();
+        $this->clock->sleep(HeldDelivery::TOUCHED_WITHIN_SECONDS);
+
+        $this->locks()->hold('7', $fetchBegan)->close();
+
+        self::assertSame($this->clock->now()->getTimestamp(), $this->markerTime('7'));
+    }
+
+    // The fetch paused past redelivery_timeout, so a consumer without locks may have retaken the row in the second of this touch.
+    public function testAHoldTakenASecondAfterTheWindowAfterItsFetchBeganIsDatedBackToTheFetchAndProvesNothing(): void
+    {
+        $fetchBegan = $this->clock->now();
+        $this->clock->sleep(5460);
+
+        $this->locks()->hold('7', $fetchBegan)->close();
+
+        self::assertSame($fetchBegan->getTimestamp(), $this->markerTime('7'));
+        self::assertSame([], $this->locks()->holdWhenNoConsumerIsAlive('7', $this->clock->now()));
+    }
+
+    public function testAHoldWhoseFetchBeganAheadOfTheClockIsDatedNow(): void
+    {
+        $fetchBegan = $this->clock->now()->modify('+1 minute');
+
+        $this->locks()->hold('7', $fetchBegan)->close();
+
+        self::assertSame($this->clock->now()->getTimestamp(), $this->markerTime('7'));
+    }
+
     public function testRemovingIdleFilesKeepsTheFileOfALiveHold(): void
     {
         $this->abandonedFile('7', self::DELIVERED_AT);
-        $held = $this->locks()->hold('7');
+        $held = $this->locks()->hold('7', $this->clock->now());
 
         $this->locks()->removeIdle('7');
         $left = $this->probe()->markersOf('7');
@@ -331,6 +362,14 @@ final class AsyncDeliveryLocksTest extends TestCase
     private function probe(): DeliveryLockProbe
     {
         return new DeliveryLockProbe($this->folder.'/locks');
+    }
+
+    private function markerTime(string $deliveryId): int|false
+    {
+        clearstatcache();
+        [$marker] = $this->probe()->markersOf($deliveryId);
+
+        return filemtime($marker);
     }
 
     private function deliveredAt(): DateTimeImmutable
