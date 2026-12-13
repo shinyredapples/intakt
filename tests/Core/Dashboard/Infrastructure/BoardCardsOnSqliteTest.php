@@ -36,12 +36,14 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -76,6 +78,30 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
         self::assertSame([2, 1, 3], $this->narrowReadsIn($queries));
+    }
+
+    // Thirteen open reviews and a column page of twelve, so the review left off the page stays on Working now and in the count but reads no replay mark.
+    public function testOnlyTheCardsOfAColumnsPageReadTheirReplayMarkWhileWorkingNowListsEveryOpenReview(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        foreach (range(1, 13) as $change) {
+            $fixture->startWithDiffAtHead('https://github.com/acme/widgets/pull/'.$change, str_pad((string) $change, 40, 'a'), self::LARGE_DIFF);
+        }
+        // At the moment the fixture opened them, so none is past its wait yet and every one is still in progress.
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt($fixture->clock->now()->format(DATE_ATOM));
+        $queries = $this->queries();
+        $queries->reset();
+
+        $read = $this->pages()->cardRead();
+        $page = $read->board()->pageOf(BoardColumn::InReview);
+        $board = $read->shownWith($page->cards);
+
+        self::assertSame([12, 13, 13], [$this->narrowReadsIn($queries)[0], count($board->workingNow()), $board->countOf(BoardColumn::InReview)]);
+        $marked = array_values(array_filter($board->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => null !== $card->latest()->mark));
+        self::assertSame(array_map(static fn (Review $card): string => $card->latest()->round, $page->cards), array_map(static fn (Review $card): string => $card->latest()->round, $marked));
+        self::assertSame(0, count(array_filter($this->storedRoundReadsIn($queries), static fn (string $sql): bool => 1 === preg_match('/\bdiff\b/', $sql))));
     }
 
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void

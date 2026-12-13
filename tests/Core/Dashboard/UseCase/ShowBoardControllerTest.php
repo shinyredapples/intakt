@@ -757,6 +757,18 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('40', $column->filter('.col-head .count')->text());
     }
 
+    // A later page's cards are priced and marked like the first page's, because only the cards a column shows read their mark (#4858).
+    public function testTheCardsOfARequestedLaterPageShowTheirReplayMark(): void
+    {
+        $this->flagAsReplay('alpha');
+        $this->startRoundsOf(14);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&page=2'), 'In review');
+
+        self::assertSame(['13', '14'], $this->shownChangesIn($column));
+        self::assertCount(2, $column->filter('.col-cards > article:not([data-off-page]) .card .top .replay-mark'));
+    }
+
     // Twelve and not the 24 cards before the third page, because the link opens the first page, which holds twelve (#4875).
     public function testTheLinkBackFromALaterPageNamesTheNewestTwelveItOpens(): void
     {

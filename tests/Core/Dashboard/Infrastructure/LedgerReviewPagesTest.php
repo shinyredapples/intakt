@@ -381,6 +381,25 @@ final class LedgerReviewPagesTest extends TestCase
         self::assertSame($this->shownOn($pages->board()), $this->shownOn($pages->cardBoard()));
     }
 
+    // Every round of a shown review is priced and marked, the latest and the earlier one, while an off-page review is placed but neither priced nor marked.
+    public function testOnlyTheShownCardsArePricedAndMarkedWhileEveryCardIsPlaced(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'a1', 1);
+        $ledger->judgeRound('a1');
+        $ledger->startRoundOf('feat/a', 'a2', 2);
+        $ledger->startRoundOf('feat/b', 'b1', 1);
+        $read = $this->pagesOn($ledger, ['alpha'])->cardRead();
+        $shown = array_values(array_filter($read->board()->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => 'feat/a' === $card->change));
+
+        $board = $read->shownWith($shown);
+
+        self::assertSame(
+            [['feat/a', 1.0, [ReplayMark::Replay, ReplayMark::Replay]], ['feat/b', 0.0, [null]]],
+            array_map(fn (Review $card): array => [$card->change, $card->cost()->usd, $this->marksOf($card)], $board->cardsIn(BoardColumn::InReview)),
+        );
+    }
+
     public function testAnUnjudgedRoundThatEndedIsACardInReviewWithNothingRunning(): void
     {
         $ledger = new DashboardLedger();

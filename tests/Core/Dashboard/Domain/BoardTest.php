@@ -425,6 +425,15 @@ final class BoardTest extends TestCase
         self::assertSame(['alpha'], $board->idleProjects());
     }
 
+    // Twelve of thirteen open reviews, because a pushed column carries one page, while Working now keeps every open review.
+    public function testThePushedCardsAreTheFirstPageOfEachPushedColumnWhileWorkingNowKeepsEveryOpenReview(): void
+    {
+        $board = new Board($this->now(), array_map(fn (int $change): Review => new Review([$this->round('r'.$change, 'feat/'.$change, 1)]), range(1, 13)));
+
+        self::assertSame([12, 13], [count($board->pushedCards()), count($board->workingNow())]);
+        self::assertSame(array_slice($this->roundsIn($board, BoardColumn::InReview), 0, 12), array_map(static fn (Review $card): string => $card->latest()->round, $board->pushedCards()));
+    }
+
     /**
      * @return list<string>
      */

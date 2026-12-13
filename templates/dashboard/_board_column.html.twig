@@ -3,10 +3,9 @@
 {% set board_route = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD') %}
 {% set slug = column.slug %}
 {% if pushed %}
-    {# A pushed column carries at most limit cards, because it goes to every page on the shell topic and Done grows with the install's history; its link opens the next page over every project, which holds the first cards it left out. #}
-    {% set every_card = board.cardsIn(column) %}
-    {% set left_out = max(0, every_card|length - limit) %}
-    {% set cards = every_card|slice(0, limit) %}
+    {# A pushed column carries at most limit cards (Board::pushedCardsIn, the same cards LiveBoardHeadline prices and marks), because it goes to every page on the shell topic and Done grows with the install's history; its link opens the next page over every project, which holds the first cards it left out. #}
+    {% set cards = board.pushedCardsIn(column) %}
+    {% set left_out = max(0, board.countOf(column) - cards|length) %}
     {# Each pushed card is on the page across every project and on its project's, so the project filter alone picks among them until live updates page by project. #}
     {% set scope = '' %}
     {% set link_scopes = [] %}

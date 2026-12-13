@@ -122,10 +122,23 @@ final readonly class LedgerReviewPages
         return $this->cardBoardOf($this->ledger->readInOrder());
     }
 
-    // The board the page and its pushed columns show: the same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them; its review page reads them when the card is opened.
+    // The same cards, columns and counts as boardOf(), every card priced and marked, read without findings, reporters or tokens, because a card shows none of them; its review page reads them when the card is opened.
     public function cardBoardOf(RecordedEvents $events): Board
     {
-        return new Board($this->clock->now(), $this->rounds($events)->cards(), $this->tasks($events));
+        return $this->cardReadOf($events)->everyCardShown();
+    }
+
+    public function cardRead(): BoardCardRead
+    {
+        return $this->cardReadOf($this->ledger->readInOrder());
+    }
+
+    // The read the board page and its pushed columns use: every card placed from one snapshot, and only the cards they show priced and marked afterwards (#4858).
+    public function cardReadOf(RecordedEvents $events): BoardCardRead
+    {
+        $rounds = $this->rounds($events);
+
+        return new BoardCardRead($rounds, $this->clock->now(), $rounds->cards(), $this->tasks($events));
     }
 
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome
