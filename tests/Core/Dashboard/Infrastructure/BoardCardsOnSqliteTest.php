@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -99,7 +100,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $read->shownWith($page->cards);
 
         self::assertSame([12, 13, 13], [$this->narrowReadsIn($queries)[0], count($board->workingNow()), $board->countOf(BoardColumn::InReview)]);
-        $marked = array_values(array_filter($board->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => null !== $card->latest()->mark));
+        $marked = array_values(array_filter($board->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => $card->latest()->mark instanceof ReplayMark));
         self::assertSame(array_map(static fn (Review $card): string => $card->latest()->round, $page->cards), array_map(static fn (Review $card): string => $card->latest()->round, $marked));
         self::assertSame(0, count(array_filter($this->storedRoundReadsIn($queries), static fn (string $sql): bool => 1 === preg_match('/\bdiff\b/', $sql))));
     }

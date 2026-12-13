@@ -305,7 +305,7 @@ final class LedgerSeed
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;
-        $this->store($round, ['state' => $judged ? RoundState::Judged->value : RoundState::Collecting->value,'change_ref' => $address, 'round_number' => $number]);
+        $this->store($round, ['state' => $judged ? RoundState::Judged->value : RoundState::Collecting->value, 'change_ref' => $address, 'round_number' => $number]);
         $this->append('review_started', ['round' => $id, 'project' => 'widgets', 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/widgets', 'base' => 'main', 'quorum' => 'majority']);
         $this->reviewers($id);
         $this->calls($id);
