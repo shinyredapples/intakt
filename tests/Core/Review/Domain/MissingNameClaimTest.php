@@ -41,7 +41,9 @@ final class MissingNameClaimTest extends TestCase
         yield 'the owner named before the last part' => ['The call to `Cart` uses a missing method `save`.', 'Cart::save()', 'method'];
         yield 'the owner named in plain words before the last part' => ['The call to Cart uses a missing method `save`.', 'Cart::save()', 'method'];
         yield 'a code name as the subject' => ['`Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
-        yield 'a call marker the target carries' => ['`helper()` does not exist.', 'helper()', ''];
+        yield 'a qualified code name starting with an underscore as the subject' => ['`Shop\_Checkout` calls a missing class `Thing`.', 'Thing', 'class'];
+        yield 'a code name with digits after its first letter as the subject' => ['`Http2Client` calls a missing class `Thing`.', 'Thing', 'class'];
+        yield 'a call marker the target carries' =>['`helper()` does not exist.', 'helper()', ''];
         yield 'the head as subject' => ['The head has no class named `Thing`.', 'Thing', 'class'];
         yield 'a missing class the handler references' => ['The handler references an undefined class `Thing`.', 'Thing', 'class'];
         yield 'capitalized kind and absence words' => ['The Class `Thing` Does Not Exist in the repository.', 'Thing', 'class'];
@@ -123,8 +125,16 @@ final class MissingNameClaimTest extends TestCase
         yield 'a case word after the last part' => ['The call to `Status` uses a missing `Closed` case.', 'Status::Closed'];
         yield 'an error as the subject' => ['The error references an undefined class `Thing`.', 'Thing'];
         yield 'nothing as the subject' => ['Nothing calls a missing class `Thing`.', 'Thing'];
-        yield 'a condition as the subject' => ['`if ($guest)` calls a missing class `Thing`.', 'Thing'];
+        yield 'a condition spelled as code that is no PHP name as the subject' => ['`if ($guest)` calls a missing class `Thing`.', 'Thing'];
+        yield 'a conditional word as the subject' => ['`when()` calls a missing class `Thing`.', 'Thing'];
         yield 'an HTML class attribute as the subject' => ['`class="Cart"` references an undefined class `Cart`.', 'Cart'];
+        yield 'a status code spelled as code as the subject' => ['`404` references an undefined class `Cart`.', 'Cart'];
+        yield 'a status code as the subject' => ['404 references an undefined class `Cart`.', 'Cart'];
+        yield 'a status code spelled as code as the receiver' => ['The call to `404` uses a missing class `Cart`.', 'Cart'];
+        yield 'a status code as the receiver' => ['The call to 404 uses a missing class `Cart`.', 'Cart'];
+        yield 'a code name part that starts with a digit as the subject' => ['`Shop\4xx` references an undefined class `Cart`.', 'Cart'];
+        yield 'a stylesheet as the subject' => ['The stylesheet references an undefined class `Cart`.', 'Cart'];
+        yield 'a template as the subject' => ['The template uses an undefined class `Cart`.', 'Cart'];
         yield 'an instantiated member' => ['The handler instantiates a missing `Thing::create()`.', 'Thing::create()'];
         yield 'a missing parent constructor call' => ['`parent::__construct()` is missing.', 'parent::__construct()'];
         yield 'a missing method call' => ['`Cart::authorize()` is missing.', 'Cart::authorize()'];
