@@ -141,9 +141,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Placement comes before pricing (#4858, part 2 of #4837): `LedgerReviewPages::cardReadOf(events)` (and `cardRead()`, on a fresh ledger read) returns an `Infrastructure/BoardCardRead` of one snapshot. Its `board()` holds every card placed and counted, with no cost and no replay mark, for the redirects, the counts, Working now and the page selection.
 
-  `BoardCardRead::shownWith(cards)` then prices and marks only the cards given, through `LedgerRounds::priced()`: one `RoundCosts::costsIn()` batch over every round of those cards and one replay mark per round, joined back by identity with `Review::withRounds()`, which keeps the timeline, status and close state. An in-progress review off the page stays placed for Working now and the counts, unpriced and unmarked (tests `BoardCardsOnSqliteTest`, 13 open reviews and a 12-card page read 12 replay marks and list 13 on Working now; `LedgerReviewPagesTest`).
-
-  `cardBoard()` and `cardBoardOf(events)` remain for readers that show every card: they price and mark every card (`BoardCardRead::everyCardShown()`), as the measurement fixture and the tests read them.
+  `BoardCardRead::shownWith(cards)` then prices and marks only the cards given, through `LedgerRounds::priced()`: one `RoundCosts::costsIn()` batch over every round of those cards and one replay mark per round, joined back by identity with `Review::withRounds()`, which keeps the timeline, status and close state. An in-progress review off the page stays placed for Working now and the counts, unpriced and unmarked (tests `BoardCardsOnSqliteTest`, 13 open reviews and a 12-card page read 12 replay marks and list 13 on Working now; `LedgerReviewPagesTest`; `ShowBoardControllerTest`, 40 open reviews ask 12 marks).
 
   A card's rounds hold no findings, dropped findings, reporters or tokens, which no card shows. `LedgerRounds` keeps a `judge_done` row's marks on arrival and reads its findings, the `reviewer_findings_recorded` rows (through `Infrastructure/LedgerReporters`) and the usage rows' tokens only when a review page completes a round. Opening a card reads its review with `reviewOf()` (test `BoardCardsOnSqliteTest`).
 
@@ -155,7 +153,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   For a review whose latest round is judged, the shared status also reads that pull request's watcher CI lines and `review_started` lines, one ledger read per card, and no review row ([red CI](#red-ci-in-the-shared-status), #4933).
 
-  `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran, then times the placed card read (`cardReadOf()->board()`), `cardBoardOf()` and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services), then prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
+  `tests/Fixtures/Dashboard/measure-board.php` seeds a development install with 10,590 events and 200 stored rounds with 256 KiB diffs, requests the board and prints its time and the `review_round` queries it ran, then times the placed card read (`cardReadOf()->board()`), the card read with every card priced (`shownWith()` of every card) and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services), then prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
 
   With `--verify-project-pages`, after the measurement it adds 14 judged rounds of a quieter project `gadgets`, all older than the seeded ones, requests `/?board=1&project=gadgets` and follows its Done column's Show more link, printing the cards and links each page shows, inside a transaction it rolls back, so the install keeps the measured data.
 
@@ -211,7 +209,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `Board::emptyLineOf(column)` is the column's `BoardColumn::emptyLine()` while it has no card and null otherwise, `Board::nobodyWorkingLine()` the Status page's line while no lane runs and null otherwise, and `Board::nobodyWorkingNowLine()` Working now's line while `Board::workingNow()` holds no card and null otherwise (#3386, see Needs you and Working now below), both on the first day and after (#2731).
 
-  `LedgerReviewPages::boardOf()`, `cardBoardOf()` and `cardReadOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
+  `LedgerReviewPages::boardOf()` and `cardReadOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
 

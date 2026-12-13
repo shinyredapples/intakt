@@ -7,10 +7,12 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -74,7 +76,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
@@ -108,7 +110,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void
     {
         $this->twoRoundsOfOneChange();
-        $card = $this->pages()->cardBoard()->cardsIn(BoardColumn::InReview)[0];
+        $card = self::everyCardPriced($this->pages()->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         $review = $this->pages()->reviewOf($card->latest()->round);
 
@@ -128,7 +130,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $recorded = new RecordingStatusLabels($labels);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([$labels, 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
@@ -150,7 +152,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $recorded = new RecordingStatusLabels(['status:in-review']);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([['status:in-review'], 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
@@ -165,7 +167,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
 
-        self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou)]);
+        self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
     }
 
     // Placed by the judge's call, as before the upgrade, until its next publication keeps the status.
@@ -177,7 +179,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
         self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
@@ -189,7 +191,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
 
         $this->forgetTheHead($fixture);
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
     }
@@ -198,10 +200,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
         $this->forgetTheHead($fixture);
-        $board = $this->pages()->cardBoard();
+        $board = self::everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done)]);
     }
@@ -213,19 +215,19 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $this->publishedRound($fixture, [], HeadStatus::Pending);
 
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
-    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardBoardOf(), each on the snapshot its caller read.
+    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardReadOf(), each on the snapshot its caller read.
     public function testABoardFromALedgerSnapshotWithoutTheStoredLatestRoundIgnoresItsStatus(): void
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
         $snapshot = $fixture->ledger()->readInOrder();
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
-        $cards = $this->pages()->cardBoardOf($snapshot);
+        $cards = self::everyCardPriced($this->pages()->cardReadOf($snapshot));
         $full = $this->pages()->boardOf($snapshot);
 
         self::assertSame([0, 1], [$cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::Done)]);
@@ -241,8 +243,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $judgeAndPublish(HeadStatus::Pending);
 
-        self::assertSame([0, 1], [$this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::WaitingOnYou), $this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::InReview)]);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame([0, 1], [self::everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), self::everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
+        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
     /**
@@ -343,6 +345,12 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
         return $pages;
+    }
+
+    // Every card priced and marked, as a page that shows every card would read it, so a card's cost and mark are checked whatever page it falls on.
+    private static function everyCardPriced(BoardCardRead $read): Board
+    {
+        return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }
 
     // Replay mark reads, status reads, and every read of review_round, so a third kind or a repeated read shows in the total.

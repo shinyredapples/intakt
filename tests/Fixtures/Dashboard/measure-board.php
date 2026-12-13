@@ -108,9 +108,15 @@ $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
 printf("placed cards %.0f ms\n", median(static fn (): mixed => $pages->cardReadOf($events)->board()));
-printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
+// Every card priced and marked, the card read part 1 measured, so this part compares against its baseline.
+$everyCardPriced = static function () use ($pages, $events): mixed {
+    $read = $pages->cardReadOf($events);
+
+    return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
+};
+printf("card reviews %.0f ms\n", median($everyCardPriced));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
-$board = $pages->cardBoardOf($events);
+$board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 

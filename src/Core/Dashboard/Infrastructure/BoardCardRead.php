@@ -51,10 +51,4 @@ final readonly class BoardCardRead
 
         return new Board($this->now, array_map(static fn (Review $card): Review => $priced[spl_object_id($card)] ?? $card, $this->cards), $this->tasks);
     }
-
-    // Every card priced and marked, because a reader of cardBoardOf() shows every card rather than a page.
-    public function everyCardShown(): Board
-    {
-        return $this->shownWith($this->cards);
-    }
 }

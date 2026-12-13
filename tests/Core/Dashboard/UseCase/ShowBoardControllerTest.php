@@ -769,6 +769,16 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(2, $column->filter('.col-cards > article:not([data-off-page]) .card .top .replay-mark'));
     }
 
+    // Forty open reviews of one project, so every scope the page renders holds the same first twelve and the other 28 stay placed for the count but are never asked for their mark (#4858).
+    public function testTheBoardPageAsksOnlyTheCardsItShowsForTheirReplayMark(): void
+    {
+        $this->startRoundsOf(40);
+
+        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+
+        self::assertSame(['40', 12], [$column->filter('.col-head .count')->text(), count(array_unique($this->roundsAskedForTheirReplayMark()))]);
+    }
+
     // Twelve and not the 24 cards before the third page, because the link opens the first page, which holds twelve (#4875).
     public function testTheLinkBackFromALaterPageNamesTheNewestTwelveItOpens(): void
     {

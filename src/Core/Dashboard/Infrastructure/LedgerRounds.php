@@ -217,7 +217,7 @@ final class LedgerRounds
 
         $costs = $this->costsOf(array_merge(...array_map(static fn (Review $card): array => $card->rounds, $shown)));
 
-        return array_map(fn (Review $card): Review => $card->withRounds(array_map(fn (ReviewedRound $round): ReviewedRound => $round->withCost($costs->of($round->round))->markedAs($this->markOf($round)), $card->rounds)), $shown);
+        return array_map(fn (Review $card): Review => $this->pricedAndMarked($card, $costs), $shown);
     }
 
     // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
@@ -375,6 +375,11 @@ final class LedgerRounds
     private function unrecordedReasonOf(Decision $decision): ?string
     {
         return Decision::Blocked === $decision ? self::UNRECORDED_REASON : null;
+    }
+
+    private function pricedAndMarked(Review $card, RoundCostList $costs): Review
+    {
+        return $card->withRounds(array_map(fn (ReviewedRound $round): ReviewedRound => $round->withCost($costs->of($round->round))->markedAs($this->markOf($round)), $card->rounds));
     }
 
     // Priced together, because each pricing goes through every usage row of the read.
