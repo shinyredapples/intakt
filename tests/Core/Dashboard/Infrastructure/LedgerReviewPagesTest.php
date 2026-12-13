@@ -333,7 +333,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
 
-        $card = self::everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0];
 
         self::assertSame([], $card->latest()->findings);
     }
@@ -344,7 +344,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->useTokens('r1', 1000, 200);
 
-        $card = self::everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame([0, 0.5], [$card->latest()->tokens->total(), $card->cost()->usd]);
     }
@@ -354,7 +354,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
-        $round = self::everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0]->latest()->round;
+        $round = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0]->latest()->round;
 
         $review = $this->pagesOn(new ReviewBoundLedger($ledger))->reviewOf($round);
 
@@ -379,7 +379,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->failReviewer('c1', 'correctness', 'timeout');
         $pages = $this->pagesOn($ledger, ['beta']);
 
-        self::assertSame($this->shownOn($pages->board()), $this->shownOn(self::everyCardPriced($pages->cardRead())));
+        self::assertSame($this->shownOn($pages->board()), $this->shownOn($this->everyCardPriced($pages->cardRead())));
     }
 
     // Two rounds on the shown review, so a batch that priced only its latest round would cost 0.5, and an off-page review, so a card left off the page proves it stays unpriced and unmarked.
@@ -436,7 +436,7 @@ final class LedgerReviewPagesTest extends TestCase
     }
 
     // Every card priced and marked, as a page that shows every card would read it, so a card's cost and mark are checked whatever page it falls on.
-    private static function everyCardPriced(BoardCardRead $read): Board
+    private function everyCardPriced(BoardCardRead $read): Board
     {
         return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }

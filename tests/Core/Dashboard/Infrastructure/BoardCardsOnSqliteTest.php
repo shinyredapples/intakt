@@ -76,7 +76,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
@@ -110,7 +110,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void
     {
         $this->twoRoundsOfOneChange();
-        $card = self::everyCardPriced($this->pages()->cardRead())->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pages()->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         $review = $this->pages()->reviewOf($card->latest()->round);
 
@@ -130,7 +130,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $recorded = new RecordingStatusLabels($labels);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([$labels, 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
@@ -152,7 +152,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $recorded = new RecordingStatusLabels(['status:in-review']);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([['status:in-review'], 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
@@ -167,7 +167,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
 
-        self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
+        self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
     }
 
     // Placed by the judge's call, as before the upgrade, until its next publication keeps the status.
@@ -179,7 +179,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
         self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
@@ -191,7 +191,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
 
         $this->forgetTheHead($fixture);
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
     }
@@ -200,10 +200,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
         $this->forgetTheHead($fixture);
-        $board = self::everyCardPriced($this->pages()->cardRead());
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done)]);
     }
@@ -215,7 +215,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $this->publishedRound($fixture, [], HeadStatus::Pending);
 
-        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
     // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardReadOf(), each on the snapshot its caller read.
@@ -225,9 +225,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
         $snapshot = $fixture->ledger()->readInOrder();
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
-        $cards = self::everyCardPriced($this->pages()->cardReadOf($snapshot));
+        $cards = $this->everyCardPriced($this->pages()->cardReadOf($snapshot));
         $full = $this->pages()->boardOf($snapshot);
 
         self::assertSame([0, 1], [$cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::Done)]);
@@ -243,8 +243,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $judgeAndPublish(HeadStatus::Pending);
 
-        self::assertSame([0, 1], [self::everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), self::everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
-        self::assertSame(1, self::everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame([0, 1], [$this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), $this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
     /**
@@ -348,7 +348,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     }
 
     // Every card priced and marked, as a page that shows every card would read it, so a card's cost and mark are checked whatever page it falls on.
-    private static function everyCardPriced(BoardCardRead $read): Board
+    private function everyCardPriced(BoardCardRead $read): Board
     {
         return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }
