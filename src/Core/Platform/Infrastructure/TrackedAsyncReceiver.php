@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
-use DateTimeImmutable;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -60,7 +59,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
-    // The marker is emptied before the transport's keepalive and dated after it, because that moves delivered_at forward, possibly into the old date's own second, and the marker must not look older than its row; a consumer killed or a transport failing in between leaves it empty, and a late keepalive empties it. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
+    // The marker is emptied before the transport's keepalive and dated after it, because that moves delivered_at forward, possibly into the old date's own second, and the marker must not look older than its row; a consumer killed or a transport failing in between leaves it empty, and a late keepalive empties it. The cutoff is checked on the readings the touch window starts with, so a consumer suspended anywhere between that check and the transport's answer is late. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
     /**
      * @throws DeliveryLockFailed
      */
@@ -74,12 +73,13 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
             return;
         }
 
-        if (!$this->locks->mayKeepAlive($held)) {
+        $askedAt = $this->locks->transportAskedAt();
+
+        if (!$this->locks->mayKeepAlive($held, $askedAt)) {
             throw DeliveryLockFailed::pastKeepaliveCutoff($this->deliveryIdOf($envelope));
         }
 
         $held->clearDate();
-        $askedAt = $this->locks->transportAskedAt();
         $this->keepaliveAtTheTransport($envelope, $seconds);
 
         if (!$this->locks->dateWithinTheWindow($held, $askedAt)) {
@@ -116,7 +116,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
      *
      * @return list<Envelope>
      */
-    private function heldDeliveries(iterable $envelopes, DateTimeImmutable $askedAt): array
+    private function heldDeliveries(iterable $envelopes, TransportCallStart $askedAt): array
     {
         $held = [];
 
@@ -139,7 +139,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // A row another consumer still holds was redelivered after the timeout while its handler lives: it is skipped with that lock untouched, so the worker goes on with the rest of the fetch.
-    private function holdOrSkip(Envelope $envelope, DateTimeImmutable $askedAt): ?HeldDelivery
+    private function holdOrSkip(Envelope $envelope, TransportCallStart $askedAt): ?HeldDelivery
     {
         $deliveryId = $this->deliveryIdOf($envelope);
 

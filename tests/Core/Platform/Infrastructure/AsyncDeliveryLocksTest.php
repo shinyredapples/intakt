@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Platform\Infrastructure;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
+use Intakt\Core\Platform\Infrastructure\TransportCallStart;
 use Intakt\Tests\Core\Platform\DeliveryLockProbe;
 use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,6 +22,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(AsyncDeliveryLocks::class)]
 #[CoversClass(HeldDelivery::class)]
 #[CoversClass(DeliveryLockFailed::class)]
+#[CoversClass(TransportCallStart::class)]
 final class AsyncDeliveryLocksTest extends TestCase
 {
     private string $folder;
@@ -32,7 +34,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
         $this->expectException(DeliveryLockFailed::class);
 
-        $locks->hold('7', $this->clock->now());
+        $this->holdWith($locks, '7');
     }
 
     public function testClaimingBehindAnUnsearchableParentFails(): void
@@ -48,7 +50,7 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $directory = $this->folder.'/data/locks/async-deliveries';
 
-        $held = $this->locksIn($directory)->hold('7', $this->clock->now());
+        $held = $this->holdWith($this->locksIn($directory), '7');
         $held->release();
 
         self::assertDirectoryExists($directory);
@@ -82,15 +84,16 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->locks()->hold($id, $this->clock->now());
+        $this->hold($id);
     }
 
     public function testAHeldDeliveryIsDatedWithTheTimeAfterTheTransportAnswered(): void
     {
-        $askedAt = $this->clock->now();
+        $locks = $this->locks();
+        $askedAt = $locks->transportAskedAt();
         $this->clock->sleep(9.5);
 
-        $this->locks()->hold('7', $askedAt);
+        $locks->hold('7', $askedAt);
 
         self::assertSame('2026-12-12 10:00:09', file_get_contents($this->markerOf('7')));
     }
@@ -99,10 +102,11 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         mkdir($this->folder.'/locks');
         file_put_contents($this->markerOf('7'), '2026-12-12 09:00:00');
-        $askedAt = $this->clock->now();
+        $locks = $this->locks();
+        $askedAt = $locks->transportAskedAt();
         $this->clock->sleep(10);
 
-        $this->locks()->hold('7', $askedAt);
+        $locks->hold('7', $askedAt);
 
         self::assertSame('', file_get_contents($this->markerOf('7')));
     }
@@ -110,11 +114,12 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testAHoldWhoseTransportCallTookTheWholeWindowIsLeftUndatedThoughTheWallClockWentBack(): void
     {
         $monotonicClock = new MockClock('2026-12-12 10:00:00');
-        $askedAt = $monotonicClock->now();
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $askedAt = $locks->transportAskedAt();
         $monotonicClock->sleep(10);
         $this->clock->sleep(5);
 
-        new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock)->hold('7', $askedAt);
+        $locks->hold('7', $askedAt);
 
         self::assertSame('', file_get_contents($this->markerOf('7')));
     }
@@ -122,19 +127,47 @@ final class AsyncDeliveryLocksTest extends TestCase
     public function testAHoldIsDatedOnTheWallClockWhileTheWindowIsMeasuredOnTheMonotonicClock(): void
     {
         $monotonicClock = new MockClock('2026-12-12 08:00:00');
-        $askedAt = $monotonicClock->now();
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $askedAt = $locks->transportAskedAt();
         $monotonicClock->sleep(9.5);
 
-        new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock)->hold('7', $askedAt);
+        $locks->hold('7', $askedAt);
 
         self::assertSame('2026-12-12 10:00:00', file_get_contents($this->markerOf('7')));
+    }
+
+    // The wall clock steps forward during a three-second call, so the date it reads afterwards would be a whole window after the delivered_at the transport wrote at the call's start.
+    public function testAHoldDuringWhichTheWallClockStepsPastTheTouchWindowIsLeftUndated(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $askedAt = $locks->transportAskedAt();
+        $monotonicClock->sleep(3);
+        $this->clock->sleep(10);
+
+        $locks->hold('7', $askedAt);
+
+        self::assertSame('', file_get_contents($this->markerOf('7')));
+    }
+
+    public function testAHoldDuringWhichTheWallClockStepsForwardWithinTheTouchWindowIsDated(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $askedAt = $locks->transportAskedAt();
+        $monotonicClock->sleep(3);
+        $this->clock->sleep(9.999);
+
+        $locks->hold('7', $askedAt);
+
+        self::assertSame('2026-12-12 10:00:09', file_get_contents($this->markerOf('7')));
     }
 
     // The process is suspended for a minute right at the wall-clock read, so a date read before that last monotonic reading would land far past the row's delivered_at.
     public function testAHoldSuspendedBetweenItsClockReadingsIsLeftUndated(): void
     {
         $monotonicClock = new MockClock('2026-12-12 08:00:00');
-        $askedAt = $monotonicClock->now();
+        $askedAt = new TransportCallStart($monotonicClock->now(), $this->clock->now());
         $wallClock = new ClockPausedWhenRead($this->clock, $monotonicClock, 60);
 
         new AsyncDeliveryLocks($this->folder.'/locks', $wallClock, 5400, $monotonicClock)->hold('7', $askedAt);
@@ -144,7 +177,7 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
     {
-        $askedAt = $this->clock->now()->modify('+1 second');
+        $askedAt = new TransportCallStart($this->clock->now()->modify('+1 second'), $this->clock->now());
 
         $this->locks()->hold('7', $askedAt);
 
@@ -279,12 +312,12 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks(ShiftingLockFiles::ALWAYS_REPLACED)->hold('7', $this->clock->now());
+        $this->heldInShifting(ShiftingLockFiles::ALWAYS_REPLACED);
     }
 
     public function testAMarkerReplacedOnceIsHeldOnTheNextOpen(): void
     {
-        $held = $this->shiftingLocks(ShiftingLockFiles::REPLACED_ONCE)->hold('7', $this->clock->now());
+        $held = $this->heldInShifting(ShiftingLockFiles::REPLACED_ONCE);
         $held->release();
 
         self::assertFileExists($this->folder.'/'.ShiftingLockFiles::REPLACED_MARK);
@@ -294,20 +327,20 @@ final class AsyncDeliveryLocksTest extends TestCase
     {
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks(ShiftingLockFiles::FAILING_FSTAT)->hold('7', $this->clock->now());
+        $this->heldInShifting(ShiftingLockFiles::FAILING_FSTAT);
     }
 
     public function testAMarkerNameWhoseMetadataCannotBeReadFails(): void
     {
         $this->expectException(DeliveryLockFailed::class);
 
-        $this->shiftingLocks(ShiftingLockFiles::FAILING_STAT)->hold('7', $this->clock->now());
+        $this->heldInShifting(ShiftingLockFiles::FAILING_STAT);
     }
 
     public function testAMarkerWhoseDateCannotBeWrittenFailsAndIsGivenBack(): void
     {
         try {
-            $this->shiftingLocks(ShiftingLockFiles::FAILING_WRITE)->hold('7', $this->clock->now());
+            $this->heldInShifting(ShiftingLockFiles::FAILING_WRITE);
             self::fail('The hold was expected to fail.');
         } catch (DeliveryLockFailed) {
         }
@@ -356,7 +389,12 @@ final class AsyncDeliveryLocksTest extends TestCase
 
     private function hold(string $deliveryId): HeldDelivery
     {
-        return $this->locks()->hold($deliveryId, $this->clock->now());
+        return $this->holdWith($this->locks(), $deliveryId);
+    }
+
+    private function holdWith(AsyncDeliveryLocks $locks, string $deliveryId): HeldDelivery
+    {
+        return $locks->hold($deliveryId, $locks->transportAskedAt());
     }
 
     private function markerOf(string $deliveryId): string
@@ -377,6 +415,11 @@ final class AsyncDeliveryLocksTest extends TestCase
     private function shiftingLocks(string $mode): AsyncDeliveryLocks
     {
         return $this->locksIn(ShiftingLockFiles::directory($mode, $this->folder));
+    }
+
+    private function heldInShifting(string $mode): HeldDelivery
+    {
+        return $this->holdWith($this->shiftingLocks($mode), '7');
     }
 
     private function locks(): AsyncDeliveryLocks

@@ -43,10 +43,12 @@ final readonly class AsyncDeliveryLocks
     ) {
     }
 
-    // On the monotonic clock, because the touch window must measure the transport call even when the wall clock steps during it.
-    public function transportAskedAt(): DateTimeImmutable
+    // The monotonic clock first, so everything after it, the wall-clock read included, counts against the touch window even when the wall clock steps.
+    public function transportAskedAt(): TransportCallStart
     {
-        return $this->monotonicClock->now();
+        $monotonic = $this->monotonicClock->now();
+
+        return new TransportCallStart($monotonic, $this->clock->now());
     }
 
     public function claimForFetch(): SharedLockInterface
@@ -59,7 +61,7 @@ final readonly class AsyncDeliveryLocks
     }
 
     // The date replaces whatever an earlier holder left, and a hold too late to date it leaves the marker empty, so an old date never stands for this delivery.
-    public function hold(string $deliveryId, DateTimeImmutable $transportAskedAt): HeldDelivery
+    public function hold(string $deliveryId, TransportCallStart $transportAskedAt): HeldDelivery
     {
         $lockFile = $this->fileOf($deliveryId, self::LOCK);
         $lock = $this->exclusivelyLocked($lockFile, $deliveryId);
@@ -77,22 +79,22 @@ final readonly class AsyncDeliveryLocks
         return $held;
     }
 
-    // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: the date is at most one window after the row's delivered_at, and the update takes at most one more.
-    public function mayKeepAlive(HeldDelivery $held): bool
+    // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: the date is at most one window after the row's delivered_at, and the update takes at most one more. Checked on the wall reading the touch window starts with, so no pause between the check and the transport's answer escapes the window.
+    public function mayKeepAlive(HeldDelivery $held, TransportCallStart $transportAskedAt): bool
     {
         $date = $held->writtenDate();
 
         return $date instanceof DateTimeImmutable
-            && $this->clock->now() < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
+            && $transportAskedAt->wall < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 2 * self::TOUCH_WINDOW));
     }
 
-    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote, and before the last monotonic reading, so a process suspended after reading it is caught by the window instead of writing a stale date. A call that took the whole window empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's.
-    public function dateWithinTheWindow(HeldDelivery $held, DateTimeImmutable $transportAskedAt): bool
+    // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote, and before the last monotonic reading, so a process suspended after reading it is caught by the window instead of writing a stale date. A call that took the whole window on either clock empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's. The wall clock is bounded too, because a forward step during the call would put the date further after delivered_at than the monotonic time shows; a backward step only makes the date earlier, which never passes for proof and moves the cutoff earlier.
+    public function dateWithinTheWindow(HeldDelivery $held, TransportCallStart $transportAskedAt): bool
     {
         $date = $this->clock->now();
         $answeredAt = $this->monotonicClock->now();
 
-        if ($answeredAt < $transportAskedAt || $answeredAt >= $transportAskedAt->modify(sprintf('+%d seconds', self::TOUCH_WINDOW))) {
+        if (!$this->withinTheWindow($transportAskedAt->monotonic, $answeredAt) || $date >= $this->windowEnd($transportAskedAt->wall)) {
             $held->clearDate();
 
             return false;
@@ -101,6 +103,16 @@ final readonly class AsyncDeliveryLocks
         $held->writeDate($date);
 
         return true;
+    }
+
+    private function withinTheWindow(DateTimeImmutable $askedAt, DateTimeImmutable $answeredAt): bool
+    {
+        return $answeredAt >= $askedAt && $answeredAt < $this->windowEnd($askedAt);
+    }
+
+    private function windowEnd(DateTimeImmutable $start): DateTimeImmutable
+    {
+        return $start->modify(sprintf('+%d seconds', self::TOUCH_WINDOW));
     }
 
     // Before any lock file is opened or read, so an unreachable directory fails instead of reading as a directory nobody holds anything in.

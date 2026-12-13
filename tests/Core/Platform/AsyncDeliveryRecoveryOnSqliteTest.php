@@ -11,6 +11,7 @@ use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
+use Intakt\Core\Platform\Infrastructure\TransportCallStart;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
 use Intakt\Tests\Support\SecondProcess;
@@ -48,6 +49,7 @@ use Symfony\Component\Process\Process;
 #[CoversClass(TrackedAsyncReceiver::class)]
 #[CoversClass(AsyncDeliveryLocks::class)]
 #[CoversClass(HeldDelivery::class)]
+#[CoversClass(TransportCallStart::class)]
 #[UsesClass(DeliveryLockFailed::class)]
 final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 {
@@ -412,6 +414,45 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         try {
             $receiver->keepalive($envelope);
             self::fail('The late keepalive was expected to be refused.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame('', $this->markerDateOf($id));
+    }
+
+    // The wall clock steps eight seconds forward during a three-second keepalive, so only the wall clock sees the date land a whole window after the row's delivered_at.
+    public function testAKeepaliveDuringWhichTheWallClockStepsPastTheTouchWindowIsRefused(): void
+    {
+        $id = $this->queued();
+        $monotonicClock = new MockClock(self::FETCHED_AT);
+        $receiver = $this->receiverOn(new TransportProbedAfterKeepalive($this->transport(new PhpSerializer()), function () use ($monotonicClock): void {
+            $monotonicClock->sleep(3);
+            $this->clock->sleep(11);
+        }), $this->clock, $monotonicClock);
+        [$envelope] = $receiver->get();
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The keepalive was expected to be refused.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame('', $this->markerDateOf($id));
+    }
+
+    // The consumer is suspended for a minute right after the reading its cutoff check uses, so the transport's fast update may land after the delivery it was allowed for expired.
+    public function testAKeepaliveSuspendedBetweenItsCutoffCheckAndTheTransportLeavesTheMarkerUndated(): void
+    {
+        $id = $this->queued();
+        $monotonicClock = new MockClock(self::FETCHED_AT);
+        $wallClock = new WallClockSuspendedAfterItsNextRead($this->clock, $monotonicClock, 60);
+        $receiver = $this->receiverOn($this->transport(new PhpSerializer()), $wallClock, $monotonicClock);
+        [$envelope] = $receiver->get();
+        $wallClock->arm();
+
+        try {
+            $receiver->keepalive($envelope);
+            self::fail('The suspended keepalive was expected to be refused.');
         } catch (DeliveryLockFailed) {
         }
 
