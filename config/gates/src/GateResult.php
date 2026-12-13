@@ -11,8 +11,8 @@ final readonly class GateResult
     public const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
     /**
-     * @param list<string>                                         $findings
-     * @param array{note?: string, slowest?: array<string, float>} $extras
+     * @param list<string>                                                               $findings
+     * @param array{note?: string, slowest?: array<string, float>, tests?: list<string>} $extras
      */
     private function __construct(
         public string $gate,
@@ -57,6 +57,14 @@ final readonly class GateResult
         return new self($this->gate, $this->findings, ['slowest' => $slowest] + $this->extras);
     }
 
+    /**
+     * @param list<string> $tests
+     */
+    public function withTests(array $tests): self
+    {
+        return new self($this->gate, $this->findings, ['tests' => array_map(self::scrubbed(...), $tests)] + $this->extras);
+    }
+
     public function isPassing(): bool
     {
         return [] === $this->findings;
@@ -73,6 +81,12 @@ final readonly class GateResult
     public function toFullJson(): string
     {
         return json_encode($this->reportOf(array_map(self::scrubbed(...), $this->findings), 0), self::JSON_FLAGS);
+    }
+
+    // Because the test ids go only into the raw report, they leave the child on a line of their own, and neither the gate line nor the whole result changes.
+    public function toTestIdsJson(): string
+    {
+        return json_encode(['tests' => $this->extras['tests'] ?? []], self::JSON_FLAGS);
     }
 
     // Because the line cannot tell a finding it shortened from one that was just as long, a finding that long counts as cut either way.

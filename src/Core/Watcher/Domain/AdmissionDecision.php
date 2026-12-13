@@ -11,13 +11,11 @@ final readonly class AdmissionDecision
 {
     public function admissionOf(CiState $ci): HeadAdmission
     {
-        $ci = $ci->withoutReplacedRuns();
-
-        // Red wins over pending, because a failure is final while other runs still go.
-        return match (true) {
-            $ci->has(CiRunState::Failed) => HeadAdmission::Red,
-            $ci->isEmpty(), $ci->has(CiRunState::Queued), $ci->has(CiRunState::Unfinished), $ci->has(CiRunState::Cancelled) => HeadAdmission::Pending,
-            default => HeadAdmission::Green,
+        return match ($ci->decidingState()) {
+            CiRunState::Failed => HeadAdmission::Red,
+            CiRunState::Cancelled => HeadAdmission::CiCancelled,
+            null, CiRunState::Queued, CiRunState::Unfinished => HeadAdmission::Pending,
+            CiRunState::Succeeded => HeadAdmission::Green,
         };
     }
 

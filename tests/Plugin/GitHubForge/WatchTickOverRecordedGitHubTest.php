@@ -11,6 +11,8 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -26,6 +28,9 @@ use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\ChangeReviews;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\Panel;
@@ -38,9 +43,10 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\ReviewTerms;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
-use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -89,6 +95,7 @@ use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
@@ -138,11 +145,13 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
@@ -161,6 +170,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private EntityManagerInterface $entities;
 
     private string $firstHeadRuns = 'runs_in_progress.json';
+
+    private string $listing = 'pulls_open.json';
 
     private ?ChangeLabels $steering = null;
 
@@ -244,20 +255,21 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testAJudgedRoundWhosePublicationHasNotRunKeepsTheInReviewLabelUntilTheNextPassAfterItsPublication(): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $this->latest = new StoredLatestRoundStatus($fixture->transactions());
+        $this->latest = $fixture->latestStatus();
         $roundId = $this->judgedRound($fixture);
         $commands = new RecordingCommandBus();
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $judged = $this->status->labels;
         $rounds = $fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId));
+        // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         self::assertSame([['status:in-review'], ['status:waiting-on-you'], [], 1], [$judged, $this->status->labels, $this->status->comments, count($commands->started)]);
     }
 
-    // Evidence E1 of #3945: the queued RoundOpened and the real publication handler over a scripted GitHub move the label on themselves, with no watcher pass at all, so the owner's live check after merge has a recorded counterpart.
+    // Evidence E1 of #3945: the queued RoundOpened and the real publication handler over a scripted GitHub reconcile the label themselves, with no watcher pass at all, so the owner's live check after merge has a recorded counterpart; a published approval waits for CI or the merge, so it stays in review (#4932).
     public function testAPullRequestsLabelsBeforeARoundAfterQueueingAndAfterThePublicationHandlerPublishedTheStoredRoundFollowTheRound(): void
     {
         $this->status->applied('review:full', RecordedTrust::WRITER);
@@ -273,7 +285,107 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
 
-        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:waiting-on-you'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+        self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
+    }
+
+    // The close comes from the watcher's own listing, because the round started (so #8 has no pending head any more) before the pull request was closed or merged (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhosePullRequestTheNextListingNoLongerNamesIsDoneOnTheBoardAndInWaitingForOwner(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        // Built first, because the fixture empties the database.
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $before = $this->pages()->cardBoard()->countOf($waiting);
+        $this->listing = 'pulls_open_without_8.json';
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0, 1], [$before, $cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame([], $this->pages()->board()->cardsIn(BoardColumn::WaitingOnYou));
+        self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    // Reopened at the head it was closed at, because the watcher starts no new round for a head it already reviewed, so only the reopening line undoes the close (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhosePullRequestIsReopenedAtTheSameHeadLeavesDone(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    // Seen again by the release before (after a rollback), which records the seen row without the reopening line, so the next tick of this release finds the pull request already seen (#4932).
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    #[DataProvider('publishedWaits')]
+    public function testAJudgedReviewWhoseReopeningTheReleaseBeforeListedLeavesDoneOnTheNextTick(array $verdicts, ?HeadStatus $status, BoardColumn $waiting): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->publishedRound($fixture, $verdicts, $status);
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+        $find = new FindChangedPullRequests($this->reads(new MockClock('2026-11-02T10:00:00+00:00')), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), new RecordingLogger());
+        $find->recordListing('alpha', $find->fetchListing('alpha'));
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $cards = $this->pages()->cardBoard();
+        self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    public function testAPullRequestReopenedOnceGetsNoSecondReopeningLineOnTheNextTick(): void
+    {
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open_without_8.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->listing = 'pulls_open.json';
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
+    }
+
+    public function testAPullRequestListedForTheFirstTimeGetsNoReopeningLine(): void
+    {
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        self::assertStringNotContainsString('head_reopened', $this->recordedEvents());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Verdict>, ?HeadStatus, BoardColumn}>
+     */
+    public static function publishedWaits(): iterable
+    {
+        yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null)], [], [])], null, BoardColumn::InReview];
+        // Pending, because only an owner ask on an approved protected head publishes it.
+        yield 'owner ask, then merged' => [[], HeadStatus::Pending, BoardColumn::WaitingOnYou];
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
@@ -340,6 +452,20 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $events = $this->recordedEvents();
         self::assertSame(0, preg_match_all('/ head_pending /', $events));
         self::assertSame(1, preg_match_all('/ round_queued \{[^}]*pull\\\\\/7/', $events));
+    }
+
+    public function testATickRecordsAHeadWhoseOnlyRunWasCancelledAndNeverReplacedAsRedWithTheCancelledReason(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+        $commands = new RecordingCommandBus();
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $events = $this->recordedEvents();
+        self::assertSame(0, preg_match_all('/ head_pending /', $events));
+        self::assertSame(1, preg_match_all('/ head_red \{[^}]*pull\\\\\/7[^}]*"cause":"ci_cancelled","reason":"The CI run was cancelled and no newer run replaced it\."/', $events));
+        self::assertCount(1, $commands->started);
+        self::assertSame(self::GREEN, $commands->started[0]->head->hash);
     }
 
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
@@ -461,13 +587,13 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $installWide = new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $clock), $clock, $logger);
         $online = new ScriptedConnectivity();
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $pending, $doctrine, $logger, $online);
-        $decisions = new HeadDecisions(new AdmitHeads($reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($reads, $reads, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
         $steering = $this->steering;
         if (!$steering instanceof ChangeLabels) {
             $steering = self::createStub(ChangeLabels::class);
             $steering->method('steeringOf')->willReturn(new Labels());
         }
-        $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class));
+        $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $reads);
         $admission = $lane->admission();
         $queue = $lane->queue();
         $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue);
@@ -488,6 +614,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $online);
+    }
+
+    // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
+    /**
+     * @param array<string, Verdict> $verdicts
+     */
+    private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status): void
+    {
+        $vendor = new VerdictPerRole($verdicts);
+        $roundId = $fixture->startFor(self::GREEN_PULL, $fixture->bus, 2);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+        $rounds = $fixture->transactions();
+        $round = $rounds->stored($roundId);
+        $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+    }
+
+    private function pages(): LedgerReviewPages
+    {
+        $pages = self::getContainer()->get(LedgerReviewPages::class);
+        self::assertInstanceOf(LedgerReviewPages::class, $pages);
+
+        return $pages;
     }
 
     private function recordedEvents(): string
@@ -514,8 +668,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private function answer(string $url): MockResponse
     {
         return match (true) {
-            1 === preg_match('~/pulls/[78]$~', $url) => new MockResponse($this->fixture($this->appAuthored ? 'pull_titled_by_app_writer.json' : 'pull_titled.json')),
-            str_contains($url, '/pulls') => new MockResponse($this->fixture('pulls_open.json'), ['response_headers' => ['ETag' => 'W/"recorded"']]),
+            1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
+            str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
             str_contains($url, 'head_sha='.self::GREEN) => new MockResponse($this->fixture('runs_green_head_2.json')),
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
             default => new MockResponse($this->fixture('suites_none.json')),
@@ -582,7 +736,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private function recordedMirror(RoundFixture $fixture): RoundStatusMirror
     {
-        return new RoundStatusMirror(new StoredLatestRoundStatus($fixture->transactions()), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
+        return new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $this->statusLabels());
     }
 
     private function judgedRound(RoundFixture $fixture): string
@@ -613,7 +767,19 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $mirror = $this->recordedMirror($fixture);
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
-        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger());
+        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
+    }
+
+    // From the listing's fixture, so the confirming read sees what the tick listed.
+    private function pullOfTheListing(int $number): MockResponse
+    {
+        $listed = json_decode($this->fixture('pulls_open.json'), true, flags: JSON_THROW_ON_ERROR);
+        $titled = json_decode($this->fixture($this->appAuthored ? 'pull_titled_by_app_writer.json' : 'pull_titled.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($listed);
+        self::assertIsArray($titled);
+        $pull = array_find($listed, static fn (mixed $one): bool => is_array($one) && $number === ($one['number'] ?? null));
+
+        return is_array($pull) ? new MockResponse((string) json_encode($titled + $pull)) : new MockResponse('{}', ['http_code' => 404]);
     }
 
     // The tick's one queued start through the real round-start handler and the configured review, at a head of the checkout, because the recorded head is no commit of any repository; the task travels unchanged.

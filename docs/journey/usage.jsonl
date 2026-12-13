@@ -201,3 +201,9 @@
 {"day": "2026-12-11", "vendor": "claude", "account": "claude-2", "lane": "review", "tokens": 1659009, "reserved": 0}
 {"day": "2026-12-11", "vendor": "gpt", "account": "gpt-1", "lane": "build", "tokens": 10194459, "reserved": 0}
 {"day": "2026-12-11", "vendor": "gpt", "account": "gpt-1", "lane": "review", "tokens": 4273006, "reserved": 0}
+{"day": "2026-12-12", "vendor": "claude", "account": "claude-1", "lane": "build", "tokens": 14276559, "reserved": 0}
+{"day": "2026-12-12", "vendor": "claude", "account": "claude-1", "lane": "review", "tokens": 385408, "reserved": 0}
+{"day": "2026-12-12", "vendor": "claude", "account": "claude-2", "lane": "build", "tokens": 68594732, "reserved": 0}
+{"day": "2026-12-12", "vendor": "claude", "account": "claude-2", "lane": "review", "tokens": 7000572, "reserved": 0}
+{"day": "2026-12-12", "vendor": "gpt", "account": "gpt-1", "lane": "build", "tokens": 10034059, "reserved": 0}
+{"day": "2026-12-12", "vendor": "gpt", "account": "gpt-1", "lane": "review", "tokens": 12657792, "reserved": 0}

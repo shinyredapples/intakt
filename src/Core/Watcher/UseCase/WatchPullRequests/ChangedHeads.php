@@ -49,15 +49,31 @@ final readonly class ChangedHeads
     private function recordListing(string $project, OpenChangeListing $listing): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
-        $changed = $this->find->recordListing($project, $listing);
+        $recorded = $this->find->recordListing($project, $listing);
         $open = $this->find->openOf($project);
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
-        $this->pending->enqueue($project, $changed);
+        $this->pending->enqueue($project, $recorded->changed);
         $forgotten = $this->pending->forgetClosed($project);
-        $this->recordForgotten($project, $forgotten);
+        $this->recordForgotten($project, $this->closedOnce($forgotten, $recorded->closed));
+        // Over every open pull request, not only the ones without a seen row before this listing, because the release before records a reopened pull request's seen row without the line (after a rollback), and an unchanged listing records no rows at all; the board reads the line to undo a close, and a reopening at the same head starts no round that would.
+        $this->ledger->reopenedAmong($project, $open);
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
         $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
+    }
+
+    // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
+    /**
+     * @param list<OpenChange> $pending
+     * @param list<OpenChange> $seen
+     *
+     * @return list<OpenChange>
+     */
+    private function closedOnce(array $pending, array $seen): array
+    {
+        $forgotten = array_map(static fn (OpenChange $head): string => $head->id->value, $pending);
+
+        return [...$pending, ...array_values(array_filter($seen, static fn (OpenChange $head): bool => !in_array($head->id->value, $forgotten, true)))];
     }
 
     // Recorded inside that transaction, so a line the ledger refuses brings the rows and the listing's record back, and the next tick forgets them again; without the line, the card of a failed head would promise a try that never comes.
