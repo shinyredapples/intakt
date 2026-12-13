@@ -29,7 +29,7 @@ final readonly class WatchedHeads
         $red = false;
 
         foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
-            if (!$this->names($line, $project, $change)) {
+            if (!$this->counts($line, $project, $change)) {
                 continue;
             }
 
@@ -39,20 +39,10 @@ final readonly class WatchedHeads
                 continue;
             }
 
-            // Skipped before the newest is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
-            if ($this->isFailedBoot($line)) {
-                continue;
-            }
-
             $red = $opened && LedgerEventKind::HeadRed === $line->event->kind;
         }
 
         return $red;
-    }
-
-    private function isFailedBoot(RecordedEvent $line): bool
-    {
-        return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
     }
 
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
@@ -63,11 +53,22 @@ final readonly class WatchedHeads
         return new Mentions(null === $number ? '"change":'.json_encode($change, JSON_THROW_ON_ERROR) : trim(json_encode('/pull/'.$number, JSON_THROW_ON_ERROR), '"'));
     }
 
+    // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
+    private function counts(RecordedEvent $line, string $project, string $change): bool
+    {
+        return $this->names($line, $project, $change) && !$this->isFailedBoot($line);
+    }
+
     private function names(RecordedEvent $line, string $project, string $change): bool
     {
         $payload = PayloadFields::of($line);
         $named = $payload->text('change');
 
         return $project === $payload->text('project') && null !== $named && ChangeAddress::sameChange($named, $change);
+    }
+
+    private function isFailedBoot(RecordedEvent $line): bool
+    {
+        return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
     }
 }
