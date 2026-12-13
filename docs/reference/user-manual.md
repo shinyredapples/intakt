@@ -1407,7 +1407,15 @@ accounts:
     anthropic: [default, team]
 ```
 
-Before each model call Intakt ranks the provider's accounts by measured room: an account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out, the others rank by the window that resets soonest, an account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie. When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day): for each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply (and for an account at both its five-hour and weekly ceilings, the later of the two resets; a five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, a reading leaving its 30 minutes, or the moment the pace, which rises as the week goes on, lifts its ceiling above its use), and the wait is the earliest of those across the accounts. A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
+Before each model call Intakt ranks the provider's accounts by measured room. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
+
+The others rank by the window that resets soonest. An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie.
+
+When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day). For each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply, and for an account at both its five-hour and weekly ceilings the later of the two resets.
+
+A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
+
+A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
 With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
 
