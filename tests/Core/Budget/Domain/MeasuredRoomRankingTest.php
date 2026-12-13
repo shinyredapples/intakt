@@ -154,6 +154,22 @@ final class MeasuredRoomRankingTest extends TestCase
         self::assertEquals($this->clock->now()->modify('+3 hours'), $left->resetsAt);
     }
 
+    // Both weekly readings leave their trust at 1801 s, the short one taken at 800 s stays trusted, so at the cooldown end of 1200 s past it the account is paced alone on its own 30 % week, below its 70 % short reading; the release is the short window's reset at 3 hours.
+    public function testAnAccountWhoseWeeklyReadingsLeaveTheTrustBeforeItsCooldownEndsIsPacedAloneOnItsOwnWeekAtThatEnd(): void
+    {
+        $first = new Account(Provider::ClaudeCode, 'first');
+        $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'second'), UsageWindow::Weekly, $this->usage(10.0, 144)));
+        $this->readings->record(new WindowReading($first, UsageWindow::Weekly, $this->usage(30.0, 144)));
+        $this->clock->sleep(800);
+        $this->readings->record(new WindowReading($first, UsageWindow::FiveHour, $this->usage(70.0, 3)));
+        $this->holds->coolDown($first, $this->clock->now()->modify('+1200 seconds'));
+
+        $left = $this->pooledRanking()->rank([$first])->leftOut[0];
+
+        self::assertSame(LeftOutCause::AtShortWindowCeiling, $left->cause);
+        self::assertEquals($this->clock->now()->modify('+3 hours'), $left->resetsAt);
+    }
+
     public function testAnAccountWhoseCeilingReadingIsOlderThanTheProbeIntervalIsStillRankedWhenItIsTheOnlyOne(): void
     {
         $this->both('first', $this->usage(10.0, 5), $this->usage(95.0, 48));
