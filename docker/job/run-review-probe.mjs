@@ -12,7 +12,7 @@ const LONGEST_CONTENT_BYTES = 65536;
 // Intakt looks at the job's output at an interval, so one look a second here costs nothing that matters.
 const POLL_MILLISECONDS = 1000;
 
-// Intakt reads a request number of at most six digits, so a job that hands over a million probes cannot make it read an unbounded name.
+// Kept to ProbeRequests::REQUEST, which never reads a longer number: a request past it would wait forever for an answer, so the call fails here instead.
 const LAST_NUMBER = 999999;
 
 const INVALID_REQUEST = -32600;
