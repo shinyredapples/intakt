@@ -154,13 +154,13 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->writes());
     }
 
-    public function testAnIssueAlreadyMarkedIsNotWrittenAgain(): void
+    public function testABlockerLabelPutOnTheIssueByHandStillMarksThePullRequest(): void
     {
         $this->answers = [...$this->mainFailing('audit'), ...$this->advisoryIssueClaimedBy(RecordedTrust::WRITER, 'blocker')];
 
         $this->blockers()->markIn('widget');
 
-        self::assertSame([], $this->writes());
+        self::assertSame(['label 4871 blocker', 'label 4870 blocker'], $this->writes());
     }
 
     public function testAPullRequestMarkRefusedByGitHubIsMadeOnTheNextTickWithTheIssue(): void
@@ -188,7 +188,7 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
     {
         $this->expectExceptionObject(new ForgeWriteFailed('Pull request https://github.com/acme/gadget/pull/4871 is not in the repository of project widget, so it was not marked.'));
 
-        $this->marks()->mark('widget', new Blocker(new FixClaim(4870, 'audit', false), new ChangeId('https://github.com/acme/gadget/pull/4871')));
+        $this->marks()->mark('widget', new Blocker(new FixClaim(4870, 'audit'), new ChangeId('https://github.com/acme/gadget/pull/4871')));
     }
 
     protected function setUp(): void

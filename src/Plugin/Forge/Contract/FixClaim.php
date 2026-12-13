@@ -13,7 +13,6 @@ final readonly class FixClaim
     public function __construct(
         public int $task,
         public string $gate,
-        public bool $marked,
     ) {
     }
 }

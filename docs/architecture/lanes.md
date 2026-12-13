@@ -691,7 +691,7 @@ Built in issue #4892 (part 2 of #4882). A [blocker](../design/05-architecture/08
 1. `DefaultBranches::pinnedOf()` pins main at its current head; a project on another forge stops here.
 2. `CiGateEvidence::failedGatesOnBranch()` reads main's failed gates. `Domain\MainCiFailures` keeps only those on the pinned head from a run without a pull request or a pull request event. With none, the step ends before any work is read, so a green main costs no more calls.
 3. `WorkSource::openWork()` lists the open tasks; each task with an open pull request (the first of its `changes`) is a candidate.
-4. `BlockerMarks::claimsOf()` reads the gates the task claims to fix (a `fixes:<gate>` label applied by an account with write access, [Blocker marks](forge-contract.md#blocker-marks)). The first claim main's failures confirm is marked with `BlockerMarks::mark()`, unless the issue already holds `blocker`.
+4. `BlockerMarks::claimsOf()` reads the gates the task claims to fix (a `fixes:<gate>` label applied by an account with write access, [Blocker marks](forge-contract.md#blocker-marks)). The first claim main's failures confirm is marked with `BlockerMarks::mark()`, on every tick that confirms it, also when the issue already holds `blocker` (a label set by hand marks no pull request).
 
 The step holds no lane lock and opens no transaction, because it only reads the forge and writes labels. A forge failure (`ForgeReadFailed`, `ForgeRateLimited`, `ForgeWriteFailed`) is logged as a warning and ends only this step; the next tick tries again. It never removes a mark, and it does not read pull request heads that leave the gate's inputs untouched (part 3 of #4882).
 

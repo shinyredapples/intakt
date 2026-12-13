@@ -85,7 +85,7 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
         }
 
         $confirmed = array_find($this->marks->claimsOf($project, $task->number), static fn (FixClaim $claim): bool => $failures->confirm($claim->gate));
-        if (!$confirmed instanceof FixClaim || $confirmed->marked) {
+        if (!$confirmed instanceof FixClaim) {
             return;
         }
 

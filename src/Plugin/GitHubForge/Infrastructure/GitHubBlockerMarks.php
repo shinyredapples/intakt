@@ -49,10 +49,9 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         }
 
         $history = $this->histories->of($project, $task, $issue->updatedAt);
-        $marked = $history->currentLabels->contains(self::MARK);
 
         return array_values(array_map(
-            static fn (string $label): FixClaim => new FixClaim($task, substr($label, strlen(self::CLAIM_PREFIX)), $marked),
+            static fn (string $label): FixClaim => new FixClaim($task, substr($label, strlen(self::CLAIM_PREFIX))),
             array_filter($claimed, fn (string $label): bool => $this->appliedByAWriter($project, $history, $label)),
         ));
     }

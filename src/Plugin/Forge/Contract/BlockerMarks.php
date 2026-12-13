@@ -19,7 +19,7 @@ interface BlockerMarks
     #[NoDiscard('a claim nobody reads marks no blocker')]
     public function claimsOf(string $project, int $task): array;
 
-    // The pull request first and the issue last, because the issue's mark is what tells the next tick that both are marked.
+    // Written again on every tick that confirms the claim, because a mark already on the issue may have been put there by hand and so says nothing about the pull request; adding a label it already holds changes nothing.
     /**
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
