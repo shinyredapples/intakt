@@ -8,11 +8,15 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -27,8 +31,11 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
+#[CoversClass(WatchedHeads::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+
     private RoundFixture $fixture;
 
     public function testAChangeNoRoundReviewedHasNoStatus(): void
@@ -283,9 +290,155 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', $canonical));
     }
 
+    public function testRedCiOnThePullRequestOfAPublishedApprovalSendsItToTheBuilder(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+
+        self::assertSame([ReviewStatus::WithBuilder, ReviewStatus::WithBuilder], [$this->latestStatus()->of('alpha', RoundFixture::CHANGE), $this->latestStatus()->ofRound('alpha', RoundFixture::CHANGE, $roundId)]);
+    }
+
+    public function testRedCiOnThePullRequestOfAPublishedOwnerAskTakesItOutOfWaitingOnYou(): void
+    {
+        $this->publishedRound(HeadStatus::Pending);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // Past the whole second, because the round's id keeps the milliseconds of its opening while the ledger keeps the red line's time to the second.
+    public function testRedCiRecordedInTheSecondTheRoundOpenedCounts(): void
+    {
+        $this->fixture->clock->modify('+600 milliseconds');
+        $this->publishedRound(HeadStatus::Success);
+        $this->fixture->clock->modify('+100 milliseconds');
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        // Cleared, because the board's worker reads the line from the database, where its time is kept to the second, not from the watcher's identity map.
+        self::getContainer()->get(EntityManagerInterface::class)->clear();
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testRedCiRecordedBeforeTheRoundOpenedLeavesItsApproval(): void
+    {
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->fixture->clock->modify('+1 second');
+
+        $this->publishedRound(HeadStatus::Success);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // In the second the round opens, so only the order the ledger appended the red line and the round's start line in tells them apart.
+    public function testRedCiRecordedJustBeforeTheRoundOpenedInTheSameSecondLeavesItsApproval(): void
+    {
+        $this->fixture->clock->modify('+100 milliseconds');
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->fixture->clock->modify('+500 milliseconds');
+
+        $this->publishedRound(HeadStatus::Success);
+        self::getContainer()->get(EntityManagerInterface::class)->clear();
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // A failed boot after genuine red CI, because it is no CI result and so must not replace the red CI before it.
+    public function testAFailedBootAfterRedCiKeepsTheRedCi(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->watcherLine(LedgerEventKind::HeadRed, more: ['cause' => FailedBoot::CAUSE, 'reason' => 'The harness exited with 1.']);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // In the same second, so only the order the ledger appended them in tells which line is newer.
+    public function testAPendingLineAppendedAfterTheRedLineInTheSameSecondEndsTheRedCi(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->watcherLine(LedgerEventKind::HeadPending);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testARedLineAppendedAfterAPendingLineInTheSameSecondStillCounts(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadPending);
+        $this->watcherLine(LedgerEventKind::HeadRed);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testARoundQueuedAfterTheRedLineInTheSameSecondEndsTheRedCi(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed);
+        $this->watcherLine(LedgerEventKind::RoundQueued);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // Not red CI, because the watcher writes a failed boot as a red line with a cause: the head failed to start, CI said nothing.
+    public function testAHeadThatFailedToBootIsNoRedCi(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed, more: ['cause' => FailedBoot::CAUSE, 'reason' => 'The harness exited with 1.']);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testRedCiOfAnotherPullRequestOrProjectLeavesTheApproval(): void
+    {
+        $this->publishedRound(HeadStatus::Success);
+
+        $this->watcherLine(LedgerEventKind::HeadRed, 'feat/other');
+        $this->watcherLine(LedgerEventKind::HeadRed, more: ['project' => 'beta']);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testRedCiNamingThePullRequestWithAnotherSpellingCounts(): void
+    {
+        $this->publishedRound(HeadStatus::Success, [], self::PULL);
+
+        $this->watcherLine(LedgerEventKind::HeadRed, 'https://github.com/Acme/Widgets/pull/7/');
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testRedCiOfPullRequest70LeavesPullRequest7Approved(): void
+    {
+        $this->publishedRound(HeadStatus::Success, [], self::PULL);
+
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL.'0');
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.
+    /**
+     * @param array<string, string> $more
+     */
+    private function watcherLine(LedgerEventKind $kind, string $change = RoundFixture::CHANGE, array $more = []): void
+    {
+        $payload = $more + ['project' => 'alpha', 'change' => $change, 'head' => str_repeat('c', 40)];
+
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), 'watch:'.$change))->succeeded());
     }
 
     private function latestStatus(): StoredLatestRoundStatus
@@ -339,9 +492,9 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     /**
      * @param array<string, Verdict> $verdicts
      */
-    private function publishedRound(HeadStatus $status, array $verdicts = []): string
+    private function publishedRound(HeadStatus $status, array $verdicts = [], string $change = RoundFixture::CHANGE): string
     {
-        $roundId = $this->judgedRound($verdicts);
+        $roundId = $this->judgedRound($verdicts, $change);
         $rounds = $this->fixture->transactions();
 
         $rounds->recordPublication($rounds->stored($roundId), $status);
@@ -352,12 +505,12 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     /**
      * @param array<string, Verdict> $verdicts
      */
-    private function judgedRound(array $verdicts = []): string
+    private function judgedRound(array $verdicts = [], string $change = RoundFixture::CHANGE): string
     {
         $vendor = new VerdictPerRole($verdicts);
         $sent = count($this->fixture->bus->messages);
         $judged = count($this->fixture->judgings());
-        $roundId = $this->fixture->startFor(RoundFixture::CHANGE, $this->fixture->bus, 2);
+        $roundId = $this->fixture->startFor($change, $this->fixture->bus, 2);
         foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
             $this->fixture->deliver($message, $vendor);
         }
