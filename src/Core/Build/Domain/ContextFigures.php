@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\Domain;
 
 // Only recorded for people to read and malformed outside the script's exact form, because the builder can write the stream build.sh takes context.log from (docs/architecture/build-context.md).
-final readonly class BuildContext
+final readonly class ContextFigures
 {
     // Far above the largest text the script writes (about 400 bytes), so the form is never matched on a text the builder made large.
     public const int MAX_BYTES = 1024;

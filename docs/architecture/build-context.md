@@ -25,7 +25,7 @@ The filter splits each line at its quotes, which `awk` does in one pass, and kee
 
 ## How Intakt reads it
 
-The builder can write the stream, so the figures are untrusted: they are recorded for people to read and never feed a decision. `RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/BuildContext::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and their sum no more than the total. Anything else is `malformed`, with no figures.
+The builder can write the stream, so the figures are untrusted: they are recorded for people to read and never feed a decision. `RunBuildJob` reads `context.log` for every job the runner ran, whatever the verdict, and `Build/Domain/ContextFigures::fromHandedBack()` accepts only the script's exact form: at most 1024 bytes, whole numbers of at most 15 digits without a leading zero, labels from the two lists, a shape on `Bash` lines only, sizes largest first, one line for each result up to 5, and their sum no more than the total. Anything else is `malformed`, with no figures.
 
 The outcome carries it as `BuildJobOutcome::$context`: null when the job handed back no `context.log` (an older script, a killed job, a refused output).
 
@@ -42,5 +42,5 @@ The payload is written with `json_encode()`'s defaults, so a `/` in a shape is s
 ## Tests
 
 - `BuildScriptTest` runs the script with a scripted CLI: the first message counted once from its last record although a later turn is larger, results answered out of order matched to their calls by id and ranked by bytes with only the 5 largest listed, every label of the two enums written by the script, and a planted `context.log` replaced.
-- `BuildContextTest` refuses unknown labels, a command with arguments, a shape on another tool, a list out of order or not matching the totals, over-long numbers and a file over 1024 bytes.
+- `ContextFiguresTest` refuses unknown labels, a command with arguments, a shape on another tool, a list out of order or not matching the totals, over-long numbers and a file over 1024 bytes.
 - `BuildTaskParksOnSqliteTest` runs the real script through the watch and reads the `build_job` row back from SQLite, without the result text, the raw command or the call ids; and stores the figures, or `malformed`, on the `asked` row.

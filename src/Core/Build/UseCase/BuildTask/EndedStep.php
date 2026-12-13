@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
-use Intakt\Core\Build\Domain\BuildContext;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -27,7 +27,7 @@ final readonly class EndedStep
         public ?string $branch = null,
         public ?string $head = null,
         public ?OutcomeCause $cause = null,
-        public ?BuildContext $context = null,
+        public ?ContextFigures $context = null,
     ) {
     }
 

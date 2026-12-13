@@ -8,7 +8,7 @@ use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
-use Intakt\Core\Build\Domain\BuildContext;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
@@ -63,7 +63,7 @@ final readonly class BuildRun
             ...$cause,
             'usage' => $ended->usage?->payload(),
             // Only for a build job that handed back its context figures, because rows of older jobs and of other steps have none and readers treat a missing key as no figures.
-            ...($ended->context instanceof BuildContext ? ['context' => $ended->context->payload()] : []),
+            ...($ended->context instanceof ContextFigures ? ['context' => $ended->context->payload()] : []),
             ...$checked,
             // Only when the pull request step follows, because older runs and reworks end at the push and readers tell a finished run by this field.
             ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome && !$this->rework instanceof Rework ? ['next' => BuildStep::PullRequest->value] : []),

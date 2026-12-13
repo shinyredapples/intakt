@@ -26,7 +26,7 @@ use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Core\Build\Domain\BugPart;
 use Intakt\Core\Build\Domain\BugReport;
-use Intakt\Core\Build\Domain\BuildContext;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
@@ -198,7 +198,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildProgress::class)]
 #[UsesClass(BuildObservation::class)]
-#[UsesClass(BuildContext::class)]
+#[UsesClass(ContextFigures::class)]
 #[UsesClass(ContextReading::class)]
 #[UsesClass(ToolLabel::class)]
 #[UsesClass(CommandShape::class)]

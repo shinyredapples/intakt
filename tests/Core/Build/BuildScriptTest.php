@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
-use Intakt\Core\Build\Domain\BuildContext;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\CommandShape;
 use Intakt\Core\Build\Domain\ContextReading;
@@ -197,7 +197,7 @@ final class BuildScriptTest extends TestCase
         $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
         self::assertSame("first_turn 1\nresults 1 4\nlargest 4 {$label}\n", $this->outputFile('context.log'));
-        self::assertSame(ContextReading::Read, BuildContext::fromHandedBack($this->outputFile('context.log'))->reading);
+        self::assertSame(ContextReading::Read, ContextFigures::fromHandedBack($this->outputFile('context.log'))->reading);
     }
 
     public function testASessionWithoutMessagesHandsBackEmptyContextFiguresInPlaceOfOnesItPlanted(): void

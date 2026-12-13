@@ -8,7 +8,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
-use Intakt\Core\Build\Domain\BuildContext;
+use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -317,10 +317,10 @@ final readonly class RunBuildJob
         }
     }
 
-    private function contextIn(JobOutput $output): ?BuildContext
+    private function contextIn(JobOutput $output): ?ContextFigures
     {
         $context = $output->contents(self::CONTEXT);
 
-        return null === $context ? null : BuildContext::fromHandedBack($context);
+        return null === $context ? null : ContextFigures::fromHandedBack($context);
     }
 }
