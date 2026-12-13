@@ -119,12 +119,14 @@ final readonly class GateChildren
 
         while ([] !== $waiting || [] !== $running) {
             $waiting = $this->launched($waiting, $running, $forwarding);
-            $ended = $this->ended($running);
-            $running = array_diff_key($running, $ended);
 
-            foreach ($ended as $gate => $result) {
-                $reports[$gate] = $this->keptIn($scratch, GateReport::fromChild($gate, $result, $this->testIds));
-                ($this->afterEachEnd)($reports[$gate]);
+            foreach ($running as $gate => $child) {
+                $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
+
+                if ($result instanceof ProcessResult) {
+                    unset($running[$gate]);
+                    $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
+                }
             }
 
             usleep(self::POLL_MICROSECONDS);
@@ -182,25 +184,14 @@ final readonly class GateChildren
         return $this->runner->startToItsEndWithToolsFrom($this->root, $child);
     }
 
-    /**
-     * @param array<string, RunningChild|ProcessResult> $running
-     *
-     * @return array<string, ProcessResult>
-     */
-    private function ended(array $running): array
+    // Because a stop can land while the child's stderr is written, which blocks for as long as nobody reads it, the gate's line goes out first and nothing waits between its end and its line.
+    private function reportedAtItsEnd(string $gate, ProcessResult $result, ?ScratchDirectory $scratch): GateReport
     {
-        $ended = [];
+        $report = GateReport::fromChild($gate, $result, $this->testIds);
+        ($this->afterEachEnd)($report);
+        fwrite(STDERR, $result->errors);
 
-        foreach ($running as $gate => $child) {
-            $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
-
-            if ($result instanceof ProcessResult) {
-                fwrite(STDERR, $result->errors);
-                $ended[$gate] = $result;
-            }
-        }
-
-        return $ended;
+        return $this->keptIn($scratch, $report);
     }
 
     private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport

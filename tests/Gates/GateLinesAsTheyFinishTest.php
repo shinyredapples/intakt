@@ -80,6 +80,32 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
         self::assertSame([self::SECRETS_LINE], $this->linesOf($check->getOutput()));
     }
 
+    public function testACheckStoppedWhileItWritesAGatesStderrStillShowsThatGatesLine(): void
+    {
+        $home = $this->fakeGatesHome();
+        $check = proc_open([PHP_BINARY, $home->root.'/bin/check', '--root='.$this->emptySandbox()->root, '--only=comments'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $home->root, [...getenv(), GateSlots::VARIABLE => '1']);
+        self::assertIsResource($check);
+        stream_set_blocking($pipes[1], false);
+        $output = '';
+        $until = hrtime(true) + self::LINE_LIMIT_NANOSECONDS;
+
+        while (!str_contains($output, "\n") && hrtime(true) < $until) {
+            $output .= (string) stream_get_contents($pipes[1]);
+            usleep(10000);
+        }
+
+        // Because a blocked write is restarted after the signal, bin/check meets the stop only once the test reads its stderr and the write returns.
+        proc_terminate($check, 15);
+        stream_get_contents($pipes[2]);
+        stream_set_blocking($pipes[1], true);
+        $output .= (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($check);
+
+        self::assertSame(['{"gate":"comments","ok":true,"findings":[],"omitted":0}'], $this->linesOf($output));
+    }
+
     private function fakeGatesHome(): Sandbox
     {
         $real = dirname(__DIR__, 2);

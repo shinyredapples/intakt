@@ -22,7 +22,7 @@ final readonly class CheckResultLine
     ) {
     }
 
-    // The last result line with the unbroken run of gate lines right before it, because bin/check prints its gate lines and then its result line with nothing between them, and a run may print more than one.
+    // The last result line with the gate lines since the result line before it, because a run may print more than one, and bin/check prints each gate's line as the gate ends, so a later gate's stderr in the merged log falls between them.
     public static function in(string $stepOutput): ?self
     {
         $gates = [];
@@ -33,12 +33,10 @@ final readonly class CheckResultLine
 
             if (null !== $fields && array_key_exists('gate', $fields)) {
                 $gates[] = $fields;
-
-                continue;
+            } elseif (null !== $fields && array_key_exists('result', $fields)) {
+                $read = self::read($fields, $gates);
+                $gates = [];
             }
-
-            $read = null !== $fields && array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
-            $gates = [];
         }
 
         return $read;

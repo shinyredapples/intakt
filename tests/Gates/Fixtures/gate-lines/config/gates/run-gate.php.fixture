@@ -21,6 +21,12 @@ if ('cs' === $gate) {
     $reported('cs', file_exists('cs-release') ? '' : 'cs was never released');
 }
 
+// Because the test never reads bin/check's stderr, this much of it fills the pipe, and bin/check blocks while it writes it on.
+if ('comments' === $gate) {
+    fwrite(STDERR, str_repeat("comments diagnostic\n", 65536));
+    $reported('comments', '');
+}
+
 if ('secrets' === $gate) {
     $reported('secrets', 'src/Report.php:3 broken');
 }

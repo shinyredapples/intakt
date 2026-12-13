@@ -48,6 +48,19 @@ final class CheckResultLineTest extends TestCase
         self::assertSame(['docs'], $line?->passedGates);
     }
 
+    public function testAGateLineBeforeALaterGatesStderrStillCountsAsPassed(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            'PHP Warning:  something on stderr of the secrets child',
+            '{"diagnostic":"braced stderr of the secrets child"}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs', 'secrets'], $line?->passedGates);
+    }
+
     public function testAShellTraceTheStepPrintsAfterTheResultLineKeepsTheResult(): void
     {
         $line = CheckResultLine::in($this->log(
