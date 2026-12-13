@@ -332,11 +332,11 @@ Nothing new is stored: the decisions reach the reviewer only as part of the task
 
 ### A repeated claim on a new head
 
-Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope. The result goes into `ReviewBrief::$scoped`; the docs lane gets none.
+Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope, judged on the round's whole diff on both lanes. The result goes into `ReviewBrief::$scoped`.
 
 A recorded finding stays out of scope when all three hold:
 
-1. `FindingKeys::missingCallerClaimOf()` reads it as a missing-caller claim: requirement No overengineering, a word about calling (or `unused`) in the text, a symbol, no risk tag, and a kind other than `logic`.
+1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a word about calling (or `unused`) in the text, a symbol, no risk tag, and a kind other than `logic`.
 2. An item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`) names an issue by number (`#12`) and the symbol's last part as a whole word.
 3. No line the diff adds outside `tests/`, `docs/` and `.md` files mentions that name, except in a comment or its own declaration.
 
