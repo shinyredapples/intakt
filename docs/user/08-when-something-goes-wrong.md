@@ -54,7 +54,9 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A CI run was cancelled
 
-A cancelled CI run nothing replaced counts as red: no review, and `head_red` has the cause `ci_cancelled`. Rerun CI or push again.
+- **What you see:** no review; the ledger's `head_red` line has the cause `ci_cancelled`.
+- **Why:** an unreplaced cancelled CI run counts as red.
+- **What to do:** rerun CI or push again.
 
 ## The network is down
 
@@ -100,8 +102,8 @@ A cancelled CI run nothing replaced counts as red: no review, and `head_red` has
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, or GitHub answers slowly: the board checks the GitHub App about once a minute, waiting up to 15 seconds.
-- **What to do:** look at the server figures under the board (busy and idle threads, waiting requests, worker restarts, hub, forge), or run `php bin/console intakt:server:status` inside the container; `php bin/console intakt:doctor` checks the forge and says what to fix.
+- **Why:** the server is busy, or GitHub answers slowly: about once a minute, loading the board checks the GitHub App connection and can wait up to 15 seconds.
+- **What to do:** look at the row of server figures under the board. Inside the container, `php bin/console intakt:server:status` shows the server's figures; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
 ## A check before a push stops with one error line
 
@@ -161,9 +163,9 @@ After **Play the demo run**, "The demo run is starting" shows above the title, t
 
 ## A page says "The form token is missing or wrong"
 
-- **What you see:** after pressing a button, that sentence.
+- **What you see:** after pressing a button, a page with that sentence.
 - **Why:** the press did not match the page that showed the button. Nothing happened.
-- **What to do:** as the page says, "Go back, reload the page and press the button again."
+- **What to do:** go back, reload, press again.
 
 More cases, and the exact wording of every reason, are in the [complete reference](../reference/user-manual.md).
 
