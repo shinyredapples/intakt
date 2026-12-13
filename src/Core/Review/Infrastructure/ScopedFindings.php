@@ -96,7 +96,7 @@ final readonly class ScopedFindings
         }
 
         $successors = $this->sorted($this->decisions->successorsOf($change->task, $symbol));
-        $before = null === $previous ? [] : $this->sorted($this->decisions->successorsOf($previous->task, $symbol));
+        $before = $previous instanceof ChangeUnderReview ? $this->sorted($this->decisions->successorsOf($previous->task, $symbol)) : [];
 
         return [] !== $successors
             && ([] === $before || $before === $successors)
