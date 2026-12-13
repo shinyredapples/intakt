@@ -793,6 +793,8 @@ php bin/console messenger:consume async
 
 The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
 
+Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
+
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
 If its worker stops a second time, the reviewer is recorded as blocked (`reviewer_blocked` in the ledger, readable with `php bin/console intakt:ledger:events`) and the round goes on without it. A review that takes longer than that hour counts as failed too: an answer that arrives after the hour is dropped and the reviewer is recorded as failed, even when no other worker got the message.
