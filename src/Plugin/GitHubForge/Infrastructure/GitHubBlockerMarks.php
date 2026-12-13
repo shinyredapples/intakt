@@ -8,6 +8,7 @@ use Intakt\Plugin\Forge\Contract\Blocker;
 use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\FixClaim;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -75,9 +76,10 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
         $this->writes->addShown($pull->issuePath(), self::MARK);
         $issuePath = $repository->path().'/issues/'.$blocker->claim->task;
 
+        // Owed on a rate limit too, because main may be green by the time the pause ends, and only the owed mark brings the issue level with its pull request then.
         try {
             $this->writes->addShown($issuePath, self::MARK);
-        } catch (ForgeWriteFailed $refused) {
+        } catch (ForgeWriteFailed|ForgeRateLimited $refused) {
             $this->owed->owe($project, $issuePath, $refused->getMessage());
 
             throw $refused;

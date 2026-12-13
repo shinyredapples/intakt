@@ -82,7 +82,7 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
             return;
         }
 
-        foreach ($this->tasksWithAPullRequest($project) as $task) {
+        foreach ($this->openTasks($project) as $task) {
             // Per task, because one issue that cannot be read or labeled must not hold back the blockers after it. A rate limit still ends the scan, since every later call would meet it too.
             try {
                 $this->markTheConfirmedClaimsOf($project, $task, $failures);
@@ -95,18 +95,16 @@ final readonly class MarkMainCiBlockers implements MainCiBlockers
     /**
      * @return list<OpenTask>
      */
-    private function tasksWithAPullRequest(string $project): array
+    private function openTasks(string $project): array
     {
         $work = $this->work->openWork($project);
-        if (!$work instanceof OpenWork) {
-            return [];
-        }
 
-        return array_values(array_filter($work->tasks, static fn (OpenTask $task): bool => array_first($task->changes) instanceof TaskChange));
+        return $work instanceof OpenWork ? $work->tasks : [];
     }
 
     private function markTheConfirmedClaimsOf(string $project, OpenTask $task, MainCiFailures $failures): void
     {
+        // Only a task with a pull request can be a blocker, and its claims are not read without one.
         $change = array_first($task->changes);
         if (!$change instanceof TaskChange) {
             return;

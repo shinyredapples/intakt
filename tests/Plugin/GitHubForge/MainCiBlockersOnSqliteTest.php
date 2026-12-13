@@ -15,7 +15,10 @@ use Intakt\Plugin\Forge\Contract\DefaultBranches;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\FixClaim;
 use Intakt\Plugin\Forge\Contract\ForgeBudgets;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -42,6 +45,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -98,6 +102,9 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
 
     /** @var list<string> */
     private array $unlabeledWrites = [];
+
+    /** @var list<string> */
+    private array $limitedWrites = [];
 
     /** @var array<string, mixed> */
     private array $savedServer = [];
@@ -224,6 +231,57 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         $blockers->markIn('widget');
 
         self::assertSame([['label 4871 blocker', 'label 4870 blocker'], ['label 4870 blocker']], [$first, $this->writes()]);
+    }
+
+    public function testAnIssueMarkRateLimitedAfterItsPullRequestsIsMadeOnceMainIsGreenAgain(): void
+    {
+        $this->answers = [...$this->mainFailing('audit'), ...$this->advisoryIssueClaimedBy(RecordedTrust::WRITER), ...$this->unrelatedIssue()];
+        $this->limitedWrites = ['4870'];
+        $blockers = $this->blockers();
+        $blockers->markIn('widget');
+        $first = $this->requests;
+        $this->limitedWrites = [];
+        $this->requests = [];
+        $this->rateLimits()->clear();
+        $this->answers = $this->mainGreenAt(self::NEWER_MAIN_HEAD);
+
+        $blockers->markIn('widget');
+
+        self::assertSame([['label 4871 blocker', 'label 4870 blocker'], ['label 4870 blocker']], [array_values(array_filter($first, static fn (string $request): bool => str_starts_with($request, 'label '))), $this->writes()]);
+        self::assertNotContains('issue 4872', $first);
+    }
+
+    public function testAnIssueMarkRateLimitedRaisesTheRateLimit(): void
+    {
+        $this->limitedWrites = ['4870'];
+
+        $this->expectException(ForgeRateLimited::class);
+
+        $this->marks()->mark('widget', new Blocker(new FixClaim(4870, 'audit'), new ChangeId(self::PULL_4871)));
+    }
+
+    public function testADefaultBranchAnsweredUnderAnotherNameIsRefused(): void
+    {
+        $this->answers = [
+            'repository' => json_encode(['default_branch' => 'main'], JSON_THROW_ON_ERROR),
+            'branch/main' => json_encode(['name' => 'trunk', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true], JSON_THROW_ON_ERROR),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered another branch than the default branch "main".'));
+
+        $this->defaultBranches()->pinnedOf('widget');
+    }
+
+    public function testADefaultBranchWhoseHeadIsNoCommitIdIsRefused(): void
+    {
+        $this->answers = [
+            'repository' => json_encode(['default_branch' => 'main'], JSON_THROW_ON_ERROR),
+            'branch/main' => json_encode(['name' => 'main', 'commit' => ['sha' => 'not-a-commit'], 'protected' => true], JSON_THROW_ON_ERROR),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered a default branch head that is not a commit id.'));
+
+        $this->defaultBranches()->pinnedOf('widget');
     }
 
     public function testAnOwedIssueMarkOnceMadeIsNotWrittenAgain(): void
@@ -372,6 +430,23 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
         ], JSON_THROW_ON_ERROR)];
     }
 
+    private function defaultBranches(): DefaultBranches
+    {
+        $branches = $this->scriptedContainer()->get('intakt.test.default_branches');
+        self::assertInstanceOf(DefaultBranches::class, $branches);
+
+        return $branches;
+    }
+
+    // Cleared to stand for the pause running out, because the test install keeps GitHub's pause in memory for the whole test.
+    private function rateLimits(): CacheItemPoolInterface
+    {
+        $pool = self::getContainer()->get(GitHubForgeServices::RATE_LIMITS);
+        self::assertInstanceOf(CacheItemPoolInterface::class, $pool);
+
+        return $pool;
+    }
+
     private function blockers(): MarkMainCiBlockers
     {
         $container = $this->scriptedContainer();
@@ -494,7 +569,9 @@ final class MainCiBlockersOnSqliteTest extends KernelTestCase
 
         return match ($kind) {
             'logs' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$key]]),
-            'label' => new MockResponse(json_encode(in_array($key, $this->unlabeledWrites, true) ? [] : [['name' => 'intakt'], ['name' => 'blocker']], JSON_THROW_ON_ERROR), ['http_code' => in_array($key, $this->refusedWrites, true) ? 502 : 200]),
+            'label' => in_array($key, $this->limitedWrites, true)
+                ? new MockResponse('{"message":"API rate limit exceeded"}', ['http_code' => 429, 'response_headers' => ['Retry-After' => '60']])
+                : new MockResponse(json_encode(in_array($key, $this->unlabeledWrites, true) ? [] : [['name' => 'intakt'], ['name' => 'blocker']], JSON_THROW_ON_ERROR), ['http_code' => in_array($key, $this->refusedWrites, true) ? 502 : 200]),
             'issue' => new MockResponse($this->answers[$route] ?? '{"message":"Not Found"}', ['http_code' => isset($this->answers[$route]) ? 200 : 404]),
             default => new MockResponse($this->answers[$route] ?? throw new LogicException('No scripted answer for '.$route)),
         };

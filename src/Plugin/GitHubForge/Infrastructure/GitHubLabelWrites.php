@@ -38,13 +38,7 @@ final readonly class GitHubLabelWrites
     {
         $answer = $this->write('POST', $issuePath.'/labels', ['labels' => [$label]]);
 
-        try {
-            $names = array_column(array_filter($answer->toArray(false), is_array(...)), 'name');
-        } catch (ExceptionInterface) {
-            throw new ForgeWriteFailed('GitHub answered a label write without a list of labels.');
-        }
-
-        if (!in_array($label, $names, true)) {
+        if (!in_array($label, $this->namesIn($answer), true)) {
             throw new ForgeWriteFailed(sprintf('GitHub answered the write of the %s label without that label.', $label));
         }
     }
@@ -82,6 +76,27 @@ final readonly class GitHubLabelWrites
         }
 
         return $response;
+    }
+
+    // The whole answer must be GitHub's list of label records, because a name found anywhere else does not show the label is on the object.
+    /**
+     * @return list<string>
+     *
+     * @throws ForgeWriteFailed
+     */
+    private function namesIn(ResponseInterface $answer): array
+    {
+        try {
+            $labels = $answer->toArray(false);
+        } catch (ExceptionInterface) {
+            $labels = null;
+        }
+
+        if (!is_array($labels) || !array_is_list($labels) || !array_all($labels, static fn (mixed $entry): bool => is_array($entry) && is_string($entry['name'] ?? null))) {
+            throw new ForgeWriteFailed('GitHub answered a label write without a list of labels.');
+        }
+
+        return array_column($labels, 'name');
     }
 
     /**

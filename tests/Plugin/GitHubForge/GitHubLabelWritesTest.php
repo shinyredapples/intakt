@@ -60,6 +60,20 @@ final class GitHubLabelWritesTest extends TestCase
         $this->writesAnswering(200, 'not json')->addShown('/repos/acme/widget/issues/7', 'blocker');
     }
 
+    public function testAShownAdditionAnsweredWithAnObjectNamingTheLabelFails(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered a label write without a list of labels.'));
+
+        $this->writesAnswering(200, '{"result":{"name":"blocker"}}')->addShown('/repos/acme/widget/issues/7', 'blocker');
+    }
+
+    public function testAShownAdditionAnsweredWithAMalformedLabelEntryFails(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered a label write without a list of labels.'));
+
+        $this->writesAnswering(200, '[{"name":"blocker"},"intakt"]')->addShown('/repos/acme/widget/issues/7', 'blocker');
+    }
+
     private function writesAnswering(int $status, string $answer = '[]'): GitHubLabelWrites
     {
         $identity = new RecordedTrust(TrustChecks::clock())->client();
