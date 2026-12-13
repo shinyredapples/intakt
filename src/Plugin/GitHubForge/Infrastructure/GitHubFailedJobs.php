@@ -161,6 +161,38 @@ final readonly class GitHubFailedJobs implements FailedJobs
     }
 
     /**
+     * @param non-empty-list<array{origin: CiRunOrigin, run: array<mixed>}> $group
+     *
+     * @return array<mixed>
+     */
+    private function decidingRunOf(CommitId $head, array $group): array
+    {
+        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))]['run'];
+    }
+
+    // Without the pull request, because a run that lists this one anywhere settles its older failure, whatever order GitHub lists the pull requests in.
+    /**
+     * @param array<mixed> $run
+     */
+    private function workflowAndEventRunOf(array $run): CiRun
+    {
+        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
+    }
+
+    // Queued and running are one state here, because only a completed run can be counted.
+    /**
+     * @param array<mixed> $run
+     */
+    private function stateOf(array $run): CiRunState
+    {
+        if (!$this->failed($run, self::PASSED)) {
+            return 'completed' === $this->text($run, 'status') ? CiRunState::Succeeded : CiRunState::Unfinished;
+        }
+
+        return self::CANCELLED === $this->text($run, 'conclusion') ? CiRunState::Cancelled : CiRunState::Failed;
+    }
+
+    /**
      * @param array<mixed> $entry
      */
     private function positive(array $entry, string $key): int
@@ -186,16 +218,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
     }
 
-    /**
-     * @param non-empty-list<array{origin: CiRunOrigin, run: array<mixed>}> $group
-     *
-     * @return array<mixed>
-     */
-    private function decidingRunOf(CommitId $head, array $group): array
-    {
-        return $group[DecidingWorkflowRun::indexIn(new CiState($head, array_map($this->ciRunOf(...), $group)))]['run'];
-    }
-
     // The number orders two runs of one second, because GitHub gives creation times in whole seconds.
     /**
      * @param array{origin: CiRunOrigin, run: array<mixed>} $entry
@@ -205,33 +227,11 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return new CiRun($entry['origin'], $this->stateOf($entry['run']), $this->createdAt($entry['run']), $this->positive($entry['run'], 'run_number'));
     }
 
-    // Queued and running are one state here, because only a completed run can be counted.
-    /**
-     * @param array<mixed> $run
-     */
-    private function stateOf(array $run): CiRunState
-    {
-        if (!$this->failed($run, self::PASSED)) {
-            return 'completed' === $this->text($run, 'status') ? CiRunState::Succeeded : CiRunState::Unfinished;
-        }
-
-        return self::CANCELLED === $this->text($run, 'conclusion') ? CiRunState::Cancelled : CiRunState::Failed;
-    }
-
     /**
      * @param array<mixed> $entry
      */
     private function createdAt(array $entry): DateTimeImmutable
     {
         return $this->moments->parse($this->text($entry, 'created_at'));
-    }
-
-    // Without the pull request, because a run that lists this one anywhere settles its older failure, whatever order GitHub lists the pull requests in.
-    /**
-     * @param array<mixed> $run
-     */
-    private function workflowAndEventRunOf(array $run): CiRun
-    {
-        return new CiRun(new CiRunOrigin((string) $this->positive($run, 'workflow_id'), $this->text($run, 'event'), null), $this->stateOf($run), $this->createdAt($run), $this->positive($run, 'run_number'));
     }
 }
