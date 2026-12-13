@@ -186,6 +186,23 @@ final class ReviewTest extends TestCase
         self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview)->column());
     }
 
+    // A status read after the ledger can name a publication the rounds do not show judged yet.
+    #[DataProvider('statusesAPublicationKeeps')]
+    public function testARunningRoundSitsInReviewWhateverTheStatusReadAfterIt(ReviewStatus $status): void
+    {
+        self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, $status)->column());
+    }
+
+    /**
+     * @return iterable<string, array{ReviewStatus}>
+     */
+    public static function statusesAPublicationKeeps(): iterable
+    {
+        yield 'an owner ask' => [ReviewStatus::WaitingOnYou];
+        yield 'an approval' => [ReviewStatus::Approved];
+        yield 'a request for changes' => [ReviewStatus::WithBuilder];
+    }
+
     #[DataProvider('statusesAClosedPullRequestLeavesBehind')]
     public function testAJudgedReviewOfAClosedPullRequestIsDoneWhateverItsStatus(ReviewStatus $status): void
     {

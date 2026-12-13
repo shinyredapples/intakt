@@ -51,11 +51,15 @@ final readonly class Review
             return BoardColumn::Done;
         }
 
+        // Whatever the status says, because a round is published only after it is judged, so a status read after the ledger snapshot can belong to a publication the snapshot does not show yet.
+        if (!$this->latest()->isChecked()) {
+            return BoardColumn::InReview;
+        }
+
         return match ($this->status) {
             ReviewStatus::WithBuilder => BoardColumn::InReview,
-            ReviewStatus::Approved => BoardColumn::Done,
             ReviewStatus::WaitingOnYou => BoardColumn::WaitingOnYou,
-            ReviewStatus::InReview, null => $this->latest()->isChecked() ? BoardColumn::Done : BoardColumn::InReview,
+            ReviewStatus::Approved, ReviewStatus::InReview, null => BoardColumn::Done,
         };
     }
 

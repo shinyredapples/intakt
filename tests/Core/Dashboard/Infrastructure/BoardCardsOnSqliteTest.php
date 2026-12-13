@@ -168,6 +168,21 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame([], $full->cardsIn(BoardColumn::WaitingOnYou));
     }
 
+    // The ledger read before the judge's line and the status read after the publication, as a board read racing a publication takes them.
+    public function testAnOpenRoundOfALedgerSnapshotStaysInReviewAfterItsOwnerAskIsPublished(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $sent = count($fixture->bus->messages);
+        $judged = count($fixture->judgings());
+        $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
+        $snapshot = $fixture->ledger()->readInOrder();
+
+        $this->judgeAndPublish($fixture, new VerdictPerRole([]), $roundId, $sent, $judged, HeadStatus::Pending);
+
+        self::assertSame([0, 1], [$this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::WaitingOnYou), $this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::InReview)]);
+        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+    }
+
     /**
      * @return iterable<string, array{array<string, Verdict>, list<string>, BoardColumn}>
      */
@@ -204,10 +219,15 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
      */
     private function publishedRound(RoundFixture $fixture, array $verdicts, ?HeadStatus $status = null): void
     {
-        $vendor = new VerdictPerRole($verdicts);
         $sent = count($fixture->bus->messages);
         $judged = count($fixture->judgings());
         $roundId = $fixture->startFor(self::PULL, $fixture->bus, 2);
+        $this->judgeAndPublish($fixture, new VerdictPerRole($verdicts), $roundId, $sent, $judged, $status);
+    }
+
+    // Split from the start, so a test can read the ledger while the round is open and only then let the judge call it and the forge take it.
+    private function judgeAndPublish(RoundFixture $fixture, VerdictPerRole $vendor, string $roundId, int $sent, int $judged, ?HeadStatus $status): void
+    {
         foreach (array_slice($fixture->bus->messages, $sent) as $message) {
             $fixture->deliver($message, $vendor);
         }
