@@ -248,7 +248,8 @@ final class ProbeInReviewJobTest extends TestCase
         $arguments = array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, array_slice([...$spec->command], 4));
         $arguments[2] = $this->folder.'/prompt.md';
         new Filesystem()->copy($hostPaths[ReviewJob::PROMPT], $arguments[2]);
-        $environment = ['HOME' => $this->folder.'/job', 'TMPDIR' => $this->folder.'/job', 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'INTAKT_JOB_EGRESS' => 'chatgpt.com', 'INTAKT_REDUCED_MODE' => false, 'NO_PROXY' => false, 'no_proxy' => false, 'XDG_CONFIG_HOME' => false, 'PATH' => $this->folder.'/bin:'.getenv('PATH'), 'RECORD' => $this->folder];
+        $proxy = 'http://egress-proxy:3128';
+        $environment = ['HOME' => $this->folder.'/job', 'TMPDIR' => $this->folder.'/job', 'INTAKT_JOB_OUTPUT' => $this->folder.'/output', 'INTAKT_JOB_EGRESS' => 'chatgpt.com', 'INTAKT_REDUCED_MODE' => false, 'HTTP_PROXY' => $proxy, 'HTTPS_PROXY' => $proxy, 'http_proxy' => $proxy, 'https_proxy' => $proxy, 'NO_PROXY' => false, 'no_proxy' => false, 'XDG_CONFIG_HOME' => false, 'PATH' => $this->folder.'/bin:'.getenv('PATH'), 'RECORD' => $this->folder];
 
         return new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', ...$arguments], null, $environment, timeout: 30);
     }
