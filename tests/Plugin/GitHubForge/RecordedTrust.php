@@ -27,9 +27,13 @@ final class RecordedTrust
     public const string APP_ADMIN = 'acme-deployer[bot]';
     public const int APP_WRITER_ACCOUNT = 207;
     public const string APP_OF_ANOTHER_ACCOUNT = 'acme-renamed[bot]';
+    public const string APP_ANSWERED_WITHOUT_ACCOUNT = 'acme-unnumbered[bot]';
+    public const string APP_ANSWERED_WITH_STRING_ACCOUNT = 'acme-stringly[bot]';
 
     private const array PERMISSIONS = [
         self::APP_OF_ANOTHER_ACCOUNT => 'permission_app_other_account.json',
+        self::APP_ANSWERED_WITHOUT_ACCOUNT => 'permission_app_without_id.json',
+        self::APP_ANSWERED_WITH_STRING_ACCOUNT => 'permission_app_string_id.json',
         self::APP_WRITER => 'permission_app_writer.json',
         self::APP_ADMIN => 'permission_app_admin.json',
         self::WRITER => 'permission_writer.json',

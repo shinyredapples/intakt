@@ -132,6 +132,16 @@ final class SteeringTrustCheckTest extends TestCase
         self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_WRITER, RecordedTrust::APP_WRITER_ACCOUNT + 1));
     }
 
+    public function testAnAppWhoseWritePermissionAnswerHasNoAccountIdCannotWrite(): void
+    {
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_ANSWERED_WITHOUT_ACCOUNT, 123));
+    }
+
+    public function testAnAppWhoseWritePermissionAnswerGivesTheAccountIdAsAStringCannotWrite(): void
+    {
+        self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::APP_ANSWERED_WITH_STRING_ACCOUNT, 123));
+    }
+
     public function testAnAppWithReadAccessCannotWrite(): void
     {
         self::assertFalse($this->trust(RecordedTrust::MAINTAINER_SLUG)->canAppWrite(self::REPOSITORY, RecordedTrust::READER, 106));
