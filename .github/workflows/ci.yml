@@ -426,18 +426,9 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # The persistence group on each supported engine; bin/check keeps running it on SQLite. One job per engine (a matrix,
-  # fail-fast off), each with only its own database service, so the engines stop competing for one runner: in one job
-  # running all three at once (run 48974588347, 2,728 tests per engine) MySQL took 11:05, PostgreSQL 10:54 and MariaDB
-  # 6:35, though one after another they had taken about 13 minutes in all. Each job also reports how long its schema
-  # rebuilds took. The database's data directory is a tmpfs: the databases are throwaway, so their disk syncs only cost
-  # time. The tests run in the CI image as uid 1000 on the network the runner creates for the job's service, and reach
-  # the database by the service name `database`; no port is published and there is no job container, so no Docker socket
-  # inside. The databases take no password (throwaway, never published). The job's if is the fork guard behind a status
-  # check, like the other jobs, and starts no engine when the changes job answers that the change does not touch
-  # persistence. The service takes no Docker Hub credentials: an empty secret there is a template error that fails the
-  # job, so its image pulls anonymously; the steps log in like the other jobs. Every engine runs to its end even when
-  # another fails, so the run reports every engine, each in its own job and log group.
+  # One job per engine, so the engines stop competing for one runner (run 48974588347, all three in one job: MySQL 11:05,
+  # PostgreSQL 10:54, MariaDB 6:35). The service takes no Docker Hub credentials: an empty secret there is a template
+  # error that fails the job. The rest is in docs/architecture/ci.md.
   persistence-engine:
     name: persistence (${{ matrix.engine }})
     needs: [changes, ref]
@@ -496,11 +487,8 @@ jobs:
           URL: ${{ matrix.engine == 'postgresql' && 'postgresql://postgres@database:5432/intakt' || 'mysql://root@database:3306/intakt' }}
           COMPOSER_CACHE: ${{ runner.temp }}/composer-cache
         run: .github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"
-  # The one required status of the engines. Its if is the one the single engine job had, with the failed main and ref
-  # jobs named instead of failure(), which would count a failed engine job and skip this one (a skipped required check
-  # reads as green). So it is skipped exactly when that job was, passes as a no-op when the changes job answers false
-  # (the change does not touch persistence), fails on any answer but true or false, and otherwise fails unless every
-  # engine job succeeded.
+  # The one required status of the engines. Its if names the failed main and ref jobs instead of failure(), which would
+  # count a failed engine job and skip this one, and a skipped required check reads as green.
   persistence:
     needs: [main, changes, ref, persistence-engine]
     if: ${{ !cancelled() && needs.main.result != 'failure' && needs.ref.result != 'failure' && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
