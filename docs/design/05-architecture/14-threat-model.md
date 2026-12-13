@@ -78,6 +78,10 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
+  Accepted scope in the task's decisions (#4990): the code lane's instructions tell the reviewer to treat work that a Decisions section of the task text moves to a named successor issue as that issue's scope, and to raise it again when the diff changes that boundary. The decisions and the successor's number are no new input: they arrive only inside the one task fence, as task text, and no code parses them or decides anything on them.
+
+  A steered Decisions section can at most talk a reviewer out of a finding into a follow-up note, as any task text can; tasks count only from people with write access, and the quorum, the verdict step's plain-code rules and green CI still hold.
+
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
   The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
