@@ -88,6 +88,47 @@ final class PhpLooseScanTest extends TestCase
         );
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function anonymousClassesWithBracedArguments(): iterable
+    {
+        yield 'a closure with a statement in its body' => ['new class(function () { return 1; })'];
+        yield 'another anonymous class' => ['new class(new class {})'];
+        yield 'another anonymous class with a statement in its method' => ['new class(new class { public function run() { return 1; } })'];
+    }
+
+    #[DataProvider('anonymousClassesWithBracedArguments')]
+    public function testAMethodOfAnAnonymousClassWithBracedArgumentsIsNoStandaloneFunction(string $anonymousClass): void
+    {
+        self::assertSame(
+            [['kind' => 'class', 'name' => 'Cart', 'certain' => true], ['kind' => 'method', 'name' => 'Cart::make', 'certain' => true]],
+            $this->scanOf('<?php class Cart { public function make() { return '.$anonymousClass.' { public function save() {} }; } }')->declarations(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function punctuationInsideStringsAndMarkup(): iterable
+    {
+        yield 'a closing brace in an interpolated string' => ['echo "$x}";'];
+        yield 'an opening brace in an interpolated string' => ['echo "$x{";'];
+        yield 'a semicolon in an interpolated string' => ['echo "$x;";'];
+        yield 'braced interpolation' => ['echo "{$x} and ${y} and {$z[\'}\']}";'];
+        yield 'a closing brace in a heredoc' => ["echo <<<TXT\n\$x}\nTXT;\n"];
+        yield 'a closing brace in markup' => ['?>}<?php'];
+    }
+
+    #[DataProvider('punctuationInsideStringsAndMarkup')]
+    public function testPunctuationInsideAStringOrMarkupLeavesTheNextMethodInItsClass(string $body): void
+    {
+        self::assertSame(
+            [['kind' => 'class', 'name' => 'Cart', 'certain' => true], ['kind' => 'method', 'name' => 'Cart::first', 'certain' => true], ['kind' => 'method', 'name' => 'Cart::save', 'certain' => true]],
+            $this->scanOf('<?php class Cart { public function first() { '.$body.' } public function save() {} }')->declarations(),
+        );
+    }
+
     public function testAPropertyHookAndAClosureConstantLeaveTheNextMethodInItsClass(): void
     {
         self::assertSame(

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use PhpToken;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The braces and brackets a scan of one PHP file is inside, so it can tell the top level from a class body and a class body from code; excluded, because one scan builds it and keeps its state for that one pass, not the container.
@@ -18,9 +17,9 @@ final class PhpBlocks
 
     /** @var list<array{type: string, name: string, certain: bool}> */
     private array $frames = [];
-    /** @var array{type: string, name: string, certain: bool}|null */
-    private ?array $pending = null;
-    private int $pendingNesting = 0;
+    // A stack, because the arguments of an anonymous class may hold another one whose body comes first.
+    /** @var list<array{frame: array{type: string, name: string, certain: bool}, nesting: int, depth: int}> */
+    private array $pending = [];
     private int $nesting = 0;
 
     // Inside a namespace block counts as the top level, because its statements are the file's own.
@@ -48,22 +47,33 @@ final class PhpBlocks
         $this->expect(['type' => self::ANONYMOUS_CLASS_BODY, 'name' => '', 'certain' => false]);
     }
 
-    // Because a `;` before the brace means the expected body never came.
+    // Only at the depth of the keyword or deeper, because a `;` there means the expected body never came, while a `;` in a closure among the arguments of `new class(...)` ends only a statement of that closure.
     public function forgetExpectedBody(): void
     {
-        $this->pending = null;
+        while ([] !== $this->pending && $this->isHereOrDeeper(array_last($this->pending))) {
+            array_pop($this->pending);
+        }
     }
 
-    public function open(PhpToken $brace): void
+    public function open(bool $isPlainBrace): void
     {
-        $frame = $this->pendingNesting === $this->nesting && $brace->is('{') ? $this->pending : null;
-        $this->frames[] = $frame ?? ['type' => self::CODE, 'name' => '', 'certain' => false];
-        $this->pending = null === $frame ? $this->pending : null;
+        $expected = array_last($this->pending);
+
+        if ($isPlainBrace && null !== $expected && $this->isHere($expected)) {
+            array_pop($this->pending);
+            $this->frames[] = $expected['frame'];
+
+            return;
+        }
+
+        $this->frames[] = ['type' => self::CODE, 'name' => '', 'certain' => false];
     }
 
+    // Drops the bodies expected inside the closed block too, because a later block of the same depth is not theirs.
     public function close(): void
     {
         array_pop($this->frames);
+        $this->pending = array_values(array_filter($this->pending, fn (array $expected): bool => $expected['depth'] <= count($this->frames)));
     }
 
     public function nest(int $change): void
@@ -92,7 +102,22 @@ final class PhpBlocks
      */
     private function expect(array $frame): void
     {
-        $this->pending = $frame;
-        $this->pendingNesting = $this->nesting;
+        $this->pending[] = ['frame' => $frame, 'nesting' => $this->nesting, 'depth' => count($this->frames)];
+    }
+
+    /**
+     * @param array{frame: array{type: string, name: string, certain: bool}, nesting: int, depth: int} $expected
+     */
+    private function isHere(array $expected): bool
+    {
+        return $expected['nesting'] === $this->nesting && $expected['depth'] === count($this->frames);
+    }
+
+    /**
+     * @param array{frame: array{type: string, name: string, certain: bool}, nesting: int, depth: int} $expected
+     */
+    private function isHereOrDeeper(array $expected): bool
+    {
+        return $expected['nesting'] >= $this->nesting && $expected['depth'] >= count($this->frames);
     }
 }

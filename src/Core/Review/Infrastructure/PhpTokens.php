@@ -12,7 +12,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class PhpTokens
 {
-    private const array OPENERS = ['(', '[', '{', T_ATTRIBUTE, T_DOLLAR_OPEN_CURLY_BRACES];
+    // With both interpolation openers, because `"{$x}"` and `"${x}"` close with a plain `}`.
+    private const array OPENERS = ['(', '[', '{', T_ATTRIBUTE, T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES];
     private const array CLOSERS = [')', ']', '}'];
     private const array STATEMENT_ENDS = [';', T_CLOSE_TAG];
     // Because after these a keyword is a member or constant name (`Cart::class`, `$cart->class`), never a declaration.
@@ -83,14 +84,25 @@ final readonly class PhpTokens
         return null;
     }
 
+    // By token ID, because PhpToken::is() compares a punctuation kind with the text, and the text `}` or `;` of a string segment or of markup is no punctuation.
+    /**
+     * @param list<int|string> $kinds
+     */
+    public function is(int $i, array $kinds): bool
+    {
+        $id = $this->tokens[$i]->id;
+
+        return array_any($kinds, static fn (int|string $kind): bool => $id === (is_string($kind) ? ord($kind) : $kind));
+    }
+
     public function isStatementEnd(int $i): bool
     {
-        return $this->tokens[$i]->is(self::STATEMENT_ENDS);
+        return $this->is($i, self::STATEMENT_ENDS);
     }
 
     public function depthChange(int $i): int
     {
-        return $this->tokens[$i]->is(self::OPENERS) ? 1 : -(int) $this->tokens[$i]->is(self::CLOSERS);
+        return $this->is($i, self::OPENERS) ? 1 : -(int) $this->is($i, self::CLOSERS);
     }
 
     // The closer of the bracket group that opens at $i, so a scan can step over an attribute or a trait adaptation block whole.
@@ -142,7 +154,7 @@ final readonly class PhpTokens
     {
         $name = $this->next($i);
 
-        return null !== $name && $this->tokens[$name]->is(self::REFERENCE_MARKS) ? $this->plainNameAt($this->next($name)) : $this->plainNameAt($name);
+        return null !== $name && $this->is($name, self::REFERENCE_MARKS) ?$this->plainNameAt($this->next($name)) : $this->plainNameAt($name);
     }
 
     // Only `class` before arguments, a body, `extends` or `implements`, because `new class` takes no name and a named argument `class:` is no class at all.
@@ -150,7 +162,7 @@ final readonly class PhpTokens
     {
         $after = $this->next($i);
 
-        return $this->tokens[$i]->is(T_CLASS) && null !== $after && $this->tokens[$after]->is(self::ANONYMOUS_CLASS_STARTS) && !$this->followsMemberAccess($i);
+        return $this->tokens[$i]->is(T_CLASS) && null !== $after && $this->is($after, self::ANONYMOUS_CLASS_STARTS) && !$this->followsMemberAccess($i);
     }
 
     // Each name directly before an `=` outside brackets, because `const A = 1, B = [2, 3];` declares A and B and a typed class constant puts its type first.
@@ -166,7 +178,7 @@ final readonly class PhpTokens
             $depth += $this->depthChange($j);
             $previous = $this->previous($j);
 
-            if (0 === $depth && $this->tokens[$j]->is('=') && null !== $previous && $this->tokens[$previous]->is(T_STRING)) {
+            if (0 === $depth && $this->is($j, ['='])&& null !== $previous && $this->tokens[$previous]->is(T_STRING)) {
                 $names[] = $this->tokens[$previous]->text;
             }
         }
@@ -178,7 +190,7 @@ final readonly class PhpTokens
     public function traitUseEnd(int $i): int
     {
         for ($j = $this->next($i); null !== $j; $j = $this->next($j)) {
-            if ($this->isStatementEnd($j) || $this->tokens[$j]->is('{')) {
+            if ($this->isStatementEnd($j) || $this->is($j, ['{'])) {
                 return $this->isStatementEnd($j) ? $j - 1 : $this->matching($j);
             }
         }

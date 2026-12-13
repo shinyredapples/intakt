@@ -10,7 +10,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class PhpLooseScan
 {
-    private const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
+    // The keywords whose declarations share PHP's one class table.
+    public const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
     private const array MODIFIERS = [T_ATTRIBUTE, T_ABSTRACT, T_FINAL, T_READONLY];
 
     private readonly PhpBlocks $blocks;
@@ -85,7 +86,7 @@ final class PhpLooseScan
             return $this->startStatement($i);
         }
 
-        if ($this->tokens->at($i)->is('}')) {
+        if ($this->tokens->is($i, ['}'])) {
             $this->blocks->close();
 
             return $this->startStatement($i);
@@ -125,7 +126,7 @@ final class PhpLooseScan
         $this->namespace = $named ? $this->tokens->at($name)->text : '';
         $end = $this->tokens->next($named ? $name : $i) ?? $this->tokens->last();
 
-        if ($this->tokens->at($end)->is('{')) {
+        if ($this->tokens->is($end, ['{'])) {
             $this->blocks->openNamespace();
 
             return $this->startStatement($end);
@@ -236,10 +237,8 @@ final class PhpLooseScan
 
     private function code(int $i): int
     {
-        $token = $this->tokens->at($i);
-
-        if ($token->is(['{', T_DOLLAR_OPEN_CURLY_BRACES])) {
-            $this->blocks->open($token);
+        if ($this->tokens->is($i, ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
+            $this->blocks->open($this->tokens->is($i, ['{']));
 
             return $this->startStatement($i);
         }

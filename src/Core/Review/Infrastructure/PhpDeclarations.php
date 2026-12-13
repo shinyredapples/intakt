@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class PhpDeclarations
 {
-    private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
+    private const string CLASS_TABLE = 'class-like';
 
     /**
      * @param list<array{kind: string, name: string, certain: bool}> $declarations
@@ -56,7 +56,7 @@ final readonly class PhpDeclarations
         return array_map(static fn (array $declaration): array => [...$declaration, 'certain' => $tokens->parses() && $declaration['certain']], $declarations);
     }
 
-    // Because only one of two declarations of the same name can run, and the scan cannot tell which.
+    // Because only one of two declarations of the same name can run, and the scan cannot tell which; a member of a class-like declared twice too, because it is no more certain than its owner.
     /**
      * @param list<array{kind: string, name: string, certain: bool}> $declarations
      *
@@ -73,9 +73,22 @@ final readonly class PhpDeclarations
 
         return array_map(static function (array $declaration) use ($counts): array {
             [$table, $key] = self::symbolOf($declaration);
+            $owner = self::ownerOf($declaration);
+            $ownerOnce = null === $owner || 1 === ($counts[self::CLASS_TABLE][$owner] ?? 0);
 
-            return [...$declaration, 'certain' => $declaration['certain'] && 1 === $counts[$table][$key]];
+            return [...$declaration, 'certain' => $declaration['certain'] && 1 === $counts[$table][$key] && $ownerOnce];
         }, $declarations);
+    }
+
+    // The class-like a method or class constant belongs to, as PHP compares its name.
+    /**
+     * @param array{kind: string, name: string, certain: bool} $declaration
+     */
+    private static function ownerOf(array $declaration): ?string
+    {
+        $cut = strpos($declaration['name'], '::');
+
+        return false === $cut ? null : strtolower(substr($declaration['name'], 0, $cut));
     }
 
     // The symbol table PHP keeps the name in and the name as PHP compares it there: class-likes share one table, and only a constant's own name keeps its letter case.
@@ -86,7 +99,7 @@ final readonly class PhpDeclarations
      */
     private static function symbolOf(array $declaration): array
     {
-        $table = in_array($declaration['kind'], self::CLASS_LIKE_KINDS, true) ? 'class-like' : $declaration['kind'];
+        $table = in_array($declaration['kind'], PhpLooseScan::CLASS_LIKES, true) ? self::CLASS_TABLE : $declaration['kind'];
 
         if ('constant' !== $declaration['kind']) {
             return [$table, strtolower($declaration['name'])];

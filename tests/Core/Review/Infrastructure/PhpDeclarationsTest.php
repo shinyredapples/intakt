@@ -126,6 +126,22 @@ final class PhpDeclarationsTest extends TestCase
         );
     }
 
+    public function testTheMembersOfAClassLikeDeclaredTwiceAreUncertainToo(): void
+    {
+        self::assertSame(
+            [
+                ['kind' => 'class', 'name' => 'Cart', 'certain' => false],
+                ['kind' => 'method', 'name' => 'Cart::save', 'certain' => false],
+                ['kind' => 'constant', 'name' => 'Cart::KIND', 'certain' => false],
+                ['kind' => 'class', 'name' => 'cart', 'certain' => false],
+                ['kind' => 'method', 'name' => 'cart::load', 'certain' => false],
+                ['kind' => 'class', 'name' => 'Order', 'certain' => true],
+                ['kind' => 'method', 'name' => 'Order::save', 'certain' => true],
+            ],
+            PhpDeclarations::in('<?php class Cart { function save() {} const KIND = 1; } class cart { function load() {} } class Order { function save() {} }')->all(),
+        );
+    }
+
     public function testTheFileScopeQualifiesAnImportedAlias(): void
     {
         $scope = PhpDeclarations::in('<?php namespace Shop; use Shop\Other\Cart as Basket; final class Order {}')->scope();

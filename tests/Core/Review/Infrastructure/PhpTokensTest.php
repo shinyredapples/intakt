@@ -23,6 +23,24 @@ final class PhpTokensTest extends TestCase
         yield 'an anonymous class' => ['<?php $cart = new class {};'];
     }
 
+    public function testAStringSegmentSpelledAsPunctuationIsNoPunctuation(): void
+    {
+        $tokens = PhpTokens::of('<?php echo "$x}";');
+        $segment = $this->nth($tokens, 4);
+
+        self::assertSame('}', $tokens->at($segment)->text);
+        self::assertFalse($tokens->is($segment, ['}']));
+        self::assertSame(0, $tokens->depthChange($segment));
+    }
+
+    public function testBracedInterpolationOpensAGroupItsPlainBraceCloses(): void
+    {
+        $tokens = PhpTokens::of('<?php echo "{$x}";');
+
+        self::assertSame(1, $tokens->depthChange($this->nth($tokens, 3)));
+        self::assertSame(-1, $tokens->depthChange($this->nth($tokens, 5)));
+    }
+
     public function testAFileThatParsesSaysSo(): void
     {
         self::assertTrue(PhpTokens::of('<?php final class Cart {}')->parses());
