@@ -116,27 +116,6 @@ final readonly class AsyncDeliveryLocks
         return $this->directory.'/'.$deliveryId.$suffix;
     }
 
-    // Read and write (mode +), because the holder reads its own date back before a keepalive; a marker that cannot be opened gives the lock back, so a failed hold leaves nothing held.
-    /**
-     * @param resource $lock
-     *
-     * @return resource
-     */
-    private function openedOrGivenBack(string $marker, string $lockFile, mixed $lock): mixed
-    {
-        $dating = @fopen($marker, 'c+e');
-
-        if (false === $dating) {
-            @unlink($lockFile);
-            flock($lock, LOCK_UN);
-            fclose($lock);
-
-            throw DeliveryLockFailed::unreachable($marker);
-        }
-
-        return $dating;
-    }
-
     // Opened close-on-exec (mode e), because a job the consumer starts must not inherit the lock and keep a killed consumer's delivery looking alive.
     /**
      * @return resource
@@ -209,5 +188,26 @@ final readonly class AsyncDeliveryLocks
         }
 
         return false;
+    }
+
+    // Read and write (mode +), because the holder reads its own date back before a keepalive; a marker that cannot be opened gives the lock back, so a failed hold leaves nothing held.
+    /**
+     * @param resource $lock
+     *
+     * @return resource
+     */
+    private function openedOrGivenBack(string $marker, string $lockFile, mixed $lock): mixed
+    {
+        $dating = @fopen($marker, 'c+e');
+
+        if (false === $dating) {
+            @unlink($lockFile);
+            flock($lock, LOCK_UN);
+            fclose($lock);
+
+            throw DeliveryLockFailed::unreachable($marker);
+        }
+
+        return $dating;
     }
 }

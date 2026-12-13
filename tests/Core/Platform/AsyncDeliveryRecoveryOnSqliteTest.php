@@ -61,6 +61,9 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private string $folder;
     private MockClock $clock;
 
+    // A property, because the bus that stands in for the handler is built before the worker it calls back into.
+    private ?Worker $worker = null;
+
     public function testTheReceiverHoldsAFetchedDeliveryUntilItIsAcknowledged(): void
     {
         $id = $this->queued();
@@ -252,18 +255,17 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $id = $this->queued();
         touch($this->folder.'/log');
         $records = new LogRecords($this->folder.'/log');
-        $worker = null;
         $handled = [];
-        $bus = new BusHandlingWithAProbe(function () use (&$worker, &$handled): void {
+        $bus = new BusHandlingWithAProbe(function () use (&$handled): void {
             $this->clock->sleep(self::LAST_KEEPALIVE + 1);
             $handled[] = 'keepalive alarm';
-            $worker?->keepalive(null);
+            $this->worker?->keepalive(null);
             $handled[] = 'handler finished';
-            $worker?->stop();
+            $this->worker?->stop();
         });
-        $worker = new Worker(['async' => $this->receiver()], $bus, null, new RecordingLogger($records), null, $this->clock);
+        $this->worker = new Worker(['async' => $this->receiver()], $bus, null, new RecordingLogger($records), null, $this->clock);
 
-        $worker->run(['sleep' => 0]);
+        $this->worker->run(['sleep' => 0]);
 
         self::assertSame(['keepalive alarm', 'handler finished'], $handled);
         self::assertContains(
@@ -510,22 +512,6 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return DeliveryLockProbe::markerIn($this->folder.'/locks', $id);
     }
 
-    /**
-     * @return resource
-     */
-    private function lockedAsTheEarlierRelease(string $id): mixed
-    {
-        if (!is_dir($this->folder.'/locks')) {
-            mkdir($this->folder.'/locks');
-        }
-
-        $handle = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
-        self::assertIsResource($handle);
-        self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
-
-        return $handle;
-    }
-
     private function markerDateOf(string $id): string
     {
         $date = file_get_contents($this->markerOf($id));
@@ -595,5 +581,21 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function queue(Connection $connection): DoctrineQueue
     {
         return new DoctrineQueue(['redeliver_timeout' => self::REDELIVER_TIMEOUT, 'auto_setup' => false], $connection);
+    }
+
+    /**
+     * @return resource
+     */
+    private function lockedAsTheEarlierRelease(string $id): mixed
+    {
+        if (!is_dir($this->folder.'/locks')) {
+            mkdir($this->folder.'/locks');
+        }
+
+        $handle = fopen(DeliveryLockProbe::lockIn($this->folder.'/locks', $id), 'ce');
+        self::assertIsResource($handle);
+        self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
+
+        return $handle;
     }
 }
