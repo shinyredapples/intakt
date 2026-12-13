@@ -88,7 +88,7 @@ final readonly class GitHubBlockerMarks implements BlockerMarks
     #[Override]
     public function finishOwed(string $project): void
     {
-        $failures = array_filter(array_map(fn (string $issuePath): ?string => $this->finish($project, $issuePath), $this->owed->of($project)));
+        $failures = array_filter(array_map(fn (string $issuePath): ?string => $this->finish($project, $issuePath), $this->owed->of($project)), is_string(...));
 
         if ([] !== $failures) {
             throw new ForgeWriteFailed('Owed issue marks were not made: '.implode('; ', $failures));
