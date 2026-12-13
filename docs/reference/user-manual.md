@@ -2258,6 +2258,8 @@ Intakt also checks this itself on every new commit. When an earlier round record
 
 That holds while a decision still moves that symbol's caller to the successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, the finding counts at the severity the reviewer gave.
 
+Write that decision as one sentence that names the symbol, its caller and the issue number, and no other symbol. A decision that also says some of it stays here, and a finding that says something else is unused (for example a formatter the symbol creates), keep the reviewer's severity.
+
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 
 Each reviewer keeps its conversation of a review round (the prompt, the model's answers, the tool calls and what they returned) in the database table `reviewer_conversation`, one conversation per reviewer and round (a reviewer that is started again, after a stopped worker or a rate limit, begins a new one), so a reviewer never sees what another one was told or answered; a review that would reuse a conversation already started is refused before the model is asked. `php bin/console doctrine:migrations:migrate` creates it with the ledger table. Prompt caching is on for Anthropic models (the five-minute window), so a round that follows another in a review pays less for the part of the conversation the provider already holds.
