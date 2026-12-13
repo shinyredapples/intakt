@@ -13,7 +13,7 @@ Worth knowing:
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
-- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code, with no model call, and the round records `judge_done` with `path` set to `plain_code`.
+- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
 - Otherwise the shared blocking findings are `act` in plain code. One model call gets only the other findings the quote check kept (P3 findings and unshared ones); with none left, no call runs. Both sets of marks form one `VerdictStepCall`, which keeps the fallback flag of the model's answer and records `path` `model`, because a model call ended the step; with no call, it records `plain_code`. A row without `path` reads as `model`.
 - Plain code links shared findings of one hunk: `ReviewersAgree::sameCauses()` gives each later one the nearest earlier one with its severity, file and words as `same_cause_as` (a tie goes to panel order); `CausesInOneHunk` and `OnePerPlace` keep links at most five lines apart.
 - A mark the model returns for a finding it was not asked about is ignored, and so is its link to one.
@@ -328,7 +328,40 @@ When the diff changes that boundary (it does part of the moved work, adds the pr
 
 From round two, an open finding only about moved work goes under `resolved` with the same note while the boundary holds; an open finding about a defect stays open until the code is fixed.
 
-Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Plain code does not parse them, so no decision of the round depends on them. Matching a repeated finding across heads by claim and symbol, and suppressing a blocking repeat, are part 2 of #4935. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+
+### A repeated claim on a new head
+
+Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope, judged on the round's whole diff on both lanes. The result goes into `ReviewBrief::$scoped`.
+
+A recorded finding stays out of scope when all four hold:
+
+1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a symbol, no risk tag, a kind other than `logic`, and a finding text that is one whole sentence of a few fixed forms with the symbol right beside the absence: "nothing calls Cart::total" (or "no production code calls"), "no production caller of Cart::total", "Cart::total has no production caller", "Cart::total is never called", "Cart::total is unused", followed by nothing but "in production", "at line 14" or "yet".
+2. `SuccessorDecisions::successorsOf()` names an issue: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`), outside fenced code blocks, has one sentence "The caller of `Cart::total` moves to #12" ("is deferred to #12", "goes to #12") that ends there. The item holds no word that keeps the work (not, never, keep, stays, here, this change).
+3. That issue number is the one the latest earlier round's task named for the symbol, when it named any (`ScopedFindings::previousOf()`), so a decision that changes `#12` to `#13` ends the exception.
+4. `ProductionCallers::addedFor()`: no hunk that adds code outside the root `tests/` and `docs/` folders, `*Test.php` and `.md` files mentions the symbol's last part, in any letter case, once comments and its own declaration are cut out. The whole new side of the hunk counts, context lines too, so an added receiver whose `->total()` is on a context line is a caller; a same-name method that forwards to it is one too.
+
+   In a `.php` file, PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, and a block comment the hunk leaves open counts as code. In any other file every added line is code.
+
+Any other wording keeps the reviewer's severity. A second sentence ("Nothing calls Cart::total. It also drops the discount."), "Nothing uses Cart::total", "Cart::total output is never used", "The result of Cart::total is unused" and "nothing calls Invoice::total" are no such claim.
+
+In the decisions, `Invoice::total`, a bare `total()`, "Wiring `Cart::total` into checkout goes to #12", "`Cart::total`'s caller moves to #12", a sentence inside a code fence, `Sales\Cart::total` for a claim on `Billing\Cart::total` or on a `Cart::total` without a namespace, and "The caller of Cart::total is required now, but rounding moves to #12." move nothing.
+
+`ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
+
+A `repeat` of an open id counts only when the open finding under that id has the same claim key, so a reviewer that repeats an open defect's id in a moved claim's words leaves the defect open and blocking. Such a repeat of an open finding stored at P1 or P2 becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it.
+
+A repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+
+The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
+
+The verdict step goes by the same rule: `DecideRoundHandler` marks `defer` every P3 of the round with the claim key of a finding still out of scope (`DecidedRounds::movedClaimIdsOf()`, `ScopedFindings::movedClaimIdsOf()`), whatever the model or the agreeing reviewers marked. So the claim is a follow-up, never on the act list, and a `changes` vote of only such P3s counts as approval.
+
+A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
+
+`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewBefore()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
+
+A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 whose first round is no longer stored keeps it. A P3 a reviewer gave by itself on a round the scope also held reads as lowered: nothing stored tells the two apart, and that reading only lets the claim block again once the scope ended (maintainer decision on #4991). Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 

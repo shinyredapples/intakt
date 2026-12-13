@@ -103,6 +103,7 @@ use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
+use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -450,6 +451,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
         self::assertSame(1, preg_match_all("/the number of CI jobs that failed:\n\n<<<UNTRUSTED check result fence-\\S+\n2\n/", $prompt));
+    }
+
+    public function testTheBuildJobOfAHeadSentBackForACancelledRunIsToldTheRunWasCancelledAndNotThatATestFailed(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Cancelled)];
+        $this->sentBackForRedCi(self::HEAD, 1, RedCiCause::CiCancelled);
+
+        $this->rework();
+
+        $prompt = new Filesystem()->readFile($this->folder.'/received/prompt.md');
+        self::assertSame([1, false], [preg_match_all("/because its CI run was cancelled and no newer run replaced it \\(a job ran out of time, or someone stopped the run\\), so the cancel triggered the send-back; jobs that finished before it may still have failed; the number of CI jobs that were cancelled or failed:\n\n<<<UNTRUSTED check result fence-\\S+\n1\n/", $prompt), str_contains($prompt, 'sent this head back for red CI')]);
     }
 
     public function testTheBuildJobGetsNoFailedJobCountTheLaneRecordedForAnOlderHead(): void
@@ -1242,9 +1255,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     }
 
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
-    private function sentBackForRedCi(string $head, int $failedJobs): void
+    private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
-        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0), JsonEncoder::FORMAT);
+        $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('acme', self::PULL, $head, $failedJobs, 0, $cause), JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
     }
 

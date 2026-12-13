@@ -7,7 +7,7 @@ namespace Intakt\Tests\Gates;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 
-// Dependabot reads image tags from Dockerfiles only, so the persistence job takes its database images from one.
+// Dependabot reads image tags from Dockerfiles only, so the persistence-engine jobs take their database images from one.
 #[CoversNothing]
 final class DatabaseImagesTest extends TestCase
 {

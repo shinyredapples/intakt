@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -19,10 +20,12 @@ use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -50,6 +53,7 @@ final readonly class DecidedRounds
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
         private ChangeDecision $decision,
+        private ScopedFindings $scoped = new ScopedFindings(),
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
     }
@@ -100,6 +104,21 @@ final readonly class DecidedRounds
     public function verdictsOf(ReviewRound $round): array
     {
         return array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
+    }
+
+    // Worked out from the task, the diff and the rounds already stored, as the reviewer step lowered them, so nothing new is stored.
+    /**
+     * @param list<Finding> $findings
+     *
+     * @return list<string>
+     */
+    public function movedClaimIdsOf(ReviewRound $round, array $findings): array
+    {
+        $change = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
+        $previous = $this->scoped->previousOf($this->rounds->changesUnderReviewBefore($round));
+        $recorded = array_map(static fn (TrackedFinding $tracked): Finding => $tracked->latest->withId($tracked->id), $this->findings->recordedBefore($round));
+
+        return $this->scoped->movedClaimIdsOf($this->scoped->outOfScope($change, $recorded, $previous), $findings);
     }
 
     public function changeOf(ReviewRound $round): string
