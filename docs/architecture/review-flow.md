@@ -846,7 +846,9 @@ The same test reads a round published before its status was kept as in review, w
 
 It also keeps a published owner ask and a published approval after the stale mark, while this release's own withdrawal on a marked round waits for the builder, and reads an approval the release before published again in the same second, or with a clock a second behind, as in review.
 
-For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, counts a red line from the round's opening second, and leaves an approval approved for a red line before the opening, a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`. A red line naming another spelling counts, and one appended after a pending line counts.
+For red CI, the same test sends a published approval and a published owner ask to the builder in both reads, and counts a red line from the round's opening second, one naming another spelling, and one appended after a pending line.
+
+It leaves an approval approved for a red line before the opening, a pending line or queued round appended after the red one in the same second, a failed boot, another pull request or project, and `/pull/70`.
 
 `PublishVerdictTest` also checks that a recorded owner ask announces `VerdictPublished` with its round while its stored status already reads waiting on you, and that a publication the forge is never asked for announces nothing.
 

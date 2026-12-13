@@ -151,7 +151,9 @@ On a phone the word "Round" on a card, which the keyboard reaches on its own, is
 
 When the board is wider than its space, a map above the columns names those in view, such as "Columns 1 to 2 of 3", and marks them in green. Click a segment, or press Enter on it, to scroll to its column: the next Tab then goes to the column's first control. The map is hidden while every column fits, and on a phone.
 
-On a phone (narrower than 761 pixels) the board shows one column at a time under a row of buttons that stays at the top (but scrolls in a window under 321 pixels high): each names a shown column with its count, and Waiting on you, In review and Done follow live updates. Tap a button or swipe; a bar marks the column you see. Until the page's script has loaded, the row is hidden and each column shows its own heading.
+On a phone (narrower than 761 pixels) the board shows one column at a time under a row of buttons that stays at the top (but scrolls in a window under 321 pixels high): each names a shown column with its count, and Waiting on you, In review and Done follow live updates.
+
+Tap a button or swipe; a bar marks the column you see. Until the page's script has loaded, the row is hidden and each column shows its own heading.
 
 Escape folds a column you opened from its strip and puts the focus back on the strip. On a glossary term in that column, Escape only closes the term's tip: the column stays open and the focus stays on the term.
 
@@ -504,7 +506,9 @@ Every page gets the same permission, which covers the shell, Waiting on you and 
 
 Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the Health page's pieces and its broken count, the Trends page's figures and Up next, the setup wizard's first review and, in the demo, the demo's caption.
 
-The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI): its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line. It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
+The board is sent each time a reviewer starts, each time a round's progress changes, after a verdict is published, and after a watcher pass that recorded a pull request's state (such as red CI): its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its Waiting on you, In review and Done columns and its status line.
+
+It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
 
 A build sends no update of its own yet, so a build's Working now card and the build count in the status line change only with such a push or a reload (a card you reached with the keyboard, or an explained term on it, keeps the keyboard focus when its column changes, and the page does not scroll).
 

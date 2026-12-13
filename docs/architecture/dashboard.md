@@ -167,9 +167,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The forge label reads the same status ([Review flow](review-flow.md#a-published-verdict)), so the two cannot disagree. Tests: `ReviewTest` (the column of a judged review for each status, for none and for a closed pull request, and a running review in In review), and `ListProjectsControllerTest` (a judged review waiting on its builder still counts as judged on its project card, since `ProjectCards` counts judged reviews by the judge's call, not by the column).
 
-  `BoardCardsOnSqliteTest` covers published pull requests on SQLite with watcher CI lines: a request for changes with red CI (a pending line appended before the red one in the same second), one with a P1, and an approval whose CI turned red, all in In review; an approval waiting for the approval job, one carrying `maintainer-merge`, and one whose red CI a newer pending line replaced, in Done. All keep `status:in-review`, none is in Waiting on you, and the card read selects no diff.
+  `BoardCardsOnSqliteTest` covers published pull requests on SQLite: a request for changes with a P1, and an approval waiting for the approval job and an approved head carrying `maintainer-merge` in Done. With watcher CI lines, a request for changes with red CI (a pending line appended before the red one in the same second) and an approval whose CI turned red are in In review, and an approval whose red CI a newer pending line replaced is in Done.
 
-  The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
+  All of these keep `status:in-review` and none is in Waiting on you; the card read selects no diff. The same test gives a published owner ask `status:waiting-on-you` and a card in Waiting on you.
 
   A request for changes published before its status was kept is in Done, read with only the replay mark and status reads. A closed request for changes and a merged owner ask are in Done, a pull request reopened with a new round is not closed, and a board read from a snapshot without the stored latest round ignores its status (cards and full board).
 
