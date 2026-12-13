@@ -91,7 +91,7 @@ final readonly class StatusMirrors
         }
     }
 
-    // A failed read leaves the findings open until a later pass reads the approval, and still lets the label follow the stored status now.
+    // Kept apart from the label's failure, because a failed approval read must not cost the label its reconciliation on this pass; the findings stay open until a later pass reads the approval.
     private function recordOwnerApproval(string $project, OpenChange $change): ?Throwable
     {
         try {

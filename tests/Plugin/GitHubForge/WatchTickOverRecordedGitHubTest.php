@@ -293,7 +293,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([['review:full'], ['review:full', 'status:in-review'], ['review:full', 'status:in-review'], []], [$before, $queued, $this->status->labels, $this->status->comments]);
     }
 
-    // Evidence E1 of #4920: an open owner finding on the listed head, through the real publication, the watcher's pass over a scripted GitHub and the board of the SQLite install.
+    // Evidence E1 of #4920 over the real publication, a scripted GitHub and the SQLite board, because a build has no forge access and the label and the card must be shown to agree.
     public function testAnOpenOwnerFindingOnTheListedHeadPutsThePullRequestInWaitingOnYouOnTheLabelAndTheBoard(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -309,7 +309,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertStringNotContainsString('owner_approved_head', $this->recordedEvents());
     }
 
-    // Evidence E1 of #4920: the owner's approval of that same head moves the label and the card on at the next pass over an unchanged listing, with no new head and no new round.
+    // Evidence E1 of #4920 with the approval exposed only after the open finding was reconciled, because decision 5 needs the status to move on over an unchanged listing, without a new head or round.
     public function testTheOwnersApprovalOfTheListedHeadMovesTheLabelAndTheCardOnAtTheNextPassWithoutANewRound(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -327,7 +327,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $cards = $this->pages()->cardBoard();
         $latest = $fixture->transactions()->latestPublicationOf('alpha', self::GREEN_PULL);
         self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1], [$waiting, $this->status->labels, $cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::InReview)]);
-        self::assertSame([2, 1, $roundId, self::GREEN], [$this->status->commentReads, count($commands->started), $latest['id']->toRfc4122() ?? null, $latest['head'] ?? null]);
+        self::assertNotNull($latest);
+        self::assertSame([2, 1, $roundId, self::GREEN], [$this->status->commentReads, count($commands->started), $latest['id']->toRfc4122(), $latest['head']]);
         self::assertSame(1, preg_match_all('/ owner_approved_head \{[^}]*pull\\\\\/8[^}]*"head":"'.self::GREEN.'"/', $this->recordedEvents()));
     }
 

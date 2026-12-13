@@ -412,7 +412,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testRedCiNamingThePullRequestWithAnotherSpellingCounts(): void
     {
-        $this->publishedRound(HeadStatus::Success, [], self::PULL);
+        $this->publishedRound(HeadStatus::Success, self::PULL);
 
         $this->watcherLine(LedgerEventKind::HeadRed, 'https://github.com/Acme/Widgets/pull/7/');
 
@@ -421,7 +421,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testRedCiOfPullRequest70LeavesPullRequest7Approved(): void
     {
-        $this->publishedRound(HeadStatus::Success, [], self::PULL);
+        $this->publishedRound(HeadStatus::Success, self::PULL);
 
         $this->watcherLine(LedgerEventKind::HeadRed, self::PULL.'0');
 
@@ -599,12 +599,9 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $reads;
     }
 
-    /**
-     * @param array<string, Verdict> $verdicts
-     */
-    private function publishedRound(HeadStatus $status, array $verdicts = [], string $change = RoundFixture::CHANGE, OwnerFindings $owner = OwnerFindings::None): string
+    private function publishedRound(HeadStatus $status, string $change = RoundFixture::CHANGE, OwnerFindings $owner = OwnerFindings::None): string
     {
-        $roundId = $this->judgedRound($verdicts, $change);
+        $roundId = $this->judgedRound([], $change);
         $rounds = $this->fixture->transactions();
 
         $rounds->recordPublication($rounds->stored($roundId), $status, $owner);

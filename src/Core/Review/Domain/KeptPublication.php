@@ -25,7 +25,7 @@ final class KeptPublication
         // The time the status was taken, because published_at holds the marker while the status counts.
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
-        // Null on a round published before migration Version20261213100000, which reads as none until its next publication.
+        // Nullable, because a round published before migration Version20261213100000 has no value, and it reads as none until its next publication.
         #[ORM\Column(name: 'published_owner_findings', length: 8, nullable: true, enumType: OwnerFindings::class)]
         private ?OwnerFindings $ownerFindings = null,
     ) {

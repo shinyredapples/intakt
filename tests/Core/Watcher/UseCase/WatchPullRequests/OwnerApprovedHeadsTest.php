@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Ledger\Contract\RecordedEvent;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -74,20 +74,20 @@ final class OwnerApprovedHeadsTest extends TestCase
         $this->ledger = new InMemoryLedger();
     }
 
-    private function recordFor(?string $awaiting, ?OwnerApprovals $approvals): void
-    {
-        $statuses = self::createStub(LatestRoundStatus::class);
-        $statuses->method('headAwaitingOwner')->willReturn(null === $awaiting ? null : new CommitId($awaiting));
-
-        new OwnerApprovedHeads($statuses, new WatcherLedger($this->ledger), $approvals)->recordFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-13 10:00:00')));
-    }
-
     private function approvals(bool $approved): OwnerApprovals
     {
         $approvals = self::createStub(OwnerApprovals::class);
         $approvals->method('approvesHead')->willReturn($approved);
 
         return $approvals;
+    }
+
+    private function recordFor(?string $awaiting, ?OwnerApprovals $approvals): void
+    {
+        $statuses = self::createStub(LatestRoundStatus::class);
+        $statuses->method('headAwaitingOwner')->willReturn(null === $awaiting ? null : new CommitId($awaiting));
+
+        new OwnerApprovedHeads($statuses, new WatcherLedger($this->ledger), $approvals)->recordFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-13 10:00:00')));
     }
 
     /**

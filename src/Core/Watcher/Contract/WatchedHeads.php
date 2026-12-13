@@ -48,27 +48,15 @@ final readonly class WatchedHeads
     // Open until a watcher line records the owner's approval of this exact head, and closed once the pull request's newest CI line names another head, because the owner's approval settles only the head it names and a head pushed over has no findings left to settle. A failed boot counts here, because its line still names the head the pull request is at.
     public function ownerFindingsOpenAt(string $project, string $change, string $head): bool
     {
-        $approved = false;
-        $movedOn = false;
+        $lines = array_values(array_filter(
+            iterator_to_array($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead, ...self::CI_LINES), false),
+            fn (RecordedEvent $line): bool => $this->names($line, $project, $change),
+        ));
+        $approvals = array_filter($lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead === $line->event->kind);
+        $newestCi = array_last(array_filter($lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead !== $line->event->kind));
 
-        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead, ...self::CI_LINES) as $line) {
-            if (!$this->names($line, $project, $change)) {
-                continue;
-            }
-
-            $named = PayloadFields::of($line)->text('head');
-            $same = null !== $named && 0 === strcasecmp($named, $head);
-
-            if (LedgerEventKind::OwnerApprovedHead === $line->event->kind) {
-                $approved = $approved || $same;
-
-                continue;
-            }
-
-            $movedOn = null !== $named && !$same;
-        }
-
-        return !$approved && !$movedOn;
+        return !array_any($approvals, static fn (RecordedEvent $line): bool => self::isAt($line, $head))
+            && (null === $newestCi || null === PayloadFields::of($newestCi)->text('head') || self::isAt($newestCi, $head));
     }
 
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
@@ -96,5 +84,12 @@ final readonly class WatchedHeads
     private function isFailedBoot(RecordedEvent $line): bool
     {
         return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
+    }
+
+    private static function isAt(RecordedEvent $line, string $head): bool
+    {
+        $named = PayloadFields::of($line)->text('head');
+
+        return null !== $named && 0 === strcasecmp($named, $head);
     }
 }

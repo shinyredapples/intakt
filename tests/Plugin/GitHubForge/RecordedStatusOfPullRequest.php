@@ -41,7 +41,7 @@ final class RecordedStatusOfPullRequest
         $this->events[] = ['event' => 'labeled', 'label' => ['name' => $label], 'actor' => ['login' => $actor], 'created_at' => self::MOMENT];
     }
 
-    // A person's own comment, as GitHub lists one written without an App and never edited.
+    // Unedited and without an App, because only such a comment can count as the owner's approval (PushApproval).
     public function commented(string $author, string $body): void
     {
         $this->written[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
