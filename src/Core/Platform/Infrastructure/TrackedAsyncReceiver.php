@@ -63,6 +63,9 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // The marker is dated after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row. Every refusal leaves the row to its redeliver timeout and is thrown, so the worker logs it.
+    /**
+     * @throws DeliveryLockFailed
+     */
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
         $held = $envelope->last(HeldDelivery::class);
@@ -102,7 +105,7 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // Every lock of the fetch is taken before any envelope leaves, and all of them are given back when one fails, so a fetch hands out held deliveries or none.
-    // The test environment's in-memory transport has no keepalive.
+    // Only when the transport has one, because the test environment's in-memory transport has none.
     private function keepaliveAtTheTransport(Envelope $envelope, ?int $seconds): void
     {
         if ($this->receiver instanceof KeepaliveReceiverInterface) {

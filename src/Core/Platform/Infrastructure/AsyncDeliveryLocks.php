@@ -64,7 +64,7 @@ final readonly class AsyncDeliveryLocks
         return $held;
     }
 
-    // From the cutoff on, the row may be past its redeliver timeout by the time the update lands: the date is at most one window after the row's delivered_at, and the update takes at most one more.
+    // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: the date is at most one window after the row's delivered_at, and the update takes at most one more.
     public function mayKeepAlive(HeldDelivery $held, DateTimeImmutable $at): bool
     {
         $date = $held->writtenDate();

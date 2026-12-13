@@ -51,7 +51,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private const string FETCHED_AT = '2026-12-12 10:00:00';
     private const int REDELIVER_TIMEOUT = 5400;
 
-    // The redeliver timeout less two touch windows: the last second a keepalive may still start.
+    // The last whole second a keepalive may start, because the cutoff is the redeliver timeout less two touch windows.
     private const int LAST_KEEPALIVE = 5379;
 
     private string $folder;
@@ -120,7 +120,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $id = $this->queued();
 
-        $this->receiverOn($this->transport(new PhpSerializer()), new NativeClock())->get();
+        $this->receiverOnTheSystemClock()->get();
 
         self::assertNotNull($this->deliveredAt($id));
         self::assertGreaterThanOrEqual($this->deliveredAt($id), $this->markerDateOf($id));
@@ -414,6 +414,12 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function probedReceiver(Closure $probe): TrackedAsyncReceiver
     {
         return $this->receiverOn(new TransportProbedAfterKeepalive($this->transport(new PhpSerializer()), $probe), $this->clock);
+    }
+
+    // On the system clock, because only then do the marker's date and Doctrine's delivered_at come from the same clock.
+    private function receiverOnTheSystemClock(): TrackedAsyncReceiver
+    {
+        return $this->receiverOn($this->transport(new PhpSerializer()), new NativeClock());
     }
 
     private function receiverOn(ListableReceiverInterface&MessageCountAwareInterface $transport, ClockInterface $clock): TrackedAsyncReceiver
