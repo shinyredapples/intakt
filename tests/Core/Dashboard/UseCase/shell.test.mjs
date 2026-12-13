@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Browser } from './shell-page.mjs';
+import { root } from './stimulus-controller.mjs';
+
+const { showMoreCards } = await import(new URL('assets/column-more.js', root));
 
 test('a first visit shows the rail open', () => {
     const page = new Browser('light').open();
@@ -221,6 +224,252 @@ test('choosing a project drops the project link from the address, so a reload ke
     assert.equal(browser.address, 'http://localhost/reviews?page=2');
     assert.deepEqual(page.history.state, { turbo: { restorationIdentifier: 'visit' } });
     assert.equal(browser.open().projectFilter.value, 'beta');
+});
+
+test('a board page link without a project shows every project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=2#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.equal(page.projectFilter.value, '');
+    assert.equal(browser.storage.get('intakt-project'), 'alpha');
+});
+
+test('another page whose address names a column and a page keeps the stored project', () => {
+    const browser = new Browser('light', { address: 'http://localhost/reviews?column=done&page=2' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'alpha');
+});
+
+test('choosing a project on another page whose address names a column and a page keeps both in the address', () => {
+    const browser = new Browser('light', { address: 'http://localhost/reviews?column=done&page=2' });
+
+    browser.open().chooseProject('beta');
+
+    assert.equal(browser.address, 'http://localhost/reviews?column=done&page=2');
+});
+
+// Show the newest 12 names its column and the first page, so going back over every project does not bring the stored project back.
+test('the link back to the first board page without a project shows every project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=1#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, '');
+});
+
+test('a board page link of a project still chooses its project', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta&column=done&page=2#col-done' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'beta');
+});
+
+test('choosing all projects on a project board page drops its page from the address, so a reload opens the first page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+
+    browser.open().chooseProject('');
+
+    assert.equal(browser.address, 'http://localhost/?board=1#col-done');
+});
+
+test('choosing a project on the board page over every project drops its page from the address', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&column=done&page=2#col-done' });
+
+    browser.open().chooseProject('beta');
+
+    assert.equal(browser.address, 'http://localhost/?board=1#col-done');
+});
+
+// A phone shows the board's linked scope, so a choice that drops the link from the address drops it from the board too, or narrowing the window would bring the other project's later page back.
+test('choosing a project on a project board page leaves every project for a window that narrows to a phone', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+    const scopes = [];
+    page.document.addEventListener('intakt:project-shown', () => scopes.push(page.boardScope()));
+
+    page.chooseProject('beta');
+    page.resize(true);
+
+    assert.deepEqual(scopes, ['', '']);
+});
+
+// assets/column-more.js shows a later page only while its column carries the marks, so a choice, even back to the paged project, shows first pages.
+test('choosing a project on a later board page drops the column marks of that page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
+    const page = browser.open();
+    const before = page.pagedMarks();
+
+    page.chooseProject('beta');
+    page.chooseProject('alpha');
+
+    assert.deepEqual([before, page.pagedMarks()], [['alpha/2', 'alpha'], [null, null]]);
+});
+
+// The board accepts a project any card carries, so a link to a project the picker does not list must not leave the stored project hiding its cards.
+test('a board link to a project the picker does not list chooses it there over the stored one without storing it', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'beta'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.boardScope(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], 'quiet', 'alpha']);
+});
+
+test('a board link to a project the picker does not list adds it in the server order as the page option a pushed list keeps', () => {
+    const page = new Browser('light', { address: 'http://localhost/?board=1&project=gamma', projects: ['alpha', 'zeta'], rows: ['gamma'] }).open();
+    const added = () => page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]);
+    const before = added();
+
+    page.pushStream('projfilter', ['alpha', 'zeta']);
+
+    assert.deepEqual([before, added(), page.projectFilter.value], [[['', false], ['alpha', false], ['gamma', true], ['zeta', false]], [['', false], ['alpha', false], ['gamma', true], ['zeta', false]], 'gamma']);
+});
+
+// With the linked project chosen in the picker, All projects is a change, so the reader can leave the linked scope even when no other project is listed.
+test('choosing All projects after a link to a project the picker does not list shows every projects first page', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: [], rows: ['quiet', 'alpha', 'alpha'], cardScopes: [['quiet'], ['', 'alpha'], ['']] });
+    globalThis.matchMedia = () => ({ matches: false });
+    const page = browser.open();
+    showMoreCards(page.document);
+    const before = page.shownCards();
+
+    page.chooseProject('');
+
+    assert.deepEqual([before, page.shownCards(), page.boardScope()], [['quiet'], ['alpha', 'alpha'], '']);
+});
+
+// The layout's filter hides cards and assets/column-more.js only marks pages, so the two together must leave the linked project's first page in sight on a desktop.
+test('a first page link to a project the picker does not list shows its cards on a desktop with another project stored', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'beta'], rows: ['quiet', 'alpha', 'alpha'], cardScopes: [['quiet'], ['', 'alpha'], ['']] });
+    browser.storage.set('intakt-project', 'alpha');
+    globalThis.matchMedia = () => ({ matches: false });
+    const page = browser.open();
+
+    showMoreCards(page.document);
+
+    assert.deepEqual(page.shownCards(), ['quiet']);
+});
+
+// Turbo's cache keeps the option the shell added on the first visit, unmarked by the server, so Back to the page must find it as the page's own and not fall back to every project.
+test('back to a later board page of a project the picker does not list chooses it again from the cached picker without storing it', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha', 'beta', 'quiet'], linked: [], pageProjects: ['quiet'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.pagedMarks(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], ['quiet/2', 'quiet'], 'alpha']);
+});
+
+// A pushed picker list carries no server mark, so Turbo's cache of a listed project's later page has none either, and Back to it must still choose that project rather than every project.
+test('back to a later board page of a listed project after a pushed picker list chooses it again without storing it', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha', 'quiet'], linked: [], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+
+    const page = browser.open();
+
+    assert.deepEqual([page.projectFilter.value, page.shownRows(), page.pagedMarks(), browser.storage.get('intakt-project')], ['quiet', ['quiet'], ['quiet/2', 'quiet'], 'alpha']);
+});
+
+// The board keeps the linked project's cards when the picker no longer lists it, so a pushed list that drops it keeps it as the page's option and the picker names what the board shows.
+test('a pushed picker list without the linked project keeps it chosen as the page option', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=1#col-done', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'] });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+
+    page.pushStream('projfilter', ['alpha']);
+
+    assert.deepEqual([page.projectFilter.value, page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]), page.shownRows(), browser.storage.get('intakt-project')], ['quiet', [['', false], ['alpha', false], ['quiet', true]], ['quiet'], 'quiet']);
+});
+
+// The cached page is the one a push left: its picker has no server mark, so Back must show the project's requested later card and its first page card stays off the page.
+test('back to a listed project later page cached after a pushed picker list shows that page of its cards', () => {
+    globalThis.matchMedia = () => ({ matches: false });
+    const input = { address: 'http://localhost/?board=1&project=quiet&column=done&page=2', projects: ['alpha', 'quiet'], rows: ['alpha', 'quiet', 'quiet'], cardScopes: [['', 'alpha'], ['quiet'], ['quiet/2']] };
+    const first = new Browser('light', input).open();
+    first.pushStream('projfilter', input.projects);
+    const browser = new Browser('light', { ...input, linked: first.projectFilter.options.filter((option) => option.defaultSelected).map((option) => option.value) });
+    browser.storage.set('intakt-project', 'alpha');
+    const restored = browser.open();
+    const cards = restored.document.querySelectorAll('.col-cards > [data-scopes]');
+    const column = { dataset: { pagedProject: 'quiet', pagedScope: 'quiet/2' } };
+    cards.forEach((card) => { card.parentElement = column; });
+
+    showMoreCards(restored.document);
+
+    assert.deepEqual([restored.projectFilter.value, cards.map((card) => card.hasAttribute('data-off-page')), browser.storage.get('intakt-project')], ['quiet', [true, true, false], 'alpha']);
+});
+
+test('a pushed picker list without the linked project keeps its cards and the picker naming them', () => {
+    globalThis.matchMedia = () => ({ matches: false });
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=1', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'], cardScopes: [['quiet'], ['', 'alpha']] });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+    showMoreCards(page.document);
+
+    page.pushStream('projfilter', ['alpha']);
+
+    assert.deepEqual([page.projectFilter.value, page.shownCards()], ['quiet', ['quiet']]);
+});
+
+// Turbo's cache keeps the picker's options as the page left them, so Back to a project link the reader left by choosing another project must not take the server's mark for a choice again.
+test('back to a project link after choosing another project keeps the new choice shown and stored', () => {
+    const input = { address: 'http://localhost/?board=1&project=quiet', projects: ['alpha', 'quiet'], rows: ['quiet', 'alpha'] };
+    const first = new Browser('light', input);
+    const page = first.open();
+    page.chooseProject('alpha');
+    const back = new Browser('light', { ...input, address: first.address, linked: page.projectFilter.options.filter((option) => option.defaultSelected).map((option) => option.value) });
+    back.storage = first.storage;
+
+    const restored = back.open();
+
+    assert.deepEqual([first.address, restored.projectFilter.value, restored.shownRows(), back.storage.get('intakt-project')], ['http://localhost/?board=1', 'alpha', ['alpha'], 'alpha']);
+});
+
+// The picker lists a project it does not know only for the board address that names it, so choosing it again keeps that address, without the later page, and a reload still shows its cards.
+test('choosing a project the picker does not list again after All projects keeps it in the address a reload shows', () => {
+    const first = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['alpha'], rows: ['quiet', 'alpha'] });
+    const page = first.open();
+    page.chooseProject('');
+    const left = first.address;
+    page.chooseProject('quiet');
+    const reload = new Browser('light', { address: first.address, projects: ['alpha'], rows: ['quiet', 'alpha'] });
+    reload.storage = first.storage;
+
+    const reloaded = reload.open();
+
+    assert.deepEqual([left, first.address, reloaded.projectFilter.value, reloaded.shownRows()], ['http://localhost/?board=1#col-done', 'http://localhost/?board=1&project=quiet#col-done', 'quiet', ['quiet']]);
+});
+
+// A phone shows the board's linked scope, so choosing the linked project again after All projects must make it the board's scope again, or a narrow window shows another project's cards.
+test('choosing a project the picker does not list again after All projects shows only its cards at every width', () => {
+    let phone = false;
+    globalThis.matchMedia = () => ({ matches: phone });
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=quiet&column=done&page=2#col-done', projects: ['busy'], rows: ['quiet', 'busy'], cardScopes: [['quiet'], ['', 'busy']] });
+    const page = browser.open();
+    showMoreCards(page.document);
+    page.chooseProject('');
+    page.chooseProject('quiet');
+    const desktop = page.shownCards();
+
+    phone = true;
+    page.resize(true);
+
+    assert.deepEqual([desktop, page.shownCards(), page.boardScope()], [['quiet'], ['quiet'], 'quiet']);
+});
+
+test('a board link to a listed project still chooses its project over the stored one', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=beta' });
+    browser.storage.set('intakt-project', 'alpha');
+
+    assert.equal(browser.open().projectFilter.value, 'beta');
+});
+
+test('a project board page keeps its linked scope while no project is chosen', () => {
+    const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done', phone: true });
+
+    assert.equal(browser.open().boardScope(), 'alpha');
 });
 
 test('choosing a project leaves an address without a project link alone', () => {
@@ -621,15 +870,6 @@ test('a visit tells the page once the new rows are filtered', () => {
     assert.deepEqual(seen, [['alpha']]);
 });
 
-test('a pushed column keeps the cards this tab showed with show more', () => {
-    const page = new Browser('light').open();
-    page.column('col-in-review').setAttribute('data-expanded', '');
-
-    page.pushColumn('col-in-review');
-
-    assert.equal(page.column('col-in-review').hasAttribute('data-expanded'), true);
-});
-
 // assets/column-fold.js folds a column on Escape only when the reader opened it from its strip, and a push must not forget that.
 test('a pushed column keeps the mark that this tab opened it from its strip', () => {
     const page = new Browser('light').open();
@@ -646,14 +886,6 @@ test('a pushed column this tab never opened carries no such mark', () => {
     page.pushColumn('col-in-review');
 
     assert.equal(page.column('col-in-review').hasAttribute('data-opened'), false);
-});
-
-test('a pushed column this tab never expanded stays limited to its first page', () => {
-    const page = new Browser('light').open();
-
-    page.pushColumn('col-in-review');
-
-    assert.equal(page.column('col-in-review').hasAttribute('data-expanded'), false);
 });
 
 test('a card focused inside a column keeps focus when the column is pushed', () => {

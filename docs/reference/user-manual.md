@@ -87,7 +87,7 @@ The dashboard's own address (`/`, for example `http://localhost:7781` in the con
 
 On a phone (a browser that sends the hint `Sec-CH-UA-Mobile: ?1`, or whose user agent contains `Mobi`, as iPhone Safari and Firefox on Android do), the address opens **Waiting on you** (`/waiting`) instead, also from a link in another app. The exception is a quiet install: when the board holds at least one review, every card on it is Done, nothing is running (no review and no build) and nothing waits on you, it opens the newest review instead.
 
-So a board with no review yet still opens Waiting on you, and the demo's Ready step still comes first. The Now entry of the menu, **Back to the board** and **Show N more** open the board on a phone too (they link to `/?board=1`), while the Intakt logo opens the dashboard's address.
+So a board with no review yet still opens Waiting on you, and the demo's Ready step still comes first. The Now entry of the menu, **Back to the board**, **Show N more** and **Show the newest 12** open the board on a phone too (they link to `/?board=1`, the column links with the page added), while the Intakt logo opens the dashboard's address.
 
 The board has nine columns (Waiting on you, Backlog, Ready, Planned, Building, Checking, In review, Merging, Done) and shows them side by side, each with its name and the number of cards in it across all projects. Waiting on you, In review and Done are always shown. The other six hold the tasks of features that do not run yet, so while one of them holds no card it is left out.
 
@@ -121,9 +121,13 @@ Every column on the board without a card, on a new install and after, says in on
 
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
-A column with more than 12 cards shows its first 12 and a **Show 28 more** button (the number is the cards left) under them, which shows the rest. With a project chosen, the 12 and the number count only that project's cards, the button disappears when 12 or fewer are left, and choosing a project never folds an opened column back.
+A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards of the next page, at most 12), which opens the board on that column's next page. A later page also has **Show the newest 12**, back to the first page.
 
-When a column changes while the board is open (a review starts or is judged), the live update brings only its first 12 cards. The button is then a **Show 3 more** link that reloads the board, where **Show more** shows the rest. Its number counts the cards left out of every project, also with a project chosen; a column you opened with **Show more** shows its first 12 again.
+With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
+
+When a column changes while the board is open (a review starts or is judged), the live update brings only its newest 12 cards across every project, also with a project chosen. Its **Show 12 more** link opens the next page across every project; a column showing a later page shows its first 12 again.
+
+A page that **Show more** or **Show the newest 12** opened shows its column open, Done too, and shows **All projects** when the link names no project, whatever project you chose before. Choosing a project there takes the page out of the address, so a reload opens the first page.
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
@@ -859,7 +863,7 @@ Crashed means the boot step itself could not run, for example because the commit
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, Intakt's own identity or the maintainer's identity, and only when the head is a branch of the project's own repository.
+The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that can write to the repository, and only when the head is a branch of the project's own repository.
 
 A head from a fork is never booted, also when a trusted author opened it and also when the fork was deleted, because the fork's owner can push new heads to it. Any other author's head (also when the trust check fails or cannot answer) is never booted either: its review still starts, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author` ([Boot step](../architecture/boot-step.md#in-the-watcher)).
 
@@ -1549,7 +1553,9 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
-A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text. They count only when the pull request's author has write access to the repository; otherwise the round gets the `task` text alone.
+A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text.
+
+The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App that GitHub reports with write access to it) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole: they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out. Like any cut task, such a review cannot end in an approval: an approving reviewer is overruled and the review is marked `blocked`.
 
@@ -1622,7 +1628,7 @@ Each finding line is redacted like a review, as a whole and on its own, so a red
 
 Since #4609, the open P2 section, when there is one, is scanned with the comment, and a secret found posts no section either. The section is one more write Intakt makes to the pull request, next to the comment and the status (see the list above).
 
-A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, Intakt's own GitHub App or the maintainer) and the head is a branch of the project's own repository.
+A round can be marked stale after it started, when its head is refused later because it no longer boots. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that can write to the repository, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
