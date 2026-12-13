@@ -2220,7 +2220,9 @@ Inside Intakt, the vendor asks the model of a project's capability tier to revie
 
 Code that the change adds but nothing in production calls yet is a finding under the rule No overengineering. The one exception is a part of a split whose task text names the later part that adds the caller: the reviewer then writes a follow-up note naming that part instead of a finding, so the part is not sent back for it. A whole task keeps the rule.
 
-The same holds for work the task's own Decisions section moves to a successor issue it names by number, such as "the caller moves to #4991": the reviewer writes a follow-up note naming that issue instead of a finding, and from the second round marks an open finding about that work as resolved. A decision that names no issue moves nothing. The reviewer raises the finding again when the change crosses that line: it does part of the moved work, adds the caller left to the successor, or removes the link to it.
+The same holds for work the task's own Decisions section moves to a successor issue it names by number, such as "the caller moves to #4991": the reviewer writes a follow-up note naming that issue instead of a finding, and from the second round marks an open finding about that work as resolved. A decision that names no issue moves nothing.
+
+The reviewer raises the finding again when the change crosses that line: it does part of the moved work, adds the caller left to the successor, or removes the link to it.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 

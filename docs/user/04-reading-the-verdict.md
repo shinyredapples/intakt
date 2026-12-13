@@ -73,9 +73,9 @@ You fix F1 and F2, commit to the same branch, and press **Start round 2** on the
 
 In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer, which reads only the docs, is shown only the open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round.
 
-Say your task's Decisions section moves some work to a later issue, such as #4991. A code reviewer then puts that work under follow-ups instead of raising it again. It raises it again only when your commit crosses that line, for example by doing part of that work ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
+Work your task's Decisions move to a named later issue stays a follow-up until you touch it ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
-From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
+From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks.
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
