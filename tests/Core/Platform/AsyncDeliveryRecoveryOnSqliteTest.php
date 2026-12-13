@@ -174,7 +174,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame($retakenAt, $this->deliveredAt($id));
     }
 
-    // The consumer's clock ran a minute ahead and stepped back after it was killed; once the clock caught up, its file lies between the live retake and now, and only its distance from that delivered_at gives it away.
+    // The consumer's clock runs a minute ahead and recovery's a second further, because a clock that stepped back and caught up puts the killed consumer's file between the live retake and now, where only its distance from delivered_at gives it away.
     public function testAFileOfAConsumerKilledBeforeTheClockSteppedBackDoesNotGiveBackALiveRetakeOnceTheClockCaughtUp(): void
     {
         $id = $this->queued();

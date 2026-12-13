@@ -92,7 +92,7 @@ final readonly class AbandonedAsyncDeliveries
 
         try {
             $deliveredAt = DateTimeImmutable::createFromFormat('!'.$format, $storedAt, new DateTimeZone('UTC'));
-            // A NUL byte in the stored text throws instead of failing: that row is left alone, and the rest of the queue is still judged.
+            // Caught, because createFromFormat() throws on a NUL byte instead of failing, and one malformed row must not stop the judgement of the rest.
         } catch (ValueError) {
             $deliveredAt = false;
         }
