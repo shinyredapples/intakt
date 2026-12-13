@@ -22,7 +22,7 @@ final readonly class PhpNameScope
         return new self($citedFile);
     }
 
-    // The names come in the order PHP tries them; null when the file's scope is uncertain, because it has two namespaces or an import below code.
+    // The names come in the order PHP tries them; null when the file's scope is uncertain, because it has two namespaces, an import below code or no parse.
     /**
      * @return list<string>|null
      */
@@ -36,12 +36,19 @@ final readonly class PhpNameScope
             return null;
         }
 
-        // `namespace\Cart` names the current namespace itself, past every import and without a global fallback.
+        // No import and no global fallback for `namespace\Cart`, because the operator names the current namespace itself.
         if (1 === preg_match(self::RELATIVE, $sought->classLike, $relative)) {
             return [$this->qualified($relative[1])];
         }
 
         return $sought->isStandalone() ? $this->standalone($sought) : [$this->classLike($sought->classLike)];
+    }
+
+    private function qualified(string $name): string
+    {
+        $namespace = $this->citedFile?->namespace() ?? '';
+
+        return '' === $namespace ? $name : $namespace.'\\'.$name;
     }
 
     // A qualified function or constant name starts with a namespace alias, so it resolves like a class name; a plain one may fall back to the global name.
@@ -78,12 +85,5 @@ final readonly class PhpNameScope
         }
 
         return $this->qualified($name);
-    }
-
-    private function qualified(string $name): string
-    {
-        $namespace = $this->citedFile?->namespace() ?? '';
-
-        return '' === $namespace ? $name : $namespace.'\\'.$name;
     }
 }

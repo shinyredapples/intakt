@@ -154,7 +154,7 @@ final readonly class PhpTokens
 
     // A closing tag ends the statement before it as a `;` does, so it is kept as one.
     /**
-     * @param list<PhpToken> $tokens
+     * @param array<PhpToken> $tokens
      *
      * @return list<PhpToken>
      */

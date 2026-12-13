@@ -30,15 +30,24 @@ final class PhpLooseScan
         return $scan;
     }
 
-    // The body opens at $open, a function's or a class-like's as $classLike says.
     /**
      * @return list<PhpDeclaration>
      */
-    public static function nestedIn(PhpTokens $tokens, int $open, string $namespace, bool $classLike): array
+    public static function inFunctionBody(PhpTokens $tokens, int $open, string $namespace): array
     {
         $scan = new self($tokens, $namespace);
-        $end = $tokens->endOfGroup($open) - 1;
-        $classLike ? $scan->classLikeBody($open + 1, $end) : $scan->code($open + 1, $end);
+        $scan->code($open + 1, $tokens->endOfGroup($open) - 1);
+
+        return $scan->declarations;
+    }
+
+    /**
+     * @return list<PhpDeclaration>
+     */
+    public static function inClassLikeBody(PhpTokens $tokens, int $open, string $namespace): array
+    {
+        $scan = new self($tokens, $namespace);
+        $scan->classLikeBody($open + 1, $tokens->endOfGroup($open) - 1);
 
         return $scan->declarations;
     }
@@ -59,29 +68,11 @@ final class PhpLooseScan
         return match (true) {
             $this->tokens->is($i, T_NAMESPACE) && $this->tokens->is($i + 1, [T_STRING, T_NAME_QUALIFIED, '{', ';']) => $this->namespaceAt($i),
             $this->tokens->is($i, T_USE) && !$this->tokens->is($i - 1, ')') => $this->lateImportAt($i),
-            $this->tokens->is($i, self::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS) => $this->classLikeAt($i),
+            $this->isClassLikeKeyword($i) => $this->classLikeAt($i),
             null !== $function => $this->found(PhpDeclaration::FUNCTION_KIND, $function, $i),
             $this->tokens->is($i, T_CONST) => $this->constantsAt($i),
             default => $i + 1,
         };
-    }
-
-    // Members one level deep are skipped; anything deeper, as in a method body or a property hook, is code.
-    private function classLikeBody(int $from, int $end): void
-    {
-        $depth = 0;
-        $i = $from;
-
-        while ($i < $end) {
-            $next = match (true) {
-                0 === $depth && $this->tokens->is($i, [T_CONST, T_USE]) => $this->endOfUse($i),
-                0 === $depth && $this->tokens->is($i, T_FUNCTION) => $i + 2,
-                0 === $depth => $this->tokens->is($i, self::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS) ? $this->classLikeAt($i) : $i + 1,
-                default => $this->afterCodeToken($i),
-            };
-            $depth += $next === $i + 1 ? $this->tokens->depthChange($i) : 0;
-            $i = $next;
-        }
     }
 
     private function namespaceAt(int $i): int
@@ -107,12 +98,16 @@ final class PhpLooseScan
         return $this->tokens->is($stop, '{') ? $this->tokens->endOfGroup($stop) : $stop + 1;
     }
 
+    // Not after `::`, `->` or `?->`, because there the keyword is `Cart::class` or a member called `class`.
+    private function isClassLikeKeyword(int $i): bool
+    {
+        return $this->tokens->is($i, self::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS);
+    }
+
     // An anonymous class adds no name, but its body is scanned all the same, so its methods are not taken for functions.
     private function classLikeAt(int $i): int
     {
-        $named = !$this->tokens->is($i - 1, T_NEW) && $this->tokens->isName($i + 1);
-
-        if ($named) {
+        if (!$this->tokens->is($i - 1, T_NEW) && $this->tokens->isName($i + 1)) {
             $this->found(strtolower($this->tokens->text($i)), $this->tokens->text($i + 1), $i);
         }
 
@@ -129,18 +124,41 @@ final class PhpLooseScan
         return $end;
     }
 
+    private function found(string $kind, string $name, int $i): int
+    {
+        $this->declarations[] = new PhpDeclaration($kind, PhpDeclaration::qualify($this->namespace, $name), null, false);
+
+        return $i + 1;
+    }
+
+    private function classLikeBody(int $from, int $end): void
+    {
+        $depth = 0;
+        $i = $from;
+
+        while ($i < $end) {
+            $next = 0 === $depth ? $this->afterMemberToken($i) : $this->afterCodeToken($i);
+            $depth += $next === $i + 1 ? $this->tokens->depthChange($i) : 0;
+            $i = $next;
+        }
+    }
+
+    // One level inside a class-like body, constants, trait imports and method names are skipped, because they belong to the class-like; anything deeper, as in a method body or a property hook, is code.
+    private function afterMemberToken(int $i): int
+    {
+        return match (true) {
+            $this->tokens->is($i, [T_CONST, T_USE]) => $this->endOfUse($i),
+            $this->tokens->is($i, T_FUNCTION) => $i + 2,
+            $this->isClassLikeKeyword($i) => $this->classLikeAt($i),
+            default => $i + 1,
+        };
+    }
+
     private function constantsAt(int $i): int
     {
         foreach ($this->tokens->constantNames($i, $this->tokens->endOfStatement($i)) as $name) {
             $this->found(PhpDeclaration::CONSTANT_KIND, $name, $i);
         }
-
-        return $i + 1;
-    }
-
-    private function found(string $kind, string $name, int $i): int
-    {
-        $this->declarations[] = new PhpDeclaration($kind, PhpDeclaration::qualify($this->namespace, $name), null, false);
 
         return $i + 1;
     }

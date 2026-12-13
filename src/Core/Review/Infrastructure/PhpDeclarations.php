@@ -92,7 +92,7 @@ final class PhpDeclarations
         $this->position = $this->tokens->count();
     }
 
-    // An empty statement runs nothing; a closing tag before more PHP code leaves one behind.
+    // Skipped, because an empty statement runs nothing, and a closing tag before more PHP code leaves one behind.
     private function emptyStatement(): void
     {
         ++$this->position;
@@ -183,7 +183,7 @@ final class PhpDeclarations
         $name = $this->qualified($this->tokens->text($keyword + 1));
         $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
         array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
-        array_push($this->declarations, ...PhpLooseScan::nestedIn($this->tokens, $open, $this->namespace, true));
+        array_push($this->declarations, ...PhpLooseScan::inClassLikeBody($this->tokens, $open, $this->namespace));
         $this->position = $end;
     }
 
@@ -199,7 +199,7 @@ final class PhpDeclarations
         }
 
         $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
-        array_push($this->declarations, ...PhpLooseScan::nestedIn($this->tokens, $open, $this->namespace, false));
+        array_push($this->declarations, ...PhpLooseScan::inFunctionBody($this->tokens, $open, $this->namespace));
         $this->position = $this->tokens->endOfGroup($open);
     }
 
