@@ -17,7 +17,7 @@ final class Version20261213100000 extends AbstractMigration
         return 'Keep on review_round whether its published request for changes leaves findings only the owner settles';
     }
 
-    // Nullable for good, because a rollback keeps the database and the release before publishes its rounds without the column; a round without it reads as leaving the owner nothing until its next publication, so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Nullable for good, because a rollback keeps the database and the release before publishes its rounds without the column; a round without it is decided from its act list when it is read (StoredLatestRoundStatus), so no backfill moves rows (docs/design/02-principles.md, add, don't move, on upgrade).
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('review_round');

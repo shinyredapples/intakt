@@ -113,6 +113,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Core\Review\Domain\OwnerFindings;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubStatusReads;
@@ -267,7 +269,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $judged = $this->status->labels;
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
@@ -352,6 +354,22 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $this->publishedOwnerFinding($fixture, self::GREEN);
         $this->status->commented($author, $body);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        self::assertSame([['status:waiting-on-you'], 1], [$this->status->labels, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou)]);
+        self::assertStringNotContainsString('owner_approved_head', $this->recordedEvents());
+    }
+
+    // Given before the round's verdict comment, so the owner approved a head without having seen the findings this round asks about.
+    public function testAnApprovalTheOwnerGaveBeforeTheRoundsVerdictLeavesTheOwnerFindingWaitingOnYou(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->status->commented(self::OWNER, 'approve '.self::GREEN);
+        $this->publishedOwnerFinding($fixture, self::GREEN);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
@@ -703,7 +721,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $latest = self::createStub(LatestRoundStatus::class);
             $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         }
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger, new OwnerApprovedHeads($latest, $ledger, $this->ownerApprovals()));
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), $logger, new OwnerApprovedHeads($latest, $ledger, $locks, $this->ownerApprovals()));
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $online);
     }
@@ -722,6 +740,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         }
 
         $this->publicationHandler($fixture)(new PublishVerdict($roundId));
+        // Also on the recorded pull request, because the publication here goes to a scripted forge, and only an approval after the round's verdict comment counts.
+        $this->status->postedByTheApp(sprintf(GitHubForge::VERDICT_MARKER, $roundId));
 
         return $roundId;
     }
@@ -743,7 +763,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $rounds = $fixture->transactions();
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+        $published = $status ?? $verdictsForTheLoop->of($round)->status;
+        $rounds->recordPublication($round, $published, $verdictsForTheLoop->ownerFindingsOfPublished($round, $published));
     }
 
     private function pages(): LedgerReviewPages

@@ -1111,6 +1111,28 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame("Adds the thing.\n\n".$this->openP2Section('- [P2] src/Thing.php:3: The total rounds the discount down.'), $this->github->changeTexts()->publishedOf('alpha', new ChangeId(self::PULL))->body);
     }
 
+    // The approval leaves the owner's P2 open in the pull request text, so the owner is the one who settles it.
+    public function testASplitApprovalThatLeavesAnOwnerP2OpenWaitsOnYou(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+        $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
+        $owner = new Finding('N1', Severity::P2, 'composer.json', 3, null, 'The owner must accept the new dependency.', FixableBy::Owner, false, 'The task requires owner consent.', null);
+
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, ['Look at part 2.' => $this->changes($owner)->provedBy(ApprovalProof::CheckoutRead)]);
+
+        self::assertSame([['success'], ReviewStatus::WaitingOnYou], [array_column($this->statusesOn(SampleIdentity::NEW_HEAD), 'state'), $this->fixture->latestStatus()->of('alpha', self::PULL)]);
+    }
+
+    public function testASplitApprovalThatLeavesOnlyADeveloperP2OpenIsApproved(): void
+    {
+        $this->github->pull = $this->pullAt(SampleIdentity::NEW_HEAD);
+        $this->publishedRoundAt(SampleIdentity::HEAD, $this->split('The total ignores the discount.'));
+
+        $this->publishedRoundAt(SampleIdentity::NEW_HEAD, $this->split('The total rounds the discount down.'));
+
+        self::assertSame(ReviewStatus::Approved, $this->fixture->latestStatus()->of('alpha', self::PULL));
+    }
+
     public function testASplitVoteOnTheFirstReviewedHeadAsksForChangesAndLeavesThePullRequestText(): void
     {
         $this->github->pull = $this->pullAt(SampleIdentity::HEAD);

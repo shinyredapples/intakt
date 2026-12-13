@@ -78,6 +78,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -99,6 +100,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -507,7 +509,12 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities->getConnection()), $this->verdictsForTheLoop());
+    }
+
+    public function verdictsForTheLoop(): VerdictForTheLoop
+    {
+        return new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.

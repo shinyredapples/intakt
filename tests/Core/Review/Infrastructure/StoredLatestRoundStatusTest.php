@@ -10,8 +10,18 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\AwaitedOwnerApproval;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
@@ -35,6 +45,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(ListedHeads::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -151,7 +162,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $rounds = $this->fixture->transactions();
         $rounds->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -162,7 +173,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->publishAgainAsTheReleaseBefore();
         $rounds = $this->fixture->anotherWorkersRounds();
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -197,7 +208,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $status->of('alpha', RoundFixture::CHANGE));
 
         $writer = $this->fixture->anotherWorkersRounds();
-        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure);
+        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $status->of('alpha', RoundFixture::CHANGE));
     }
@@ -437,30 +448,106 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     public function testOwnerFindingsTheOwnerApprovedOnTheSameHeadWaitForTheBuilder(): void
     {
-        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $roundId = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
 
-        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD]);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'round' => $roundId]);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testAnOwnerApprovalOfAnotherHeadLeavesTheOwnerFindingsWaitingOnYou(): void
+    // A stale mark or a full review again asks the owner about findings of a new round on the same head, which the approval of the earlier round never saw.
+    public function testAnOwnerApprovalOfTheSameHeadForAnEarlierRoundLeavesTheOwnerFindingsWaitingOnYou(): void
+    {
+        $earlier = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'round' => $earlier]);
+
+        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnOwnerApprovalLineWithoutARoundLeavesTheOwnerFindingsWaitingOnYou(): void
     {
         $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
 
-        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => str_repeat('b', 40)]);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD]);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testAnOwnerApprovalOfAnotherHeadLeavesTheOwnerFindingsWaitingOnYou(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => str_repeat('b', 40), 'round' => $roundId]);
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testAnOwnerApprovalOfTheSameHeadOnAnotherPullRequestOrProjectLeavesTheOwnerFindingsWaitingOnYou(): void
     {
-        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $roundId = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
 
-        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, 'feat/other', ['head' => SampleIdentity::HEAD]);
-        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'project' => 'beta']);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, 'feat/other', ['head' => SampleIdentity::HEAD, 'round' => $roundId]);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'project' => 'beta', 'round' => $roundId]);
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testASplitApprovalThatLeavesAnOwnerP2OpenIsWaitingOnYou(): void
+    {
+        $this->publishedRound(HeadStatus::Success, owner: OwnerFindings::Open);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testASplitApprovalWhoseOwnerP2TheOwnerApprovedOnTheSameHeadIsApproved(): void
+    {
+        $roundId = $this->publishedRound(HeadStatus::Success, owner: OwnerFindings::Open);
+
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'round' => $roundId]);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // The listing records the new head before any CI line names it, and a green head waiting for lane capacity may get none for long.
+    public function testOwnerFindingsOfAHeadTheListingReplacedWaitForTheBuilderBeforeAnyCiLine(): void
+    {
+        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+
+        $this->listedAt(str_repeat('b', 40));
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testOwnerFindingsOfTheHeadTheListingHoldsStayWaitingOnYou(): void
+    {
+        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+
+        $this->listedAt(SampleIdentity::HEAD);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    // Published before migration Version20261213100000, so the column is null while the forge already shows the owner's finding.
+    public function testARequestForChangesPublishedBeforeTheUpgradeWithAnOwnerP1IsWaitingOnYou(): void
+    {
+        $this->judgedRound(['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, null, null, null, 'The dependency change needs the owner to accept it.', FixableBy::Owner, false, null, null)], [], [])]);
+        $this->publishAsTheRoundsVerdict();
+
+        $this->forgetTheOwnerFindings();
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testARequestForChangesPublishedBeforeTheUpgradeWithOnlyDeveloperFindingsWaitsForTheBuilder(): void
+    {
+        $this->judgedRound(['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The total ignores the discount.', FixableBy::Developer, false, null, null)], [], [])]);
+        $this->publishAsTheRoundsVerdict();
+
+        $this->forgetTheOwnerFindings();
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
     public function testOwnerFindingsOfAHeadThePullRequestMovedPastWaitForTheBuilder(): void
@@ -499,40 +586,40 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
 
-    public function testTheHeadAwaitingTheOwnerIsTheHeadOfTheRoundWhoseOwnerFindingsAreOpen(): void
+    public function testTheApprovalAwaitedIsTheHeadAndRoundWhoseOwnerFindingsAreOpen(): void
     {
-        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $roundId = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
 
-        self::assertEquals(new CommitId(SampleIdentity::HEAD), $this->latestStatus()->headAwaitingOwner('alpha', RoundFixture::CHANGE));
+        self::assertEquals(new AwaitedOwnerApproval(new CommitId(SampleIdentity::HEAD), new ReviewToken($roundId)), $this->latestStatus()->ownerApprovalAwaited('alpha', RoundFixture::CHANGE));
     }
 
-    public function testNoHeadAwaitsTheOwnerOnceTheOwnerApprovedIt(): void
+    public function testNoApprovalIsAwaitedOnceTheOwnerApprovedTheHeadForTheRound(): void
     {
-        $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
+        $roundId = $this->publishedRound(HeadStatus::Failure, owner: OwnerFindings::Open);
 
-        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD]);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, more: ['head' => SampleIdentity::HEAD, 'round' => $roundId]);
 
-        self::assertNull($this->latestStatus()->headAwaitingOwner('alpha', RoundFixture::CHANGE));
+        self::assertNull($this->latestStatus()->ownerApprovalAwaited('alpha', RoundFixture::CHANGE));
     }
 
-    public function testNoHeadAwaitsTheOwnerForARequestForChangesAReworkSettles(): void
+    public function testNoApprovalIsAwaitedForARequestForChangesAReworkSettles(): void
     {
         $this->publishedRound(HeadStatus::Failure);
 
-        self::assertNull($this->latestStatus()->headAwaitingOwner('alpha', RoundFixture::CHANGE));
+        self::assertNull($this->latestStatus()->ownerApprovalAwaited('alpha', RoundFixture::CHANGE));
     }
 
     // Left to part 3 of #4889, because a protected head is settled by the owner's approval of the merge, not of findings.
-    public function testAnOwnerAskOnAProtectedHeadIsNoHeadAwaitingTheOwnersFindings(): void
+    public function testAnOwnerAskOnAProtectedHeadAwaitsNoApprovalOfTheOwnersFindings(): void
     {
         $this->publishedRound(HeadStatus::Pending);
 
-        self::assertNull($this->latestStatus()->headAwaitingOwner('alpha', RoundFixture::CHANGE));
+        self::assertNull($this->latestStatus()->ownerApprovalAwaited('alpha', RoundFixture::CHANGE));
     }
 
-    public function testNoHeadAwaitsTheOwnerForAChangeNoRoundReviewed(): void
+    public function testNoApprovalIsAwaitedForAChangeNoRoundReviewed(): void
     {
-        self::assertNull($this->latestStatus()->headAwaitingOwner('alpha', RoundFixture::CHANGE));
+        self::assertNull($this->latestStatus()->ownerApprovalAwaited('alpha', RoundFixture::CHANGE));
     }
 
     protected function setUp(): void
@@ -571,6 +658,32 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     private function publishAgainAsTheReleaseBefore(): void
     {
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET published_at = '2099-01-01 10:00:00'");
+    }
+
+    // Cleared in the database, because a round published before migration Version20261213100000 has no value in the column.
+    private function forgetTheOwnerFindings(): void
+    {
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL');
+    }
+
+    // With the status the round's verdict gives and the owner findings that verdict leaves, as PublishVerdictHandler records them.
+    private function publishAsTheRoundsVerdict(): void
+    {
+        $rounds = $this->fixture->transactions();
+        $latest = $rounds->latestPublicationOf('alpha', RoundFixture::CHANGE);
+        self::assertNotNull($latest);
+        $round = $rounds->stored($latest['id']->toRfc4122());
+        $verdicts = $this->fixture->verdictsForTheLoop();
+        $verdict = $verdicts->of($round);
+
+        $rounds->recordPublication($round, $verdict->status, $verdicts->ownerFindingsOf($round, $verdict));
+    }
+
+    private function listedAt(string $head): void
+    {
+        $listings = self::getContainer()->get(SeenListings::class);
+        self::assertInstanceOf(SeenListings::class, $listings);
+        $listings->record('alpha', [new OpenChange(new ChangeId(RoundFixture::CHANGE), new CommitId($head), new DateTimeImmutable('2026-12-13T10:00:00Z'))], null);
     }
 
     private function resetQueries(): DebugDataHolder

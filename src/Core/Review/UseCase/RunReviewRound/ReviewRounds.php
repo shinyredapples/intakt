@@ -166,7 +166,7 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, head: ?string, ownerFindings: OwnerFindings}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, head: ?string, ownerFindings: ?OwnerFindings}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
@@ -219,7 +219,7 @@ final readonly class ReviewRounds
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
-    public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings = OwnerFindings::None): void
+    public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
         $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
     }

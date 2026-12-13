@@ -8,7 +8,9 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
@@ -29,28 +31,66 @@ final class GitHubOwnerApprovalsTest extends TestCase
     private const string PULL = 'https://github.com/acme/widgets/pull/8';
     private const string HEAD = '2222222222222222222222222222222222222222';
     private const string OWNER = 'acme-owner';
+    private const string ROUND = '0198c1a0-0000-7000-8000-000000000001';
+    private const string EARLIER_ROUND = '0198c1a0-0000-7000-8000-000000000000';
 
     private RecordedStatusOfPullRequest $pull;
 
-    public function testTheOwnersApproveLineForTheHeadOnThePullRequestApprovesIt(): void
+    public function testTheOwnersApproveLineForTheHeadAfterTheRoundsVerdictApprovesIt(): void
+    {
+        $this->verdictOf(self::ROUND);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+
+        self::assertTrue($this->approves(self::OWNER));
+    }
+
+    public function testAnApproveLineTheOwnerWroteBeforeTheRoundsVerdictApprovesNothing(): void
+    {
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->verdictOf(self::ROUND);
+
+        self::assertFalse($this->approves(self::OWNER));
+    }
+
+    // The approve answered an earlier round of the same head, so the owner never saw the findings of this one.
+    public function testAnApproveLineAfterTheVerdictOfAnEarlierRoundOfTheSameHeadApprovesNothing(): void
+    {
+        $this->verdictOf(self::EARLIER_ROUND);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->verdictOf(self::ROUND);
+
+        self::assertFalse($this->approves(self::OWNER));
+    }
+
+    public function testAnApproveLineWithoutTheRoundsVerdictOnThePullRequestApprovesNothing(): void
     {
         $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
 
-        self::assertTrue($this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)));
+        self::assertFalse($this->approves(self::OWNER));
+    }
+
+    public function testTheVerdictMarkerInAPersonsCommentMarksNoVerdict(): void
+    {
+        $this->pull->commented(RecordedTrust::WRITER, sprintf(GitHubForge::VERDICT_MARKER, self::ROUND));
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+
+        self::assertFalse($this->approves(self::OWNER));
     }
 
     public function testAnApproveLineOfAnotherAccountApprovesNothing(): void
     {
+        $this->verdictOf(self::ROUND);
         $this->pull->commented(RecordedTrust::WRITER, 'approve '.self::HEAD);
 
-        self::assertFalse($this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)));
+        self::assertFalse($this->approves(self::OWNER));
     }
 
     public function testNoOwnerLoginApprovesNothing(): void
     {
+        $this->verdictOf(self::ROUND);
         $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
 
-        self::assertFalse($this->approvals('')->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)));
+        self::assertFalse($this->approves(''));
     }
 
     public function testAPullRequestOutsideTheProjectsRepositoryIsRefusedBeforeAnyRead(): void
@@ -58,7 +98,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $this->expectException(ChangeNotFound::class);
 
         try {
-            $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD));
+            $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD), new ReviewToken(self::ROUND));
         } finally {
             self::assertSame(0, $this->pull->commentReads);
         }
@@ -70,12 +110,22 @@ final class GitHubOwnerApprovalsTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        $this->approves(self::OWNER);
     }
 
     protected function setUp(): void
     {
         $this->pull = new RecordedStatusOfPullRequest('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
+    }
+
+    private function verdictOf(string $round): void
+    {
+        $this->pull->postedByTheApp("Intakt asks for changes on this head.\n\n".sprintf(GitHubForge::VERDICT_MARKER, $round));
+    }
+
+    private function approves(string $owner): bool
+    {
+        return $this->approvals($owner)->approvesHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD), new ReviewToken(self::ROUND));
     }
 
     private function approvals(string $owner): GitHubOwnerApprovals

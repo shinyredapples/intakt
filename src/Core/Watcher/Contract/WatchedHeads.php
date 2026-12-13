@@ -45,8 +45,8 @@ final readonly class WatchedHeads
         return $red;
     }
 
-    // Open until a watcher line records the owner's approval of this exact head, and closed once the pull request's newest CI line names another head, because the owner's approval settles only the head it names and a head pushed over has no findings left to settle. A failed boot counts here, because its line still names the head the pull request is at.
-    public function ownerFindingsOpenAt(string $project, string $change, string $head): bool
+    // Open until a watcher line records the owner's approval of this exact head for this round, and closed once the pull request's newest CI line names another head, because the owner's approval settles only the findings of the round they were shown on the head it names, and a head pushed over has no findings left to settle. A failed boot counts here, because its line still names the head the pull request is at.
+    public function ownerFindingsOpenAt(string $project, string $change, string $round, string $head): bool
     {
         $lines = array_values(array_filter(
             iterator_to_array($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerApprovedHead, ...self::CI_LINES), false),
@@ -55,7 +55,7 @@ final readonly class WatchedHeads
         $approvals = array_filter($lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead === $line->event->kind);
         $newestCi = array_last(array_filter($lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead !== $line->event->kind));
 
-        return !array_any($approvals, static fn (RecordedEvent $line): bool => self::isAt($line, $head))
+        return !array_any($approvals, static fn (RecordedEvent $line): bool => self::isAt($line, $head) && $round === PayloadFields::of($line)->text('round'))
             && (null === $newestCi || null === PayloadFields::of($newestCi)->text('head') || self::isAt($newestCi, $head));
     }
 

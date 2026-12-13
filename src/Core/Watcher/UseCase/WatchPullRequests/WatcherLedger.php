@@ -101,10 +101,10 @@ final readonly class WatcherLedger
         }
     }
 
-    // With the pull request's subject, as its state lines, so the board's read of the change finds it among the lines that name it.
-    public function ownerApprovedHead(string $project, OpenChange $change): void
+    // With the pull request's subject, as its state lines, so the board's read of the change finds it among the lines that name it; with the round, because the approval settles only the findings of the round the owner was shown.
+    public function ownerApprovedHead(string $project, OpenChange $change, string $round): void
     {
-        $this->append(LedgerEventKind::OwnerApprovedHead, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash], $this->subjectOf($project, $change->id->value));
+        $this->append(LedgerEventKind::OwnerApprovedHead, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'round' => $round], $this->subjectOf($project, $change->id->value));
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void

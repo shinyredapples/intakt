@@ -40,7 +40,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
-    private const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
+    // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
+    public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
     private const string STATUS_CONTEXT = 'intakt/review';
     private const string JSON = 'application/vnd.github+json';

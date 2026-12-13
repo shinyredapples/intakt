@@ -87,8 +87,9 @@ final class KeptPublicationTest extends TestCase
         self::assertSame(OwnerFindings::None, new KeptPublication($at, HeadStatus::Failure, $at, OwnerFindings::Open)->ownerFindings());
     }
 
-    public function testAKeptPublicationStoredBeforeOwnerFindingsWereKeptLeavesNone(): void
+    // Unknown rather than none, because the forge already shows the owner findings of such a publication, so the reader decides them from the act list.
+    public function testAKeptPublicationStoredBeforeOwnerFindingsWereKeptLeavesThemUnknown(): void
     {
-        self::assertSame(OwnerFindings::None, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
     }
 }

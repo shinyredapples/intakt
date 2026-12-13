@@ -25,7 +25,7 @@ final class KeptPublication
         // The time the status was taken, because published_at holds the marker while the status counts.
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
-        // Nullable, because a round published before migration Version20261213100000 has no value, and it reads as none until its next publication.
+        // Nullable, because a round published before migration Version20261213100000 has no value; ownerFindings() then tells the reader to decide it from the round's act list.
         #[ORM\Column(name: 'published_owner_findings', length: 8, nullable: true, enumType: OwnerFindings::class)]
         private ?OwnerFindings $ownerFindings = null,
     ) {
@@ -48,10 +48,10 @@ final class KeptPublication
         return $this->isKept() ? $this->status : null;
     }
 
-    // None unless the status counts, so a publication the release before wrote over never waits on the owner for findings it may no longer hold.
-    public function ownerFindings(): OwnerFindings
+    // None unless the status counts, so a publication the release before wrote over never waits on the owner for findings it may no longer hold; null for a counting status published before migration Version20261213100000, so the reader decides it from the act list instead of dropping an owner finding the forge already shows.
+    public function ownerFindings(): ?OwnerFindings
     {
-        return $this->isKept() ? $this->ownerFindings ?? OwnerFindings::None : OwnerFindings::None;
+        return $this->isKept() ? $this->ownerFindings : OwnerFindings::None;
     }
 
     // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).

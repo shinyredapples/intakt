@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Closure;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\AwaitedOwnerApproval;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -472,6 +473,11 @@ final class GitHubStatusLabelsTest extends TestCase
             public function ofRound(string $project, string $change, string $round): ?ReviewStatus
             {
                 return $this->of($project, $change);
+            }
+
+            public function ownerApprovalAwaited(string $project, string $change): ?AwaitedOwnerApproval
+            {
+                return null;
             }
         };
     }

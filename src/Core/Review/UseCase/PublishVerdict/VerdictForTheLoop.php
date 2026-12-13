@@ -70,16 +70,28 @@ final readonly class VerdictForTheLoop
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
     }
 
-    // Only a request for changes with its comment, because only that verdict holds an act list the owner can be asked to settle (a withdrawal carries no comment); a P3 never, because it blocks nothing and an owner's P3 is a proposal the builder never acts on.
+    // Only a verdict with its comment, because only that one holds an act list the owner can be asked to settle (a withdrawal carries no comment): a request for changes by its P1 and P2, a split approval by the P2s it leaves open. A P3 never, because it blocks nothing and an owner's P3 is a proposal the builder never acts on.
     public function ownerFindingsOf(ReviewRound $round, PublishedVerdict $published): OwnerFindings
     {
-        if (HeadStatus::Failure !== $published->status || null === $published->comment) {
+        if (null === $published->comment || !in_array($published->status, [HeadStatus::Failure, HeadStatus::Success], true)) {
             return OwnerFindings::None;
         }
 
-        $act = $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
+        $judged = $this->ledger->judgeDoneOf($round->id()->toRfc4122());
+        $act = $this->findings->actListOf($round, $judged);
+        $blocking = HeadStatus::Success === $published->status
+            ? $this->openP2sOf($act, $judged->openP2s ?? new FindingIds())
+            : array_filter($act, static fn (Finding $entry): bool => Severity::P3 !== $entry->severity);
 
-        return array_any($act, static fn (Finding $entry): bool => FixableBy::Owner === $entry->fixable_by && Severity::P3 !== $entry->severity) ? OwnerFindings::Open : OwnerFindings::None;
+        return array_any($blocking, static fn (Finding $entry): bool => FixableBy::Owner === $entry->fixable_by) ? OwnerFindings::Open : OwnerFindings::None;
+    }
+
+    // Decided again only while the verdict still carries the status the forge took, because a round whose votes or act list changed since must not wait on the owner for findings the forge never showed.
+    public function ownerFindingsOfPublished(ReviewRound $round, HeadStatus $published): OwnerFindings
+    {
+        $verdict = $this->of($round);
+
+        return $published === $verdict->status ? $this->ownerFindingsOf($round, $verdict) : OwnerFindings::None;
     }
 
     // The status alone, because a comment that would leak a secret must not reach the forge in any form.
