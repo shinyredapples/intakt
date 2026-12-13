@@ -108,11 +108,11 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame([], $this->probe()->markersOf($id));
     }
 
-    // Taken ten minutes ago and kept alive until now, so only the keepalive's touch lies within moments of the delivered_at that keepalive moved forward.
+    // Taken ten minutes ago and kept alive until now, so only the keepalive's touch lies within moments of the delivered_at that keepalive moved forward; the clock catches up with the real one Doctrine writes by, because a clock that stood still would date the touch a second before delivered_at whenever the test crossed a second.
     public function testATrackedDeliveryKeptAliveAndThenLeftByAKilledConsumerIsGivenBack(): void
     {
         $id = $this->queued();
-        $clock = new MockClock(new NativeClock('UTC')->now()->modify('-600 seconds'));
+        $clock = new ClockBehindTheRealOne(600);
         $this->takenByAKilledConsumer($clock, function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($id, $clock): void {
             $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [self::DELIVERED_LONG_AGO, $id]);
             $clock->sleep(600);

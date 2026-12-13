@@ -55,7 +55,7 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         $tester = $this->tester($this->folder.'/not-a-directory/locks');
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('cannot be reached', $tester->getDisplay());
+        self::assertStringContainsString('cannot be reached', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
         self::assertNotNull($this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ?', [$id]));
     }
 
