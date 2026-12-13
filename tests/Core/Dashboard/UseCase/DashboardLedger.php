@@ -424,7 +424,7 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00', 'cause' => HeadPendingCause::HeadNotFetched->value]);
     }
 
-    // Under the watcher's subject and at its own time with its own next try, as a wait that goes on is written once a minute.
+    // Under the watcher's subject and at its own time with its own next try, because a wait that goes on is written again at each try.
     public function awaitHeadAt(string $change, DateTimeImmutable $at, string $readAgainAt): void
     {
         $payload = ['project' => 'alpha', 'change' => $change, 'head' => 'b', 'read_again_at' => $readAgainAt, 'cause' => HeadPendingCause::HeadNotFetched->value];

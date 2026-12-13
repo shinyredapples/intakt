@@ -154,8 +154,8 @@ function measureHeadBanners(ShowBoardController $controller, RecordedEvents $eve
     $kept = $lines->of($events);
     $watched = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, WatcherLines::ALL, true)));
     printf("events %d, watcher lines %d, lines the banners read now %d (%.1f ms to pick them)\n", count([...$events]), $watched, count([...$kept]), median(static fn (): mixed => $lines->of($events)));
-    printf("failing heads: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $failing->in($events)), count($failing->in($events)), median(static fn (): mixed => $failing->in($kept)), count($failing->in($kept)), $failing->in($events) == $failing->in($kept) ? 'yes' : 'no');
-    printf("fetch waits: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $waiting->notFetchedIn($events)), count($waiting->notFetchedIn($events)), median(static fn (): mixed => $waiting->notFetchedIn($kept)), count($waiting->notFetchedIn($kept)), $waiting->notFetchedIn($events) == $waiting->notFetchedIn($kept) ? 'yes' : 'no');
+    printf("failing heads: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $failing->in($events)), count($failing->in($events)), median(static fn (): mixed => $failing->in($kept)), count($failing->in($kept)), serialize($failing->in($events)) === serialize($failing->in($kept)) ? 'yes' : 'no');
+    printf("fetch waits: whole ledger %.1f ms, %d banners; picked lines %.2f ms, %d banners, same: %s\n", median(static fn (): mixed => $waiting->notFetchedIn($events)), count($waiting->notFetchedIn($events)), median(static fn (): mixed => $waiting->notFetchedIn($kept)), count($waiting->notFetchedIn($kept)), serialize($waiting->notFetchedIn($events)) === serialize($waiting->notFetchedIn($kept)) ? 'yes' : 'no');
 }
 
 /**
@@ -265,7 +265,7 @@ final class LedgerSeed
         }
     }
 
-    // Settled pull requests that waited for their heads, failed and were handed over, every third without a subject as written before lines had one, then a failure handed over earlier on its commit, a backing-off head and a fetch wait that goes on.
+    // Settled history that shows no banner beside one of each banner, so the picked lines can be compared with the whole ledger; every third settled pull request has no subject, as lines written before 2026-12-10 have none.
     public function headHistory(): void
     {
         for ($change = 1001; $change <= 1000 + WATCHED_CHANGES; ++$change) {

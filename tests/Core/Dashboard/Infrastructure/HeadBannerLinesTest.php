@@ -159,7 +159,7 @@ final class HeadBannerLinesTest extends TestCase
         $this->at = new DateTimeImmutable('2026-12-01T08:00:00Z');
     }
 
-    // A failing head handed over earlier on the same commit, a backing-off head, and a fetch wait that continues on its head.
+    // One of each banner, so every rule of the picked lines has a current pull request to keep: a failure handed over earlier on its commit, a backing-off head and a fetch wait that goes on.
     private function currentBanners(): void
     {
         $this->line(LedgerEventKind::HeadHandedOver, $this->about('widgets', '1') + $this->failure('a'));
@@ -170,7 +170,20 @@ final class HeadBannerLinesTest extends TestCase
         $this->line(LedgerEventKind::HeadPending, $this->about('widgets', '3') + $this->wait('a'));
     }
 
-    // Settled pull requests that waited for their heads, failed and were handed over, every third written before lines had a subject, then earlier settled history of the pull requests that show a banner now.
+    private function ledger(): RecordedEvents
+    {
+        return new RecordedEvents($this->lines);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function idsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
+    }
+
+    // Only settled history, so any line of it the banners read would be growth: settled pull requests, every third without a subject as lines written before 2026-12-10, then earlier settled lines of the pull requests that show a banner now.
     private function oldHistory(): void
     {
         for ($change = 100; $change < 300; ++$change) {
@@ -243,17 +256,12 @@ final class HeadBannerLinesTest extends TestCase
         return $id->toRfc4122();
     }
 
-    private function ledger(): RecordedEvents
-    {
-        return new RecordedEvents($this->lines);
-    }
-
     /**
-     * @return list<string>
+     * @return list<array{project: string, change: string, waiting_since: DateTimeImmutable, read_again_at: ?string}>
      */
-    private function idsOf(RecordedEvents $events): array
+    private function notFetched(RecordedEvents $events): array
     {
-        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$events]);
+        return new LedgerWaitingHeads()->notFetchedIn($events);
     }
 
     /**
@@ -262,13 +270,5 @@ final class HeadBannerLinesTest extends TestCase
     private function failing(RecordedEvents $events): array
     {
         return new LedgerFailingHeads(self::createStub(Ledger::class))->in($events);
-    }
-
-    /**
-     * @return list<array{project: string, change: string, waiting_since: DateTimeImmutable, read_again_at: ?string}>
-     */
-    private function notFetched(RecordedEvents $events): array
-    {
-        return new LedgerWaitingHeads()->notFetchedIn($events);
     }
 }
