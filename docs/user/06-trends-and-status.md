@@ -49,7 +49,7 @@ Trends stays current: **Up next** as rounds open and reviewers start, **Passes**
 
 Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
 
-Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint.
+Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column. A secret never shows, only its fingerprint.
 
 Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
 
@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Running s
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A small map above a wide board names the columns in view; click one to jump to it. A phone shows one column: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects. Working now and the counts always include every change, also one on a later page.
+A map above a wide board names the columns in view; click one to jump there. A phone shows one column: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects. Working now and the counts include every page.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -77,7 +77,7 @@ A "waits for its head" banner means a pull request waits for a fetch from its or
 
 ## When the Status page says new work is paused
 
-When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder you keep inside the mirrors folder is not measured.
+When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.
 
 To clear it:
 

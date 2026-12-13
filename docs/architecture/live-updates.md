@@ -38,7 +38,9 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Since #4836 (part 1 of #4833), `LiveBoardHeadline` reads the board page's card read instead of `board()`, still one ledger read, with the same columns, counts and Working now (see Board model in [Dashboard](dashboard.md)).
 
-  Since #4858 (part 2 of #4837) it reads `LedgerReviewPages::cardRead()` and prices and marks only `Board::pushedCards()`, the first `Board::PAGE_LIMIT` cards of each of `Board::PUSHED_COLUMNS` (Waiting on you, In review, Done); the stream renders those columns and those cards (`Board::pushedCardsIn()`), so Working now still lists every review in progress while a review off a pushed column is neither priced nor marked. The board it compares with the last push is that priced board (test `BoardHeadlineLiveUpdatesTest`: 13 open reviews ask 12 replay marks and push 13 Working now cards).
+  Since #4858 (part 2 of #4837) it reads `LedgerReviewPages::cardRead()` and prices and marks only `Board::pushedCards()`, the first `Board::PAGE_LIMIT` cards of each of `Board::PUSHED_COLUMNS` (Waiting on you, In review, Done); the stream renders those columns and those cards (`Board::pushedCardsIn()`), so Working now still lists every review in progress while a review off a pushed column is neither priced nor marked.
+
+  The board it compares with the last push is that priced board (test `BoardHeadlineLiveUpdatesTest`: 13 open reviews ask 12 replay marks and push 13 Working now cards).
 
 - **Health page (#3698):** `Dashboard\Infrastructure\HealthWorkerUpdates` listens to Messenger's `WorkerMessageHandledEvent` and `WorkerMessageFailedEvent` of a receiver named `scheduler_*` (the consumers of the schedules, which handle the watcher's tick every minute whether or not a review runs; the review workers never pay the reading), except `scheduler_resume`, whose five-second poll a forge check must not hold back.
 
