@@ -807,7 +807,7 @@ php bin/console messenger:consume async
 
 The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
 
-Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database, dated when the worker took the message or last kept it alive; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
+Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database, and a second file there that holds when the worker took the message or last kept it alive; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
 
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
@@ -2967,7 +2967,9 @@ A queue worker that is killed loses no queued build: the slots and tasks are rea
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
 
-A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds). A keepalive that takes 10 seconds or more leaves the old date and is logged too.
+A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds). A keepalive that takes 10 seconds or more leaves the old date and is logged too. Either way the worker goes on handling the message and keeps its other messages alive.
+
+During an update, a worker of this release and a worker of an earlier release that already marks its messages never handle the same message at once: both lock the same file for it.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 
