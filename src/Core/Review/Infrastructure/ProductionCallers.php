@@ -26,15 +26,6 @@ final readonly class ProductionCallers
         return array_any($this->productionLinesAddedIn($diff), fn (string $line): bool => 1 === preg_match($word, (string) preg_replace($declaration, '', $this->withoutComments((string) preg_replace(self::DOC_LINE, '', $line)))));
     }
 
-    // PHP's own tokenizer and not a pattern, because a comment marker inside a string such as sprintf('#%d', $cart->total()) starts no comment; a quote or comment the line leaves open keeps what the tokenizer reads as code or string, so an unclear line counts as a caller.
-    private function withoutComments(string $line): string
-    {
-        $tokens = array_slice(token_get_all('<?php '.$line), 1);
-        $code = array_filter($tokens, static fn (array|string $token): bool => !is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true));
-
-        return implode('', array_map(static fn (array|string $token): string => is_array($token) ? $token[1] : $token, $code));
-    }
-
     // Lines of files outside tests and docs, because a caller there is no production caller; a file whose path the diff does not name counts, so an unreadable header never keeps the exception alive.
     /**
      * @return list<string>
@@ -63,5 +54,14 @@ final readonly class ProductionCallers
         $added = array_filter(explode("\n", $body), static fn (string $line): bool => str_starts_with($line, '+'));
 
         return array_values(array_map(static fn (string $line): string => substr($line, 1), $added));
+    }
+
+    // PHP's own tokenizer and not a pattern, because a comment marker inside a string such as sprintf('#%d', $cart->total()) starts no comment; a quote or comment the line leaves open keeps what the tokenizer reads as code or string, so an unclear line counts as a caller.
+    private function withoutComments(string $line): string
+    {
+        $tokens = array_slice(token_get_all('<?php '.$line), 1);
+        $code = array_filter($tokens, static fn (array|string $token): bool => !is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true));
+
+        return implode('', array_map(static fn (array|string $token): string => is_array($token) ? $token[1] : $token, $code));
     }
 }

@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Panel;
@@ -259,6 +260,21 @@ final readonly class ReviewRounds
     public function recordedFindingsBefore(ReviewRound $round): array
     {
         return $this->findings->recordedBefore($round);
+    }
+
+    // The task and the whole diff each stored round of the change reviewed, by its number, so the scope a round applied can be worked out again without storing it; the first of a number, as ofChange() orders them.
+    /**
+     * @return array<int, ChangeUnderReview>
+     */
+    public function changesUnderReviewOf(ReviewRound $round): array
+    {
+        $changes = [];
+
+        foreach ($this->ofChange($round) as $stored) {
+            $changes[$stored->number()] ??= new ChangeUnderReview($stored->project(), $stored->task(), $stored->diff());
+        }
+
+        return $changes;
     }
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.

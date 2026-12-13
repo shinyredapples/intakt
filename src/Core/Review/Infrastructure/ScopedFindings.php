@@ -37,7 +37,7 @@ final readonly class ScopedFindings
     // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds already stored, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
     /**
      * @param list<TrackedFinding>          $recorded
-     * @param array<int, ChangeUnderReview> $earlier  by round number
+     * @param array<int, ChangeUnderReview> $earlier
      *
      * @return list<Finding>
      */
@@ -104,6 +104,14 @@ final readonly class ScopedFindings
     }
 
     /**
+     * @return array<string, Finding>
+     */
+    private function openById(ReviewBrief $brief): array
+    {
+        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
+    }
+
+    /**
      * @param array<Finding> $findings
      *
      * @return list<string>
@@ -111,14 +119,6 @@ final readonly class ScopedFindings
     private function keysOf(array $findings): array
     {
         return array_values(array_filter(array_map($this->claims->keyOf(...), $findings), static fn (?string $claim): bool => null !== $claim));
-    }
-
-    /**
-     * @return array<string, Finding>
-     */
-    private function openById(ReviewBrief $brief): array
-    {
-        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
     }
 
     // Only under the same claim as the open finding of that id, because a reviewer that repeats an open defect's id with a moved claim's words must not close the defect.

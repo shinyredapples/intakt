@@ -271,21 +271,21 @@ final class ScopedFindingsTest extends TestCase
 
     public function testAP3TheScopeLoweredWhenFirstRecordedIsBackInScopeOnceTheLinkIsLost(): void
     {
-        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+        $history = [$this->tracked('F1', Severity::P2, 1)->resolved(), $this->tracked('F2', Severity::P3, 2)];
 
         self::assertSame(['F2'], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK, 2 => self::TASK]));
     }
 
     public function testAP3TheScopeLoweredStaysOutOfBackInScopeWhileTheLinkHolds(): void
     {
-        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+        $history = [$this->tracked('F1', Severity::P2, 1)->resolved(), $this->tracked('F2', Severity::P3, 2)];
 
         self::assertSame([], $this->backInScopeIds(self::TASK, $history, [1 => self::TASK, 2 => self::TASK]));
     }
 
     public function testAP3RecordedBesideAResolvedBlockerWithoutAnySuccessorIsNeverBackInScope(): void
     {
-        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+        $history = [$this->tracked('F1', Severity::P2, 1)->resolved(), $this->tracked('F2', Severity::P3, 2)];
 
         self::assertSame([], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::UNLINKED, 2 => self::UNLINKED]));
     }
@@ -299,7 +299,7 @@ final class ScopedFindingsTest extends TestCase
 
     public function testAP3WhoseFirstRoundIsNoLongerStoredKeepsItsSeverity(): void
     {
-        $history = [$this->tracked('F1', Severity::P2, 1, FindingStatus::Resolved), $this->tracked('F2', Severity::P3, 2)];
+        $history = [$this->tracked('F1', Severity::P2, 1)->resolved(), $this->tracked('F2', Severity::P3, 2)];
 
         self::assertSame([], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK]));
     }
@@ -318,14 +318,14 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
     }
 
-    private function tracked(string $id, Severity $severity, int $round, FindingStatus $status = FindingStatus::Open): TrackedFinding
+    private function tracked(string $id, Severity $severity, int $round): TrackedFinding
     {
-        return new TrackedFinding($id, $this->claim('Cart::total')->withSeverity($severity), [$round], $status);
+        return new TrackedFinding($id, $this->claim('Cart::total')->withSeverity($severity), [$round], FindingStatus::Open);
     }
 
     /**
      * @param list<TrackedFinding> $history
-     * @param array<int, string>   $tasks   by round number
+     * @param array<int, string>   $tasks
      *
      * @return list<string>
      */
