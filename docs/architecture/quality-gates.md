@@ -391,7 +391,7 @@ The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate
 - `schema`: 1;
 - `run_id`, `run_attempt`, `head_sha` and `head_tree`: from the metadata (`id`, `run_attempt`, `head_sha`, `head_commit.tree_id`), never from the report;
 - `failed_gates`: the report's gate names that are in the gate list, each once, the first 5 at most;
-- `failed_tests`: the report's test ids of the form `Class::method`, each part made of letters, digits, `_`, `\`, `.`, `/` and `-`, at most 160 characters, each once, the first 20 at most;
+- `failed_tests`: the report's test ids of the form `Class::method`, each part made of letters, digits, `_`, `\`, `.`, `/` and `-`, at most 160 characters, holding none of the credential markers below, each once, the first 20 at most;
 - `truncated`: true when valid gates or test ids past those limits were left out;
 - `unparsed`: true when the report dropped anything else: a value that fails its check, a key beside the two lists, or the whole report.
 
@@ -401,6 +401,8 @@ So does a report that `iconv` finds is not valid UTF-8 (`jq` would replace an in
 
 In valid JSON, an entry of the wrong kind is dropped like any other invalid value: a number, or a string holding U+FFFD, written as the character or as `\ufffd`. The allowlisted entries beside it are kept, and `unparsed` is true.
 
+The id shape cannot tell a token from a method name, so a test id that contains one of these fixed, case-sensitive markers is dropped the same way: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxp-`, `AKIA`, `sk-`. A marker in another case or without its separator (`Ghp`, `akia`, `Sk`) does not drop the id.
+
 Invalid values are dropped before the limits apply, so they take no valid value's place. A repeated gate name or test id is kept once, in the report's order, also before the limits apply; a repeat alone sets neither flag. No log line, message, file content, URL or other free text reaches either file.
 
 Metadata without a positive integer `id` and `run_attempt` (written as at most 16 digits, so `2.000000000000000000001` is refused) and a lowercase hex `head_sha` and `head_commit.tree_id` (40 or 64 digits), a gate list that cannot be read, a missing `iconv`, an empty output folder argument, or another number of arguments stops the script with exit code 2 and a message that quotes nothing of the input, and it writes no result.
@@ -409,8 +411,8 @@ Called with four arguments and a non-empty output folder, it removes the `check-
 
 Tests: `tests/Gates/GateNamesFileTest.php` checks that the gate list equals the gate order. `tests/Gates/CheckResultScriptTest.php` runs the script on the fixtures in `tests/Gates/Fixtures/check-result/` and on reports built from them:
 
-- kept: a well-formed report, whole, and its summary; a 160-character id; 5 gates and 20 ids; a repeated gate and id, once each; both files in a relative output folder named `-out`;
-- dropped with `unparsed`: a log line, a credential-shaped string, an unknown gate, a 161-character id, an id without a method, with a space or a second line, an extra key, a number among the gates or the ids, and U+FFFD as the character or escaped; invalid values take no valid value's slot;
+- kept: a well-formed report, whole, and its summary; a 160-character id; an id with a marker in another case or without its separator; 5 gates and 20 ids; a repeated gate and id, once each; both files in a relative output folder named `-out`;
+- dropped with `unparsed`: a log line, a credential-shaped string, a valid-shape id holding a credential marker, an unknown gate, a 161-character id, an id without a method, with a space or a second line, an extra key, a number among the gates or the ids, and U+FFFD as the character or escaped; invalid values take no valid value's slot;
 - cut with `truncated`: 6 gates and 21 ids, to 5 and 20;
 - `unparsed` with empty lists: non-JSON, trailing text, an empty file, `null`, a list, a malformed object, a missing, unreadable or folder report, and 64 KiB plus one byte (exactly 64 KiB is read);
 - `unparsed` with empty lists, lenient JSON: `NaN`, `Infinity`, `01`, `+1`, `.5`, `1.`, `NaN` or `01` under an earlier key of the same name, the same key twice, a trailing comma, a second JSON value, a byte order mark, a raw line break in a string, an invalid UTF-8 byte (also beside a valid id) and a cut UTF-8 sequence;

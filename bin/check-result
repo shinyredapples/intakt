@@ -70,7 +70,9 @@ if ! jq -n -c --argjson limit "$limit" --argjson readable "$readable" --rawfile 
     # jq keeps a number literal as written, so only its digits show that a value such as 2.000000000000000000001 is no whole number.
     def count: type == "number" and (tojson | test("\\A[1-9][0-9]{0,15}\\z"));
     def distinct: reduce .[] as $value ([]; if any(.[]; . == $value) then . else . + [$value] end);
-    def test_id: type == "string" and length <= 160 and test("\\A[A-Za-z0-9_\\\\./-]+::[A-Za-z0-9_\\\\./-]+\\z");
+    # The shape alone cannot tell a token from a method name, so an id holding a known credential prefix is dropped too.
+    def credential_marker: . as $id | any(("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "AKIA", "sk-"); . as $marker | $id | contains($marker));
+    def test_id: type == "string" and length <= 160 and test("\\A[A-Za-z0-9_\\\\./-]+::[A-Za-z0-9_\\\\./-]+\\z") and (credential_marker | not);
     def run_identity:
         (try ($meta | fromjson) catch null) as $run
         | if ($run | type) == "object" and ($run.id | count) and ($run.run_attempt | count)

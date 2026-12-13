@@ -81,6 +81,7 @@ final class CheckResultScriptTest extends SandboxTestCase
         yield 'a number among the gates' => [self::report(['tests', 99999], [self::KEPT_TEST]), '99999'];
         yield 'a number among the test ids' => [self::report(['tests'], [98765, self::KEPT_TEST]), '98765'];
         yield 'an escaped replacement character among the test ids' => [self::report(['tests'], ["\u{FFFD}", self::KEPT_TEST]), "\u{FFFD}"];
+        yield 'a credential marker inside a test id of valid shape' => [self::report(['tests'], [self::KEPT_TEST, 'A::'.$credential]), $credential];
     }
 
     /**
@@ -128,6 +129,16 @@ final class CheckResultScriptTest extends SandboxTestCase
         $this->parse($sandbox);
 
         self::assertSame(160, strlen($id));
+        self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [$id], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    public function testATestIdThatHoldsACredentialMarkerInAnotherCaseOrWithoutItsSeparatorIsKept(): void
+    {
+        $id = 'Intakt\Tests\Gates\DiskTest::testGhpAkiaSkGlpat_akia';
+        $sandbox = $this->sandboxWithReport($this->json(self::report(['tests'], [$id])));
+
+        $this->parse($sandbox);
+
         self::assertSame([...self::RUN, 'failed_gates' => ['tests'], 'failed_tests' => [$id], 'truncated' => false, 'unparsed' => false], $this->resultIn($sandbox));
     }
 
