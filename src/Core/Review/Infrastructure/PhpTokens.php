@@ -12,6 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class PhpTokens
 {
+    public const array CLASS_LIKES = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
     private const string NAME = '/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/';
     private const array NAME_TOKENS = [T_STRING, T_NAME_QUALIFIED];
     private const array OPENERS = ['(', '[', '{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE];

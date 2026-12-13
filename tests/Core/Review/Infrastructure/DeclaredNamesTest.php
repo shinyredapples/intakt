@@ -304,6 +304,69 @@ final class DeclaredNamesTest extends TestCase
         self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function declarationsBeforeAnImport(): iterable
+    {
+        yield 'a class' => ["class Caller\n{\n    public function run(): object\n    {\n        return new Cart();\n    }\n}\n"];
+        yield 'a function' => ["function run(): object\n{\n    return new Cart();\n}\n"];
+        yield 'a constant' => ["const KIND = Cart::class;\n"];
+    }
+
+    #[DataProvider('declarationsBeforeAnImport')]
+    public function testAnImportBelowADeclarationMakesTheScopeUncertain(string $declaration): void
+    {
+        $this->write('src/Other/Cart.php', "<?php\nnamespace Other;\nclass Cart\n{\n}\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\n".$declaration."use Other\\Cart;\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search('Cart', 'class'));
+    }
+
+    public function testAnImportAboveTheDeclarationsOfANewNamespaceLeavesTheScopeCertain(): void
+    {
+        $this->write('src/Other/Cart.php', "<?php\nnamespace Other;\nclass Cart\n{\n}\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\nuse Other\\Cart;\nclass Caller\n{\n}\n");
+
+        self::assertSame(DeclarationSearch::Declared, $this->search('Cart', 'class'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function fullyQualifiedImports(): iterable
+    {
+        yield 'a function' => ["use function \\Lib\\helper as run;\n", 'run', 'function'];
+        yield 'a constant' => ["use const \\Lib\\LIMIT as MAX;\n", 'MAX', 'constant'];
+        yield 'a function group' => ["use function \\Lib \\ {helper as run};\n", 'run', 'function'];
+    }
+
+    #[DataProvider('fullyQualifiedImports')]
+    public function testAFullyQualifiedFunctionOrConstantImportKeepsItsKind(string $import, string $alias, string $kind): void
+    {
+        $this->write('src/Shop.php', "<?php\nnamespace Shop;\nfunction run(): void\n{\n}\nconst MAX = 2;\n");
+        $this->write('src/Caller.php', "<?php\nnamespace Shop;\n".$import);
+
+        self::assertSame(DeclarationSearch::NotFound, $this->search($alias, $kind));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function repeatedMembers(): iterable
+    {
+        yield 'a method in two letter cases' => ["    public function total(): void\n    {\n    }\n\n    public function TOTAL(): void\n    {\n    }\n", 'Cart::total()', 'method'];
+        yield 'a class constant twice' => ["    public const CURRENCY = 'EUR';\n    public const CURRENCY = 'USD';\n", 'Cart::CURRENCY', 'constant'];
+    }
+
+    #[DataProvider('repeatedMembers')]
+    public function testAMemberDeclaredTwiceInOneClassIsUncertain(string $members, string $name, string $kind): void
+    {
+        $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n".$members."}\n");
+
+        self::assertSame(DeclarationSearch::Uncertain, $this->search($name, $kind));
+    }
+
     public function testAFileWithTwoNamespacesLeavesAnUnqualifiedNameUncertain(): void
     {
         $this->write('src/Cart.php', "<?php\nnamespace Shop;\nclass Cart\n{\n}\n");

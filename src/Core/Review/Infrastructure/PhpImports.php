@@ -26,12 +26,12 @@ final readonly class PhpImports
         return new self([]);
     }
 
-    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, function D\f` or the group form `A\{B, C as D}`.
+    // Takes the text between `use` and `;` because that is all an import statement holds: `A\B as C, function D\f` or the group form `A\{B, C as D}`. Only the separator before a group's brace stands alone among the tokens, so only its spaces are dropped; the space between `function` and `\D\f` stays a boundary.
     public function with(string $statement): self
     {
         $names = $this->names;
 
-        foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*/', '\\', $statement) ?? '') as [$type, $alias, $name]) {
+        foreach ($this->entriesOf(preg_replace('/\s*\\\\\s*\{/', '\\{', $statement) ?? '') as [$type, $alias, $name]) {
             $names[$type][$this->keyOf($type, $alias)] = $name;
         }
 
@@ -81,9 +81,7 @@ final readonly class PhpImports
 
         $type = strtolower(trim($parts['type']));
         $name = ltrim($prefix.$parts['name'], '\\');
-        $last = preg_replace('/^.*\\\\/', '', $name) ?? $name;
-
-        return [$this->typeOf('' !== $type ? $type : $groupType), $parts['alias'] ?? $last, $name];
+        return [$this->typeOf('' !== $type ? $type : $groupType), $parts['alias'] ?? PhpDeclaration::lastPartOf($name), $name];
     }
 
     private function typeOf(string $word): string

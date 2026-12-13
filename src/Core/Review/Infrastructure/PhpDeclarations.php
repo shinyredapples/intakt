@@ -11,7 +11,6 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final class PhpDeclarations
 {
     private const array MODIFIERS = [T_ABSTRACT, T_FINAL, T_READONLY];
-    private const array CLASS_LIKES = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
 
     private int $position = 0;
     private string $namespace = '';
@@ -19,6 +18,7 @@ final class PhpDeclarations
     private bool $braced = false;
     private bool $clean;
     private bool $lateImport = false;
+    private bool $declaredInNamespace = false;
     /** @var list<PhpDeclaration> */
     private array $declarations = [];
     private PhpImports $imports;
@@ -109,6 +109,7 @@ final class PhpDeclarations
         $this->namespace = $this->tokens->nameAt($this->position + 1);
         ++$this->namespaces;
         $this->imports = PhpImports::none();
+        $this->declaredInNamespace = false;
         $open = $this->tokens->indexOfNext(['{', ';'], $this->position + 1);
         $this->braced = null !== $open && $this->tokens->is($open, '{');
         $this->position = ($open ?? $this->tokens->count()) + 1;
@@ -129,8 +130,10 @@ final class PhpDeclarations
         $this->position = $end + 1;
     }
 
+    // An import below a declaration does not apply to the names that declaration already used, so the file then has no single scope.
     private function importStatement(): void
     {
+        $this->lateImport = $this->lateImport || $this->declaredInNamespace;
         $end = $this->tokens->endOfStatement($this->position);
         $this->imports = $this->imports->with($this->tokens->textBetween($this->position + 1, $end));
         $this->position = $end + 1;
@@ -144,6 +147,7 @@ final class PhpDeclarations
             $this->declarations[] = new PhpDeclaration(PhpDeclaration::CONSTANT_KIND, $this->qualified($name), null, true);
         }
 
+        $this->declaredInNamespace = true;
         $this->position = $end + 1;
     }
 
@@ -152,7 +156,7 @@ final class PhpDeclarations
         $start = $this->afterAttributesAndModifiers();
 
         match (true) {
-            $this->tokens->is($start, self::CLASS_LIKES) && $this->tokens->isName($start + 1) => $this->classLikeStatement($start),
+            $this->tokens->is($start, PhpTokens::CLASS_LIKES) && $this->tokens->isName($start + 1) => $this->classLikeStatement($start),
             $this->tokens->is($start, T_FUNCTION) && null !== $this->tokens->functionNameAt($start) => $this->functionStatement($start),
             default => $this->turnUncertain(),
         };
@@ -184,6 +188,7 @@ final class PhpDeclarations
         $this->declarations[] = new PhpDeclaration(strtolower($this->tokens->text($keyword)), $name, null, true);
         array_push($this->declarations, ...PhpMembers::in($this->tokens, $name, $open));
         array_push($this->declarations, ...PhpLooseScan::inClassLikeBody($this->tokens, $open, $this->namespace));
+        $this->declaredInNamespace = true;
         $this->position = $end;
     }
 
@@ -200,6 +205,7 @@ final class PhpDeclarations
 
         $this->declarations[] = new PhpDeclaration(PhpDeclaration::FUNCTION_KIND, $this->qualified((string) $this->tokens->functionNameAt($keyword)), null, true);
         array_push($this->declarations, ...PhpLooseScan::inFunctionBody($this->tokens, $open, $this->namespace));
+        $this->declaredInNamespace = true;
         $this->position = $this->tokens->endOfGroup($open);
     }
 

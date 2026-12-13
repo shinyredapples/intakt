@@ -107,7 +107,7 @@ final readonly class DeclaredNames
     {
         $lower = strtolower($source);
 
-        return array_any($candidates, static fn (string $name): bool => str_contains($lower, strtolower(preg_replace('/^.*\\\\/', '', $name) ?? '')));
+        return array_any($candidates, static fn (string $name): bool => str_contains($lower, strtolower(PhpDeclaration::lastPartOf($name))));
     }
 
     /**
@@ -151,6 +151,7 @@ final readonly class DeclaredNames
         };
     }
 
+    // A member declared twice passes PHP's parser but stops the class from loading, so it proves nothing.
     /**
      * @param list<PhpDeclaration> $declarations
      */
@@ -158,11 +159,15 @@ final readonly class DeclaredNames
     {
         $kind = PhpDeclaration::CONSTANT_KIND === $sought->kind ? PhpDeclaration::CONSTANT_KIND : PhpDeclaration::METHOD_KIND;
 
-        $found = array_any($declarations, static fn (PhpDeclaration $declaration): bool => $kind === $declaration->kind
+        $found = count(array_filter($declarations, static fn (PhpDeclaration $declaration): bool => $kind === $declaration->kind
             && null !== $declaration->member
             && 0 === strcasecmp($declaration->name, $owner->name)
-            && (PhpDeclaration::METHOD_KIND === $kind ? 0 === strcasecmp($declaration->member, (string) $sought->member) : $declaration->member === $sought->member));
+            && (PhpDeclaration::METHOD_KIND === $kind ? 0 === strcasecmp($declaration->member, (string) $sought->member) : $declaration->member === $sought->member)));
 
-        return $found ? DeclarationSearch::Declared : DeclarationSearch::NotFound;
+        return match ($found) {
+            0 => DeclarationSearch::NotFound,
+            1 => DeclarationSearch::Declared,
+            default => DeclarationSearch::Uncertain,
+        };
     }
 }

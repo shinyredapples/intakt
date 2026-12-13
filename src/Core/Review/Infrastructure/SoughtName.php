@@ -53,7 +53,6 @@ final readonly class SoughtName
         return new self($classLike, $member, $call, $claim->kind);
     }
 
-    // A function or constant with no owner, as `helper()` or `DEBUG` in a claim that says so by its kind word.
     public function isStandalone(): bool
     {
         return null === $this->member && in_array($this->kind, self::STANDALONE_KINDS, true);

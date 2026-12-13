@@ -45,7 +45,14 @@ final readonly class PhpDeclaration
             return 0 === strcasecmp($this->name, $qualified);
         }
 
-        return $this->namespaceOf($this->name) === $this->namespaceOf($qualified) && $this->lastPartOf($this->name) === $this->lastPartOf($qualified);
+        return $this->namespaceOf($this->name) === $this->namespaceOf($qualified) && self::lastPartOf($this->name) === self::lastPartOf($qualified);
+    }
+
+    public static function lastPartOf(string $name): string
+    {
+        $cut = strrpos($name, '\\');
+
+        return false === $cut ? $name : substr($name, $cut + 1);
     }
 
     private function namespaceOf(string $name): string
@@ -53,12 +60,5 @@ final readonly class PhpDeclaration
         $cut = strrpos($name, '\\');
 
         return strtolower(false === $cut ? '' : substr($name, 0, $cut));
-    }
-
-    private function lastPartOf(string $name): string
-    {
-        $cut = strrpos($name, '\\');
-
-        return false === $cut ? $name : substr($name, $cut + 1);
     }
 }

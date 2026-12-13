@@ -46,9 +46,7 @@ final readonly class PhpNameScope
 
     private function qualified(string $name): string
     {
-        $namespace = $this->citedFile?->namespace() ?? '';
-
-        return '' === $namespace ? $name : $namespace.'\\'.$name;
+        return PhpDeclaration::qualify($this->citedFile?->namespace() ?? '', $name);
     }
 
     // A qualified function or constant name starts with a namespace alias, so it resolves like a class name; a plain one may fall back to the global name.

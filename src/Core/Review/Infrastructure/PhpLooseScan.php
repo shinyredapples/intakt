@@ -10,7 +10,6 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class PhpLooseScan
 {
-    private const array CLASS_LIKES = [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM];
     private const array MEMBER_ACCESS = [T_DOUBLE_COLON, T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR];
 
     /** @var list<PhpDeclaration> */
@@ -101,7 +100,7 @@ final class PhpLooseScan
     // Not after `::`, `->` or `?->`, because there the keyword is `Cart::class` or a member called `class`.
     private function isClassLikeKeyword(int $i): bool
     {
-        return $this->tokens->is($i, self::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS);
+        return $this->tokens->is($i, PhpTokens::CLASS_LIKES) && !$this->tokens->is($i - 1, self::MEMBER_ACCESS);
     }
 
     // An anonymous class adds no name, but its body is scanned all the same, so its methods are not taken for functions.
