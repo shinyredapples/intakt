@@ -166,6 +166,33 @@ final readonly class GitHubCiJobs
         return $this->listed($repository->path().'/actions/runs/'.$run.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
     }
 
+    // The base the run's own entry for the pull request names, not the pull request's base now, because main may have moved on since the run merged the head into it.
+    /**
+     * @param array<mixed> $run
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function baseOfRun(RepositoryAddress $repository, ChangeId $change, array $run): string
+    {
+        $number = $this->pullRequestNumberIn($repository, $change);
+        $entries = [];
+        foreach ($run['pull_requests'] ?? [] as $pull) {
+            if (is_array($pull) && $number === ($pull['number'] ?? null)) {
+                $entries[] = $pull;
+            }
+        }
+
+        $head = $entries[0]['head'] ?? null;
+        $base = $entries[0]['base'] ?? null;
+        // The entry must name the run's own head, so a base listed for another head of the pull request is never paired with this one.
+        if (1 !== count($entries) || !is_array($head) || !is_array($base) || strtolower($this->text($head, 'sha')) !== strtolower($this->text($run, 'head_sha'))) {
+            throw new ForgeReadFailed(sprintf('GitHub listed run %d without one entry naming its head and base for pull request %d.', $this->idOf($run), $number));
+        }
+
+        return $this->text($base, 'sha');
+    }
+
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
     /**
      * @throws ChangeNotFound
