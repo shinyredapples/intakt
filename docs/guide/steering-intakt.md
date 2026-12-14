@@ -86,7 +86,7 @@ When something needs you, the dashboard's "Waiting on you" column says what to d
 | What | How |
 |---|---|
 | merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
-| a finding only you settle *(planned)* | `approve <sha>` after its review's comment |
+| an owner finding *(planned)* | `approve <sha>` after its review's comment |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
