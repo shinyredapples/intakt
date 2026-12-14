@@ -1230,7 +1230,7 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     /**
-     * @param Closure(self, string): void                                    $upgrade
+     * @param Closure(self, string): void                               $upgrade
      * @param Closure(self, string): array{?HeadStatus, ?OwnerFindings} $read
      */
     #[DataProvider('publishedRoundKinds')]
@@ -1243,7 +1243,7 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     /**
-     * @param Closure(self, string): void                                    $upgrade
+     * @param Closure(self, string): void                               $upgrade
      * @param Closure(self, string): array{?HeadStatus, ?OwnerFindings} $read
      */
     #[DataProvider('publishedRoundKinds')]
@@ -1264,7 +1264,7 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     /**
-     * @param Closure(self, string): void                                    $upgrade
+     * @param Closure(self, string): void                               $upgrade
      * @param Closure(self, string): array{?HeadStatus, ?OwnerFindings} $read
      */
     #[DataProvider('publishedRoundKinds')]
@@ -1278,7 +1278,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     // In the order the issue names (publication, stale mark, refused withdrawal, accepted withdrawal), each read back from the database, so only the write the forge took clears what the pull request showed, for a round published before the owner-findings column as for one stored with it.
     /**
-     * @param Closure(self, string): void                                    $upgrade
+     * @param Closure(self, string): void                               $upgrade
      * @param Closure(self, string): array{?HeadStatus, ?OwnerFindings} $read
      */
     #[DataProvider('publishedRoundKinds')]
