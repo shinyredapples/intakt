@@ -211,7 +211,13 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
             printf("  backfilled: %s\n", buildState($pages, $ledger->readInOrder(), $current));
             // An ended task starts again through the ledger's own append, so the state the append's flush writes is compared too.
             $restarted = ['project' => 'widgets', 'task' => (string) (5000 + 2 * BUILD_TASKS), 'run' => Uuid::v7()->toRfc4122(), 'step' => BuildStep::Task->value, 'outcome' => BuildStepOutcome::Passed->value, 'failure' => null];
-            printf("  append %s\n", $ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($restarted, JSON_THROW_ON_ERROR)))->succeeded() ? 'stored' : 'failed');
+            $appended = $ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($restarted, JSON_THROW_ON_ERROR)));
+
+            if (!$appended->succeeded()) {
+                throw new RuntimeException(sprintf('The append failed: %s', $appended->failure));
+            }
+
+            printf("  appended, stored by the append's own flush: %s\n", storedByTheAppend($seed, $restarted['task']));
             printf("  appended: %s\n", buildState($pages, $ledger->readInOrder(), $current));
             printf("  %s\n", keptBuildState($seed));
         } finally {
@@ -252,6 +258,23 @@ function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBui
 function describedTask(mixed $task): string
 {
     return $task instanceof BuildTask ? sprintf('%s/%s %s', $task->project, $task->task, $task->inFlight ? 'active' : 'ended') : get_debug_type($task);
+}
+
+// Read before any catch-up, because a read through CurrentBuildTasks::all() would apply a row the append's flush missed: the position and count must already include the new row, so the comparison after it reads only what the append stored.
+function storedByTheAppend(LedgerSeed $seed, string $task): string
+{
+    $newest = $seed->number("SELECT MAX(position) FROM ledger_event WHERE kind = 'build_step_ended'");
+    $rows = $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'");
+    // The class name holds no quote, and a backslash is no escape in an SQL string.
+    $applied = $seed->number(sprintf("SELECT position FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
+    $appliedRows = $seed->number(sprintf("SELECT applied_rows FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
+    $shown = $seed->number(sprintf("SELECT shown_last FROM dashboard_build_task WHERE project = 'widgets' AND task = '%s' AND in_flight = TRUE", $task));
+
+    if ($applied !== $newest || $appliedRows !== $rows || $shown !== $newest) {
+        throw new RuntimeException(sprintf('The append did not update the kept state: applied %d of %d (%d of %d rows), task shown at %d', $applied, $newest, $appliedRows, $rows, $shown));
+    }
+
+    return sprintf('applied up to position %d (%d rows), task %s active at %d', $applied, $appliedRows, $task, $shown);
 }
 
 function keptBuildState(LedgerSeed $seed): string

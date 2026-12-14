@@ -67,7 +67,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
 
-A build shows in Working now while its newest try is still going. A failed step, or a finished pull request step, ends it. A step an older try writes late changes nothing. An ended build's project stays in the project filter.
+A build shows in Working now while its newest try is still going. A failed step, or a finished pull request step, ends it. A finished push ends it too when the try has no pull request step after it. A step an older try writes late changes nothing. An ended build's project stays in the project filter.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.

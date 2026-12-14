@@ -12,6 +12,7 @@ final readonly class BuildTaskRuns
      * @param list<string>                                                                                                                        $steps
      * @param ?array{step: string, outcome: string}                                                                                               $unnamed
      * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $shown
+     * @param array<string, int>                                                                                                                  $firsts the first position of each step without a run, keyed by the step's JSON
      */
     public function __construct(
         public array $named = [],
@@ -21,6 +22,7 @@ final readonly class BuildTaskRuns
         public ?array $shown = null,
         public ?int $first = null,
         public ?int $last = null,
+        public array $firsts = [],
     ) {
     }
 
@@ -36,7 +38,22 @@ final readonly class BuildTaskRuns
             default => $this->afterUnnamed($row[1]),
         };
 
-        return $placed->shownAt($this->shown, $seen, $position);
+        return $placed->seenAt($seen, $position)->shownAt($this->shown, $seen, $position);
+    }
+
+    // Only steps without a run, because a legacy retry in the same second can repeat an earlier step of another run exactly, and LedgerBuildSteps::in() places the project by the first equal row; a step with a run is equal only to rows of its own run, which are already in it. Legacy rows are no longer written, so the map does not grow with new runs.
+    /**
+     * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $seen
+     */
+    private function seenAt(?array $seen, int $position): self
+    {
+        if (null === $seen || null !== $seen['run']) {
+            return $this;
+        }
+
+        $key = self::keyOf($seen);
+
+        return isset($this->firsts[$key]) ? $this : clone($this, ['firsts' => [...$this->firsts, $key => $position]]);
     }
 
     /**
@@ -94,6 +111,20 @@ final readonly class BuildTaskRuns
             return $this;
         }
 
-        return $before === $this->shown ? clone($this, ['last' => $position]) : clone($this, ['first' => $position, 'last' => $position]);
+        if ($before === $this->shown) {
+            return clone($this, ['last' => $position]);
+        }
+
+        $first = null === $seen['run'] ? ($this->firsts[self::keyOf($seen)] ?? $position) : $position;
+
+        return clone($this, ['first' => $first, 'last' => $position]);
+    }
+
+    /**
+     * @param array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $step
+     */
+    private static function keyOf(array $step): string
+    {
+        return json_encode($step, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 }

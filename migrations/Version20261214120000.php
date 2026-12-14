@@ -42,6 +42,7 @@ final class Version20261214120000 extends AbstractMigration
             ->setColumns(
                 Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->create(),
+                Column::editor()->setUnquotedName('applied_rows')->setTypeName(Types::BIGINT)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('name'))->create(),

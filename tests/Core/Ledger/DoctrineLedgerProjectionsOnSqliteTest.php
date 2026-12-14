@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ledger;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(DoctrineLedgerProjections::class)]
@@ -107,6 +109,45 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->projection->forgotten);
     }
 
+    public function testARowNumberedBelowTheAppliedOnesStoredWithoutTheListenerIsAppliedByTheNextCatchUp(): void
+    {
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame(2, $this->projection->forgotten);
+    }
+
+    public function testARowNumberedBelowTheAppliedOnesIsAppliedWithTheNextStoredRowOfItsKind(): void
+    {
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+        $this->storeWithoutTheListener(3, 'third');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUpWith($this->projection, 3);
+        });
+
+        self::assertSame([[1, '"first"'], [2, '"second"'], [3, '"third"']], $this->projection->applied);
+        self::assertSame([3, 3], array_map(intval(...), (array) $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE)));
+    }
+
+    public function testRowsAboveTheAppliedOnesAreAppliedWithoutForgettingTheState(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(2, 'second');
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame(1, $this->projection->forgotten);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -127,6 +168,12 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertIsNumeric($position);
 
         return (int) $position;
+    }
+
+    // Straight into the ledger's table at a given position, as a writer without the listener stores a row its transaction numbered before a later one committed.
+    private function storeWithoutTheListener(int $position, string $payload): void
+    {
+        $this->connection->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
     private function appliedPosition(): ?int

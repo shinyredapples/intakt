@@ -179,7 +179,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     public function testAKeptRowWithoutItsPositionsFailsTheRead(): void
     {
         $this->step(['run' => self::NEWER, 'step' => 'task']);
-        $this->connection->executeStatement("UPDATE dashboard_build_task SET shown_first = 'not a position'");
+        $this->connection->executeStatement('UPDATE dashboard_build_task SET shown_first = NULL');
 
         $this->expectException(LogicException::class);
 
@@ -205,6 +205,51 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->step(['run' => self::NEWER, 'step' => 'mirror', 'outcome' => 'failed', 'failure' => 'The mirror is gone.']);
 
         self::assertEquals([new BuildTask('widgets', '1', false)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    public function testALegacyRetryInTheSameSecondKeepsItsProjectWhereTheEqualEarlierStepPlacedIt(): void
+    {
+        $this->clock->sleep(1);
+
+        foreach ([['widgets', 'task'], ['gadgets', 'task'], ['widgets', 'mirror'], ['widgets', 'task']] as [$project, $step]) {
+            $this->append(['project' => $project, 'task' => '1', 'step' => $step, 'outcome' => 'passed', 'failure' => null]);
+        }
+
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    public function testARowWithARunThatIsNoUuidRepeatingALegacyStepPlacesItsProjectToo(): void
+    {
+        $this->clock->sleep(1);
+        $this->append(['project' => 'widgets', 'task' => '1', 'run' => 'not a uuid', 'step' => 'task', 'outcome' => 'passed', 'failure' => null]);
+        $this->append(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null]);
+        $this->append(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null]);
+
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    public function testALegacyStepInALaterSecondPlacesItsProjectWhereItStands(): void
+    {
+        $this->step(['project' => 'widgets', 'step' => 'task']);
+        $this->step(['project' => 'gadgets', 'step' => 'task']);
+        $this->step(['project' => 'widgets', 'step' => 'mirror', 'outcome' => 'failed', 'failure' => 'The mirror is gone.']);
+        $this->step(['project' => 'widgets', 'step' => 'task']);
+
+        self::assertEquals([new BuildTask('gadgets', '1', true), new BuildTask('widgets', '1', true)], $this->current());
+        self::assertEquals($this->boardInput(), $this->current());
+    }
+
+    public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterIsApplied(): void
+    {
+        $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
+        $this->current();
+        // Committed after the catch-up applied position 2, as a writer without the listener can on an engine that numbers rows before they commit.
+        $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
+
+        self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
         self::assertEquals($this->boardInput(), $this->current());
     }
 
@@ -250,19 +295,26 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     private function step(array $row, string $task = '1'): void
     {
         $this->clock->sleep(1);
-        $payload = $row + ['project' => 'widgets', 'task' => $task, 'outcome' => 'passed', 'failure' => null];
-
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+        $this->append($row + ['project' => 'widgets', 'task' => $task, 'outcome' => 'passed', 'failure' => null]);
     }
 
-    // Straight into the ledger's table, so the rows look like those stored before the state existed.
+    // Without moving the clock, so rows can be equal to the second.
     /**
      * @param array<string, string|null> $payload
      */
-    private function storeWithoutTheState(array $payload): void
+    private function append(array $payload): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    // Straight into the ledger's table, so the rows look like those stored before the state existed; at a given position for a row that commits after a later numbered one.
+    /**
+     * @param array<string, string|null> $payload
+     */
+    private function storeWithoutTheState(array $payload, ?int $position = null): void
     {
         $this->clock->sleep(1);
-        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::BuildStepEnded->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => $this->clock->now(), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::BuildStepEnded->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => $this->clock->now(), 'subject' => null] + (null === $position ? [] : ['position' => $position]), ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
     /**

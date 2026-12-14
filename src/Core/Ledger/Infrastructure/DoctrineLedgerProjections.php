@@ -7,6 +7,7 @@ namespace Intakt\Core\Ledger\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerProjection;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
@@ -28,76 +29,100 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
 
     public function catchUp(LedgerProjection $projection): void
     {
-        if ($this->newestPositionOf($projection) === $this->appliedPositionOf($projection)) {
+        if ($this->storedOf($projection) === $this->appliedOf($projection)) {
             return;
         }
 
         $this->connection->transactional(function () use ($projection): void {
-            $applied = $this->lockedPositionOf($projection);
-            $this->applyAfter($projection, $applied, $this->newestPositionOf($projection));
+            $this->applyAfter($projection, $this->lockedAppliedOf($projection), $this->storedOf($projection)[0]);
         });
     }
 
     // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it.
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
-        $this->applyAfter($projection, $this->lockedPositionOf($projection), $stored);
+        $this->applyAfter($projection, $this->lockedAppliedOf($projection), $stored);
     }
 
-    private function newestPositionOf(LedgerProjection $projection): int
+    // On an engine with snapshot reads a plain select inside a transaction can return the row as it was before another writer's commit, while a locking read returns its latest committed version or fails.
+    private function lockingRead(string $sql): string
     {
-        $newest = $this->connection->fetchOne('SELECT MAX(position) FROM ledger_event WHERE kind = ?', [$projection->kind()->value]);
-
-        return is_numeric($newest) ? (int) $newest : 0;
+        return $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $sql : $sql.' FOR UPDATE';
     }
 
-    private function appliedPositionOf(LedgerProjection $projection): int
+    /**
+     * @return array{int, int} the newest position of the kind and how many rows of the kind the ledger holds
+     */
+    private function storedOf(LedgerProjection $projection): array
     {
-        $applied = $this->connection->fetchOne('SELECT position FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
+        $stored = $this->connection->fetchNumeric('SELECT MAX(position), COUNT(*) FROM ledger_event WHERE kind = ?', [$projection->kind()->value]);
 
-        return is_numeric($applied) ? (int) $applied : 0;
+        return [$this->numberOf($stored[0] ?? null), $this->numberOf($stored[1] ?? null)];
+    }
+
+    /**
+     * @return array{int, int} the position applied up to and how many rows were applied
+     */
+    private function appliedOf(LedgerProjection $projection): array
+    {
+        $applied = $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
+
+        return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
     }
 
     // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read.
-    private function lockedPositionOf(LedgerProjection $projection): int
+    /**
+     * @return array{int, int}
+     */
+    private function lockedAppliedOf(LedgerProjection $projection): array
     {
-        // An update that changes nothing, because it takes the row's write lock on every engine, and on SQLite the database's write lock, which a select does not take.
+        // An update that changes nothing, because on SQLite it takes the database's write lock, which a select does not take; on the other engines the locking read below takes the row's lock and reads its latest committed version.
         $this->connection->executeStatement('UPDATE '.ProjectionPosition::TABLE.' SET position = position WHERE name = ?', [$projection::class]);
-        $position = $this->connection->fetchOne('SELECT position FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
+        $applied = $this->connection->fetchNumeric($this->lockingRead('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?'), [$projection::class]);
 
-        if (is_numeric($position)) {
-            return (int) $position;
+        if (false !== $applied) {
+            return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
         }
 
         $this->addPositionOf($projection);
 
-        return $this->lockedPositionOf($projection);
+        return $this->lockedAppliedOf($projection);
     }
 
     private function addPositionOf(LedgerProjection $projection): void
     {
         try {
             // In a savepoint, because a refused insert must not abort the transaction that stores the ledger row.
-            $this->connection->transactional(static fn (Connection $connection): int|string => $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0)->row()));
+            $this->connection->transactional(static fn (Connection $connection): int|string => $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0, 0)->row()));
         } catch (UniqueConstraintViolationException) {
             // Another writer added the row first, so locking it again finds it.
         }
     }
 
-    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order.
-    private function applyAfter(LedgerProjection $projection, int $applied, int $stored): void
+    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind.
+    /**
+     * @param array{int, int} $applied
+     */
+    private function applyAfter(LedgerProjection $projection, array $applied, int $stored): void
     {
-        if (0 === $applied || $applied > $stored) {
+        [$position, $rows] = $applied;
+
+        if (0 === $position || $position > $stored || $this->rowsUpTo($projection, $position) !== $rows) {
             $projection->forget();
-            $applied = 0;
+            [$position, $rows] = [0, 0];
         }
 
-        foreach ($this->rowsAfter($projection, $applied) as [$position, $recorded]) {
-            $projection->apply($recorded, $position);
-            $applied = $position;
+        foreach ($this->rowsAfter($projection, $position) as [$at, $recorded]) {
+            $projection->apply($recorded, $at);
+            [$position, $rows] = [$at, $rows + 1];
         }
 
-        $this->connection->update(ProjectionPosition::TABLE, ['position' => $applied], ['name' => $projection::class]);
+        $this->connection->update(ProjectionPosition::TABLE, ['position' => $position, 'applied_rows' => $rows], ['name' => $projection::class]);
+    }
+
+    private function rowsUpTo(LedgerProjection $projection, int $position): int
+    {
+        return $this->numberOf($this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [$projection->kind()->value, $position]));
     }
 
     /**
@@ -127,5 +152,10 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $subject = $row['subject'];
 
         return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
+    }
+
+    private function numberOf(mixed $value): int
+    {
+        return is_numeric($value) ? (int) $value : 0;
     }
 }
