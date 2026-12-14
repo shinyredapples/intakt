@@ -26,9 +26,11 @@ final class Version20261214100000 extends AbstractMigration
         }
     }
 
-    // Rounded to whole seconds, because the release before declares its columns without a fraction, and it reads the rounded time like one it wrote.
+    // Rounded to whole seconds, because the release before declares its columns without a fraction, and it reads the rounded time like one it wrote. Owner findings written apart from their status time are cleared first, because rounding can make the two times equal and the stale findings count again; the time stays, so the recovery leaves the row unknown, as after a rollback rewrite. On SQLite too, where the release before compares to the second.
     public function down(Schema $schema): void
     {
+        $this->addSql('UPDATE review_round SET published_owner_findings = NULL WHERE published_owner_findings_at <> published_status_at');
+
         foreach (self::COLUMNS as $column) {
             $this->widen($column, 'TIMESTAMP(0) WITHOUT TIME ZONE', 'DATETIME');
         }
