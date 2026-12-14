@@ -1,6 +1,8 @@
 # Queue recovery
 
-Issue #4956, part 1 of 3 of #4913 (from #4778), records which consumer holds each message of the `async` queue; issue #5013, part 1 of 2 of #4957, dates each consumer's marker; issue #5014, part 2 of 2 of #4957, gives back the messages of consumers that are gone, run by hand with `intakt:messenger:recover-async-deliveries`. Running it at startup before the consumers start, and giving back reviewer messages with their holds, are not built yet. Until they are, a reviewer message whose consumer was killed, and any message nobody runs the recovery for, is handed out again only after the transport's `redeliver_timeout` (5400 seconds).
+Issue #4956, part 1 of 3 of #4913 (from #4778), records which consumer holds each message of the `async` queue; issue #5013, part 1 of 2 of #4957, dates each consumer's marker; issue #5014, part 2 of 2 of #4957, gives back the messages of consumers that are gone, run by hand with `intakt:messenger:recover-async-deliveries`.
+
+Running it at startup before the consumers start, and giving back reviewer messages with their holds, are not built yet. Until they are, a reviewer message whose consumer was killed, and any message nobody runs the recovery for, is handed out again only after the transport's `redeliver_timeout` (5400 seconds).
 
 ## Why startup recovery
 
