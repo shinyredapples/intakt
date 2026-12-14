@@ -246,7 +246,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     {
         $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
         $this->current();
-        // Committed after the catch-up applied position 2, as a writer without the listener can on an engine that numbers rows before they commit.
+        // Stored after the catch-up applied position 2, because a writer without the listener can commit such a row on an engine that numbers rows before they commit.
         $this->storeWithoutTheState(['project' => 'widgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 1);
 
         self::assertEquals([new BuildTask('widgets', '1', true), new BuildTask('gadgets', '1', true)], $this->current());
