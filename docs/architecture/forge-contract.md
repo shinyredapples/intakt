@@ -374,7 +374,7 @@ Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads
 
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)).
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
