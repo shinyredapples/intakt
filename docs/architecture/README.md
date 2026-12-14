@@ -49,7 +49,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 
 - [Review flow](review-flow.md): how one review goes from its start to the act list, as a diagram.
 - [Review rounds](review-rounds.md): how a round runs its reviewers in parallel and survives a restarted worker.
-- [Queue recovery](queue-recovery.md): the lock each consumer of the `async` queue holds on its delivery, so a restart can tell live deliveries from abandoned ones.
+- [Queue recovery](queue-recovery.md): the lock each consumer of the `async` queue holds on its delivery, and the recovery that gives back the deliveries of consumers that are gone.
 - [Review verdicts](review-verdicts.md): what a reviewer returns and how its answer is read.
 - [Quorum policies](quorum-policies.md): how the votes decide the outcome.
 - [Technical writer lane](technical-writer.md): when the Technical writer joins a review, what it reads and how its vote counts.
