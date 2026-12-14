@@ -119,7 +119,7 @@ final readonly class LookAtQueuedHead
     {
         $this->heads->recordFinished($queued, $now, $number);
 
-        if (null === $queued->ciFinishedAt) {
+        if (!$queued->ciFinishedAt instanceof DateTimeImmutable) {
             ($this->blockers)($queued);
         }
     }

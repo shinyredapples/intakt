@@ -20,6 +20,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Gate\Contract\Gate;
+use Intakt\Plugin\Gate\Contract\LockFiles;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
@@ -68,7 +69,7 @@ final readonly class MarkConfirmedBlocker
         $issue = $this->issues->issueOf($fix->project, $change);
         $main = null === $issue ? null : $this->mainOf($fix->project);
 
-        if (null === $issue || null === $main || !$this->failsTheAuditOn($fix->project, $main) || !$this->changesTheAuditInputs($fix, $main)) {
+        if (null === $issue || !$main instanceof ForgeBranch || !$this->failsTheAuditOn($fix->project, $main) || !$this->changesTheAuditInputs($fix, $main)) {
             return;
         }
 
@@ -114,6 +115,6 @@ final readonly class MarkConfirmedBlocker
         // Asked without the project's own command, because the lock files are the language's whatever command runs the audit.
         $lockFiles = $this->gate->dependencyStep(null)?->lockFiles;
 
-        return null !== $lockFiles && $this->compared->changedSince($fix->project, $main->head, $fix->commitId())->sharesAnyWith(new Paths(...$lockFiles));
+        return $lockFiles instanceof LockFiles && $this->compared->changedSince($fix->project, $main->head, $fix->commitId())->sharesAnyWith(new Paths(...$lockFiles));
     }
 }
