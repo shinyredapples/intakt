@@ -663,6 +663,40 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertNull($this->deliveredAt($id));
     }
 
+    // The consumer keeps the row alive and dies between the recovery's read of the row and its lock, so only a read under the lock sees the date its marker carries.
+    public function testADeliveryKeptAliveAndAbandonedWhileRecoveryHasItListedIsStillGivenBack(): void
+    {
+        $id = $this->queued();
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($id): string {
+            $receiver = $this->receiverOnTheSystemClock();
+            [$envelope] = $receiver->get();
+            $consumer->mark('fetched');
+            $consumer->waitFor('go');
+            $tenMinutesAgo = new NativeClock()->now()->modify('-600 seconds')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+            $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$tenMinutesAgo, $id]);
+            file_put_contents($this->markerOf($id), $tenMinutesAgo);
+            $receiver->keepalive($envelope);
+            $consumer->mark('kept');
+            sleep(60);
+
+            return 'not killed';
+        });
+        $consumer->waitFor('fetched');
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [new NativeClock()->now()->modify('-1200 seconds')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'), $id]);
+        $listedAt = $this->deliveredAt($id);
+        $recovery = $this->recoveryIn($this->folder.'/locks', new SerializerPausedInsideTheFetch(static function () use ($consumer): void {
+            $consumer->mark('go');
+            $consumer->waitFor('kept');
+            $consumer->abandon();
+        }));
+
+        $givenBack = $recovery->giveBack();
+
+        self::assertNotNull($listedAt);
+        self::assertSame(1, $givenBack);
+        self::assertNull($this->deliveredAt($id));
+    }
+
     public function testRecoveryLeavesAReviewerDeliveryAloneThoughItsLockProvesItAbandoned(): void
     {
         $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
@@ -811,7 +845,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     }
 
     // On a clock of its own, because only the recovery's pauses while it waits for the claim read it, and a test must not wait for them.
-    private function recoveryIn(string $directory): AbandonedAsyncDeliveries
+    private function recoveryIn(string $directory, SerializerInterface $serializer = new PhpSerializer()): AbandonedAsyncDeliveries
     {
         $doctrine = self::createStub(ManagerRegistry::class);
         $doctrine->method('getConnection')->willReturn($this->connection());
@@ -820,7 +854,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         return new AbandonedAsyncDeliveries(
             $doctrine,
             'doctrine://default',
-            new PhpSerializer(),
+            $serializer,
             new AsyncDeliveryLocks($directory, $clock, self::REDELIVER_TIMEOUT, $clock),
             ReviewWithReviewer::class,
         );
