@@ -79,4 +79,12 @@ final class ProviderTest extends TestCase
     {
         self::assertSame('intakt.ai.codex', Provider::Codex->parameter());
     }
+
+    public function testOnlyTheSubscriptionProvidersNameTheCliTheirBridgeRuns(): void
+    {
+        self::assertSame(
+            ['anthropic' => null, 'openai' => null, 'openai_compatible' => null, 'claude_code' => 'claude', 'codex' => 'codex'],
+            array_combine(array_column(Provider::cases(), 'value'), array_map(static fn (Provider $provider): ?string => $provider->cli(), Provider::cases())),
+        );
+    }
 }
