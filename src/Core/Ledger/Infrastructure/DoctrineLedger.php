@@ -80,43 +80,19 @@ final readonly class DoctrineLedger implements Ledger
 
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
-        if ([] === $kinds) {
-            return new RecordedEvents([]);
-        }
-
-        // Each kind bound once, as in readOfKindsMentioning(), so a caller that repeats a kind cannot push the query past SQLite's parameter limit.
-        return $this->recordedEventsOf(['kind' => array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)))]);
+        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->recordedEventsOf(['kind' => $values]));
     }
 
     // Each branch names kind, subject and place, so the subject index seeks the asked subjects instead of walking other rounds' rows (#4859); an unknown id compares with null and reads nothing.
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
-        if ([] === $kinds) {
-            return new RecordedEvents([]);
-        }
-
-        $manager = $this->registry->getManager();
-        assert($manager instanceof EntityManagerInterface);
-        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
-            ->setParameter('kinds', array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds))))
-            ->setParameter('first', $first, UuidType::NAME)
-            ->orderBy('event.position', 'ASC');
-        $branch = static fn (string $bound, string $subject): string => '(event.kind IN (:kinds) AND '.$subject
-            .' AND event.position >= (SELECT '.$bound.'.position FROM '.EventRecord::class.' '.$bound.' WHERE '.$bound.'.id = :first))';
-
         $about = array_values(array_unique([...$subjects]));
 
-        // An empty IN list is not valid SQL, so no subject keeps only the rows appended without one.
-        if ([] === $about) {
-            $query->where($branch('bound', 'event.subject IS NULL'));
-        } else {
-            $query->where($branch('bound', 'event.subject IS NULL').' OR '.$branch('subjectBound', 'event.subject IN (:subjects)'))->setParameter('subjects', $about);
-        }
-
-        /** @var list<EventRecord> $found */
-        $found = $query->getQuery()->getResult();
-
-        return $this->eventsOf($found);
+        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->eventsOf(array_filter(
+            $this->recordsFrom($first, $about, $values),
+            // The index finds the rows, and the comparison here keeps only the exact subject, as in readOfKindAbout(), because a database collation may ignore case.
+            static fn (EventRecord $record): bool => null === $record->subject() || in_array($record->subject(), $about, true),
+        )));
     }
 
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
@@ -173,14 +149,49 @@ final readonly class DoctrineLedger implements Ledger
 
     public function readOfKindsMentioning(Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents
     {
-        if ([] === $kinds) {
-            return new RecordedEvents([]);
-        }
+        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values)));
+    }
 
-        // A caller that repeats a kind must not push the query past SQLite's parameter limit: at most one bound value per case.
+    // Each kind bound once, so a caller that repeats a kind cannot push a query past SQLite's parameter limit, and no kind reads nothing, because an empty IN list is not valid SQL.
+    /**
+     * @param array<LedgerEventKind>                  $kinds
+     * @param Closure(list<string>): RecordedEvents $read
+     */
+    private function ofKinds(array $kinds, Closure $read): RecordedEvents
+    {
         $values = array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)));
 
-        return $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values));
+        return [] === $values ? new RecordedEvents([]) : $read($values);
+    }
+
+    /**
+     * @param list<string> $about
+     * @param list<string> $kinds
+     *
+     * @return list<EventRecord>
+     */
+    private function recordsFrom(Uuid $first, array $about, array $kinds): array
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->setParameter('kinds', $kinds)
+            ->setParameter('first', $first, UuidType::NAME)
+            ->orderBy('event.position', 'ASC');
+        $branch = static fn (string $bound, string $subject): string => '(event.kind IN (:kinds) AND '.$subject
+            .' AND event.position >= (SELECT '.$bound.'.position FROM '.EventRecord::class.' '.$bound.' WHERE '.$bound.'.id = :first))';
+
+        // An empty IN list is not valid SQL, so no subject keeps only the rows appended without one.
+        if ([] === $about) {
+            $query->where($branch('bound', 'event.subject IS NULL'));
+        } else {
+            $query->where($branch('bound', 'event.subject IS NULL').' OR '.$branch('subjectBound', 'event.subject IN (:subjects)'))->setParameter('subjects', $about);
+        }
+
+        /** @var list<EventRecord> $found */
+        $found = $query->getQuery()->getResult();
+
+        return $found;
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
