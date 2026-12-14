@@ -11,6 +11,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\FirstGreenWrite;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(ReviewLaneHeads::class)]
+#[CoversClass(FirstGreenWrite::class)]
 #[UsesClass(PushedHead::class)]
 final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
 {
@@ -74,12 +76,8 @@ final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
     {
         $database = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $statements = 0;
-        /**
-         * @param list<mixed>  $params
-         * @param list<string> $types
-         */
         $write = function (string $sql, array $params, array $types) use ($database, $red, &$statements): int|string {
-            $count = $database->executeStatement($sql, $params, $types);
+            $count = $database->executeStatement($sql, array_values($params), array_values(array_filter($types, is_string(...))));
             if (1 === ++$statements) {
                 $this->store->recordFailed($this->head, $red);
             }
