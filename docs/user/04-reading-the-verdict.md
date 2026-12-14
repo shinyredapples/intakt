@@ -47,7 +47,7 @@ Start with the P1 cards. In the demo, F1 brings back a discount bug and F2 lets 
 
 ## Why every finding quotes the code
 
-Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code reads the code it quotes between backticks and looks for those names in the change. A finding whose quotes are all missing is dropped, unless it repeats missing work your Decisions move to a later issue: that one stays a follow-up.
+Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code reads the code it quotes between backticks and looks for those names in the change. A finding whose quotes are all missing is dropped.
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
