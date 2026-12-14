@@ -44,6 +44,22 @@ final readonly class GitHubBranchCalls
         return $this->objectOf($this->decode($this->exchange($path, [])['body']));
     }
 
+    // Null for 404, because a path a commit does not hold answers the read too.
+    /**
+     * @param array<string, string> $query
+     *
+     * @return array<mixed>|null
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function objectIfFound(string $path, array $query): ?array
+    {
+        $answer = $this->answer($path, $query);
+
+        return self::NOT_FOUND === $answer['status'] ? null : $this->objectOf($this->decode($this->whole($answer)['body']));
+    }
+
     /**
      * @param array<string, string> $query
      *
@@ -146,21 +162,39 @@ final readonly class GitHubBranchCalls
      */
     private function exchange(string $path, array $query): array
     {
+        return $this->whole($this->answer($path, $query));
+    }
+
+    /**
+     * @param array<string, string> $query
+     *
+     * @return array{status: int, body: string, links: list<string>}
+     */
+    private function answer(string $path, array $query): array
+    {
         try {
             $response = $this->calls->asInstallation('GET', $path, ['auth_bearer' => $this->bearer(), 'query' => $query, 'headers' => ['Accept' => 'application/vnd.github+json']]);
-            $status = $response->getStatusCode();
-            $body = $response->getContent(false);
-            $links = $response->getHeaders(false)['link'] ?? [];
+
+            return ['status' => $response->getStatusCode(), 'body' => $response->getContent(false), 'links' => $response->getHeaders(false)['link'] ?? []];
         } catch (ExceptionInterface $failure) {
             throw $this->unreachable($failure::class);
         }
+    }
 
-        // Only a whole answer counts, because another 2xx such as `206 Partial Content` would read part of a listing as all of it.
+    // Only a whole answer counts, because another 2xx such as `206 Partial Content` would read part of a listing as all of it.
+    /**
+     * @param array{status: int, body: string, links: list<string>} $answer
+     *
+     * @return array{body: string, links: list<string>}
+     */
+    private function whole(array $answer): array
+    {
+        $status = $answer['status'];
         if (self::OK !== $status) {
             throw new ForgeReadFailed(sprintf('GitHub answered %d to a read.', $status), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
         }
 
-        return ['body' => $body, 'links' => $links];
+        return ['body' => $answer['body'], 'links' => $answer['links']];
     }
 
     private function bearer(): string

@@ -89,7 +89,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainGetsTheBlockerLabelOnItsIssueAndPullRequest(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', 'composer.json')];
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', 'composer.json'), ...$this->lockFile('aaaa', 'bbbb')];
 
         $look = $this->lookAtTheFix('success');
 
@@ -147,7 +147,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     public function testAComparisonOfTwoHundredNinetyNineFilesStillCounts(): void
     {
         $files = array_map(static fn (int $number): string => sprintf('src/File%d.php', $number), range(1, 298));
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', ...$files)];
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', ...$files), ...$this->lockFile('aaaa', 'bbbb')];
 
         $this->lookAtTheFix('success');
 
@@ -156,9 +156,39 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testALockFileRenamedAwayCountsAsChanged(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => json_encode(['files' => [['filename' => 'old/composer.lock', 'previous_filename' => 'composer.lock', 'status' => 'renamed']]], JSON_THROW_ON_ERROR)];
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => json_encode(['files' => [['filename' => 'old/composer.lock', 'previous_filename' => 'composer.lock', 'status' => 'renamed']]], JSON_THROW_ON_ERROR), ...$this->lockFile('aaaa', null)];
 
         $this->lookAtTheFix('success');
+
+        self::assertCount(2, $this->writes);
+    }
+
+    public function testALockFileMainAndThePullRequestChangedAlikeSinceTheyPartedIsNotMarked(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'aaaa')];
+
+        $this->lookAtTheFix('success');
+
+        self::assertContains('contents/composer.lock@'.self::FIX_HEAD, $this->requests);
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAPassThatStartedBeforeMainFailedTheAuditIsNotMarkedAndNotCompared(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+
+        $this->lookAtTheFix('success', '2026-12-11T09:08:59+00:00');
+
+        self::assertContains(self::MAIN_RUNS, $this->requests);
+        self::assertNotContains(self::COMPARISON, $this->requests);
+        self::assertSame([], $this->writes);
+    }
+
+    public function testAPassThatStartedTheSecondMainFailedTheAuditCounts(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+
+        $this->lookAtTheFix('success', '2026-12-11T09:09:00+00:00');
 
         self::assertCount(2, $this->writes);
     }
@@ -176,7 +206,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testASecondLookAtTheSameGreenHeadAsksMainNothing(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock')];
+        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
         $this->lookAtTheFix('success');
         $this->requests = [];
 
@@ -232,9 +262,21 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return json_encode(['files' => array_map(static fn (string $path): array => ['filename' => $path, 'status' => 'modified'], $paths)], JSON_THROW_ON_ERROR);
     }
 
-    private function lookAtTheFix(string $conclusion): HeadLook
+    // The blob hash of composer.lock on main's failing head and on the fix's head, null where the commit holds none.
+    /**
+     * @return array<string, string>
+     */
+    private function lockFile(?string $onMain, ?string $onFix): array
     {
-        $this->queueTheFix($conclusion);
+        return array_filter([
+            'contents/composer.lock@'.self::MAIN_HEAD => null === $onMain ? null : json_encode(['type' => 'file', 'path' => 'composer.lock', 'sha' => $onMain], JSON_THROW_ON_ERROR),
+            'contents/composer.lock@'.self::FIX_HEAD => null === $onFix ? null : json_encode(['type' => 'file', 'path' => 'composer.lock', 'sha' => $onFix], JSON_THROW_ON_ERROR),
+        ], is_string(...));
+    }
+
+    private function lookAtTheFix(string $conclusion, string $passStarted = '2026-12-11T09:30:00+00:00'): HeadLook
+    {
+        $this->queueTheFix($conclusion, $passStarted);
         $this->recordTheBuildThatOpened();
 
         return $this->look()($this->queued());
@@ -292,9 +334,9 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         ];
     }
 
-    private function queueTheFix(string $conclusion): void
+    private function queueTheFix(string $conclusion, string $passStarted = '2026-12-11T09:30:00+00:00'): void
     {
-        $this->record($conclusion);
+        $this->record($conclusion, $passStarted);
         self::bootKernel();
         $container = self::getContainer();
         EmptyDatabase::in($container);
@@ -326,11 +368,11 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return $this->heads()->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix is not queued.');
     }
 
-    private function record(string $conclusion): void
+    private function record(string $conclusion, string $passStarted): void
     {
         new Filesystem()->dumpFile($this->recording, json_encode([
             'pulls' => [['number' => 4871, 'head' => ['sha' => self::FIX_HEAD], 'updated_at' => '2026-12-11T09:00:00+00:00']],
-            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => '2026-12-11T09:00:00+00:00', 'status' => 'completed', 'conclusion' => $conclusion]],
+            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => $passStarted, 'status' => 'completed', 'conclusion' => $conclusion]],
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -381,6 +423,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => $this->requested('logs/'.$job[1], new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]])),
             1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->requested('jobs/'.$run[1], $this->answered('jobs/'.$run[1])),
             $repository.'/actions/runs' === $path => $this->runsOf((string) $address->getQuery()),
+            str_starts_with($path, $repository.'/contents/') => $this->contentsOf(substr($path, strlen($repository) + 1), (string) $address->getQuery()),
             str_starts_with($path, $repository.'/compare/') => $this->requested(substr($path, strlen($repository) + 1), $this->answered(substr($path, strlen($repository) + 1))),
             $repository.'/branches' === $path => $this->requested('branches', $this->answered('branches')),
             $repository === $path => $this->requested('repository', $this->answered('repository')),
@@ -409,6 +452,15 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     private function answered(string $key): MockResponse
     {
         return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
+    }
+
+    // Not found where no blob is scripted, as GitHub answers for a path the commit does not hold.
+    private function contentsOf(string $path, string $query): MockResponse
+    {
+        parse_str($query, $parameters);
+        $key = $path.'@'.(is_string($parameters['ref'] ?? null) ? $parameters['ref'] : '');
+
+        return $this->requested($key, array_key_exists($key, $this->answers) ? $this->answered($key) : new MockResponse('{"message":"Not Found"}', ['http_code' => 404]));
     }
 
     private function runsOf(string $query): MockResponse

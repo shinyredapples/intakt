@@ -182,7 +182,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 - **A failure behind that header:** a later step's output after that header changes nothing, but a line starting with `##[error]` after it, still in that second, names no gate: it is the next step's failure when the header is real and the gate step's own kill, timeout or cancel when code under test printed the header. A later step that fails or prints another summary after that second changes nothing.
 - **Unvouched summaries:** one a step before the gate step prints, one followed by other output, and one after which the step is killed, times out or is cancelled (a later `##[error]` line, or another exit code) name no gate. A summary printed before a printed exit and a printed step header is replaced by the check's own summary when the check prints one after it.
 - **Untrusted summaries:** that line must be JSON with `result` `pass` and an empty `failed`, or `fail` and a non-empty `failed` JSON array of names matching `[a-z][a-z0-9-]*` (at most 64 characters); anything else is `ForgeReadFailed`, without the log text in the exception or its trace. A failed job whose log holds no vouched summary names no gate.
-- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, and the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch). No log text leaves the plugin.
+- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch), and `failedAt`: the `completed_at` of the gate step that named it, rounded up to the whole second, the earliest of a run's jobs that name the same gate. No log text leaves the plugin.
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
@@ -208,6 +208,10 @@ Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite te
 
 - **GitHub:** `Infrastructure/GitHubComparedPaths` reads `GET /repos/<owner>/<repo>/compare/<base>...<head>` and takes each file's `filename`, and `previous_filename` too for a rename, so a lock file moved away counts.
 - **Refused:** an answer without a `files` list, or with 300 files or more (GitHub's cap, so the list may be cut off), is `ForgeReadFailed`, like a project without a `github` repository.
+
+`ComparedPaths::differingBetween(project, base, head, Paths)` (#5000) keeps those of the given paths whose content differs on the two commits themselves. The three-dot comparison above also lists a file that both sides changed alike since their merge base, so the lane asks this too.
+
+- **GitHub:** `GitHubComparedPaths` reads `GET /repos/<owner>/<repo>/contents/<path>?ref=<commit>` on each commit and compares the blob `sha`. A 404 means the commit holds no such path, which differs from one that holds it; any other answer outside 200, or one without `sha`, is `ForgeReadFailed`.
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/MarkConfirmedBlockerOnSqliteTest.php` (299 files still read, 300 refused, a rename).
 

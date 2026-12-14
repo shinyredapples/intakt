@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -48,7 +49,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     /**
      * @param list<array<mixed>> $runs
      *
-     * @return iterable<array<mixed>, list<string>>
+     * @return iterable<array<mixed>, list<array{string, DateTimeImmutable}>>
      */
     private function gatesOfFailedRuns(RepositoryAddress $repository, array $runs): iterable
     {
@@ -58,7 +59,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     /**
-     * @param iterable<array<mixed>, list<string>> $gatesByRun
+     * @param iterable<array<mixed>, list<array{string, DateTimeImmutable}>> $gatesByRun
      *
      * @return list<FailedCiGate>
      */
@@ -67,8 +68,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $evidence = [];
         foreach ($gatesByRun as $run => $gates) {
             $origin = $this->ci->originOf($run, $change);
-            foreach ($gates as $gate) {
-                $evidence[] = new FailedCiGate($gate, $head, $origin);
+            foreach ($gates as [$gate, $failedAt]) {
+                $evidence[] = new FailedCiGate($gate, $head, $origin, $failedAt);
             }
         }
 
@@ -78,28 +79,35 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     /**
      * @param array<mixed> $run
      *
-     * @return list<string>
+     * @return list<array{string, DateTimeImmutable}>
      */
     private function failedGatesOfRun(RepositoryAddress $repository, array $run): array
     {
         $gates = [];
         foreach ($this->ci->failedJobsOf($repository, $run) as $job) {
             $gateStep = $this->failedGateStepOf($job);
-            if (!$gateStep instanceof GateStepWindow) {
+            if (null === $gateStep) {
                 continue;
             }
-            $gates = [...$gates, ...$this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep)];
+            [$window, $completedAt] = $gateStep;
+            foreach ($this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $window) as $gate) {
+                // The earliest job that names the gate, because the gate had failed by then.
+                $earlier = $gates[$gate] ?? null;
+                $gates[$gate] = null !== $earlier && $earlier[1] <= $completedAt ? $earlier : [$gate, $completedAt];
+            }
         }
 
-        return array_values(array_unique($gates));
+        return array_values($gates);
     }
 
     /**
      * @param array<mixed> $job
      *
+     * @return array{GateStepWindow, DateTimeImmutable}|null
+     *
      * @throws ForgeReadFailed
      */
-    private function failedGateStepOf(array $job): ?GateStepWindow
+    private function failedGateStepOf(array $job): ?array
     {
         $steps = $job['steps'] ?? null;
         if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
@@ -115,7 +123,16 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $completed = $gateStep['completed_at'] ?? null;
 
         return is_string($started) && is_string($completed)
-            ? new GateStepWindow($this->stamps->momentOf($started), $this->stamps->momentOf($completed))
+            ? $this->windowOf($this->stamps->momentOf($started), $this->stamps->momentOf($completed))
             : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its start or completion.', $this->ci->idOf($job)));
+    }
+
+    // With the step's completion as the failure's moment, because the summary that names the gate is printed by then.
+    /**
+     * @return array{GateStepWindow, DateTimeImmutable}
+     */
+    private function windowOf(LogMoment $started, LogMoment $completed): array
+    {
+        return [new GateStepWindow($started, $completed), $completed->secondUp()];
     }
 }

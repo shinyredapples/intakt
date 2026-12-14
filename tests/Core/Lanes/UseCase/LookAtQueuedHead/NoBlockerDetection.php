@@ -22,7 +22,13 @@ final readonly class NoBlockerDetection
 {
     public static function detection(): MarkConfirmedBlocker
     {
-        return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), self::noComparison(), new PhpGate(), self::noMarks(), new NullLogger());
+        return self::asking(self::noIssues());
+    }
+
+    // Stops at the issue read, so a test can count which looks asked for detection at all.
+    public static function asking(IssueOfChange $issues): MarkConfirmedBlocker
+    {
+        return new MarkConfirmedBlocker($issues, [], self::noEvidence(), self::noComparison(), new PhpGate(), self::noMarks(), new NullLogger());
     }
 
     private static function noIssues(): IssueOfChange
@@ -56,6 +62,11 @@ final readonly class NoBlockerDetection
             public function changedSince(string $project, CommitId $base, CommitId $head): Paths
             {
                 throw new LogicException('No look about the lane compares heads.');
+            }
+
+            public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths
+            {
+                throw new LogicException('No look about the lane compares file contents.');
             }
         };
     }

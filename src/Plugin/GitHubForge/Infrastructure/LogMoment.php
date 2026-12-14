@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use DateTimeImmutable;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Apart from DateTimeImmutable, because a log line's moment has seven fractional digits and PHP keeps only six.
@@ -40,5 +41,11 @@ final readonly class LogMoment
     public function isBeforeTheSecondOf(self $other): bool
     {
         return $this->second < $other->second;
+    }
+
+    // Rounded up to the next whole second, so nothing compared with it reads as later than this moment when it was not.
+    public function secondUp(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('@'.($this->second + (0 === $this->nanosecond ? 0 : 1)));
     }
 }

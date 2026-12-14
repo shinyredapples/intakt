@@ -17,4 +17,12 @@ interface ComparedPaths
      */
     #[NoDiscard('a comparison nobody reads decides nothing')]
     public function changedSince(string $project, CommitId $base, CommitId $head): Paths;
+
+    // Those of the paths whose content differs on the two commits themselves, because a change since the merge base that the base also made leaves the two alike; a path one commit lacks differs from one the other holds.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    #[NoDiscard('a comparison nobody reads decides nothing')]
+    public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths;
 }

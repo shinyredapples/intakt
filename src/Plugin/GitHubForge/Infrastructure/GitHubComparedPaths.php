@@ -35,6 +35,26 @@ final readonly class GitHubComparedPaths implements ComparedPaths
         return new Paths(...array_merge([], ...array_map($this->pathsOf(...), $files)));
     }
 
+    #[Override]
+    public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths
+    {
+        $repository = $this->repositories->addressOf($project);
+
+        return new Paths(...array_values(array_filter(
+            iterator_to_array($paths, false),
+            fn (string $path): bool => $this->blobOf($repository, $path, $base) !== $this->blobOf($repository, $path, $head),
+        )));
+    }
+
+    // The blob's hash names its content, so two commits holding the same bytes at a path answer the same hash.
+    private function blobOf(RepositoryAddress $repository, string $path, CommitId $commit): ?string
+    {
+        $segments = array_map(rawurlencode(...), explode('/', $path));
+        $entry = $this->calls->objectIfFound($repository->path().'/contents/'.implode('/', $segments), ['ref' => $commit->hash]);
+
+        return null === $entry ? null : $this->calls->text($entry, 'sha');
+    }
+
     /**
      * @return list<string>
      */

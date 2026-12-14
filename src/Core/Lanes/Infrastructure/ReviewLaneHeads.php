@@ -158,13 +158,24 @@ final readonly class ReviewLaneHeads
     }
 
     // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished; the first finished moment stays, while the mark's look moves on.
-    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): void
+    // True only for the look whose write first found the head green, decided by the row and not by the snapshot the look read, so of two overlapping looks only one is first, and an older green look that a newer red look outran is not.
+    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): bool
     {
+        if (1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET ci_finished_at = ?, ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND ci_finished_at IS NULL AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+            [$at, $look, $look, $look, $queued->id, $look],
+            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+        )) {
+            return true;
+        }
+
         $this->connection()->executeStatement(
             'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
             [$at, $look, $look, $look, $queued->id, $look],
             [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
         );
+
+        return false;
     }
 
     // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.

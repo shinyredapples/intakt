@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
@@ -101,7 +102,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $evidence = $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD));
 
-        self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null))], $evidence);
+        self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null), $this->stepEnd())], $evidence);
         self::assertSame([self::MAIN_RUNS, 'jobs/802', 'logs/9802'], $this->requests);
     }
 
@@ -120,10 +121,29 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         ];
 
         self::assertEquals([
-            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'schedule', null)),
-            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null)),
-            new FailedCiGate('tests', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null)),
+            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'schedule', null), $this->stepEnd()),
+            new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null), $this->stepEnd()),
+            new FailedCiGate('tests', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'workflow_dispatch', null), $this->stepEnd()),
         ], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
+    }
+
+    public function testAGateTwoJobsOfOneRunNameFailedAtTheEarlierCompletionRoundedUpToItsSecond(): void
+    {
+        $later = $this->job(9805, 805, 'failure');
+        $later['steps'][0]['completed_at'] = '2026-12-11T09:20:00Z';
+        $earlier = $this->job(9806, 805, 'failure');
+        $earlier['steps'][0]['completed_at'] = '2026-12-11T09:09:00.25Z';
+        $this->answers = [
+            'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(805, self::MAIN_HEAD, 'failure')]),
+            'jobs/805' => $this->listing('jobs', [$later, $earlier]),
+            'log/9805' => $this->fixture('audit_failed.log'),
+            'log/9806' => $this->fixture('audit_failed.log'),
+        ];
+
+        self::assertEquals(
+            [new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null), $this->stepEnd('2026-12-11T09:09:01Z'))],
+            $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)),
+        );
     }
 
     public function testAFailedJobWhoseGateStepDidNotFailNamesNoGateAndItsLogIsNotRead(): void
@@ -180,7 +200,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         self::assertEquals([
             'main' => [],
-            '#4871' => [new FailedCiGate('tests', new CommitId(self::SHARED_HEAD), new CiRunOrigin(self::WORKFLOW, 'pull_request', new ChangeId(self::PULL_4871)))],
+            '#4871' => [new FailedCiGate('tests', new CommitId(self::SHARED_HEAD), new CiRunOrigin(self::WORKFLOW, 'pull_request', new ChangeId(self::PULL_4871)), $this->stepEnd())],
             '#4872' => [],
         ], [
             'main' => $evidence->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)),
@@ -232,7 +252,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             ."2026-12-11T09:09:02.0010000Z ##[endgroup]\n"
             ."2026-12-11T09:09:03.0000000Z ##[error]Process completed with exit code 1.\n");
 
-        self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null))], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
+        self::assertEquals([new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null), $this->stepEnd())], $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)));
     }
 
     public function testAFailedGateStepListedWithoutItsCompletionFailsTheRead(): void
@@ -363,6 +383,11 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => self::GATE_STEP_END];
 
         return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
+    }
+
+    private function stepEnd(string $moment = self::GATE_STEP_END): DateTimeImmutable
+    {
+        return new DateTimeImmutable($moment);
     }
 
     private function fixture(string $name): string
