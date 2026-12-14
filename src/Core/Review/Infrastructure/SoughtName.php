@@ -16,7 +16,6 @@ final readonly class SoughtName
     // Kept apart from the class-like keywords, because "type" names no keyword and so any class-like, and a claim without a kind word may mean any declaration of the target's shape.
     private const string ANY_CLASS_LIKE = 'type';
     private const string ANY_KIND = '';
-    private const array CLASS_LIKE_KINDS = ['class', 'interface', 'trait', 'enum'];
     // Only the member words a declaration can prove, because a word such as "property" names nothing the head records as a declaration.
     private const array MEMBER_KINDS = ['method'];
     private const array STANDALONE_KINDS = ['function', 'constant'];
@@ -67,7 +66,7 @@ final readonly class SoughtName
     {
         return match (true) {
             self::ANY_KIND === $kind => true,
-            self::ANY_CLASS_LIKE === $kind, in_array($kind, self::CLASS_LIKE_KINDS, true) => null === $member,
+            self::ANY_CLASS_LIKE === $kind, in_array($kind, PhpLooseScan::CLASS_LIKES, true) => null === $member,
             in_array($kind, self::STANDALONE_KINDS, true) => true,
             in_array($kind, self::MEMBER_KINDS, true) => null !== $member,
             default => false,

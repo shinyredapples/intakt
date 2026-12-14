@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class PhpLooseScan
 {
-    // Public, because PhpDeclarations counts these kinds in one symbol table, as PHP keeps them.
+    // Public, because PhpDeclarations counts these kinds in one symbol table, as PHP keeps them, and SoughtName accepts exactly these kind words.
     public const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
     private const array MODIFIERS = [T_ATTRIBUTE, T_ABSTRACT, T_FINAL, T_READONLY];
 
@@ -67,11 +67,11 @@ final class PhpLooseScan
         return $this->imports;
     }
 
-    // Each step returns the last token it consumed, because some read a whole statement at once.
+    // Each step returns the last token it consumed, because some read a whole statement at once; never less than the current token, because a step that stops short at the end of a cut-off file would visit the same token forever.
     private function scan(): void
     {
         for ($i = $this->tokens->next(-1); null !== $i; $i = $this->tokens->next($i)) {
-            $i = $this->step($i);
+            $i = max($i, $this->step($i));
         }
     }
 
@@ -124,7 +124,11 @@ final class PhpLooseScan
         $name = $this->tokens->next($i);
         $named = null !== $name && $this->tokens->at($name)->is([T_STRING, T_NAME_QUALIFIED]);
         $this->namespace = $named ? $this->tokens->at($name)->text : '';
-        $end = $this->tokens->next($named ? $name : $i) ?? $this->tokens->last();
+        $end = $this->tokens->next($named ? $name : $i);
+
+        if (null === $end) {
+            return $this->tokens->last();
+        }
 
         if ($this->tokens->is($end, ['{'])) {
             $this->blocks->openNamespace();

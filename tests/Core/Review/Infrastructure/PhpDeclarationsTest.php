@@ -120,6 +120,11 @@ final class PhpDeclarationsTest extends TestCase
         self::assertNull($declarations->scope()->qualify($this->sought('Cart')));
     }
 
+    public function testAFileCutOffAfterTheNamespaceKeywordLeavesItsClassUncertain(): void
+    {
+        self::assertSame([['kind' => 'class', 'name' => 'Cart', 'certain' => false]], PhpDeclarations::in('<?php class Cart {} namespace')->all());
+    }
+
     public function testTwoDeclarationsOfOneClassLikeNameAreBothUncertain(): void
     {
         self::assertSame(

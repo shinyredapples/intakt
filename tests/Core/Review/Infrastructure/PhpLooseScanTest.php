@@ -10,6 +10,7 @@ use Intakt\Core\Review\Infrastructure\PhpLooseScan;
 use Intakt\Core\Review\Infrastructure\PhpTokens;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -157,6 +158,18 @@ final class PhpLooseScanTest extends TestCase
         self::assertTrue($scan->hasOneScope());
         self::assertSame('Shop', $scan->namespace());
         self::assertSame('Other\helper', $scan->imports()->nameFor(PhpImports::FUNCTION_TYPE, 'helper'));
+    }
+
+    #[TestWith(['<?php namespace'])]
+    #[TestWith(['<?php namespace Shop'])]
+    public function testAFileCutOffAfterTheNamespaceKeywordEndsTheScanWithNoDeclaration(string $source): void
+    {
+        self::assertSame([], $this->scanOf($source)->declarations());
+    }
+
+    public function testADeclarationBeforeACutOffNamespaceKeywordIsStillSeen(): void
+    {
+        self::assertSame([['kind' => 'class', 'name' => 'Cart', 'certain' => true]], $this->scanOf('<?php class Cart {} namespace')->declarations());
     }
 
     private function scanOf(string $source): PhpLooseScan
