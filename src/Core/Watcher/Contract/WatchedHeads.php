@@ -51,7 +51,7 @@ final readonly class WatchedHeads
         $open = null;
 
         foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
-            if ($this->namesHead($line, $project, $change, $head)) {
+            if ($this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')) {
                 $open = $this->awaitedAfter($line, $open);
             }
         }
@@ -84,11 +84,6 @@ final readonly class WatchedHeads
     private function isFailedBoot(RecordedEvent $line): bool
     {
         return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
-    }
-
-    private function namesHead(RecordedEvent $line, string $project, string $change, string $head): bool
-    {
-        return $this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head');
     }
 
     private function awaitedAfter(RecordedEvent $line, ?string $open): ?string
