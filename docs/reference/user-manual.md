@@ -2336,6 +2336,8 @@ Write that decision as exactly that one sentence, outside a code block, with the
 
 A code block ends as Markdown ends it: only at a line of at least as many of its opening backticks or tildes, indented at most three spaces, so a decision written after a more deeply indented marker is still part of the example.
 
+Under a list item, those three spaces count from where the item's text starts, and a block left open in a list item ends with that item. A block left open outside any list runs to the end of the task.
+
 Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
