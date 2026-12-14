@@ -178,7 +178,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     public function testAKeptRowWithoutItsFirstPositionFailsTheRead(): void
     {
-        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->firstStep(['run' => self::NEWER, 'step' => 'task']);
         $this->connection->executeStatement('UPDATE dashboard_build_task SET shown_first = NULL');
 
         $this->expectException(LogicException::class);
@@ -188,7 +188,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     public function testAKeptRowWithoutItsLastPositionFailsTheRead(): void
     {
-        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->firstStep(['run' => self::NEWER, 'step' => 'task']);
         $this->connection->executeStatement('UPDATE dashboard_build_task SET shown_last = NULL');
 
         $this->expectException(LogicException::class);
@@ -198,7 +198,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     public function testAKeptRowWithoutItsActiveFlagFailsTheRead(): void
     {
-        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->firstStep(['run' => self::NEWER, 'step' => 'task']);
         $this->connection->executeStatement('UPDATE dashboard_build_task SET in_flight = NULL');
 
         $this->expectException(LogicException::class);
@@ -208,7 +208,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     public function testAKeptRowThatShowsNoStepLeavesItsTaskOutOfTheRead(): void
     {
-        $this->step(['run' => self::OLDER, 'step' => 'task']);
+        $this->firstStep(['run' => self::OLDER, 'step' => 'task']);
         $this->step(['run' => self::NEWER, 'step' => 'no such step']);
 
         self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
@@ -218,7 +218,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     // The kept rows are read straight from their tables at each point, because a read through CurrentBuildTasks::all() catches up first and would repair a state the rollback left wrong.
     public function testARolledBackAppendLeavesTheStateAsItWas(): void
     {
-        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->firstStep(['run' => self::NEWER, 'step' => 'task']);
         $before = $this->keptRows();
         $this->connection->beginTransaction();
         $this->step(['run' => self::NEWER, 'step' => 'mirror', 'outcome' => 'failed', 'failure' => 'The mirror is gone.']);
@@ -324,6 +324,16 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     {
         $run = $this->buildRun($project, $task, array_slice($steps, 0, -1));
         $this->step(['project' => $project, 'run' => $run, 'step' => array_last($steps), 'outcome' => 'failed', 'failure' => 'The step failed.'], $task);
+    }
+
+    // Read once after the step, because on an engine with row locks the projection's first append leaves its state to the next catch-up, and these tests check the kept rows each later append leaves.
+    /**
+     * @param array<string, string> $row
+     */
+    private function firstStep(array $row): void
+    {
+        $this->step($row);
+        $this->current();
     }
 
     /**

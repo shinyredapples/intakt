@@ -118,17 +118,50 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->appliedPosition());
     }
 
-    public function testTheFirstAppendOfAProjectionNeverAppliedBuildsItsState(): void
+    // SQLite builds it in the append, because its write lock admits one writer; another engine leaves it to the next catch-up, which adds the position outside any transaction. Both end with every row applied.
+    public function testTheFirstAppendOfAProjectionNeverAppliedBuildsItsStateOnSqliteAndLeavesItToTheNextCatchUpElsewhere(): void
     {
+        $sqlite = $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
         $this->storeWithoutTheListener(1, 'first');
         $this->storeWithoutTheListener(2, 'second');
 
         $this->connection->transactional(function (): void {
             $this->projections->catchUpWith($this->projection, 2);
         });
+        $both = [[1, '"first"'], [2, '"second"']];
+        self::assertSame($sqlite ? [$both, 2] : [[], null], [$this->projection->applied, $this->appliedPosition()]);
 
-        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
-        self::assertSame(2, $this->appliedPosition());
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([$both, 2, 2], [$this->projection->applied, $this->appliedPosition(), $this->appliedRows()]);
+    }
+
+    // Forced order on two connections: this append runs first, and another writer then adds the projection's first position while this transaction is still open. On an engine with row locks this append took no lock on the missing position, so the insert does not wait (two such locks on InnoDB, taken before either insert, would deadlock); on SQLite this append holds the write lock and has built the state, so the other writer is refused at once.
+    public function testAFirstAppendInsideATransactionTakesNoLockThatAnotherWritersFirstPositionWaitsFor(): void
+    {
+        $platform = $this->connection->getDatabasePlatform();
+        $other = DriverManager::getConnection($this->connection->getParams());
+        $other->executeStatement(match (true) {
+            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+            $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '1s'",
+            default => 'SET SESSION innodb_lock_wait_timeout = 1',
+        });
+        $this->storeWithoutTheListener(1, 'first');
+
+        try {
+            $this->connection->beginTransaction();
+            $this->projections->catchUpWith($this->projection, 1);
+            $added = $this->addedOn($other);
+            $this->connection->commit();
+        } finally {
+            $other->close();
+        }
+
+        self::assertSame($platform instanceof SQLitePlatform ? [false, [[1, '"first"']]] : [true, []], [$added, $this->projection->applied]);
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[[1, '"first"']], 1, 1], [$this->projection->applied, $this->appliedPosition(), $this->appliedRows()]);
     }
 
     // SQLite builds the state again inside an open transaction, because its write lock waits for every reader; another engine leaves the late row to the next catch-up. Both end with every row applied.
@@ -189,8 +222,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame([3, count($rows)], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
-    // Forced order on two connections: this one's transaction reads first, then the other writer adds the projection's first position and commits. PostgreSQL at repeatable read hides that row from every read of this transaction while its unique index refuses this insert, so the append fails and rolls back instead of retrying in the same snapshot. InnoDB's locking read sees the committed row, and on SQLite the other writer's commit is refused, so on both this append builds the state.
-    public function testAFirstAppendRacingAnotherWritersFirstPositionFailsOnlyWhereItsSnapshotHidesThatPosition(): void
+    // Forced order on two connections: this one's transaction reads first, then the other writer adds the projection's first position and commits: in an append on SQLite, whose commit is refused, so this append builds the state; elsewhere in a catch-up, the one door that adds a position there. Elsewhere this transaction's snapshot hides that position (PostgreSQL at repeatable read, InnoDB's repeatable read), so the append leaves its row to the next catch-up instead of inserting a position the unique index refuses.
+    public function testAFirstAppendRacingAnotherWritersFirstPositionNeverFails(): void
     {
         $platform = $this->connection->getDatabasePlatform();
         if ($platform instanceof SQLitePlatform) {
@@ -209,38 +242,26 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
                 $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             }
             $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
-            $other->beginTransaction();
-            new DoctrineLedgerProjections($other)->catchUpWith(new RecordingProjection(), 1);
-            $this->refusedCommit($other);
+            if ($platform instanceof SQLitePlatform) {
+                $other->beginTransaction();
+                new DoctrineLedgerProjections($other)->catchUpWith(new RecordingProjection(), 1);
+                $this->refusedCommit($other);
+            } else {
+                new DoctrineLedgerProjections($other)->catchUp(new RecordingProjection());
+            }
             $this->storeWithoutTheListener(2, 'second');
             $refused = $this->refusedAppend();
         } finally {
             $other->close();
         }
 
-        self::assertSame($platform instanceof PostgreSQLPlatform, $refused);
-        self::assertSame($refused ? 1 : 2, $this->appliedPosition());
+        self::assertFalse($refused);
+        self::assertSame($platform instanceof SQLitePlatform ? 2 : 1, $this->appliedPosition());
         self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
-    }
 
-    // A refused insert whose position stays hidden, forced on SQLite by a trigger that refuses it the way a unique index does, because only two snapshots show it on another engine; reading again would find nothing, so the append fails at once.
-    public function testAFirstPositionRefusedAndStillHiddenFailsTheAppendInsteadOfRetrying(): void
-    {
-        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('The trigger is written in SQLite; the test above forces the same case with two connections on PostgreSQL.');
-        }
-        $this->storeWithoutTheListener(1, 'first');
-        $this->connection->executeStatement('CREATE TRIGGER refuse_first_position BEFORE INSERT ON '.ProjectionPosition::TABLE." BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: ".ProjectionPosition::TABLE.".name'); END");
+        $this->projections->catchUp($this->projection);
 
-        try {
-            $this->connection->beginTransaction();
-            $refused = $this->refusedAppend();
-        } finally {
-            $this->connection->executeStatement('DROP TRIGGER refuse_first_position');
-        }
-
-        self::assertTrue($refused);
-        self::assertSame([[], null], [$this->projection->applied, $this->appliedPosition()]);
+        self::assertSame([2, 2], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
     public function testALedgerThatLostRowsAppliesTheRemainingRowsAgain(): void
@@ -346,6 +367,18 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $this->connection->rollBack();
 
             return true;
+        }
+    }
+
+    // Through its own statement outside a transaction, as catchUp() adds a position; false when the lock this append holds refuses it.
+    private function addedOn(Connection $connection): bool
+    {
+        try {
+            $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition(RecordingProjection::class, 0, 0)->row());
+
+            return true;
+        } catch (LockWaitTimeoutException) {
+            return false;
         }
     }
 

@@ -39,9 +39,12 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             return;
         }
 
+        $this->addPosition($projection);
         $this->connection->transactional(function () use ($projection): void {
-            $applied = $this->lockedAppliedOf($projection);
-            $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->storedOf($projection)[0]) ? $this->forgotten($projection) : $applied);
+            $applied = $this->lockedPositionOf($projection);
+            if (null !== $applied) {
+                $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->storedOf($projection)[0]) ? $this->forgotten($projection) : $applied);
+            }
         });
     }
 
@@ -50,7 +53,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
     {
         $applied = $this->lockedAppliedOf($projection);
 
-        if (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored)) {
+        if (null === $applied || (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored))) {
             return;
         }
 
@@ -83,13 +86,26 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
-    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read.
+    // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read. Only SQLite adds a missing position inside the append, because its write lock admits one writer; on another engine two locking reads of a missing row take gap locks that let neither insert it (InnoDB's repeatable read), so a missing position is not locked there, and the state is left for catchUp(), which adds the position outside any transaction.
     /**
-     * @return array{int, int}
+     * @return ?array{int, int}
      */
-    private function lockedAppliedOf(LedgerProjection $projection): array
+    private function lockedAppliedOf(LedgerProjection $projection): ?array
     {
-        return $this->lockedPositionOf($projection) ?? $this->addedPositionOf($projection);
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return $this->lockedPositionOf($projection) ?? $this->addedPositionOf($projection);
+        }
+
+        return false === $this->connection->fetchOne('SELECT 1 FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]) ? null : $this->lockedPositionOf($projection);
+    }
+
+    // Before catchUp() opens its transaction, so its insert takes no lock that another writer's insert of the same position waits for past its own statement; a refused insert means another writer added it first. On SQLite inside an open transaction, the savepoint keeps a refusal from ending it.
+    private function addPosition(LedgerProjection $projection): void
+    {
+        try {
+            $this->connection->transactional(static fn (Connection $connection): int|string => $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0, 0)->row()));
+        } catch (UniqueConstraintViolationException) {
+        }
     }
 
     /**
@@ -110,18 +126,13 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $sql : $sql.' FOR UPDATE';
     }
 
-    // The inserted row is locked by its insert, so its position is known without reading it. A refused insert means another writer added the row first; it is read once more, and when that read still misses it, the failure ends the transaction, because on an engine that keeps one snapshot per transaction (PostgreSQL's repeatable read) a row committed after the snapshot stays hidden from every read in it, so only a new transaction can see it.
+    // The inserted row is locked by its insert, so its position is known without reading it; SQLite's write lock, held since the update above, keeps another writer from adding it first.
     /**
      * @return array{int, int}
      */
     private function addedPositionOf(LedgerProjection $projection): array
     {
-        try {
-            // In a savepoint, because a refused insert must not abort the transaction that stores the ledger row.
-            $this->connection->transactional(static fn (Connection $connection): int|string => $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0, 0)->row()));
-        } catch (UniqueConstraintViolationException $taken) {
-            return $this->lockedPositionOf($projection) ?? throw $taken;
-        }
+        $this->connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0, 0)->row());
 
         return [0, 0];
     }
