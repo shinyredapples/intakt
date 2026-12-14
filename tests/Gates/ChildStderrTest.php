@@ -43,6 +43,13 @@ final class ChildStderrTest extends TestCase
         self::assertSame("[secrets] first\n[cs] second\n", stream_get_contents($reader));
     }
 
+    public function testStderrLargerThanTheMemoryPartOfTheQueueComesOutWhole(): void
+    {
+        $errors = str_repeat("diagnostic\n", 300_000);
+
+        self::assertSame(str_repeat("[comments] diagnostic\n", 300_000), $this->written('comments', $errors));
+    }
+
     private function written(string $gate, string $errors): string
     {
         [$writer, $reader] = $this->pair();

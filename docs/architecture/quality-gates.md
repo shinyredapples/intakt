@@ -77,9 +77,9 @@ A child joins the set the signal handler reads the moment it starts, so a signal
 
 A signal that arrives while one child is being started waits until that child has joined the set (`StopSignalForwarding::deferredAcross()` turns PHP's async signals off for the start and dispatches the pending signal right after; blocking the signals instead would leave them blocked in the child too).
 
-The parent prints each gate's line the moment it finds that gate's child ended: `GateChildren` hands the gate's `GateReport` to the `afterEachEnd` closure `CheckCommand` passes. So with several slots the lines come in the order the gates end, and the result line comes once all have ended.
+The parent prints each gate's line the moment it finds that gate's child ended: `GateChildren` hands the gate's `GateReport` to the `afterEachEnd` closure `CheckCommand` passes. So with several slots the lines come in the order the parent finds the gates ended (several can end between two polls, and those come in launch order), and the result line comes once all have ended.
 
-A run cancelled from outside therefore still shows the line of every gate that ended before the cancel, and no result line. The result line's `failed` list keeps the gate order whatever order the gates ended in (`CheckCommand::failedGatesOf()`).
+A run cancelled from outside therefore still shows the line of every gate the parent had found ended and printed before the cancel, and no result line. The result line's `failed` list keeps the gate order whatever order the gates ended in (`CheckCommand::failedGatesOf()`).
 
 A child's line counts only when its output is exactly one line followed by one newline, with no other byte before or after. That line must be byte for byte what `json_encode()` with the flags of `GateResult::toJson()` (`GateResult::JSON_FLAGS`) writes for the object it decodes to, so a repeated key, a `findings` object, an escaped slash or a stray NUL byte or space fails.
 

@@ -13,6 +13,9 @@ final readonly class CheckResultLine
 
     private const string CUT_SHORT = '/\A\{"(?:result|gate)"/';
 
+    // Because json_decode refuses a property name that starts with a NUL byte, no decoded line can carry this key.
+    private const string CUT_SHORT_KEY = "\0cut short";
+
     /**
      * @param list<string> $passedGates
      */
@@ -59,16 +62,16 @@ final readonly class CheckResultLine
         }
 
         // A line cut short that starts as bin/check's lines do may be the last run's result, so it leaves no earlier run's result standing; other braced text is the step's own output.
-        return 1 === preg_match(self::CUT_SHORT, $line) ? ['result' => null, 'failed' => null] : null;
+        return 1 === preg_match(self::CUT_SHORT, $line) ? [self::CUT_SHORT_KEY => true] : null;
     }
 
-    // Only a line with bin/check's verdict and failed list ends a run, so other braced output that names a result, such as a diagnostic, leaves the gate lines before it standing.
+    // Only a line cut short or one with bin/check's verdict and a list of gate names ends a run, so other braced output that names a result, such as a diagnostic, leaves the gate lines before it standing.
     /**
      * @param array<mixed> $fields
      */
     private static function isSummary(array $fields): bool
     {
-        return array_key_exists('result', $fields) && array_key_exists('failed', $fields) && in_array($fields['result'], ['pass', 'fail', null], true);
+        return array_key_exists(self::CUT_SHORT_KEY, $fields) || (in_array($fields['result'] ?? null, ['pass', 'fail'], true) && self::isGateList($fields['failed'] ?? null));
     }
 
     /**

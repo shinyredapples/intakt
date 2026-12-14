@@ -74,6 +74,19 @@ final class CheckResultLineTest extends TestCase
         self::assertSame(['cs', 'secrets'], $line?->passedGates);
     }
 
+    public function testADiagnosticWhoseFailedFieldIsNoListKeepsTheFirstGateLine(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":false}',
+            '{"result":null,"failed":null}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs', 'secrets'], $line?->passedGates);
+    }
+
     public function testAnUnreadableResultLineWithAFailedListStillEndsTheGateLinesBeforeIt(): void
     {
         $line = CheckResultLine::in($this->log(
