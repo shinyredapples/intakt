@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Symfony\Component\Uid\Uuid;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -47,7 +48,7 @@ final class BoardCardRows
         $first = $this->rounds->firstStartRowOf($rounds);
 
         // A board with no card shown and nobody working has no history to read, so it sends no query.
-        if (null === $first) {
+        if (!$first instanceof Uuid) {
             return;
         }
 
