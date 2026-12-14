@@ -93,7 +93,7 @@ The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to 
 
 `Plugin/GitHubForge/Infrastructure/CiLogExcerpt::of(job, log)` (plan task T57, part 3 of #4428) picks the lines of a failed GitHub Actions job that name its failure. It takes the answer of `GET /repos/{owner}/{name}/actions/jobs/{job_id}` and the lines of that job's log, and returns a `Domain/FailedStepExcerpt` (the step's name and its lines, timestamps stripped), or null when no step has the conclusion `failure` or when the selected lines start inside a private key block (below), so only the failed-job count can go back.
 
-Nothing calls it yet: the log transport is built ([Reading a CI job's log](#reading-a-ci-jobs-log)), but redaction, the cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt. The workflow gate that decides whether an excerpt may go back at all is `CiExcerptEligibility` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)).
+Its caller is the exact-head CI result ([An excerpt of a failed job](#an-excerpt-of-a-failed-job)), which reads the log only after `CiExcerptEligibility` cleared the run ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)). The cap on characters and delivery to the Developer are later parts, so a red-CI rework still carries no excerpt.
 
 - **The step:** the failed step with the lowest `number`. A job without a list of steps, a step without an integer `number`, a conclusion that is not text, a failed step without `name`, `started_at` or `completed_at`, a moment GitHub would not send (`Y-m-d\TH:i:s`, an optional fraction of 1 to 9 digits, `Z` or an RFC 3339 offset from `-23:59` to `+23:59`), or a failed step that completed before it could have started is `ForgeReadFailed`.
 - **Offsets:** a moment with an offset such as `+00:00` or `+02:00` is read as the same instant as its `Z` form, fraction included.
@@ -120,7 +120,7 @@ Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and log
 
 ### Reading a CI job's log
 
-`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin. Its only caller is the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only; the exact-head CI result that reads through it, with redaction, is a later part.
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin, because its lines are raw. Its callers are the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only, and `GitHubCiExcerpt` ([An excerpt of a failed job](#an-excerpt-of-a-failed-job)), which redacts the selected lines as one text before they leave the plugin.
 
 - **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
 - **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
@@ -162,6 +162,20 @@ An unfinished run is not read. A newer passed or unfinished run also replaces an
 These are each `ForgeReadFailed`: a failed (not cancelled) run whose latest attempt lists no job yet (a rerun just begun), a job whose `run_attempt` is not the run's (a rerun started between the two reads), a status GitHub does not document, pull requests or a run listing that is a JSON object rather than a list (even `{"0":{...}}` or `{}`), or a listing GitHub pages (a next page or a `total_count` above the entries; exactly 100 complete entries are read).
 
 An answer that is not a JSON object, a run without `head_sha`, a run of the head without its `pull_requests`, a pull request without a number, a kept run without a positive `workflow_id` and a job of another `run_id` are each `ForgeReadFailed`. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsTest.php` on recorded answers in `tests/Plugin/GitHubForge/Fixtures/failed_jobs/`.
+
+### An excerpt of a failed job
+
+`FailedJobs::resultOf(project, ChangeId, CiState)` (plan task T57, issue #4895, part 2 of #4814) returns a `Plugin/Forge/Contract/FailedJobsResult`: the same count as `countOf()`, from the same reads, and a `RedactedCiExcerpt` (the failed step's name and its lines, each redacted) or null. It throws what `countOf()` throws. `countOf()` itself reads no pull request and no log. Nothing in the lane calls `resultOf()` yet: delivery through the send-back record and the prompt is part 2 of #4674, so a red-CI rework still carries only the count.
+
+`GitHubCiExcerpt::ofFirstFailedJob()` builds the excerpt for the first counted failed job of the first deciding run that has one, in this order, and gives null at the first step that does not hold:
+
+1. **The mirror:** `Git/Contract/MirrorFolders::mirrorOf(project)` names the project's bare mirror, or null when it is no valid mirror. Without one nothing more is read.
+2. **The run's revisions:** the head is the run's `head_sha`; the base is `base.sha` of the run's own `pull_requests` entry for this pull request; the merge is `merge_commit_sha` of `GET /repos/{owner}/{name}/pulls/{number}`, from an answer about that number. A missing value gives null.
+3. **The workflow gate:** `CiExcerptEligibility::allowsAnExcerptOfRun()` on the mirror and those revisions ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-a-ci-run)). The merge counts only when its parents are exactly the run's base and head, so a base that moved since the run refuses. A risky or unreadable workflow, a failed scan or a revision the mirror cannot prove refuses.
+4. **The log:** only then `GitHubJobLogs::linesOf()` for that job, and `CiLogExcerpt::of()` on the job and its lines. Selection withholds lines that start inside a private key block opened earlier in the log.
+5. **Redaction:** the selected lines are joined with `\n` and redacted as one text by `Core/Platform/Contract/Redactor` (the shape redaction and the install's held credentials), so a private key block that starts in the excerpt is replaced up to its end line or the end of the excerpt. A text the redactor cannot read becomes its marker as a whole.
+
+A `ForgeReadFailed`, `ForgeRateLimited` or `ChangeNotFound` from steps 2 to 4 (a log that cannot be downloaded included) gives null, so the count goes back alone and the send-back never waits for a log. Tests: `tests/Plugin/GitHubForge/GitHubFailedJobsExcerptTest.php`, over recorded GitHub answers and a local git repository as the mirror; the private key text of its cases is put together at run time.
 
 ### Failed gates of an exact head
 
