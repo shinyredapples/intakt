@@ -6,12 +6,14 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\ParameterType;
 use DoctrineMigrations\Version20261214110000;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Uid\Uuid;
+use UnexpectedValueException;
 
 // Covers nothing because the migrations bundle loads migrations by path, so their classes do not exist when PHPUnit reads the attributes.
 #[Group('persistence')]
@@ -55,7 +57,7 @@ final class ReviewSlotsMigrationTest extends TestCase
         self::assertSame([self::JUDGED], $connection->fetchFirstColumn('SELECT round_id FROM watcher_started_round'));
     }
 
-    // The review round id is stored binary, as Symfony's UUID type stores it on SQLite.
+    // The review round id is binary, because Symfony's UUID type stores it so on SQLite and the migration must read that form too.
     private function roundsOnSqlite(): Connection
     {
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
@@ -71,14 +73,6 @@ final class ReviewSlotsMigrationTest extends TestCase
         $connection->insert('watcher_started_round', ['project' => 'alpha', 'round_id' => $id]);
     }
 
-    /**
-     * @return list<mixed>
-     */
-    private function holding(Connection $connection): array
-    {
-        return $connection->fetchFirstColumn('SELECT round_id FROM watcher_started_round WHERE round_ended = ? ORDER BY round_id', [false], ['boolean']);
-    }
-
     private function migrate(Connection $connection, string $direction): void
     {
         $migration = new Version20261214110000($connection, new NullLogger());
@@ -86,7 +80,16 @@ final class ReviewSlotsMigrationTest extends TestCase
         'up' === $direction ? $migration->up($schema) : $migration->down($schema);
 
         foreach ($migration->getSql() as $query) {
-            $connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+            $types = array_map(static fn (mixed $type): ParameterType => $type instanceof ParameterType ? $type : throw new UnexpectedValueException('A parameter type the migration does not use.'), $query->getTypes());
+            $connection->executeStatement($query->getStatement(), array_values($query->getParameters()), array_values($types));
         }
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function holding(Connection $connection): array
+    {
+        return $connection->fetchFirstColumn('SELECT round_id FROM watcher_started_round WHERE round_ended = ? ORDER BY round_id', [false], ['boolean']);
     }
 }

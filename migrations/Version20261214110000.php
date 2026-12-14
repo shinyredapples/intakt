@@ -54,6 +54,14 @@ final class Version20261214110000 extends AbstractMigration
     {
         $judged = $this->connection->fetchFirstColumn('SELECT id FROM review_round WHERE state = ?', ['judged']);
 
-        return array_map(static fn (mixed $id): string => Uuid::fromString((string) $id)->toRfc4122(), $judged);
+        $rounds = [];
+
+        foreach ($judged as $id) {
+            if (is_string($id)) {
+                $rounds[] = Uuid::fromString($id)->toRfc4122();
+            }
+        }
+
+        return $rounds;
     }
 }
