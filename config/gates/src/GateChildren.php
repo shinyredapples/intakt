@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Closure;
+use Throwable;
 
 final readonly class GateChildren
 {
@@ -111,23 +112,31 @@ final readonly class GateChildren
         $waiting = array_combine($order, array_map(static fn (string $gate): ChildCommand => $children[$gate], $order));
         $running = [];
         $reports = [];
-        $stderr = new ChildStderr();
+        $stderr = ChildStderr::keptOutside($this->root);
         // Because one Ctrl-C or kill meant for bin/check must reach every child running at that moment, and bin/check then dies of that signal before any finally runs.
         $forwarding = StopSignalForwarding::through(static function () use (&$running, $scratch): void {
             self::stopAll($running);
             $scratch?->discard();
         });
 
-        while ([] !== $waiting || [] !== $running) {
-            $waiting = $this->launched($waiting, $running, $forwarding);
-            $ended = $this->reportsOfTheEnded($running, $scratch, $stderr);
-            $running = array_diff_key($running, $ended);
-            $reports += $ended;
-            usleep(self::POLL_MICROSECONDS);
-        }
+        try {
+            while ([] !== $waiting || [] !== $running) {
+                $waiting = $this->launched($waiting, $running, $forwarding);
+                $ended = $this->reportsOfTheEnded($running, $scratch, $stderr);
+                $running = array_diff_key($running, $ended);
+                $reports += $ended;
+                usleep(self::POLL_MICROSECONDS);
+            }
 
-        $stderr->writeAll();
-        $forwarding->end();
+            $stderr->writeAll();
+        } catch (Throwable $failure) {
+            // Because the caller never learns which gates were still running, a collection that fails stops them itself, or their sessions outlive bin/check.
+            self::stopAll($running);
+
+            throw $failure;
+        } finally {
+            $forwarding->end();
+        }
 
         return $reports;
     }

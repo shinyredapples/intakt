@@ -12,6 +12,11 @@ final class ChildStderr
     // Because a child may print a great deal, the queue keeps at most this much in memory and the rest in a file in the system temp directory, which a run cancelled by a signal can leave behind.
     private const int MEMORY_BYTES = 1024 * 1024;
 
+    private const string SPILLING = 'php://temp/maxmemory:'.self::MEMORY_BYTES;
+
+    // Because gates scan every file under the checked tree, a temp directory there leaves only memory, without the bound.
+    private const string IN_MEMORY = 'php://memory';
+
     // Because the lines are tagged only while they are written out, a single huge line or millions of short ones cost one read of this size at a time.
     private const int CHUNK_BYTES = 65536;
 
@@ -25,7 +30,21 @@ final class ChildStderr
      */
     public function __construct(
         private readonly mixed $stream = STDERR,
+        private readonly string $spool = self::SPILLING,
     ) {
+    }
+
+    // Because a spill file under the checked tree would put the check's own diagnostics into the scan of the gates still running, it may only land outside it.
+    /**
+     * @param resource $stream
+     */
+    public static function keptOutside(string $root, mixed $stream = STDERR): self
+    {
+        $tree = realpath($root);
+        $temp = realpath(sys_get_temp_dir());
+        $inside = false !== $tree && (false === $temp || str_starts_with(rtrim($temp, '/').'/', rtrim($tree, '/').'/'));
+
+        return new self($stream, $inside ? self::IN_MEMORY : self::SPILLING);
     }
 
     // Because the parent still has gates to report, the stderr is kept raw, behind the lengths of its gate name and of itself, so queueing is two writes however many lines it holds.
@@ -155,7 +174,7 @@ final class ChildStderr
     private function pending(): mixed
     {
         if (null === $this->pending) {
-            $pending = fopen('php://temp/maxmemory:'.self::MEMORY_BYTES, 'w+');
+            $pending = fopen($this->spool, 'w+');
 
             if (false === $pending) {
                 throw new RuntimeException('Cannot open a temporary stream for the gates\' stderr.');

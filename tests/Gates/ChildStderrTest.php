@@ -110,6 +110,48 @@ final class ChildStderrTest extends TestCase
         self::assertStringContainsString('The temporary stream of the gates\' stderr is cut.', $child->getErrorOutput());
     }
 
+    public function testATempDirectoryInsideTheCheckedTreeGetsNoSpillFile(): void
+    {
+        $tree = Sandbox::empty();
+
+        try {
+            self::assertSame([], $this->tempEntriesWhileMegabytesAreQueued($tree->root, $tree->root));
+        } finally {
+            $tree->remove();
+        }
+    }
+
+    public function testATempDirectoryOutsideTheCheckedTreeTakesTheSpillFile(): void
+    {
+        $tree = Sandbox::empty();
+        $temp = Sandbox::empty();
+
+        try {
+            self::assertCount(1, $this->tempEntriesWhileMegabytesAreQueued($tree->root, $temp->root));
+        } finally {
+            $tree->remove();
+            $temp->remove();
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function tempEntriesWhileMegabytesAreQueued(string $tree, string $temp): array
+    {
+        $run = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'
+            .' $stderr = ChildStderr::keptOutside('.var_export($tree, true).', fopen("/dev/null", "w"));'
+            .' $stderr->queue("cs", str_repeat("diagnostic\n", 200000));'
+            .' echo json_encode(array_values(array_diff((array) scandir(sys_get_temp_dir()), [".", ".."])));'
+            .' $stderr->writeAll();';
+        $child = new Process([PHP_BINARY, '-d', 'sys_temp_dir='.$temp, '-d', 'display_errors=stderr', '-r', $run]);
+        $child->mustRun();
+        $entries = json_decode($child->getOutput(), true);
+        self::assertIsArray($entries);
+
+        return array_values(array_map(strval(...), $entries));
+    }
+
     private function underAFileSizeLimit(string $code): Process
     {
         $run = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'

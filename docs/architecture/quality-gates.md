@@ -49,13 +49,17 @@ The child entry sends PHP's warnings and notices to stderr (`display_errors=stde
 
 The parent passes each ended child's stderr on to its own stderr with every line prefixed `[<gate>] ` and ended by a newline (`ChildStderr`). So nothing a gate's process writes there, the change's own code included, can pass for a gate line or run into the next line of a log that merges stdout and stderr.
 
-It holds those lines until every child has ended and writes them, in the order the children ended, just before the result line (`ChildStderr::writeAll()`). In a log that merges stdout and stderr into one pipe, such as the check job's, a large stderr therefore cannot fill the pipe while gates still run and hold back their lines. A run cancelled before every child has ended shows no child's stderr.
+It holds those lines until every child has ended and writes them, in the order the parent observes the exits (the same order as the gate lines), just before the result line (`ChildStderr::writeAll()`). In a log that merges stdout and stderr into one pipe, such as the check job's, a large stderr therefore cannot fill the pipe while gates still run and hold back their lines. A run cancelled before every child has ended shows no child's stderr.
 
 While gates run, `ChildStderr::queue()` only appends the child's raw stderr, behind the byte lengths of its gate name and of itself, to one `php://temp` stream that keeps at most 1 MiB in memory and the rest in a temporary file in the system temp directory (`ChildStderr::MEMORY_BYTES`). So queueing is two writes however many lines the stderr holds.
 
-A run cancelled by a signal can leave that file behind. The queue bounds the stderr kept across gates, while the parent still reads each child's whole stderr into memory before queueing it.
+A run cancelled by a signal can leave that file behind. When the system temp directory lies inside the checked tree, the queue uses a `php://memory` stream instead, without the 1 MiB bound, so no gate still running scans a spill file of the check itself (`ChildStderr::keptOutside()`, the same rule as for the scratch folder of whole results).
+
+The queue bounds the stderr kept across gates, while the parent still reads each child's whole stderr into memory before queueing it.
 
 A write that saves fewer bytes than given (a full disk, a file-size limit) throws a `RuntimeException`, and a record that promises more bytes than the stream holds stops the drain with the "cut" `RuntimeException`, so a short write never leaves the drain waiting for bytes that never come.
+
+When collecting the children throws, as on such a short write, `GateChildren` first stops the process groups of the gates still running and then gives back the stop-signal handlers it replaced, so no gate outlives bin/check.
 
 `writeAll()` rewinds the stream and tags the lines while it copies them to stderr, reading at most 64 KiB at a time (`ChildStderr::CHUNK_BYTES`), so one very long line is never copied whole. Trailing newlines add no empty tagged line.
 
@@ -150,7 +154,8 @@ Tests:
   - a `bin/check` stopped while it writes a large stderr into a pipe the test does not read keeps that gate's line; with two slots and stdout and stderr in one pipe, the first gate's large stderr does not come before the line of the gate still running;
   - in a log that merges stdout and stderr, a child's unterminated stderr that forges another gate's line stays one tagged line, and `CheckResultLine` counts only the gate that ran.
 - `tests/Gates/ChildStderrTest.php` (each line tagged and ended by a newline, nothing for an empty stderr, nothing written before every child has ended, two gates' lines in the order their children ended, leading and inner empty lines tagged, a line or a run of empty lines longer than one read kept whole, over 8 MB of short lines and one 12 MiB line written whole, tagged and in order by a child under a low `memory_limit`).
-- `tests/Gates/ChildStderrTest.php`, in a child under a file-size limit with `SIGXFSZ` ignored: a short spool write throws, and a cut record stops the drain instead of hanging.
+- `tests/Gates/ChildStderrTest.php`, in a child under a file-size limit with `SIGXFSZ` ignored: a short spool write throws, and a cut record stops the drain instead of hanging. With the system temp directory inside the checked tree the queue leaves no spill file there, and outside it the spill file lands in that directory.
+- `tests/Gates/GateStderrSpoolFailureTest.php`: when the queue cannot keep a gate's stderr, the collection stops the forked worker of the gate still running and gives back the stop-signal handlers.
 - `tests/Gates/GateReportTest.php` (lines that count and lines that fail the gate), `tests/Gates/GateReportExactLineTest.php` (NUL bytes, a space, a vertical tab, a repeated key, a `findings` object, no newline or two fail the gate; the line `GateResult::toJson()` writes, plus one newline, passes), `tests/Gates/GateReportLongOutputTest.php` (a long output keeps its end, a short one stays whole).
 - `tests/Gates/GateChildFullResultTest.php`:
   - the parent collects the whole result a real `dashes` child keeps, twelve findings past the line's ten; a child writes its whole result where the hand-off names, none without it, and leaves a file already in place alone;
