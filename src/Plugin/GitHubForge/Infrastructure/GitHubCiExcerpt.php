@@ -134,25 +134,35 @@ final readonly class GitHubCiExcerpt
             return false;
         }
 
-        // Every ID must resolve to exactly one commit, because a merge the mirror does not hold, or an ID shared with another object, can still be the merge that ran.
+        $listed = $this->commitsWithParents($mirror, $others);
+        $parents = sprintf(' %s %s', $run->base, $run->head);
+
+        return null === $listed || array_any($listed, static fn (string $commit): bool => str_ends_with($commit, $parents) && $run->merge.$parents !== $commit);
+    }
+
+    // Every ID must resolve to exactly one commit, because a merge the mirror does not hold, or an ID shared with another object, can still be the merge that ran.
+    /**
+     * @param non-empty-list<string> $ids
+     *
+     * @return list<string>|null
+     */
+    private function commitsWithParents(string $mirror, array $ids): ?array
+    {
         try {
             $mirror = $this->commits->absolute($mirror);
-            $resolved = $this->commits->run($mirror, ['rev-parse', '--end-of-options', ...$others, '--']);
+            $resolved = $this->commits->run($mirror, ['rev-parse', '--end-of-options', ...$ids, '--']);
             $full = array_values(array_filter(explode("\n", trim($resolved->getOutput())), static fn (string $line): bool => '--' !== $line));
-            if (!$this->answered($resolved) || count($full) !== count($others)) {
-                return true;
+            if (!$this->answered($resolved) || count($full) !== count($ids)) {
+                return null;
             }
 
             // Asked as commits, because the resolved ID can name a tree or a blob, which rev-list would otherwise pass over in silence.
             $listed = $this->commits->run($mirror, ['rev-list', '--no-walk', '--parents', '--end-of-options', ...array_map(static fn (string $id): string => $id.'^{commit}', $full), '--']);
         } catch (CommitNotRead|RepositoryAttributesRefused) {
-            return true;
+            return null;
         }
 
-        $parents = sprintf(' %s %s', $run->base, $run->head);
-
-        return !$this->answered($listed)
-            || array_any(explode("\n", trim($listed->getOutput())), static fn (string $commit): bool => str_ends_with($commit, $parents) && $run->merge.$parents !== $commit);
+        return $this->answered($listed) ? explode("\n", trim($listed->getOutput())) : null;
     }
 
     // Any complaint refuses, because git can report an ambiguous abbreviated ID with only an error line, and that ID can be the other merge.
