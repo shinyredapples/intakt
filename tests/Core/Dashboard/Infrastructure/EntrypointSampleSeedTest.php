@@ -1005,11 +1005,11 @@ final class EntrypointSampleSeedTest extends TestCase
      */
     private function startTracedEntrypoint(array $environment): void
     {
-        $traced = <<<'BASH'
-            set -T
-            trap 'if (( BASHPID == $$ && ${pass:-0} > 0 )); then case $BASH_COMMAND in "probe_pid=") echo "the probe was collected on pass $pass" >> "$CALLS";; "probe_pid=\$!") echo "the probe started on pass $pass" >> "$CALLS";; esac; fi' DEBUG
-            source "$ENTRYPOINT"
-            BASH;
+        $traced = <<<'BASH_WRAP'
+        set -T
+        trap 'if (( BASHPID == $$ && ${pass:-0} > 0 )); then case $BASH_COMMAND in "probe_pid=") echo "the probe was collected on pass $pass" >> "$CALLS";; "probe_pid=\$!") echo "the probe started on pass $pass" >> "$CALLS";; esac; fi' DEBUG
+        source "$ENTRYPOINT"
+        BASH_WRAP;
         $this->entrypoint = $this->entrypointWith([
             'PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH'),
             'ENTRYPOINT' => $this->entrypointFile(),
