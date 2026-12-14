@@ -16,6 +16,8 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | a reviewer on a Codex subscription | a login file, see the reference |
 
+To see where each Claude subscription call runs, use `php bin/console intakt:ai:tiers`: its last column names, for every tier on `claude_code`, each reviewer, the judge and the other callers, and says `review job` (inside the review container, when `INTAKT_CONTAINER_ENGINE` names an engine) or `in process` (inside Intakt itself). The judge always runs in process.
+
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
 
 ![Step 3 of the setup wizard, "Add an AI account", on an install with no key: a field to paste a key, then four lines saying the anthropic, openai, openai_compatible and claude_code providers are disabled and which variable enables each, and the Back, Skip and Keep the key buttons](../assets/guide/add-a-key.webp)
