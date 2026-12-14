@@ -888,7 +888,7 @@ Crashed means the boot step itself could not run, for example because the commit
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that pushed the head to the repository itself, as GitHub's activity list for the head's branch shows, and only when the head is a branch of the project's own repository.
+The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that pushed the head itself, as GitHub's activity list for the head's branch shows, and only when the head is a branch of the project's own repository.
 
 GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
 
