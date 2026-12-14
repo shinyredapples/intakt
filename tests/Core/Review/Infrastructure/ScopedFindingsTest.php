@@ -64,6 +64,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a fenced example before the decision' => ["## Decisions\n\n```\n1. An example.\n```\n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a longer closing fence' => ["## Decisions\n\n```\n1. An example.\n   `````\n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a longer tilde closing fence' => ["## Decisions\n\n~~~~\n1. An example.\n~~~~~~~ \n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a thematic break' => ["## Decisions\n\n---\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a fence closed under two list markers on one line' => ["## Decisions\n\n- - ```\n    1. An example.\n    ```\n\n1. The caller of `Cart::total` moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
@@ -109,7 +111,12 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision after a shorter marker inside the example' => ["## Decisions\n\n````\n```\n1. The caller of `Cart::total` moves to #12.\n````\n"];
         yield 'a decision after a marker of the other character' => ["## Decisions\n\n```\n~~~\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision after a marker followed by text' => ["## Decisions\n\n```\n``` text\n1. The caller of `Cart::total` moves to #12.\n```\n"];
-        yield 'a namespace the claim does not name' => ["## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n"];
+        yield 'a decision inside a fence after a backtick line with a backtick in its info string' => ["## Decisions\n\n```foo`bar\n\n````\n1. The caller of `Cart::total` moves to #12.\n````\n"];
+        yield 'a decision inside a tilde fence with a backtick in its info string' => ["## Decisions\n\n~~~foo`bar\n1. The caller of `Cart::total` moves to #12.\n~~~\n"];
+        yield 'a decision inside a fence opened after two list markers on one line' => ["## Decisions\n\n- - ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence after a thematic break' => ["## Decisions\n\n---\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a decision inside a fence after a spaced thematic break' => ["## Decisions\n\n- - -\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a namespace the claim does not name' =>["## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n"];
     }
 
     public function testADecisionForTheClaimsOwnNamespaceKeepsItOutOfScope(): void

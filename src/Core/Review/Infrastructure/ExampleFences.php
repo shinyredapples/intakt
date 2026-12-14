@@ -9,6 +9,7 @@ final readonly class ExampleFences
 {
     private const string OPENER = '/^([`~])\1{2,}+/';
     private const string LIST_MARKER = '/^(?:\d{1,9}[.)]|[-*+])( *)/';
+    private const string THEMATIC_BREAK = '/^(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$/';
     private const int MOST_INDENT = 3;
 
     public function without(string $task): string
@@ -79,17 +80,35 @@ final readonly class ExampleFences
 
         $base = array_last($columns) ?? 0;
         $opens = $indent - $base <= self::MOST_INDENT;
-        $item = $opens ? $this->itemColumn($text, $indent) : null;
+        $at = $indent;
 
-        if (null !== $item) {
-            $columns[] = $base = $item[0];
+        // Markdown lets nested items start on one line, so each marker opens its own content column.
+        while ($opens && null !== ($item = $this->itemColumn($text, $at))) {
+            $columns[] = $base = $at = $item[0];
             $text = $item[1];
             $opens = $item[2];
         }
 
-        $isOpener = $opens && 1 === preg_match(self::OPENER, $text, $opener);
+        $opener = $opens ? $this->opener($text) : null;
 
-        return [$columns, $isOpener ? ['character' => $opener[1], 'run' => strlen($opener[0]), 'base' => $base] : null];
+        return [$columns, null === $opener ? null : [...$opener, 'base' => $base]];
+    }
+
+    /**
+     * @return array{character: string, run: int}|null
+     */
+    private function opener(string $text): ?array
+    {
+        if (1 !== preg_match(self::OPENER, $text, $run)) {
+            return null;
+        }
+
+        // A backtick opener cannot carry a backtick in its info string, or inline code would read as a fence.
+        if ('`' === $run[1] && str_contains(substr($text, strlen($run[0])), '`')) {
+            return null;
+        }
+
+        return ['character' => $run[1], 'run' => strlen($run[0])];
     }
 
     // A marker followed by more than four spaces starts its content one space after it, so a fence there is indented code.
@@ -98,7 +117,9 @@ final readonly class ExampleFences
      */
     private function itemColumn(string $text, int $indent): ?array
     {
-        if (1 !== preg_match(self::LIST_MARKER, $text, $marker) || ('' === $marker[1] && '' !== trim($text, '-*+0123456789.) '))) {
+        $rest = rtrim($text, "\r");
+
+        if (1 === preg_match(self::THEMATIC_BREAK, $rest) || 1 !== preg_match(self::LIST_MARKER, $rest, $marker) || ('' === $marker[1] && strlen($marker[0]) !== strlen(rtrim($rest)))) {
             return null;
         }
 
