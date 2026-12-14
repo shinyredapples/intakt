@@ -21,7 +21,7 @@ final readonly class WidenMicrosecondColumns
     public function postGenerateSchemaTable(GenerateSchemaTableEventArgs $args): void
     {
         $table = $args->getClassTable();
-        $widened = array_filter($table->getColumns(), static fn ($column): bool => $column->getType() instanceof MicrosecondDateTimeImmutableType);
+        $widened = array_filter($table->getColumns(), static fn ($column): bool => MicrosecondDateTimeImmutableType::NAME === $column->getTypeName());
         $platform = $this->connection->getDatabasePlatform();
         $declaration = new MicrosecondDateTimeImmutableType()->fractionalDeclaration($platform);
 

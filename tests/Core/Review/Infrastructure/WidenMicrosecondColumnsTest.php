@@ -12,7 +12,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\Table;
-use Doctrine\DBAL\Types\Type;
+use Doctrine\DBAL\Types\TypeRegistry;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\Tools\Event\GenerateSchemaTableEventArgs;
 use Intakt\Core\Review\Infrastructure\MicrosecondDateTimeImmutableType;
@@ -48,9 +48,11 @@ final class WidenMicrosecondColumnsTest extends TestCase
     public function testAWidenedColumnMatchesTheColumnDbalReadsBackFromPostgreSql(): void
     {
         $platform = new PostgreSQLPlatform();
+        $widened = $this->widened($platform)->getColumn('published_status_at');
         $readBack = Column::editor()->setUnquotedName('published_status_at')->setTypeName('datetime')->setNotNull(false)->create();
+        $readBack->setTypeProvider(self::types());
 
-        self::assertTrue($platform->columnsEqual($this->widened($platform)->getColumn('published_status_at'), $readBack));
+        self::assertTrue($platform->columnsEqual($widened, $readBack));
     }
 
     public function testAWidenedColumnIsCreatedWithItsFractionalDigits(): void
@@ -60,23 +62,22 @@ final class WidenMicrosecondColumnsTest extends TestCase
         self::assertStringContainsString('published_status_at TIMESTAMP(6) WITHOUT TIME ZONE', implode("\n", $platform->getCreateTableSQL($this->widened($platform))));
     }
 
-    // Registered as config/packages/doctrine.yaml registers it, because a column names its type and the table editor looks it up by that name.
-    protected function setUp(): void
+    // Registered as config/packages/doctrine.yaml registers it, because a column names its type and the platform looks it up by that name.
+    private static function types(): TypeRegistry
     {
-        if (!Type::hasType('microsecond_datetime_immutable')) {
-            Type::addType('microsecond_datetime_immutable', MicrosecondDateTimeImmutableType::class);
-        }
+        return new TypeRegistry([MicrosecondDateTimeImmutableType::NAME => MicrosecondDateTimeImmutableType::class]);
     }
 
     private function widened(AbstractPlatform $platform): Table
     {
-        $connection = $this->createStub(Connection::class);
+        $platform->setTypeProvider(self::types());
+        $connection = self::createStub(Connection::class);
         $connection->method('getDatabasePlatform')->willReturn($platform);
-        $table = Table::editor()->setUnquotedName('review_round')->setColumns(
+        $table = Table::editor()->setUnquotedName('review_round')->setTypeProvider(self::types())->setColumns(
             Column::editor()->setUnquotedName('published_at')->setTypeName('datetime_immutable')->setNotNull(false)->create(),
-            Column::editor()->setUnquotedName('published_status_at')->setTypeName('microsecond_datetime_immutable')->setNotNull(false)->create(),
+            Column::editor()->setUnquotedName('published_status_at')->setTypeName(MicrosecondDateTimeImmutableType::NAME)->setNotNull(false)->create(),
         )->create();
-        $args = new GenerateSchemaTableEventArgs($this->createStub(ClassMetadata::class), new Schema(), $table);
+        $args = new GenerateSchemaTableEventArgs(self::createStub(ClassMetadata::class), new Schema(), $table);
 
         new WidenMicrosecondColumns($connection)->postGenerateSchemaTable($args);
 
