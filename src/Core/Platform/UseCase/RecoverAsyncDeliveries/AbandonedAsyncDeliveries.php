@@ -134,7 +134,7 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         try {
-            return null !== $row && $this->abandoned($held, $row['delivered_at']) &&$this->givenBackToTheQueue($queue, $deliveryId, $row['delivered_at']);
+            return null !== $row && $this->abandoned($held, $row['delivered_at']) && $this->givenBackToTheQueue($queue, $deliveryId, $row['delivered_at']);
         } finally {
             $held->release();
         }
