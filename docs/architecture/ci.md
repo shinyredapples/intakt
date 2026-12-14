@@ -9,6 +9,7 @@ Worth knowing:
 - A push to main skips the other jobs when its commit already passed as the head of a pull request into main and that run tested exactly the same tree; the `main` job only saves caches. When that cannot be established, everything runs.
 - A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly full run on main, also gets `issues: write`.
 - No job of `ci.yml` runs for a fork's pull request.
+- A failed pull request `check` job uploads its `INTAKT_CHECK_RESULT` report as `check-raw-<head sha>-<attempt>` (1 day). `check-result.yml` (`workflow_run`, `actions: read` and `contents: read` only, no secret) runs the default branch's `bin/check-result` on that attempt ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
 - Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref`, `persistence` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
 
 ### The workflows

@@ -77,6 +77,9 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
 
     private const string TEST_CALLER = "diff --git a/tests/CartTest.php b/tests/CartTest.php\n--- a/tests/CartTest.php\n+++ b/tests/CartTest.php\n@@ -4,3 +4,4 @@\n     public function testTheTotalStartsAtZero(): void\n     {\n+        self::assertSame(0, (new Cart())->total());\n     }\n";
 
+    // Names neither the class nor the method of the claim, so the quote check finds none of its quotes in the change.
+    private const string UNRELATED_DIFF = "diff --git a/src/Invoice.php b/src/Invoice.php\n--- a/src/Invoice.php\n+++ b/src/Invoice.php\n@@ -1,3 +1,4 @@\n final class Invoice\n {\n+    public const int DUE_DAYS = 30;\n }\n";
+
     private RoundFixture $fixture;
 
     public function testTheMovedClaimOnANewHeadIsNotRaisedAgainAsABlocker(): void
@@ -106,6 +109,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
 
         self::assertSame([[], ['approve', 'approve']], [$this->judged('act'), $this->judged('votes')]);
+    }
+
+    public function testAMovedClaimQuotingASymbolTheHeadLeavesAloneIsDeferredNotDropped(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::UNRELATED_DIFF), $this->changes([], [$this->quotedClaim('x9')]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([[], [], ['F2'], ['approve', 'approve']], [$this->judged('act'), $this->judged('dropped'), $this->judged('follow_ups'), $this->judged('votes')]);
+    }
+
+    public function testAClaimTheDecisionsNoLongerMoveIsStillDroppedForQuotingCodeOutsideTheChange(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::UNRELATED_DIFF), $this->changes([], [$this->quotedClaim('x9')]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([[], ['F2']], [$this->judged('follow_ups'), array_column($this->judged('dropped'), 'id')]);
     }
 
     public function testTheVerdictStepActsOnTheClaimOnceTheDiffAddsTheProductionCaller(): void
@@ -370,6 +393,11 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function repeatedClaim(string $id): Finding
     {
         return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'No production code calls Cart::total yet.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
+    }
+
+    private function quotedClaim(string $id): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'No production code calls `Cart::total` yet.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::TidyUp);
     }
 
     private function other(): Finding
