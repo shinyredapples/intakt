@@ -11,7 +11,7 @@ use Intakt\Core\Build\Contract\BuildStepOutcome;
 final readonly class BuildTaskRuns
 {
     /**
-     * @param list<string>                                                                                                                             $named
+     * @param array<string, true>                                                                                                                      $named
      * @param list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}> $steps
      * @param ?array{step: string, outcome: string}                                                                                                    $unnamed
      * @param array<string, int>                                                                                                                       $firsts
@@ -44,9 +44,27 @@ final readonly class BuildTaskRuns
      */
     public function placed(array $row): self
     {
+        [$run] = $row;
+
+        if (null === $run || isset($this->named[$run])) {
+            return $this->placedAs($row, false);
+        }
+
+        $named = $this->named;
+        $named[$run] = true;
+
+        return clone($this->placedAs($row, true), ['named' => $named]);
+    }
+
+    // For a replay that tells the first row of each run itself, so it keeps one set of the runs seen instead of a copy in every state; a named run starts at its first row, valid or not, because that is where it started in the ledger.
+    /**
+     * @param array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}} $row
+     */
+    public function placedAs(array $row, bool $starts): self
+    {
         [$run, $step] = $row;
 
-        return null !== $run ? $this->afterNamed($run, $step) : $this->afterUnnamed($step);
+        return null !== $run ? $this->afterNamed($run, $step, $starts) : $this->afterUnnamed($step);
     }
 
     // The latest run's last step, because a run's steps are added in the order they ended.
@@ -61,10 +79,9 @@ final readonly class BuildTaskRuns
     /**
      * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $step
      */
-    private function afterNamed(string $run, ?array $step): self
+    private function afterNamed(string $run, ?array $step, bool $starts): self
     {
-        // Also for a malformed first row, because the run's first row in the ledger is where it started, valid or not.
-        $placed = in_array($run, $this->named, true) ? $this : clone($this, ['named' => [...$this->named, $run], 'current' => $run, 'steps' => []]);
+        $placed = $starts ? clone($this, ['current' => $run, 'steps' => []]) : $this;
 
         // A step of an older run changes nothing shown, and a second row of a step in the same run is left out, because one run ends each step once, so it is not one the build writes.
         if ($run !== $placed->current || null === $step || in_array($step['step'], array_column($placed->steps, 'step'), true)) {

@@ -62,7 +62,7 @@ final readonly class CurrentBuildState implements LedgerProjection
             return null;
         }
 
-        /** @var array{named: list<string>, current: ?string, steps: list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>, unnamed: ?array{step: string, outcome: string}, firsts: array<string, int>} $runs */
+        /** @var array{named: array<string, true>, current: ?string, steps: list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>, unnamed: ?array{step: string, outcome: string}, firsts: array<string, int>} $runs */
         $runs = json_decode($row['runs'], true, flags: JSON_THROW_ON_ERROR);
 
         return new BuildTaskRuns($runs['named'], $runs['current'], $runs['steps'], $runs['unnamed'], $this->positionOf($row['shown_first']), $this->positionOf($row['shown_last']), $runs['firsts']);

@@ -14,6 +14,17 @@ final readonly class LatestBuildRun
      */
     public static function of(array $rows): array
     {
-        return array_reduce($rows, static fn (BuildTaskRuns $runs, array $row): BuildTaskRuns => $runs->placed($row), new BuildTaskRuns())->steps;
+        [$runs, $started] = [new BuildTaskRuns(), []];
+
+        foreach ($rows as $row) {
+            [$run] = $row;
+            $starts = null !== $run && !isset($started[$run]);
+            if ($starts) {
+                $started[$run] = true;
+            }
+            $runs = $runs->placedAs($row, $starts);
+        }
+
+        return $runs->steps;
     }
 }
