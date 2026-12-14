@@ -151,6 +151,10 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     public function testAnAppendWhoseSnapshotPredatesAnotherWritersCommitDropsNoneOfItsRows(): void
     {
         $sqlite = $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
+        if ($sqlite) {
+            // Set here, because the mode stays in the shared file: in the write-ahead mode another test leaves, the other writer's commit succeeds and this append's stale snapshot is refused instead.
+            self::assertSame('delete', $this->connection->fetchOne('PRAGMA journal_mode=DELETE'));
+        }
         $other = DriverManager::getConnection($this->connection->getParams());
         if ($sqlite) {
             $other->executeStatement('PRAGMA busy_timeout = 0');
