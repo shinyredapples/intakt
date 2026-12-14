@@ -71,7 +71,7 @@ final readonly class LatestBuildRun
      * @param array<string, array{step: string, outcome: string}> $run
      * @param array{step: string}                                 $step
      */
-    private static function continues(array $run, array $step): bool
+    public static function continues(array $run, array $step): bool
     {
         $last = array_last($run);
 
