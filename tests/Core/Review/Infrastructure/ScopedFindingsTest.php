@@ -183,6 +183,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a template whose comment syntax PHP reads otherwise' => ["diff --git a/templates/cart.html.twig b/templates/cart.html.twig\n--- a/templates/cart.html.twig\n+++ b/templates/cart.html.twig\n@@ -1 +1,2 @@\n x\n+{# sum #} {{ cart.total }}\n"];
         yield 'a production file whose name ends in test' => ["diff --git a/src/Latest.php b/src/Latest.php\n--- a/src/Latest.php\n+++ b/src/Latest.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
         yield 'a production folder named docs' => ["diff --git a/src/Cart/docs/Pay.php b/src/Cart/docs/Pay.php\n--- a/src/Cart/docs/Pay.php\n+++ b/src/Cart/docs/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
+        yield 'a context-line call whose block comment delimiters the hunk deletes' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,2 @@\n x\n-        /*\n         return \$cart->total();\n-        */\n"];
+        yield 'a context-line call whose docblock delimiters the hunk deletes' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,2 @@\n         \$sum = 0;\n-        /**\n         \$sum = \$cart->total();\n-         */\n"];
     }
 
     #[DataProvider('addedCallers')]
@@ -206,6 +208,11 @@ final class ScopedFindingsTest extends TestCase
         yield 'another declaration of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return 0; }\n"];
         yield 'a declaration across two lines' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n x\n+    public function\n+        total(): int { return 0; }\n"];
         yield 'a test file under the tests folder' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1 +1,2 @@\n x\n+        \$cart->total();\n"];
+        yield 'a deletion beside a call that was already code' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1 @@\n-        \$sum = 0;\n         return \$cart->total();\n"];
+        yield 'a deletion inside a comment that still holds the call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,3 @@\n         /*\n-         * the old sum\n         return \$cart->total();\n          */\n"];
+        yield 'a line comment left once the block delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-        /*\n         // total() is wired in #12.\n-        */\n"];
+        yield 'a test whose block comment delimiters go' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1,3 +1 @@\n-        /*\n         \$cart->total();\n-        */\n"];
+        yield 'a declaration whose block comment delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-    /*\n     public function total(): int { return 0; }\n-    */\n"];
     }
 
     #[DataProvider('linesThatCallNothing')]

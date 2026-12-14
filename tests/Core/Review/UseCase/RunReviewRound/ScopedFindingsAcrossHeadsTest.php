@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Infrastructure\ProductionCallers;
 use Intakt\Core\Review\Domain\FindingLedger;
 use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
@@ -36,6 +37,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Support\KernelTestCase;
@@ -49,6 +51,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(StoredFindings::class)]
 #[CoversClass(ScopedFindings::class)]
 #[CoversClass(MissingCallerClaims::class)]
+#[CoversClass(ProductionCallers::class)]
 #[CoversClass(DecideRoundHandler::class)]
 #[CoversClass(DecidedRounds::class)]
 #[UsesClass(FindingLedger::class)]
@@ -225,6 +228,18 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
+    public function testTheClaimIsRaisedAgainWhenTheDiffDeletesOnlyTheCommentAroundACaller(): void
+    {
+        $uncommenting = $this->gitDiffUncommentingTheCaller();
+        $this->recordTheClaimAtHead();
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.$uncommenting), $this->changes([], [$this->claim('x9', 14)]));
+
+        $lines = explode("\n", $uncommenting);
+        self::assertSame([['-        /*', '-        */'], ['         $sum = $cart->total();']], [array_values(preg_grep('~^[-+](?![-+]{2} )~', $lines)), array_values(preg_grep('~total~', $lines))]);
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
+    }
+
     public function testACallerTheDiffAddsOnlyInATestKeepsTheClaimAFollowUp(): void
     {
         $this->recordTheClaimAtHead();
@@ -290,6 +305,22 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function recordTheClaimAtHead(): void
     {
         $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
+    }
+
+    // From git itself, so the hunk is the one a real head that removes only the comment delimiters produces.
+    private function gitDiffUncommentingTheCaller(): string
+    {
+        $repository = new TemporaryRepository();
+        $body = "<?php\n\nfinal class Checkout\n{\n    public function pay(Cart \$cart): int\n    {\n        \$sum = 0;\n%s        \$sum = \$cart->total();\n%s        return \$sum;\n    }\n}\n";
+
+        try {
+            $base = $repository->commitFile('src/Checkout.php', sprintf($body, "        /*\n", "        */\n"));
+            $head = $repository->commitFile('src/Checkout.php', sprintf($body, '', ''));
+
+            return $repository->diff($base, $head);
+        } finally {
+            $repository->remove();
+        }
     }
 
     // As a reviewer that follows the persistent-id instructions would, because the scope then resolves the open id and starts the claim again as a P3 the goalpost rule would keep.

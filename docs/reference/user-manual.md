@@ -2288,7 +2288,7 @@ When the change crosses that line (it does part of the moved work, adds the call
 
 Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line, and the verdict step defers it, so it never sends the change back. The quote check never drops it, also when the new commit leaves the quoted symbol alone, so its reviewer's vote can still count as approval.
 
-That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
+That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs (deleting the comment around a call counts as adding it). When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
 
 Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A decision in other words, or one that also says some of it stays here, moves nothing. Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 

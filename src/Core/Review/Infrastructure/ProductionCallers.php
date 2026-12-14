@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-// Any mention, in any letter case, in a hunk that adds code outside tests and docs counts as a caller, except the declaration and comments, because a call written in another form, or an added receiver whose call sits on a context line, must end the exception rather than keep it.
+// Any mention, in any letter case, in a hunk that adds code outside tests and docs counts as a caller, except the declaration and comments, because a call written in another form, or an added receiver whose call sits on a context line, must end the exception rather than keep it; so does a mention a hunk's deletions take out of a comment, since deleting "/*" and "*/" makes a call live without adding a line.
 final readonly class ProductionCallers
 {
     // At the repository root only, and Test.php only as the file name's own case-sensitive end, because src/Latest.php or src/Cart/docs/ is production code.
@@ -12,6 +12,8 @@ final readonly class ProductionCallers
     private const string PHP = '~\.php$~';
     private const string DECLARATION = '/\b(?:function|class|interface|trait|enum|const|case)\s+(?:\w+\s+)?&?%s(?!\w)/i';
     private const string WORD = '/(?<![\w$])%s(?!\w)/i';
+    private const string ADDED = '+';
+    private const string DELETED = '-';
 
     public function __construct(
         private DiffPaths $paths = new DiffPaths(),
@@ -35,74 +37,93 @@ final readonly class ProductionCallers
     private function callsIn(string $file, ?string $path, string $quoted): bool
     {
         $hunks = preg_split('~^(?=@@)~m', $file);
-        $codeOf = null !== $path && 1 === preg_match(self::PHP, $path) ? $this->phpCodeOf(...) : $this->textOf(...);
+        $callsInHunk = null !== $path && 1 === preg_match(self::PHP, $path) ? $this->phpCallsIn(...) : $this->textCallsIn(...);
 
-        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), function (string $hunk) use ($codeOf, $quoted): bool {
-            [$code, $addsCode] = $codeOf($hunk);
-
-            return $addsCode && $this->mentions($code, $quoted);
-        });
+        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), static fn (string $hunk): bool => $callsInHunk($hunk, $quoted));
     }
 
-    // The hunk's new side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; the hunk adds code when a token that is no closed comment and no whitespace spans an added line.
+    private function phpCallsIn(string $hunk, string $quoted): bool
+    {
+        [$code, $addsCode] = $this->phpCodeOf($this->sideOf($hunk, self::ADDED));
+
+        return ($addsCode && $this->mentions($code, $quoted)) || $this->uncommentsMention($hunk, $code, $quoted);
+    }
+
+    // The hunk's side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; the side holds changed code when a token that is no closed comment and no whitespace spans a changed line. A comment is blanked byte for byte, so a context line keeps its columns on both sides.
     /**
+     * @param array{list<string>, array<int, bool>} $side
+     *
      * @return array{string, bool}
      */
-    private function phpCodeOf(string $hunk): array
+    private function phpCodeOf(array $side): array
     {
-        [$source, $added] = $this->newSideOf($hunk);
+        [$source, $changed] = $side;
         $code = '';
-        $addsCode = false;
+        $changesCode = false;
         $at = 1;
 
         foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
             [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
             $comment = $this->isClosedComment($token);
-            $code .= $comment ? ' ' : $text;
-            $addsCode = $addsCode || (!$comment && '' !== trim($text) && $this->spansAddedLine($added, $at, $at + substr_count($text, "\n")));
+            $code .= $comment ? $this->blanked($text) : $text;
+            $changesCode = $changesCode || (!$comment && '' !== trim($text) && $this->spansChangedLine($changed, $at, $at + substr_count($text, "\n")));
             $at += substr_count($text, "\n");
         }
 
-        return [$code, $addsCode];
+        return [$code, $changesCode];
     }
 
     // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
-    /**
-     * @return array{string, bool}
-     */
-    private function textOf(string $hunk): array
+    private function textCallsIn(string $hunk, string $quoted): bool
     {
-        [$source, $added] = $this->newSideOf($hunk);
+        [$source, $added] = $this->sideOf($hunk, self::ADDED);
         $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
 
-        return [implode("\n", $source), $addsText];
+        return $addsText && $this->mentions(implode("\n", $source), $quoted);
     }
 
-    // The declaration is no caller of itself, so it is taken out before the name is searched; over the hunk's whole new side, so a declaration across lines is seen as one.
     private function mentions(string $code, string $quoted): bool
     {
-        $withoutDeclaration = (string) preg_replace(sprintf(self::DECLARATION, $quoted), '', $code);
+        return 1 === preg_match(sprintf(self::WORD, $quoted), $this->withoutDeclaration($code, $quoted));
+    }
 
-        return 1 === preg_match(sprintf(self::WORD, $quoted), $withoutDeclaration);
+    // A context line holds the same bytes on both sides, so a mention that is code on its new side where its old side held a comment was uncovered by the hunk's deletions; a mention that was code before is no new caller.
+    private function uncommentsMention(string $hunk, string $newCode, string $quoted): bool
+    {
+        $pairs = $this->contextLinesOf($hunk);
+        if ([] === $pairs || 1 !== preg_match('~^-~m', $hunk)) {
+            return false;
+        }
+
+        $newLines = explode("\n", $this->withoutDeclaration($newCode, $quoted));
+        $oldLines = explode("\n", $this->phpCodeOf($this->sideOf($hunk, self::DELETED))[0]);
+
+        return array_any($pairs, fn (int $old, int $new): bool => $this->uncovered($newLines[$new - 1] ?? '', $oldLines[$old - 1] ?? '', $quoted));
+    }
+
+    // The declaration is no caller of itself, so it is blanked before the name is searched; over the side's whole code, so a declaration across lines is seen as one, and byte for byte, so the columns stay.
+    private function withoutDeclaration(string $code, string $quoted): string
+    {
+        return (string) preg_replace_callback(sprintf(self::DECLARATION, $quoted), fn (array $declaration): string => $this->blanked($declaration[0]), $code);
     }
 
     // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.
     /**
      * @return array{list<string>, array<int, bool>}
      */
-    private function newSideOf(string $hunk): array
+    private function sideOf(string $hunk, string $marker): array
     {
         $source = [];
-        $added = [];
+        $changed = [];
 
         foreach (array_slice(explode("\n", $hunk), 1) as $line) {
-            if (str_starts_with($line, '+') || str_starts_with($line, ' ')) {
+            if (str_starts_with($line, $marker) || str_starts_with($line, ' ')) {
                 $source[] = substr($line, 1);
-                $added[count($source) + 1] = str_starts_with($line, '+');
+                $changed[count($source) + 1] = str_starts_with($line, $marker);
             }
         }
 
-        return [$source, $added];
+        return [$source, $changed];
     }
 
     // A block comment the hunk leaves open counts as code, because the hunk may end before the comment does and a caller after it must not be hidden.
@@ -118,11 +139,46 @@ final readonly class ProductionCallers
         return !str_starts_with($token[1], '/*') || str_ends_with($token[1], '*/');
     }
 
-    /**
-     * @param array<int, bool> $added
-     */
-    private function spansAddedLine(array $added, int $from, int $to): bool
+    private function blanked(string $text): string
     {
-        return array_any(range($from, $to), static fn (int $line): bool => $added[$line] ?? false);
+        return (string) preg_replace('/[^\n]/', ' ', $text);
+    }
+
+    /**
+     * @param array<int, bool> $changed
+     */
+    private function spansChangedLine(array $changed, int $from, int $to): bool
+    {
+        return array_any(range($from, $to), static fn (int $line): bool => $changed[$line] ?? false);
+    }
+
+    // Each context line's tokenizer line number on the new side, mapped to its number on the old side.
+    /**
+     * @return array<int, int>
+     */
+    private function contextLinesOf(string $hunk): array
+    {
+        $pairs = [];
+        $old = 1;
+        $new = 1;
+
+        foreach (array_slice(explode("\n", $hunk), 1) as $line) {
+            $context = str_starts_with($line, ' ');
+            $old += (int) ($context || str_starts_with($line, self::DELETED));
+            $new += (int) ($context || str_starts_with($line, self::ADDED));
+            if ($context) {
+                $pairs[$new] = $old;
+            }
+        }
+
+        return $pairs;
+    }
+
+    // A mention whose bytes the old side blanked as a comment.
+    private function uncovered(string $newLine, string $oldLine, string $quoted): bool
+    {
+        preg_match_all(sprintf(self::WORD, $quoted), $newLine, $matches, PREG_OFFSET_CAPTURE);
+
+        return array_any($matches[0], static fn (array $match): bool => '' === trim(substr($oldLine, $match[1], strlen($match[0]))));
     }
 }
