@@ -191,7 +191,7 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
 // The counts and the Done page's cards, because those are what the review-card measurements compare.
 function defaultFixture(LedgerSeed $seed, LedgerReviewPages $pages, Ledger $ledger): string
 {
-    $board = $pages->cardBoardOf($ledger->readInOrder());
+    $board = $pages->cardReadOf($ledger->readInOrder())->board();
     $counts = array_map(static fn (BoardColumn $column): string => $column->name.' '.$board->countOf($column), BoardColumn::cases());
     $done = array_map(static fn (Review $card): string => $card->latest()->round, $board->pageOf(BoardColumn::Done)->cards);
 
