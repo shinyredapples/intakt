@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Closure;
+use Throwable;
 
 final readonly class GateChildren
 {
@@ -22,6 +23,7 @@ final readonly class GateChildren
     /**
      * @param list<string>                              $runningTheChangesCode
      * @param Closure(RunningChild|ProcessResult): void $afterEachStart
+     * @param Closure(GateReport): void                 $afterEachEnd
      */
     public function __construct(
         private string $home,
@@ -30,6 +32,8 @@ final readonly class GateChildren
         private array $runningTheChangesCode,
         private ProcessRunner $runner = new ProcessRunner(),
         private Closure $afterEachStart = static function (RunningChild|ProcessResult $child): void {
+        },
+        private Closure $afterEachEnd = static function (GateReport $report): void {
         },
         private TestIdsLine $testIds = TestIdsLine::NotAsked,
     ) {
@@ -45,9 +49,9 @@ final readonly class GateChildren
     public function reportsOf(array $gates, array $arguments, ?ScratchDirectory $scratch): array
     {
         try {
-            $results = $this->resultsOf($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
+            $reports = $this->reportsAsTheyEnd($this->slots->launchOrder($gates, $this->runningTheChangesCode), $this->childrenOf($gates, $arguments, $scratch), $scratch);
 
-            return array_map(fn (string $gate): GateReport => $this->keptIn($scratch, GateReport::fromChild($gate, $results[$gate], $this->testIds)), $gates);
+            return array_map(static fn (string $gate): GateReport => $reports[$gate], $gates);
         } finally {
             $scratch?->discard();
         }
@@ -100,44 +104,41 @@ final readonly class GateChildren
      * @param list<string>                $order
      * @param array<string, ChildCommand> $children
      *
-     * @return array<string, ProcessResult>
+     * @return array<string, GateReport>
      */
-    private function resultsOf(array $order, array $children, ?ScratchDirectory $scratch): array
+    // Because a run cancelled from outside never reaches its summary, each gate's report goes out the moment its child ends, so the log names every gate that finished.
+    private function reportsAsTheyEnd(array $order, array $children, ?ScratchDirectory $scratch): array
     {
         $waiting = array_combine($order, array_map(static fn (string $gate): ChildCommand => $children[$gate], $order));
         $running = [];
-        $results = [];
+        $reports = [];
+        $stderr = ChildStderr::keptOutside($this->root);
         // Because one Ctrl-C or kill meant for bin/check must reach every child running at that moment, and bin/check then dies of that signal before any finally runs.
         $forwarding = StopSignalForwarding::through(static function () use (&$running, $scratch): void {
             self::stopAll($running);
             $scratch?->discard();
         });
 
-        while ([] !== $waiting || [] !== $running) {
-            $waiting = $this->launched($waiting, $running, $forwarding);
-            $ended = $this->ended($running);
-            $running = array_diff_key($running, $ended);
-            $results += $ended;
+        try {
+            while ([] !== $waiting || [] !== $running) {
+                $waiting = $this->launched($waiting, $running, $forwarding);
+                $ended = $this->reportsOfTheEnded($running, $scratch, $stderr);
+                $running = array_diff_key($running, $ended);
+                $reports += $ended;
+                usleep(self::POLL_MICROSECONDS);
+            }
 
-            usleep(self::POLL_MICROSECONDS);
+            $stderr->writeAll();
+            // Boundary: the gates still running, which the caller never learns of, so a collection that fails stops them itself, or their sessions outlive bin/check.
+        } catch (Throwable $failure) {
+            self::stopAll($running);
+
+            throw $failure;
+        } finally {
+            $forwarding->end();
         }
 
-        $forwarding->end();
-
-        return $results;
-    }
-
-    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
-    {
-        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
-
-        if (null === $file || !is_file($file) || !is_readable($file)) {
-            return $report;
-        }
-
-        $kept = file_get_contents($file);
-
-        return false === $kept ? $report : $report->keeping($kept);
+        return $reports;
     }
 
     /**
@@ -187,25 +188,48 @@ final readonly class GateChildren
         return $this->runner->startToItsEndWithToolsFrom($this->root, $child);
     }
 
+    // Because a stop can land at any point of a round, each ended child is reported the moment it is found ended, not once the round has collected every ended child.
     /**
      * @param array<string, RunningChild|ProcessResult> $running
      *
-     * @return array<string, ProcessResult>
+     * @return array<string, GateReport>
      */
-    private function ended(array $running): array
+    private function reportsOfTheEnded(array $running, ?ScratchDirectory $scratch, ChildStderr $stderr): array
     {
-        $ended = [];
+        $reports = [];
 
         foreach ($running as $gate => $child) {
             $result = $child instanceof ProcessResult ? $child : $this->runner->endOf($child);
 
             if ($result instanceof ProcessResult) {
-                fwrite(STDERR, $result->errors);
-                $ended[$gate] = $result;
+                $reports[$gate] = $this->reportedAtItsEnd($gate, $result, $scratch);
+                // Because writing the child's stderr blocks for as long as nobody reads it, it only joins the queue here, so nothing stands between a later child's end and its line.
+                $stderr->queue($gate, $result->errors);
             }
         }
 
-        return $ended;
+        return $reports;
+    }
+
+    private function reportedAtItsEnd(string $gate, ProcessResult $result, ?ScratchDirectory $scratch): GateReport
+    {
+        $report = GateReport::fromChild($gate, $result, $this->testIds);
+        ($this->afterEachEnd)($report);
+
+        return $this->keptIn($scratch, $report);
+    }
+
+    private function keptIn(?ScratchDirectory $scratch, GateReport $report): GateReport
+    {
+        $file = $scratch instanceof ScratchDirectory ? $this->wholeResultFile($scratch, $report->gate) : null;
+
+        if (null === $file || !is_file($file) || !is_readable($file)) {
+            return $report;
+        }
+
+        $kept = file_get_contents($file);
+
+        return false === $kept ? $report : $report->keeping($kept);
     }
 
     // Because a gate ran in bin/check's own directory before it had a child process, the child starts there too.
