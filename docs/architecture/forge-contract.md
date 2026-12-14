@@ -188,7 +188,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
 
-Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php` (including a gate two jobs of one run name, failed at the earlier completion rounded up to its second), on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
 ### Marking a blocker pair
 
