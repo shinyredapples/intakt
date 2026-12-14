@@ -158,13 +158,23 @@ final readonly class ReviewLaneHeads
     }
 
     // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished; the first finished moment stays, while the mark's look moves on.
-    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): void
+    // Returns the finished moment only when this write set it, the first green of the entry; a look a newer look outran writes nothing and so returns null. Both statements run in one transaction, so the first one's guard and the mark's advance cannot be separated by another look.
+    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): ?DateTimeImmutable
     {
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$at, $look, $look, $look, $queued->id, $look],
-            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-        );
+        return $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): ?DateTimeImmutable {
+            $first = $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_finished_at IS NULL AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+                [$at, $queued->id, $look],
+                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+            );
+            $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+                [$at, $look, $look, $look, $queued->id, $look],
+                [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+            );
+
+            return 1 === $first ? $at : null;
+        });
     }
 
     // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.
