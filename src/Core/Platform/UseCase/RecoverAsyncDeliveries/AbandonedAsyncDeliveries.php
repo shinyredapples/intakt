@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
@@ -139,7 +140,7 @@ final readonly class AbandonedAsyncDeliveries
     {
         $deliveredAt = HeldDelivery::dateIn($row['delivered_at']);
 
-        return null !== $deliveredAt && $this->locks->provesAbandoned($held, $deliveredAt);
+        return $deliveredAt instanceof DateTimeImmutable && $this->locks->provesAbandoned($held, $deliveredAt);
     }
 
     // Only while the row still carries the delivered_at the proof was checked against, so a consumer that took it again in the meantime keeps it.
