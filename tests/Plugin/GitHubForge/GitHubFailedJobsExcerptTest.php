@@ -349,7 +349,9 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->prepareRun();
-        $merge = substr((string) $this->pull['merge_commit_sha'], 0, $length);
+        $full = $this->pull['merge_commit_sha'];
+        self::assertIsString($full);
+        $merge = substr($full, 0, $length);
         $this->log = $this->stepLines(['HEAD is now at '.($upper ? strtoupper($merge) : $merge).' Merge', 'Failed asserting that 1 is identical to 2.']);
 
         $excerpt = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci())->excerpt;
