@@ -45,3 +45,9 @@ A new rule often finds places in the existing code that break it. When fixing th
 A worked example is the rule that keeps provider hosts and model names out of code. When it was switched on, the places that still named a host went into `ratchet/provider-literals.neon`: one in `src/Core/Ai/Infrastructure/CodexTokenRefresh.php` (the token refresh of the Codex login), one in `src/Core/Build/UseCase/RunBuildJob/RunBuildJob.php` (the build job) and two in `src/Core/Review/Infrastructure/ReviewJob.php` (the review job). The first line of that file, `# Cleanup issue: #2328`, names the task that moves them. Each entry says which message, which file and how many times. Whoever moves one host deletes its entry in the same change; nobody can add an entry or raise a count, so the list only shrinks until it is empty and the file is deleted.
 
 A rule whose cleanup fits in one build gets no list: the rule and all the fixes land together.
+
+## What failed in a red pull request check
+
+Automation cannot read the `check` job's log. When that job fails on a pull request, the `check-result` workflow publishes the artifact `check-result-<head commit>` (30 days) and a summary table. It holds the run and attempt, the head commit and its tree (not GitHub's test merge), up to 5 failed gates main knows, up to 20 test ids (`Class::method`), and the flags `truncated` and `unparsed` ([details](../architecture/quality-gates.md#the-check-result-for-ci)). Never log lines, messages, file contents, links or other text.
+
+It always runs main's copy, so a pull request cannot change it. The workflow checker zizmor warns about its trigger, so that one warning is switched off with the reason: no pull request code, no secrets, read-only.
