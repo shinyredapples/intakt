@@ -3019,7 +3019,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return $lines;
     }
 
-    // One review slot, held by change 7's round (round-1), and change 8's green head queued behind it after a second tick.
+    // Change 7's round (round-1) takes the only slot on the first tick, so change 8's green head stays queued behind it on the second, because no slot is free.
     private function fillTheOnlyReviewSlotAndQueueAnotherGreenHead(): void
     {
         $this->reviewSlots = 1;

@@ -46,8 +46,7 @@ final class ReviewSlotsTest extends KernelTestCase
     #[DataProvider('slotCountsBelowOne')]
     public function testAReviewSlotCountBelowOneIsRefused(int $slots): void
     {
-        $this->expectException(ReviewSlotsMustBePositive::class);
-        $this->expectExceptionMessage('must be a whole number of 1 or more');
+        $this->expectExceptionObject(ReviewSlotsMustBePositive::given($slots));
 
         new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls);
     }
@@ -83,7 +82,10 @@ final class ReviewSlotsTest extends KernelTestCase
         $this->started('8', 'b', 'round-in-time');
         $this->stalls->stall('round-stalled');
 
-        self::assertSame([1, ['round-in-time']], [$this->slots(2)->free(), $this->holding()]);
+        $free = $this->slots(2)->free();
+        $stalled = $this->entities->getRepository(StartedRound::class)->findOneBy(['roundId' => 'round-stalled']);
+
+        self::assertSame([1, ['round-in-time'], true], [$free, $this->holding(), $stalled?->hasEnded()]);
     }
 
     public function testAStallWhoseEndCannotBeWrittenKeepsItsSlotAndTheCountFails(): void
@@ -177,7 +179,7 @@ final class ReviewSlotsTest extends KernelTestCase
     {
         $this->started('7', 'a', 'round-closed');
         $this->started('8', 'b', 'round-open');
-        $this->startedIn('beta', '7', 'a', 'round-other-project');
+        $this->startedIn('beta', $this->head('7', 'a'), 'round-other-project');
 
         $this->slots(3)->endClosed('alpha', [new ChangeId('8')]);
 
@@ -212,19 +214,19 @@ final class ReviewSlotsTest extends KernelTestCase
 
     private function started(string $change, string $head, string $roundId): void
     {
-        $this->startedIn('alpha', $change, $head, $roundId);
-    }
-
-    private function startedIn(string $project, string $change, string $head, string $roundId): void
-    {
-        $this->entities->persist(new StartedRound($project, $this->head($change, $head), $roundId));
-        $this->entities->flush();
-        $this->entities->clear();
+        $this->startedIn('alpha', $this->head($change, $head), $roundId);
     }
 
     private function head(string $change, string $head): OpenChange
     {
         return RecordedForge::change($change, $head, '2026-11-02T09:00:00Z');
+    }
+
+    private function startedIn(string $project, OpenChange $head, string $roundId): void
+    {
+        $this->entities->persist(new StartedRound($project, $head, $roundId));
+        $this->entities->flush();
+        $this->entities->clear();
     }
 
     /**

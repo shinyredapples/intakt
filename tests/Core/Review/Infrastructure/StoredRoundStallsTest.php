@@ -17,7 +17,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\UuidV7;
 
-// A real round of two reviewers, whose wait ceiling is two review ceilings and the judge's: three hours after its start.
+// A real round of two reviewers, because its wait ceiling then falls three hours after its start (two review ceilings and the judge's).
 #[CoversClass(StoredRoundStalls::class)]
 #[UsesClass(UpperWait::class)]
 #[UsesClass(ReviewSlots::class)]

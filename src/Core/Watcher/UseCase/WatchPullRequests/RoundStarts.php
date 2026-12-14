@@ -148,21 +148,6 @@ final readonly class RoundStarts
         return $this->queue($project, $change, $start);
     }
 
-    // Outermost, so the review slots are counted again before the change's publications are held and stay counted until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
-    /**
-     * @param Closure(): void $start
-     */
-    private function inAFreeSlot(Closure $start): void
-    {
-        if (!$this->take instanceof Closure) {
-            $start();
-
-            return;
-        }
-
-        $this->slots->startInAFreeSlot($start);
-    }
-
     // Around the whole start transaction, so the lane counts the change's review cycles again with its verdict publications held until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
     /**
      * @param Closure(): void $start
@@ -176,6 +161,21 @@ final readonly class RoundStarts
         }
 
         ($this->withCyclesLeft)($start);
+    }
+
+    // Outermost, so the review slots are counted again before the change's publications are held and stay counted until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
+    /**
+     * @param Closure(): void $start
+     */
+    private function inAFreeSlot(Closure $start): void
+    {
+        if (!$this->take instanceof Closure) {
+            $start();
+
+            return;
+        }
+
+        $this->slots->startInAFreeSlot($start);
     }
 
     /**
