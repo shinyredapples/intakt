@@ -3081,7 +3081,7 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: the message becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: at the next start of the Docker image ([Restarts and the queue](#restarts-and-the-queue)), or once it becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
 
@@ -3093,7 +3093,9 @@ During an update, a worker of this release and a worker of an earlier release th
 
 ### Restarts and the queue
 
-`php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Intakt does not run it at startup yet. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
+`php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
+
+Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. When it fails, the start prints its reason and starts nothing. Reviewer messages still wait the 90 minutes.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 

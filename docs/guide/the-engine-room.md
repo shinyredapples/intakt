@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-A killed worker loses nothing: after the redelivery wait (90 minutes from the job's latest delivery), or sooner when the owner runs `intakt:messenger:recover-async-deliveries`, another worker takes its job, rereads the database and finishes it. A built task keeps its slot: freeing it after the build is not built yet.
+A killed worker loses nothing: another worker takes its job, rereads the database and finishes it. That happens at once when the container starts, or when the owner runs `intakt:messenger:recover-async-deliveries`; otherwise after the redelivery wait (90 minutes from the job's latest delivery). A reviewer's job still waits the 90 minutes. A built task keeps its slot: freeing it after the build is not built yet.
 
 ## Time limits: one command and the whole session
 
