@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -29,6 +30,9 @@ final class DashboardLedger implements Ledger
     private array $readsOfKind = [];
 
     private int $fullReads = 0;
+
+    /** @var (Closure(self): void)|null */
+    private ?Closure $beforeTheNextFullRead = null;
 
     public function failNextAppend(): void
     {
@@ -57,7 +61,21 @@ final class DashboardLedger implements Ledger
     {
         ++$this->fullReads;
 
+        if ($this->beforeTheNextFullRead instanceof Closure) {
+            [$step, $this->beforeTheNextFullRead] = [$this->beforeTheNextFullRead, null];
+            $step($this);
+        }
+
         return new RecordedEvents($this->recorded);
+    }
+
+    // Forces a row in just before the next whole-ledger read, so a test sees which reads of a request share that read's moment.
+    /**
+     * @param Closure(self): void $step
+     */
+    public function beforeTheNextFullRead(Closure $step): void
+    {
+        $this->beforeTheNextFullRead = $step;
     }
 
     public function readsOfKind(LedgerEventKind $kind): int
