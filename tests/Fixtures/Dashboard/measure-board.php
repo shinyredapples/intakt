@@ -137,7 +137,7 @@ $boundedCards = static function () use ($pages): Board {
     return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
 };
 printf("bounded card read %.0f ms\n", median($boundedCards));
-printf("rows: whole ledger %d, placing rows %d, history rows of the shown and working cards %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]), historyRowsOf($ledger, $boundedCards()));
+printf("rows: whole ledger %d, placing rows %d, history rows read from the oldest shown or working start %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]), historyRowsOf($ledger, $boundedCards()));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
