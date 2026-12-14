@@ -423,7 +423,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(["fix: keep the watched title in the task\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
     }
 
-    // Evidence of #4967 over the real author check: GitHub names an App with write access as #8's author, so the boot gate lets its head boot and the stored round's task holds its title and description.
+    // Evidence of #4967 and #5102 over the real author check: GitHub names an App as #8's author and its branch activity names the same App as the account that pushed the head (while its collaborator permission reads `none`), so the boot gate lets its head boot and the stored round's task holds its title and description.
     public function testATickStoresTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(): void
     {
         $this->appAuthored = true;
@@ -759,7 +759,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All);
     }
 
-    // The real author check over the App-authored answer, with the permission answers recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
+    // The real author check over the App-authored answer, with the activity and permission answers recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
     private function authors(): AuthorTrust
     {
         if (!$this->appAuthored) {

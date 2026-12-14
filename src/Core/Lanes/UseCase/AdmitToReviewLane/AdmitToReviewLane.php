@@ -117,7 +117,7 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
     private function lookAt(array $due): array
     {
         return array_map(
-            fn (ReviewLaneHead $queued): LookedHead => new LookedHead($queued, ($this->look)($queued)),
+            $this->look->lookedAt(...),
             $due,
         );
     }

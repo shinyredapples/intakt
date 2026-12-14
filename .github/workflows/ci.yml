@@ -162,7 +162,7 @@ jobs:
       - name: Build or restore the CI image
         uses: $/.github/actions/ci-image
       # Composer's cache, keyed by the runner OS and composer.lock, so a hosted runner's fresh VM does not download every
-      # dist from GitHub. Only a push to main saves it (the step after the gates); a pull request restores only.
+      # dist from GitHub. Only main's runs save it (the step after the gates); a pull request restores only.
       - name: Restore Composer's cache
         id: composer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -210,6 +210,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(steps.gates-time.outputs.minutes) }}
         env:
           EVENT: ${{ github.event_name }}
+          MAIN: ${{ needs.ref.outputs.main }}
           BASE_REF: ${{ github.base_ref }}
           MERGE_SHA: ${{ github.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -225,15 +226,16 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$DISPOSABLE_RUNNER" = true ]; then apparmor='--security-opt apparmor=unconfined'; fi
           # The home directory (the working copy, vendor/) and /tmp are tmpfs: the copy and the tests' files never touch the
           # runner's disk. Composer's cache (COMPOSER_CACHE_DIR) is the directory restored from GitHub's Actions cache. Only a
-          # push to main mounts it writable and saves it afterwards: no locked package carries a checksum, so an archive a
+          # main run mounts it writable and saves it afterwards: no locked package carries a checksum, so an archive a
           # pull request planted would be installed unchecked by a later main run. A pull request gets it read-only
           # (COMPOSER_CACHE_READ_ONLY) and never saves; GitHub also keeps a pull request's saves out of main's scope.
           cache="$RUNNER_TEMP/composer-cache"
           mkdir -p "$cache"
           cache_mode=:ro read_only=1
-          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then cache_mode= read_only=0; fi
+          if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || [ "$MAIN" = true ]; then cache_mode= read_only=0; fi
           chmod -R a+rX "$cache"
           if [ "$read_only" = 0 ]; then chmod -R a+w "$cache"; fi
+          [ "$read_only" = 1 ] || echo save=true >> "$GITHUB_OUTPUT"
           gates_cache="$RUNNER_TEMP/gates-cache"
           mkdir -p "$gates_cache"
           chmod -R a+rwX "$gates_cache"
@@ -252,7 +254,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
       - name: Save Composer's cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'
+        if: steps.gates.outputs.save == 'true' && steps.composer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/composer-cache
