@@ -144,8 +144,8 @@ final readonly class AbandonedAsyncDeliveries
             // Read again under the free lock, because a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
             $deliveredAt = $this->currentDeliveredAt($queue, $deliveryId);
             $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt);
+            // Boundary: a failed read or update keeps the files, because a transient database failure must not destroy the proof the next run needs.
         } catch (Throwable $failure) {
-            // The files stay, because a transient database failure must not destroy the proof the next run needs.
             $held->leaveFiles();
 
             throw $failure;
