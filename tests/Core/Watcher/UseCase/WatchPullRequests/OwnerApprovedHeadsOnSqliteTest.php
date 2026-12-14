@@ -218,6 +218,19 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame([$newer], $this->approvedRounds());
     }
 
+    // The older round left under another spelling, as migration Version20261122100000 left some, because its own sequence holds no later round and only the canonical one does.
+    public function testRecoveringARoundUnderAnOldSpellingLeavesTheNoneACanonicalRoundOfItsHeadPublished(): void
+    {
+        $older = $this->publishedBeforeOwnerFindingsWereKept();
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET change_ref = ? WHERE id = ?', [self::PULL.'#old', Uuid::fromString($older)->toBinary()]);
+        $newer = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($newer, OwnerFindings::None);
+
+        self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($older), OwnerFindings::Open));
+
+        self::assertNull($this->awaitedRound());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());

@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -102,6 +103,14 @@ final readonly class RoundLedger
         }
 
         $this->append(LedgerEventKind::OwnerFindingsPublished, new OwnerFindingsPublished($round->id()->toRfc4122(), $round->project(), $round->change(), $head, $now->value));
+    }
+
+    // By the round's id as the payload stores it, because a release before this line existed published rounds without one, and the watcher awaits no approval of a round without its line.
+    public function listsOwnerFindingsOf(ReviewRound $round): bool
+    {
+        $mention = new Mentions('"round":'.json_encode($round->id()->toRfc4122(), JSON_THROW_ON_ERROR));
+
+        return [] !== iterator_to_array($this->ledger->readOfKindsMentioning($mention, LedgerEventKind::OwnerFindingsPublished), false);
     }
 
     // The mode goes with each verdict, because the mode of its moment is lost once the project is switched; so does a pinned fallback, because no catch-up row names the router provider that answered.

@@ -869,6 +869,12 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too.
 
+Each round is recovered while the command holds the change's publication lock (`ChangePublications::whileHeld()`), which a publication of any round of the change holds through its record. The round's row lock alone would let another round of the head publish between the check for a later publication (`ReviewRounds::recordRecoveredPublication()`) and the recovered `owner_findings_published` line, which would then come last. The lock is not waited for: a change whose publication is on the way stops the run with `PublicationBusy` (`Another verdict of <change> is being published.`). Rounds recovered before it stay committed, so running the command again finishes the rest.
+
+For a round of the same change spelled the old way, the later rounds checked include the canonical sequence's on the same head (`ReviewRounds::laterRoundsOnItsHead()`), as `laterOnItsHead()` counts them.
+
+The same command then writes the missing `owner_findings_published` line (`OwnerFindingsRecovery::listUnlisted()`): a release before that line existed stored open owner findings in the columns only, and the watcher awaits no approval of a round without its line. It takes each round whose kept owner findings are `open` (`ReviewRounds::idsPublishedWithOpenOwnerFindings()`) and has no line naming its id (`RoundLedger::listsOwnerFindingsOf()`), under the same publication lock and then the round's row lock (`ReviewRounds::listUnlistedOwnerFindings()`), and skips it when a later round of its head was published. It prints how many lines it wrote.
+
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
 <a id="owner-findings-published"></a>Both writes also append an `owner_findings_published` ledger line (issue #5040; `RoundLedger::ownerFindingsPublished()`, payload `OwnerFindingsPublished`: round, project, change as stored, head and `findings` `open` or `none`) in the same transaction, under the round's row lock, but only when the stored owner findings change.
