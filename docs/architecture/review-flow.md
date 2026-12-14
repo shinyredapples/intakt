@@ -843,13 +843,23 @@ The review lane's admission takes the same lock through `Review/Contract/Publica
 
 A pull request merged or closed under its review gets no verdict (#5088, part 1 of #4981). The state is read afresh at two points, because the watcher's listing can be stale by the time either runs.
 
-**Before the diff.** `LocalGitForge`'s `StartReviewAtHeadHandler` asks `Forge/Contract/PullRequestStates::stateOf()` before `LocalChangeReview::startAt()` fetches the head and reads its diff. A state other than `Open` logs `The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.` at info and throws `Forge/Contract/PullRequestClosed`. A local branch (state null) starts as before. `RoundStarts` catches the stop like `StartRefused`: no round is stored and no head failure is counted. `HolderReReviews` catches it too and starts no re-review.
+**Before the diff.** `LocalGitForge`'s `StartReviewAtHeadHandler` asks `Forge/Contract/PullRequestStates::stateOf()` before `LocalChangeReview::startAt()` fetches the head and reads its diff. A state other than `Open` logs `The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.` at info and throws `Forge/Contract/PullRequestClosed`. A local branch (state null) starts as before. `HolderReReviews` catches the stop and starts no re-review.
 
-**Before the publication.** Inside `VerdictLocks` and before the first write, `GitHubForge::publishVerdict()` hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+The watcher's `RoundStarts` reads the state itself before `StartedRounds::startOnce()` opens its transaction, for a head the lane admitted and without a round yet, because on SQLite that transaction holds the write lock and a GitHub read inside it would keep every other writer waiting. A state other than `Open` logs the same line and returns: no round is stored and no head failure is counted.
+
+An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
+
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+
+The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
 
 A state other than `Open` logs `The pull request {change} is {state}, so the verdict on {head} is not published.` at info and returns false, so `PublishVerdictHandler` records no publication and moves no label. The check covers every status the forge writes, also an `error` and a withdrawal. A failed read is a `ForgeWriteFailed`, so the worker tries the publication again.
 
-Tests: `StartReviewAtHeadHandlerTest` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing), `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, an unknown state fails as a write), `RoundStartsTest` and `EscalateRecurringP1Test`.
+Tests: `StartReviewAtHeadHandlerTest` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
+
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
 
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeItsQueuedStartStopsBeforeItsDiffIsReadAndWritesNoVerdict` and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication).
 
