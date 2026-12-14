@@ -157,7 +157,7 @@ A click on a result works too (the cursor stays in the search field, so the arro
 
 You can do all of it without a mouse: Tab moves through the menu and the top bar, Ctrl K opens the search, the arrows and Enter pick a result, and Escape closes it. While the window is open, Tab stays inside it, and Enter waits until the results for what you typed have arrived. With an input method that composes text, as for Japanese, Chinese or Korean, Enter and the arrows belong to it while it composes.
 
-The project filter is a list: **All projects**, then every project you configured, that has started a review or that has build work (a task you built, still building or ended), sorted by name. A project's first review adds it while the page is open. Pick one, and the board's cards, the project list, the review list and the cards of failed pull requests show only that project; the board's counts stay the totals of all projects.
+The project filter is a list: **All projects**, then every project you configured, that has started a review or that has build work, sorted by name. A project's first review adds it while the page is open. Pick one, and the board's cards, the project list, the review list and the cards of failed pull requests show only that project; the board's counts stay the totals of all projects.
 
 On the review list, a project with no review or failed pull request yet says so in one line. Pick All projects to see everything again. This browser remembers your pick on every page, and a pick that no longer exists falls back to All projects. Clicking a project on the project list picks it too. A name too long for the bar ends in "…", and pointing at the list shows it in full.
 

@@ -4,7 +4,7 @@
 
 ## A week later
 
-Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review takes. Open **History** in the menu and its **Trends** sub-tab: Intakt has already counted.
+Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review takes. Open **History** in the menu and its **Trends** sub-tab.
 
 ## What Trends shows
 
@@ -20,7 +20,7 @@ Intakt has reviewed a dozen of your changes. A colleague asks whether the second
 - **Time to verdict:** the median time from the start of a round to the owl's call.
 - **Cost per pass:** the mean estimated cost of the rounds with a known price.
 
-A tile appears only when there is a figure for it, never as a made-up 0. Point at a label, or reach it with the Tab key, to read more. Press Esc to close the explanation; focus stays on the label.
+A tile appears only when there is a figure for it, never as a made-up 0. Point at a label, or Tab to it, to read more. Esc closes the explanation; focus stays on the label.
 
 ## The charts answer three questions
 
@@ -28,11 +28,11 @@ A tile appears only when there is a figure for it, never as a made-up 0. Point a
 2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
 3. **How busy were you?** *Passes and cost per day* appears once reviews ran on 3 or more days.
 
-Each chart carries a chip that says whether its figures are counted or estimated.
+A chip on each chart says whether its figures are counted or estimated.
 
 ## Leave the demo out
 
-When you have played the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; again to bring the demo back.
+After the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; again to bring the demo back.
 
 ## Up next: the rounds going on now
 
@@ -57,7 +57,7 @@ Add `?project=` and a project name to the address to open the page with that pro
 
 While the page is open, each new change appears at the top of the table. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. The keyboard focus stays.
 
-A change the page misses shows when you reload. Without live updates, the page shows what the ledger held when you opened it.
+Reload to see a change the page misses. Without live updates, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
@@ -65,9 +65,9 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
+A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
 
-A build shows in Working now while its newest try is still going. A failed step, or a finished pull request step, ends it. A finished push ends it too when the try has no pull request step after it. A step an older try writes late changes nothing. An ended build's project stays in the project filter.
+Working now shows a build until its newest try fails or finishes. An ended build's project stays in the project filter.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
