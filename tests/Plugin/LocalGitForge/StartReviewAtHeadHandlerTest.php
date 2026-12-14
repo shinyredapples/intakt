@@ -21,9 +21,12 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
@@ -34,8 +37,11 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\ReviewChangeInput;
 use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(StartReviewAtHeadHandler::class)]
 #[CoversClass(IdentityAtHeadHandler::class)]
@@ -54,6 +60,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
 {
     private TemporaryRepository $repository;
     private string $checked;
+    private ?BranchChangeState $state = null;
 
     public function testTheRoundReviewsTheHeadTheCallerCheckedEvenWhenTheBranchHasMovedPastIt(): void
     {
@@ -66,7 +73,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
             return 'round-1';
         });
 
-        new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($this->checked));
+        new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt($this->checked));
 
         assert($seen instanceof ChangeReviewRequest);
         self::assertSame($this->checked, $seen->identity->commits->head->hash);
@@ -79,7 +86,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $reviews = self::createStub(ChangeReviews::class);
         $reviews->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($this->checked));
+        $queued = new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt($this->checked));
 
         self::assertSame('round-1', $queued->roundId);
         self::assertFileExists($queued->checkoutRoot.'/src/Feature.php');
@@ -93,7 +100,48 @@ final class StartReviewAtHeadHandlerTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new StartReviewAtHeadHandler($this->review($reviews))($this->startAt(str_repeat('a', 40)));
+        new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+    }
+
+    /**
+     * @return iterable<string, array{BranchChangeState}>
+     */
+    public static function closedStates(): iterable
+    {
+        yield 'merged' => [BranchChangeState::Merged];
+        yield 'closed without a merge' => [BranchChangeState::ClosedUnmerged];
+    }
+
+    // At a head that is in no repository, so a start that read the diff would fail with ForgeReadFailed instead.
+    #[DataProvider('closedStates')]
+    public function testAPullRequestClosedBeforeItsStartStopsBeforeItsDiffIsReadAndLogsWhy(BranchChangeState $state): void
+    {
+        $this->state = $state;
+        $log = new BufferingLogger();
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturn('round-1');
+
+        try {
+            new StartReviewAtHeadHandler($this->pullRequests(), $log, $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+            self::fail('The start of a closed pull request must stop.');
+        } catch (PullRequestClosed $stopped) {
+        }
+
+        self::assertSame('The pull request "7" is '.$state->value.', so its review does not start.', $stopped->getMessage());
+        self::assertSame([['info', 'The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => '7', 'project' => 'alpha', 'state' => $state->value, 'head' => str_repeat('a', 40)]]], $log->cleanLogs());
+    }
+
+    public function testAnOpenPullRequestStartsItsRoundWithoutALogLine(): void
+    {
+        $this->state = BranchChangeState::Open;
+        $log = new BufferingLogger();
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($this->pullRequests(), $log, $this->review($reviews))($this->startAt($this->checked));
+
+        self::assertSame(['round-1', []], [$queued->roundId, $log->cleanLogs()]);
+        $this->removeSnapshot($queued->checkoutRoot);
     }
 
     public function testTheIdentityAtANewHeadIsReadWithTheMoveSinceTheReviewedHead(): void
@@ -127,6 +175,15 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
 
         return new LocalChangeReview($panels, $reviews);
+    }
+
+    // Null by default, as for the local branch "7" of these tests, which names no pull request.
+    private function pullRequests(): PullRequestStates
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willReturn($this->state);
+
+        return $pullRequests;
     }
 
     private function startAt(string $head): StartReviewAtHead

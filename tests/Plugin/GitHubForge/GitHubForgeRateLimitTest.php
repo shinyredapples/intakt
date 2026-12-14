@@ -246,7 +246,7 @@ final class GitHubForgeRateLimitTest extends TestCase
         $calls = new GitHubCalls($http, $this->readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting('12345', new NullLogger()), new PullRequestOpenFindings($calls, $checked));
+        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting('12345', new NullLogger()), new PullRequestOpenFindings($calls, $checked), new NullLogger());
     }
 
     private function rateLimitOf(Closure $call): ForgeRateLimited

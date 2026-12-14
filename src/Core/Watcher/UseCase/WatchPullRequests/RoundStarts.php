@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -58,12 +59,12 @@ final readonly class RoundStarts
 
         $this->readTaskBeforeTheStartTransaction($project, $decision, $task);
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
             $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task)));
-        } catch (StartRefused|StaleReviewAdmission) {
+        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed) {
             return;
         }
 

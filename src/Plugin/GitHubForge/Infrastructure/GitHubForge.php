@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Core\Git\Contract\Paths;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFile;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
@@ -34,6 +35,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use JsonException;
 use NoDiscard;
+use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 final readonly class GitHubForge implements Forge, ForgeWrites
@@ -57,6 +59,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         private VerdictLocks $verdictLocks,
         private GitHubAppSetting $app,
         private PullRequestOpenFindings $openFindings,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -135,10 +138,10 @@ final readonly class GitHubForge implements Forge, ForgeWrites
     // No stale check, because the status and the comment name the head they judge, so a head that moved on keeps its own verdict.
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool
     {
-        return $this->app->whenConfigured(fn () => $this->publishAsTheApp($change, $verdict));
+        return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
     }
 
-    private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): void
+    private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
     {
         $address = PullRequestAddress::of($change);
         $comments = [...$verdict->comments()];
@@ -149,8 +152,35 @@ final readonly class GitHubForge implements Forge, ForgeWrites
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
-        // Held from the read of the comments to the last post, because the read decides whether the comment is posted.
-        $this->verdictLocks->whileHeld($verdict->token, fn () => $this->postVerdict($address, $verdict, $comments));
+        // Held from the read of the pull request and its comments to the last post, because those reads decide whether anything is posted.
+        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($address, $change, $verdict, $comments));
+    }
+
+    // Read right before the first write, because a verdict on a pull request merged or closed since its review was picked is one nobody acts on, and a status asking for changes would stand on a merged head.
+    /**
+     * @param list<string> $comments
+     */
+    private function publishWhileOpen(PullRequestAddress $address, ChangeId $change, PublishedVerdict $verdict, array $comments): bool
+    {
+        $state = $this->stateBeforePublishing($address, $change);
+        if (BranchChangeState::Open !== $state) {
+            $this->logger->info('The pull request {change} is {state}, so the verdict on {head} is not published.', ['change' => $change->value, 'state' => $state->value, 'head' => $verdict->head->hash]);
+
+            return false;
+        }
+
+        $this->postVerdict($address, $verdict, $comments);
+
+        return true;
+    }
+
+    private function stateBeforePublishing(PullRequestAddress $address, ChangeId $change): BranchChangeState
+    {
+        try {
+            return $address->stateIn($this->pullRequest($address, $change));
+        } catch (ForgeReadFailed $failure) {
+            throw new ForgeWriteFailed('The pull request could not be read before the verdict: '.$failure->getMessage(), 0, $failure);
+        }
     }
 
     /**

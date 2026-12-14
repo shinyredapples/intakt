@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 // The next round of the change on the rejected round's head, because its reviewers get the rejection's reasons in their brief, so the holder can resolve the finding before a build is asked to fix it.
@@ -49,6 +50,8 @@ final readonly class HolderReReviews
             $this->startNextRoundAfter($round);
         } catch (RoundNotNext) {
             // Nothing more, because a newer round of the change, opened by another rejection or a new head, reviews it with the reasons in its brief.
+        } catch (PullRequestClosed) {
+            // Nothing more, because the start logged that the pull request was merged or closed, and a closed one needs no re-review.
         }
 
         // Also when nothing was started, because an earlier delivery may have started the round and stopped before it saw a withdrawal that came meanwhile.

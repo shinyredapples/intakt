@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Uri\Rfc3986\Uri;
 
 final readonly class PullRequestAddress
@@ -37,6 +39,26 @@ final readonly class PullRequestAddress
         }
 
         return new self($match[1], $match[2], (int) $match[3]);
+    }
+
+    // Checked, because the answer is untrusted, and anything but this pull request's state is no read.
+    /**
+     * @param array<mixed> $pull
+     *
+     * @throws ForgeReadFailed
+     */
+    public function stateIn(array $pull): BranchChangeState
+    {
+        if ($this->number !== ($pull['number'] ?? null)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of pull request #%d with another one.', $this->number));
+        }
+
+        return match ([$pull['state'] ?? null, $pull['merged'] ?? null]) {
+            ['open', false] => BranchChangeState::Open,
+            ['closed', true] => BranchChangeState::Merged,
+            ['closed', false] => BranchChangeState::ClosedUnmerged,
+            default => throw new ForgeReadFailed(sprintf('GitHub answered the read of pull request #%d without a known state.', $this->number)),
+        };
     }
 
     // Without regard to case, because GitHub treats owner and repository names so and a pull request's address may spell them unlike the configuration.

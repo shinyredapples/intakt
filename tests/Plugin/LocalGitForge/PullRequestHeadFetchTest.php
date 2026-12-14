@@ -23,11 +23,13 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\BaseNotCurrent;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
@@ -81,7 +83,7 @@ final class PullRequestHeadFetchTest extends TestCase
             return 'round-1';
         });
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $queued = new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head));
 
         assert($seen instanceof ChangeReviewRequest);
         self::assertSame('round-1', $queued->roundId);
@@ -118,7 +120,7 @@ final class PullRequestHeadFetchTest extends TestCase
             return 'round-1';
         });
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $queued = new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head));
 
         assert($seen instanceof ChangeReviewRequest);
         self::assertStringContainsString('src/Feature.php', $seen->diff);
@@ -134,7 +136,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $reviews = $this->createMock(ChangeReviews::class);
         $reviews->expects(self::never())->method('start');
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head)));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head)));
 
         // A wait like a head not fetched, so the watcher counts no failure for it.
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
@@ -169,7 +171,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $reviews = $this->createMock(ChangeReviews::class);
         $reviews->expects(self::once())->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $queued = new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head));
 
         self::assertSame('round-1', $queued->roundId);
         self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
@@ -186,7 +188,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $reviews = $this->createMock(ChangeReviews::class);
         $reviews->expects(self::once())->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $queued = new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head));
 
         self::assertSame('round-1', $queued->roundId);
         self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
@@ -199,7 +201,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->git($this->clone, 'remote', 'set-url', 'origin', '../'.basename($this->remote));
         $head = $this->pushPullRequestHead();
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class)))($this->startAt($head)));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review(self::createStub(ChangeReviews::class)))($this->startAt($head)));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
         self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
@@ -229,7 +231,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $reviews = $this->createMock(ChangeReviews::class);
         $reviews->expects(self::once())->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->review($reviews))($this->startAt($head));
+        $queued = new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt($head));
 
         self::assertSame($head, $this->git($this->clone, 'rev-parse', 'refs/intakt/pull/7'));
         self::assertNotSame('', $this->git($this->clone, 'rev-parse', 'refs/remotes/origin/pull'));
@@ -309,7 +311,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $reviews = $this->createMock(ChangeReviews::class);
         $reviews->expects(self::never())->method('start');
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review($reviews))($this->startAt(str_repeat('a', 40))));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review($reviews))($this->startAt(str_repeat('a', 40))));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
         self::assertNull($failure->getPrevious()->getPrevious());
@@ -321,7 +323,7 @@ final class PullRequestHeadFetchTest extends TestCase
         new Filesystem()->remove($this->remote);
         $clock = new RecordingClock();
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class), $clock))($this->startAt($head)));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review(self::createStub(ChangeReviews::class), $clock))($this->startAt($head)));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
         self::assertInstanceOf(NetworkGitFailed::class, $failure->getPrevious()->getPrevious());
@@ -363,7 +365,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $head = $this->pushPullRequestHead();
         $start = new StartReviewAtHead(new StartReview('alpha', 'Add the thing.', new RequestedRound('7', null, new ChangeSource($this->clone, 'main'))), new CommitId($head));
 
-        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->review(self::createStub(ChangeReviews::class)))($start));
+        $failure = $this->failureOf(fn () => new StartReviewAtHeadHandler($this->openPullRequests(), new NullLogger(),$this->review(self::createStub(ChangeReviews::class)))($start));
 
         self::assertInstanceOf(HeadNotFetched::class, $failure->getPrevious());
         self::assertSame('', $this->git($this->clone, 'for-each-ref', 'refs/intakt/pull'));
@@ -403,6 +405,14 @@ final class PullRequestHeadFetchTest extends TestCase
 
         // A mock clock, so the retries of a failing fetch do not sleep.
         return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit($clock ?? new MockClock(), new NullLogger())));
+    }
+
+    private function openPullRequests(): PullRequestStates
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willReturn(BranchChangeState::Open);
+
+        return $pullRequests;
     }
 
     private function startAt(string $head): StartReviewAtHead

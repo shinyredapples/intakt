@@ -33,10 +33,12 @@ use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
@@ -80,6 +82,13 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     private const string POST_STATUS = 'POST '.self::API.'/statuses/'.self::HEAD;
 
     private const string TOKEN = 'round-7-token-0123456789';
+
+    private const string READ_PULL = '/repos/acme/widgets/pulls/7';
+    private const string SKIPPED = 'The pull request {change} is {state}, so the verdict on {head} is not published.';
+
+    private string $pull = '{"number":7,"state":"open","merged":false}';
+
+    private BufferingLogger $log;
 
     /** @var list<string> */
     private array $posts = [];
@@ -197,6 +206,55 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         self::assertSame([], $this->posts);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function closedPullRequests(): iterable
+    {
+        yield 'merged' => ['{"number":7,"state":"closed","merged":true}', 'merged'];
+        yield 'closed without a merge' => ['{"number":7,"state":"closed","merged":false}', 'closed-unmerged'];
+    }
+
+    #[DataProvider('closedPullRequests')]
+    public function testAVerdictOnAPullRequestClosedBeforeThePublicationPostsNothingAndIsLogged(string $pull, string $state): void
+    {
+        $this->pull = $pull;
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+
+        $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict());
+
+        self::assertFalse($published);
+        self::assertSame([], $this->posts);
+        self::assertSame([['info', self::SKIPPED, ['change' => self::PULL, 'state' => $state, 'head' => self::HEAD]]], $this->log->cleanLogs());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unreadablePullRequests(): iterable
+    {
+        yield 'another pull request' => ['{"number":8,"state":"closed","merged":true}'];
+        yield 'an unknown state' => ['{"number":7,"state":"draft","merged":false}'];
+        yield 'a list' => ['[]'];
+    }
+
+    #[DataProvider('unreadablePullRequests')]
+    public function testAVerdictWhosePullRequestAnswersNoKnownStateFailsAsAWriteAndPostsNothing(string $pull): void
+    {
+        $this->pull = $pull;
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
+
+        $failure = $this->failureOf(fn () => $this->publish($forge, 'The verdict.'));
+
+        self::assertStringStartsWith('The pull request could not be read before the verdict: GitHub answered', $failure->getMessage());
+        self::assertSame([], $this->posts);
+    }
+
+    protected function setUp(): void
+    {
+        $this->log = new BufferingLogger();
+    }
+
     private function askingVerdict(): PublishedVerdict
     {
         return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies('Ask, part 1.', 'Ask, part 2.'));
@@ -239,13 +297,13 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
                 $this->bodies[] = $this->commentBodyOf($options);
             }
 
-            return $answer($url);
+            return str_ends_with($url, self::READ_PULL) ? new MockResponse($this->pull) : $answer($url);
         }, 'https://api.github.com'), new GenericRetryStrategy(delayMs: 0), 2);
 
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting('12345', new NullLogger()), new PullRequestOpenFindings($calls, $checked));
+        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting('12345', new NullLogger()), new PullRequestOpenFindings($calls, $checked), $this->log);
     }
 
     private function publish(GitHubForge $forge, ?string $comment): void

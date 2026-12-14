@@ -125,7 +125,7 @@ final class GitHubForgeWithoutAppTest extends TestCase
         $expected = ExpectedInstallation::fromSettings('contents:write', 'acme/widgets');
         $checked = new CheckedInstallationTokens(new InstallationReadBack(new InstallationReader($jwt, $tokens, $calls), $expected, new NullLogger()), $tokens);
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting($appId, $this->log), new PullRequestOpenFindings($calls, $checked));
+        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, '12345'), new VerdictLocks(new LockFactory(new InMemoryStore())), new GitHubAppSetting($appId, $this->log), new PullRequestOpenFindings($calls, $checked), new NullLogger());
     }
 
     private function verdict(): PublishedVerdict
