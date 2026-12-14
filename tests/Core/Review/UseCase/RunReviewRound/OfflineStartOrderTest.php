@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\BudgetGuard;
@@ -137,6 +138,7 @@ final class OfflineStartOrderTest extends KernelTestCase
         // The lane admits the head every time, because this test is about the start gate's order and not about admission.
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
+        $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
         $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class));
     }
 

@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -148,7 +149,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $rounds = $this->fixture->transactions();
         $rounds->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -159,7 +160,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->publishAgainAsTheReleaseBefore();
         $rounds = $this->fixture->anotherWorkersRounds();
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -194,7 +195,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $status->of('alpha', RoundFixture::CHANGE));
 
         $writer = $this->fixture->anotherWorkersRounds();
-        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure);
+        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $status->of('alpha', RoundFixture::CHANGE));
     }
@@ -497,7 +498,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $roundId = $this->judgedRound($verdicts, $change);
         $rounds = $this->fixture->transactions();
 
-        $rounds->recordPublication($rounds->stored($roundId), $status);
+        $rounds->recordPublication($rounds->stored($roundId), $status, OwnerFindings::None);
 
         return $roundId;
     }

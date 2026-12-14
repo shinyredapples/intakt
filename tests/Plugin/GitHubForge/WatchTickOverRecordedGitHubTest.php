@@ -47,6 +47,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -262,7 +263,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $judged = $this->status->labels;
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
@@ -300,12 +301,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $commands = new RecordingCommandBus();
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $this->publishedRound($fixture, $verdicts, $status);
-        $before = $this->pages()->cardBoard()->countOf($waiting);
+        $before = $this->pages()->cardRead()->board()->countOf($waiting);
         $this->listing = 'pulls_open_without_8.json';
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0, 1], [$before, $cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame([], $this->pages()->board()->cardsIn(BoardColumn::WaitingOnYou));
         self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
@@ -328,7 +329,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
@@ -352,7 +353,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
@@ -633,7 +634,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $rounds = $fixture->transactions();
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+        $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
     }
 
     private function pages(): LedgerReviewPages
