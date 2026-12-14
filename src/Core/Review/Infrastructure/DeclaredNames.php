@@ -161,7 +161,7 @@ final readonly class DeclaredNames
     // A member declared twice passes PHP's parser but stops the class from loading, so it proves nothing.
     /**
      * @param list<array{kind: string, name: string, certain: bool}> $declarations
-     * @param array{kind: string, name: string, certain: bool}      $owner
+     * @param array{kind: string, name: string, certain: bool}       $owner
      */
     private static function memberOf(array $declarations, array $owner, SoughtName $sought): DeclarationSearch
     {

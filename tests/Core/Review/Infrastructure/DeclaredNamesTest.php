@@ -446,7 +446,7 @@ final class DeclaredNamesTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->root = (string) getenv("TMPDIR").'/declared-names-'.bin2hex(random_bytes(6));
+        $this->root = getenv('TMPDIR').'/declared-names-'.bin2hex(random_bytes(6));
         mkdir($this->root, 0o777, true);
         $this->write('src/Caller.php', "<?php\nnamespace Shop;\n");
     }
