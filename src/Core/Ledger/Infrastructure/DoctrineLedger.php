@@ -88,7 +88,10 @@ final readonly class DoctrineLedger implements Ledger
     }
 
     // Bounded by the place of the row with that id, looked up through its unique index in the same query, so the kind and place index finds the rows without reading older ones; an unknown id compares with null and reads nothing.
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    /**
+     * @param list<string> $subjects
+     */
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         if ([] === $kinds) {
             return new RecordedEvents([]);
@@ -96,15 +99,22 @@ final readonly class DoctrineLedger implements Ledger
 
         $manager = $this->registry->getManager();
         assert($manager instanceof EntityManagerInterface);
-        /** @var list<EventRecord> $found */
-        $found = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
             ->where('event.kind IN (:kinds)')
             ->andWhere('event.position >= (SELECT bound.position FROM '.EventRecord::class.' bound WHERE bound.id = :first)')
             ->setParameter('kinds', array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds))))
             ->setParameter('first', $first, UuidType::NAME)
-            ->orderBy('event.position', 'ASC')
-            ->getQuery()
-            ->getResult();
+            ->orderBy('event.position', 'ASC');
+
+        // An empty IN list is not valid SQL, so no subject keeps only the rows appended without one.
+        if ([] === $subjects) {
+            $query->andWhere('event.subject IS NULL');
+        } else {
+            $query->andWhere('(event.subject IS NULL OR event.subject IN (:subjects))')->setParameter('subjects', array_values(array_unique($subjects)));
+        }
+
+        /** @var list<EventRecord> $found */
+        $found = $query->getQuery()->getResult();
 
         return $this->eventsOf($found);
     }

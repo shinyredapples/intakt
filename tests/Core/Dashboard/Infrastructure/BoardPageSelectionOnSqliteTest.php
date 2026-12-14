@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\PostLoadEventArgs;
+use Doctrine\ORM\Events;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -21,6 +25,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -53,6 +58,9 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     private MockClock $clock;
 
     private DoctrineLedger $ledger;
+
+    // The board reads through it, so a test can append rows between the board's reads.
+    private LedgerAppendingBeforeAReadFrom $reads;
 
     /** @var array<string, string> */
     private array $rounds = [];
@@ -305,7 +313,61 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertContains('unsubjected', array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $this->cardOf($board, 'legacy')->latest()->outcomes));
     }
 
-    // The starts are read by subject and the failure by kind, so the card holds the reviewer's rows in the ledger's order only when the read puts them back in it.
+    // quiet-1 is on no first page and its reviewer fails after every shown card's start, so a read of the reviewer rows by kind from the oldest shown start would load that failure (#4859).
+    public function testTheShownCardsHistoryLoadsNoReviewerRowOfAnOffPageRoundAppendedAfterThem(): void
+    {
+        $this->seed();
+        $this->failReviewer($this->rounds['quiet-1'], 'quiet-1-reviewer');
+        $loaded = $this->failuresLoadedOf($this->rounds['quiet-1']);
+
+        $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertSame(0, $loaded());
+    }
+
+    public function testAShownCardsReviewerFailureAppendedAboutItsRoundIsOnTheCard(): void
+    {
+        $this->seed();
+        $this->failReviewer($this->rounds['quiet-4'], 'quiet-4-reviewer');
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertSame([ReviewerProgress::Failed], array_map(static fn (ReviewerOutcome $outcome): ReviewerProgress => $outcome->progress, $this->cardOf($board, 'quiet-4')->latest()->outcomes));
+    }
+
+    // The failure is stamped ten seconds after the restart that follows it, as on a host whose clock stepped back, so only the ledger's own order tells the restart came last.
+    public function testAReviewerRestartedAfterAFailureStampedLaterIsRunningOnTheShownCard(): void
+    {
+        [$round] = $this->start('widgets', 1, 'skewed');
+        $this->clock->sleep(10);
+        $this->failReviewer($round, 'skewed-reviewer');
+        $this->clock->modify('-10 seconds');
+        $this->startReviewer($round, 'skewed-reviewer', 'model-b');
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        $outcome = array_find($this->cardOf($board, 'skewed')->latest()->outcomes, static fn (ReviewerOutcome $outcome): bool => 'skewed-reviewer' === $outcome->id);
+        self::assertInstanceOf(ReviewerOutcome::class, $outcome);
+        self::assertSame([ReviewerProgress::Running, 'model-b'], [$outcome->progress, $outcome->model]);
+    }
+
+    // The reviewer starts and fails after the cards are placed and before their history is read, so a history read in two steps would pick up the failure without the start and its model.
+    public function testAReviewerThatStartsAndFailsWhileTheBoardReadsKeepsItsModelOnTheShownCard(): void
+    {
+        [$round] = $this->start('widgets', 1, 'meanwhile');
+        $this->reads->beforeTheNextReadFrom(function () use ($round): void {
+            $this->startReviewer($round, 'meanwhile-reviewer', 'model-b');
+            $this->failReviewer($round, 'meanwhile-reviewer');
+        });
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        $outcome = array_find($this->cardOf($board, 'meanwhile')->latest()->outcomes, static fn (ReviewerOutcome $outcome): bool => 'meanwhile-reviewer' === $outcome->id);
+        self::assertInstanceOf(ReviewerOutcome::class, $outcome);
+        self::assertSame([ReviewerProgress::Failed, 'model-b'], [$outcome->progress, $outcome->model]);
+    }
+
+    // The failure was stored before reviewer rows carried a subject and the restart after it with one, so the card holds the reviewer's rows in the ledger's order only when one read returns both in it.
     public function testAReviewerStartedAgainAfterItsFailureIsRunningOnTheShownCard(): void
     {
         [$round] = $this->start('widgets', 1, 'retried');
@@ -359,7 +421,8 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         // From the board's own now, because a running round past its reviewers' deadline counts as ended and leaves Working now.
         $this->clock = new MockClock($now->now());
         $this->ledger = new DoctrineLedger($registry, $this->clock);
-        self::getContainer()->set(Ledger::class, $this->ledger);
+        $this->reads = new LedgerAppendingBeforeAReadFrom($this->ledger);
+        self::getContainer()->set(Ledger::class, $this->reads);
     }
 
     // The quiet project's reviews are the oldest, so the busy project's newer ones fill the first page across every project.
@@ -424,6 +487,39 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     private function startReviewer(string $round, string $reviewer, string $model): void
     {
         $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => $model], $round);
+    }
+
+    // With its round as the subject, as RoundLedger appends every reviewer row.
+    private function failReviewer(string $round, string $reviewer): void
+    {
+        $this->append(LedgerEventKind::ReviewerFailed, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'failure' => 'timeout'], $round);
+    }
+
+    // Counts the reviewer failures of that round Doctrine turns into records from now on, after clearing the ones the appends left in memory, because a row the query returns but the card then drops still costs its load.
+    /**
+     * @return Closure(): int
+     */
+    private function failuresLoadedOf(string $round): Closure
+    {
+        $manager = self::getContainer()->get('doctrine')->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+        $manager->clear();
+        $loaded = new class($round) {
+            public int $count = 0;
+
+            public function __construct(private readonly string $round)
+            {
+            }
+
+            public function postLoad(PostLoadEventArgs $args): void
+            {
+                $row = $args->getObject();
+                $this->count += (int) ($row instanceof EventRecord && LedgerEventKind::ReviewerFailed === $row->kind() && str_contains($row->payload(), $this->round));
+            }
+        };
+        $manager->getEventManager()->addEventListener([Events::postLoad], $loaded);
+
+        return static fn (): int => $loaded->count;
     }
 
     /**

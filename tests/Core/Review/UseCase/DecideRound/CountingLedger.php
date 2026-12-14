@@ -74,14 +74,17 @@ final class CountingLedger implements Ledger
         return $this->ledger->readOfKinds(...$kinds);
     }
 
+    /**
+     * @param list<string> $subjects
+     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         foreach ($kinds as $kind) {
             $this->readsOfKind[$kind->value] = ($this->readsOfKind[$kind->value] ?? 0) + 1;
         }
 
-        return $this->ledger->readOfKindsFrom($first, ...$kinds);
+        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     #[Override]

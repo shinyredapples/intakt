@@ -83,8 +83,11 @@ final class InMemoryLedger implements Ledger
         return new RecordedEvents([]);
     }
 
+    /**
+     * @param list<string> $subjects
+     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         return new RecordedEvents([]);
     }

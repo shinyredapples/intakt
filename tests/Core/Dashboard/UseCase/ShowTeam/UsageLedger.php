@@ -97,8 +97,11 @@ final class UsageLedger implements Ledger
         return new RecordedEvents(in_array(LedgerEventKind::UsageRecorded, $kinds, true) ? $this->rows : []);
     }
 
+    /**
+     * @param list<string> $subjects
+     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         $at = array_find_key($this->rows, static fn (RecordedEvent $row): bool => $row->id->equals($first));
 

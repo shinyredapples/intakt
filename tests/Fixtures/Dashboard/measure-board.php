@@ -147,11 +147,9 @@ printf("bounded card read %.0f ms\n", median($boundedCards));
 printf("  of it placing the cards %.0f ms\n", median(static fn (): mixed => $pages->cardRead()->board()));
 $shown = shownRoundsOf($ledger, $boundedCards());
 printf("rows: whole ledger %d, placing rows %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]));
-printf("  reviewer starts by subject: %d rounds, %d rows, %.1f ms\n", count($shown['rounds']), count(array_merge([], ...array_map(static fn (string $round): array => [...$ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round)], $shown['rounds']))), median(static fn (): mixed => array_map(static fn (string $round): array => [...$ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round)], $shown['rounds'])));
-$reviewerRows = array_values(array_filter(RoundPayloads::REVIEWER_ROWS, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewerStarted !== $kind));
-// Usage and the other reviewer rows carry no subject, so they are read by kind from the oldest shown or working start, scanning every row of those kinds from there on.
-printf("  other reviewer rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], ...$reviewerRows)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], ...$reviewerRows)]));
-printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], LedgerEventKind::UsageRecorded)]));
+// The card read loads reviewer and usage rows in one query; timed here by kind. Reviewer rows go by the shown rounds as subject (plus any stored before they carried one); usage rows carry no subject, so every usage row from the oldest shown or working start on is loaded.
+printf("  reviewer rows of %d shown rounds by subject: %d rows, %.1f ms\n", count($shown['rounds']), count([...$ledger->readOfKindsFrom($shown['first'], $shown['rounds'], ...RoundPayloads::REVIEWER_ROWS)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], $shown['rounds'], ...RoundPayloads::REVIEWER_ROWS)]));
+printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], [], LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], [], LedgerEventKind::UsageRecorded)]));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
@@ -593,7 +591,7 @@ final class LedgerSeed
             $row = ['round' => $id, 'reviewer' => $id.'-r'.$reviewer, 'role' => 'correctness', 'tier' => 'standard'];
             $this->append('reviewer_started', $row + ['model' => 'model-a'], $id);
             $this->append('reviewer_findings_recorded', ['round' => $id, 'reviewer' => $row['reviewer'], 'findings' => ['F1', 'F2'], 'severities' => ['F1' => 'P2', 'F2' => 'P3']]);
-            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live']);
+            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live'], $id);
         }
     }
 

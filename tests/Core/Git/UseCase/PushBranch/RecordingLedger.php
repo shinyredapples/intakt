@@ -89,8 +89,11 @@ final class RecordingLedger implements Ledger
         return $this->recorded(array_values(array_filter($this->events, static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true))));
     }
 
+    /**
+     * @param list<string> $subjects
+     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         // Ids are made per read, so no id it was given can name one of its rows.
         return new RecordedEvents([]);

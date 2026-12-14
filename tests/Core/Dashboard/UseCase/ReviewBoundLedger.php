@@ -73,7 +73,10 @@ final readonly class ReviewBoundLedger implements Ledger
         return $this->ledger->readOfKinds(...$kinds);
     }
 
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    /**
+     * @param list<string> $subjects
+     */
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         $refused = array_find($kinds, static fn (LedgerEventKind $kind): bool => !in_array($kind, [LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS], true));
 
@@ -81,7 +84,7 @@ final readonly class ReviewBoundLedger implements Ledger
             throw new LogicException('Every '.$refused->value.' row was read.');
         }
 
-        return $this->ledger->readOfKindsFrom($first, ...$kinds);
+        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

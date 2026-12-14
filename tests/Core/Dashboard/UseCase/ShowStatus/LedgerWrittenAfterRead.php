@@ -58,9 +58,12 @@ final class LedgerWrittenAfterRead implements Ledger
         return $this->ledger->readOfKinds(...$kinds);
     }
 
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    /**
+     * @param list<string> $subjects
+     */
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
-        return $this->ledger->readOfKindsFrom($first, ...$kinds);
+        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

@@ -233,9 +233,36 @@ final class DoctrineLedgerTest extends KernelTestCase
             self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
         }
 
-        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, [], LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
 
         self::assertSame(['first', 'later', 'last'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnEventKeepsTheRowsAboutTheGivenSubjectsAndThoseWithoutOneInOrder(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'start', 'r-1'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+
+        foreach ([['other round', 'r-2'], ['no subject', null], ['shown round', 'r-1'], ['second shown round', 'r-3']] as [$payload, $subject]) {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, $payload, $subject))->succeeded());
+        }
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, ['r-1', 'r-3'], LedgerEventKind::ReviewerStarted, LedgerEventKind::ReviewerFailed)));
+
+        self::assertSame(['start', 'no subject', 'shown round', 'second shown round'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnEventWithoutSubjectsKeepsOnlyTheRowsWithoutOne(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'no subject'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'about r-1', 'r-1'))->succeeded());
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, [], LedgerEventKind::UsageRecorded)));
+
+        self::assertSame(['no subject'], $payloads);
     }
 
     public function testAReadOfKindsFromAnIdTheLedgerDoesNotHoldReadsNothing(): void
@@ -243,7 +270,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->succeeded());
 
-        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), LedgerEventKind::ReviewStarted)));
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), [], LedgerEventKind::ReviewStarted)));
     }
 
     public function testAReadOfNoKindFromAnEventReadsNothing(): void
@@ -252,7 +279,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->id;
         self::assertInstanceOf(Uuid::class, $first);
 
-        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first)));
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first, ['r-1'])));
     }
 
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void

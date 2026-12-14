@@ -73,9 +73,12 @@ final readonly class AfterLedgerAppendOf implements Ledger
         return $this->inner->readOfKinds(...$kinds);
     }
 
-    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    /**
+     * @param list<string> $subjects
+     */
+    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
-        return $this->inner->readOfKindsFrom($first, ...$kinds);
+        return $this->inner->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents
