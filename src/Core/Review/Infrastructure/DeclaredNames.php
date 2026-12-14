@@ -47,6 +47,12 @@ final readonly class DeclaredNames
         return null === $source ? PhpNameScope::unknown() : PhpDeclarations::in($source)->scope();
     }
 
+    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
+    private static function isPhp(string $path): bool
+    {
+        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
+    }
+
     // Null when a directory or a PHP file that may hold the name cannot be read, because a declaration there could be a second one.
     /**
      * @param list<string> $candidates
@@ -94,12 +100,6 @@ final readonly class DeclaredNames
         return $paths;
     }
 
-    // The cited file and the scanned ones are told apart by one rule, so a file found by its full name is also read for its local names.
-    private static function isPhp(string $path): bool
-    {
-        return str_ends_with(strtolower($path), self::PHP_EXTENSION);
-    }
-
     // Only the resolved name's last part is looked for, because an import may rename the name the finding spells.
     /**
      * @param list<string> $candidates
@@ -109,6 +109,13 @@ final readonly class DeclaredNames
         $lower = strtolower($source);
 
         return array_any($candidates, static fn (string $name): bool => str_contains($lower, strtolower(self::lastPartOf($name))));
+    }
+
+    private static function lastPartOf(string $name): string
+    {
+        $cut = strrpos($name, '\\');
+
+        return false === $cut ? $name : substr($name, $cut + 1);
     }
 
     /**
@@ -196,10 +203,4 @@ final readonly class DeclaredNames
         };
     }
 
-    private static function lastPartOf(string $name): string
-    {
-        $cut = strrpos($name, '\\');
-
-        return false === $cut ? $name : substr($name, $cut + 1);
-    }
 }
