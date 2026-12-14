@@ -10,7 +10,7 @@ use RuntimeException;
 final class ChildStderr
 {
     // Because a child may print a great deal, the queue keeps at most this much in memory and the rest in a temporary file.
-    private const int MEMORY_BYTES = 2 * 1024 * 1024;
+    private const int MEMORY_BYTES = 1024 * 1024;
 
     /** @var ?resource */
     private mixed $pending = null;
