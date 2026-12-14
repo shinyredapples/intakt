@@ -149,7 +149,7 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     }
 }
 
-// Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger, as before #5021, and over the lines FailingMains::shownLinesOf() keeps, as the board reads it now. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
+// Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
 if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) {
     $connection->beginTransaction();
 
@@ -174,10 +174,7 @@ function measureMainBanners(ShowBoardController $controller, RecordedEvents $eve
     $mains = new ReflectionProperty($controller, 'failingMains')->getValue($controller);
     assert($mains instanceof FailingMains);
     $boots = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed], true)));
-    // The whole-ledger read first, so the same script measures the reader of an older checkout, which stops at the pick it does not have.
     printf("events %d, main boot lines %d; failing mains over the whole ledger %.1f ms, %d banners\n", count([...$events]), $boots, median(static fn (): mixed => $mains->in($events)), count($mains->in($events)));
-    $kept = $mains->shownLinesOf($events);
-    printf("lines the boot banner reads now %d (%.1f ms to pick them); failing mains over them %.2f ms, %d banners, same: %s\n", count([...$kept]), median(static fn (): mixed => $mains->shownLinesOf($events)), median(static fn (): mixed => $mains->in($kept)), count($mains->in($kept)), serialize($mains->in($events)) === serialize($mains->in($kept)) ? 'yes' : 'no');
 }
 
 function measureHeadBanners(ShowBoardController $controller, RecordedEvents $events): void

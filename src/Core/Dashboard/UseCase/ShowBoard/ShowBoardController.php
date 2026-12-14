@@ -83,7 +83,7 @@ final readonly class ShowBoardController
             'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
-            'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($this->failingMains->shownLinesOf($events))),
+            'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,

@@ -143,51 +143,47 @@ final class FailingMainsTest extends TestCase
         self::assertSame([], $this->failing());
     }
 
-    public function testOldMainBootHistoryAddsNoLinesToTheBannerRead(): void
+    public function testOldMainBootHistoryLeavesTheCurrentBannersOfAShortAndALongLedgerTheSame(): void
     {
-        $short = $this->ledgerWithHistoryOf(1);
-        $long = $this->ledgerWithHistoryOf(200);
+        $short = new FailingMains()->in($this->ledgerWithHistoryOf(1)->readInOrder());
+        $long = new FailingMains()->in($this->ledgerWithHistoryOf(200)->readInOrder());
 
-        $shortLines = [...new FailingMains()->shownLinesOf($short->readInOrder())];
-        $longLines = [...new FailingMains()->shownLinesOf($long->readInOrder())];
-
-        self::assertCount(3, $shortLines);
-        self::assertCount(3, $longLines);
+        self::assertEquals($short, $long);
+        self::assertSame([['alpha', 'a2', 'A still fails.'], ['beta', 'b1', 'B fails.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->main, $main->reason], $long));
     }
 
-    public function testTheBannerLinesGiveTheItemsOfTheWholeLedger(): void
+    public function testManyProjectsFailingOneAfterAnotherAllKeepTheirBanners(): void
     {
-        $events = $this->ledgerWithHistoryOf(20)->readInOrder();
+        foreach (range(1, 300) as $number) {
+            $this->ledger->failMainBoot('project-'.$number, 'Fails '.$number.'.', 'm');
+        }
 
-        $mains = new FailingMains()->in(new FailingMains()->shownLinesOf($events));
-
-        self::assertEquals(new FailingMains()->in($events), $mains);
-        self::assertSame([['alpha', 'a2', 'A still fails.'], ['beta', 'b1', 'B fails.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->main, $main->reason], $mains));
+        self::assertCount(300, $this->failing());
     }
 
-    public function testAProjectThatRecoversAndFailsAgainTakesThePlaceOfItsNewFailureInTheBannerLines(): void
+    public function testAProjectThatRecoversAndFailsAgainTakesThePlaceOfItsNewFailure(): void
     {
         $this->ledger->failMainBoot('alpha', 'A fails.', 'a1');
         $this->ledger->failMainBoot('beta', 'B fails.', 'b1');
         $this->ledger->bootMain('alpha', 'a2');
         $this->ledger->failMainBoot('alpha', 'A fails again.', 'a3');
 
-        $mains = $this->failingFromShownLines();
+        $mains = $this->failing();
 
         self::assertSame([['beta', 'B fails.'], ['alpha', 'A fails again.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->reason], $mains));
     }
 
-    public function testALateComputedSuccessOfASeenPairLeavesTheItemInTheBannerLines(): void
+    public function testALateComputedSuccessOfASeenPairLeavesTheItem(): void
     {
         $this->ledger->bootMain('alpha', 'a');
         $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
 
         $this->ledger->bootMain('alpha', 'a');
 
-        self::assertSame(['B fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failingFromShownLines()));
+        self::assertSame(['B fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
     }
 
-    public function testAStoredSuccessOfASeenPairLeavesNoBannerLines(): void
+    public function testAStoredSuccessOfASeenPairLeavesNoItem(): void
     {
         $this->ledger->bootMain('alpha', 'a');
         $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
@@ -195,16 +191,16 @@ final class FailingMainsTest extends TestCase
 
         $this->ledger->readMainFromStore('alpha', 'a', 'booted');
 
-        self::assertSame([], [...new FailingMains()->shownLinesOf($this->ledger->readInOrder())]);
+        self::assertSame([], $this->failing());
     }
 
-    public function testAFailureReadFromTheStoreIsABannerLineWithItsReason(): void
+    public function testAFailureReadFromTheStoreRaisesTheItemWithItsReason(): void
     {
         $this->ledger->bootMain('alpha', 'a');
 
         $this->ledger->readFailedMainFromStore('alpha', 'a', 'A fails.');
 
-        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failingFromShownLines()));
+        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
     }
 
     protected function setUp(): void
@@ -220,15 +216,7 @@ final class FailingMainsTest extends TestCase
         return new FailingMains()->in($this->ledger->readInOrder());
     }
 
-    /**
-     * @return list<FailingMain>
-     */
-    private function failingFromShownLines(): array
-    {
-        return new FailingMains()->in(new FailingMains()->shownLinesOf($this->ledger->readInOrder()));
-    }
-
-    // Settled cycles that end booted, with a computed failure and a crash in each, then two projects failing now around a late computed success of an old pair, because every kind of old boot line must add nothing to the banner lines.
+    // Settled cycles that end booted, with a computed failure and a crash in each, then two projects failing now around a late computed success of an old pair, because every kind of old boot line must leave the banners as they are.
     private function ledgerWithHistoryOf(int $cycles): DashboardLedger
     {
         $ledger = new DashboardLedger();

@@ -73,7 +73,7 @@ A map above a wide board names the columns; click one to jump to it. A phone sho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-"Waits for its head" is a pending fetch, not a failure; "does not boot" stays until main boots again. Banners read only what they show.
+"Waits for its head" is a pending fetch, not a failure; "does not boot" stays until main boots again. The failing and waiting pull request banners read only what they show.
 
 ## When the Status page says new work is paused
 
