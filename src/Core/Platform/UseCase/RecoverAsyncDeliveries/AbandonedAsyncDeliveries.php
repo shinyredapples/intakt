@@ -140,7 +140,10 @@ final readonly class AbandonedAsyncDeliveries
 
             // Read again under the free lock, because a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
             $deliveredAt = $this->currentDeliveredAt($queue, $deliveryId);
-            $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt, $message);
+            // In one transaction, so a delivery is never given back with its hold left standing, nor a hold ended for a delivery kept.
+            $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $queue->connection->transactional(
+                fn (): bool => $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt) && $this->holdsEnded($queue, $deliveryId, $message),
+            );
             // Boundary: a failed read or update keeps the files, because a transient database failure must not destroy the proof the next run needs.
         } catch (Throwable $failure) {
             $held->leaveFiles();
@@ -185,20 +188,20 @@ final readonly class AbandonedAsyncDeliveries
         return $deliveredAt instanceof DateTimeImmutable && $this->locks->provesAbandoned($held, $deliveredAt);
     }
 
-    // Only while the row still carries the delivered_at the proof was checked against, so a consumer that took it again in the meantime keeps it; the holds its message carries end in the same transaction, so a delivery is never given back with its hold left standing, nor a hold ended for a delivery kept.
-    private function givenBackToTheQueue(AsyncQueue $queue, string $deliveryId, string $deliveredAt, object $message): bool
+    // Only while the row still carries the delivered_at the proof was checked against, so a consumer that took it again in the meantime keeps it.
+    private function givenBackToTheQueue(AsyncQueue $queue, string $deliveryId, string $deliveredAt): bool
     {
-        return $queue->connection->transactional(function (Connection $connection) use ($queue, $deliveryId, $deliveredAt, $message): bool {
-            $reset = 1 === (int) $connection->executeStatement(
-                sprintf('UPDATE %s SET delivered_at = NULL WHERE id = ? AND queue_name = ? AND delivered_at = ?', $connection->quoteSingleIdentifier($queue->table)),
-                [$deliveryId, $queue->name, $deliveredAt],
-            );
+        return 1 === (int) $queue->connection->executeStatement(
+            sprintf('UPDATE %s SET delivered_at = NULL WHERE id = ? AND queue_name = ? AND delivered_at = ?', $queue->connection->quoteSingleIdentifier($queue->table)),
+            [$deliveryId, $queue->name, $deliveredAt],
+        );
+    }
 
-            if ($reset) {
-                $this->holds->endHoldsOf($message, $deliveryId, $connection);
-            }
+    // On the queue's connection, inside the reset's transaction, so a hook that throws rolls the reset back with it.
+    private function holdsEnded(AsyncQueue $queue, string $deliveryId, object $message): true
+    {
+        $this->holds->endHoldsOf($message, $deliveryId, $queue->connection);
 
-            return $reset;
-        });
+        return true;
     }
 }

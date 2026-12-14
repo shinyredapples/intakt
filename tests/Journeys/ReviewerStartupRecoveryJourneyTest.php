@@ -305,6 +305,30 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         return is_scalar($held[0]) ? (string) $held[0] : self::fail('the held reviewer names no delivery');
     }
 
+    private function deliveredAt(TestContainer $app, string $deliveryId): ?string
+    {
+        $deliveredAt = $app->get(Connection::class)->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ? AND queue_name = ?', [$deliveryId, 'default']);
+
+        return is_string($deliveredAt) ? $deliveredAt : null;
+    }
+
+    // One process per worker, because the held call names the worker that runs it.
+    /**
+     * @param list<ScriptedCall> $calls
+     *
+     * @return list<RecordedProcess>
+     */
+    private function workersOf(array $calls): array
+    {
+        $workers = [];
+
+        foreach ($calls as $call) {
+            $workers[$call->pid] = new RecordedProcess($call->pid, $call->processStart);
+        }
+
+        return array_values($workers);
+    }
+
     /**
      * @return array{?string, ?string}
      */
@@ -323,13 +347,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         return is_numeric($count) ? (int) $count : self::fail('the queue cannot be counted');
     }
 
-    private function deliveredAt(TestContainer $app, string $deliveryId): ?string
-    {
-        $deliveredAt = $app->get(Connection::class)->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ? AND queue_name = ?', [$deliveryId, 'default']);
-
-        return is_string($deliveredAt) ? $deliveredAt : null;
-    }
-
     private function roundState(TestContainer $app, string $round): ?string
     {
         $state = $app->get(Connection::class)->fetchOne('SELECT state FROM review_round WHERE id = ?', [Uuid::fromString($round)], [UuidType::NAME]);
@@ -345,22 +362,5 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         $states = $app->get(Connection::class)->fetchFirstColumn('SELECT state FROM round_reviewer WHERE round_id = ? ORDER BY panel_position', [Uuid::fromString($round)], [UuidType::NAME]);
 
         return array_map(static fn (mixed $state): string => is_string($state) ? $state : self::fail('a reviewer has no state'), $states);
-    }
-
-    // One process per worker, because the held call names the worker that runs it.
-    /**
-     * @param list<ScriptedCall> $calls
-     *
-     * @return list<RecordedProcess>
-     */
-    private function workersOf(array $calls): array
-    {
-        $workers = [];
-
-        foreach ($calls as $call) {
-            $workers[$call->pid] = new RecordedProcess($call->pid, $call->processStart);
-        }
-
-        return array_values($workers);
     }
 }

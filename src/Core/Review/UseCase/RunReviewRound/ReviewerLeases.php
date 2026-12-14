@@ -48,11 +48,8 @@ final readonly class ReviewerLeases
             $reviewer = $this->lockedRow($row);
             // Read after the lock, because the wait for another writer can outlast a hold.
             $this->decide($reviewer, $this->clock->now());
-
             // Running after the decision means this delivery holds the attempt now, so the hold is tied to it under the same row lock.
-            if (ReviewerState::Running === $reviewer->state()) {
-                $reviewer->recordHolder($deliveryId);
-            }
+            $reviewer->recordHolder($deliveryId);
 
             // Loaded here, because a resume writes no ledger row that would load the round, and the reads after this one clear the entity manager, after which the unloaded round can no longer load.
             $this->entities->initializeObject($reviewer->round());

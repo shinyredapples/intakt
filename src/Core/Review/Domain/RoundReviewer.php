@@ -113,11 +113,23 @@ final class RoundReviewer implements HasPlace
         $this->agentSessionAccount = null;
     }
 
-    // Every attempt names its own delivery, also none, so a recovery of the delivery behind an earlier attempt cannot end this one's hold.
+    // Only a running reviewer is held; every attempt names its own delivery, also none, so a recovery of the delivery behind an earlier attempt cannot end this one's hold.
     public function recordHolder(?string $deliveryId): void
     {
+        if (ReviewerState::Running !== $this->state) {
+            return;
+        }
+
         $this->deliveryId = $deliveryId;
         $this->holdEndedAt = null;
+    }
+
+    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays.
+    public function endHoldOf(string $deliveryId, DateTimeImmutable $now): void
+    {
+        if (ReviewerState::Running === $this->state && $deliveryId === $this->deliveryId) {
+            $this->holdEndedAt = $now;
+        }
     }
 
     public function recordInterruption(): void

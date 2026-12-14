@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewerTransition;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\AbandonedReviewerHolds;
+use Intakt\Core\Review\UseCase\RunReviewRound\HoldNotOnTheQueue;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerStillHeld;
@@ -28,6 +30,7 @@ use stdClass;
 #[CoversClass(AbandonedReviewerHolds::class)]
 #[CoversClass(ReviewerLeases::class)]
 #[CoversClass(RoundReviewer::class)]
+#[CoversClass(HoldNotOnTheQueue::class)]
 #[UsesClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(ReviewerMoves::class)]
 #[UsesClass(ReviewRounds::class)]
@@ -126,6 +129,23 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
+    public function testAQueueOnAnotherConnectionThanTheHoldsIsRefusedAndEndsNoHold(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+
+        try {
+            $this->holds()->endHoldsOf($message, '7', DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]));
+            self::fail('A queue on another connection was expected to be refused.');
+        } catch (HoldNotOnTheQueue) {
+        }
+
+        $this->fixture->entities->clear();
+        $this->expectException(ReviewerStillHeld::class);
+        $this->fixture->deliver($message, new VerdictPerRole());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -139,11 +159,16 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         return $message;
     }
 
-    // On the entity manager's connection, as the recovery shares it, inside a transaction as the recovery opens one.
+    // On the entity manager's connection and inside a transaction, because the recovery runs it on that same connection inside the transaction that gives the delivery back.
     private function endHoldsOf(object $message, string $deliveryId): void
     {
         $connection = $this->fixture->entities->getConnection();
-        $connection->transactional(fn () => new AbandonedReviewerHolds($this->fixture->clock)->endHoldsOf($message, $deliveryId, $connection));
+        $connection->transactional(fn () => $this->holds()->endHoldsOf($message, $deliveryId, $connection));
         $this->fixture->entities->clear();
+    }
+
+    private function holds(): AbandonedReviewerHolds
+    {
+        return new AbandonedReviewerHolds($this->fixture->entities, $this->fixture->clock);
     }
 }
