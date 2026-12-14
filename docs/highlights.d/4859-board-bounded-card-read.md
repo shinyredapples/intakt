@@ -1,0 +1,2 @@
+## Symfony components
+| Doctrine ORM `findBy()` with a list of values (one `IN` query) | the board places its cards from one read of the placing kinds (`Ledger::readOfKinds()`), in append order, and reads reviewer and usage rows only for the cards it shows | in progress | #4859 (part 3 of #4837), `src/Core/Ledger/Infrastructure/DoctrineLedger.php`, `tests/Core/Dashboard/Infrastructure/BoardPageSelectionOnSqliteTest.php` |
