@@ -201,16 +201,16 @@ final class RoundReviewer implements HasPlace
         return $this->state->isFinished();
     }
 
-    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on.
+    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end earlier than the start belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling.
     public function heldUntil(): ?DateTimeImmutable
     {
-        if (ReviewerState::Running !== $this->state) {
+        if (ReviewerState::Running !== $this->state || !$this->startedAt instanceof DateTimeImmutable) {
             return null;
         }
 
-        $ceiling = $this->startedAt?->add(new DateInterval(self::REVIEW_CEILING));
+        $ceiling = $this->startedAt->add(new DateInterval(self::REVIEW_CEILING));
 
-        return !$ceiling instanceof DateTimeImmutable || !$this->holdEndedAt instanceof DateTimeImmutable ? $ceiling : min($ceiling, $this->holdEndedAt);
+        return !$this->holdEndedAt instanceof DateTimeImmutable || $this->holdEndedAt < $this->startedAt ? $ceiling : min($ceiling, $this->holdEndedAt);
     }
 
     public function agentSessionId(): ?string

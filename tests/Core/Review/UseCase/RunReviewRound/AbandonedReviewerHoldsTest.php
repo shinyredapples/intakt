@@ -98,6 +98,20 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
+    // An earlier-release consumer moves started_at but knows nothing of hold_ended_at, so the ended hold of the attempt before stays stored beside its new attempt.
+    public function testAnAttemptAnEarlierReleaseStartedAfterTheRecoveryKeepsItsHold(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+        $this->endHoldsOf($message, '7');
+
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET started_at = '2026-10-30 12:05:00'");
+
+        $this->expectException(ReviewerStillHeld::class);
+        $this->fixture->deliver($message, new VerdictPerRole());
+    }
+
     public function testAReviewerWhoseDeliveryWasAbandonedTwiceIsBlockedAsAWorkerStoppedTwice(): void
     {
         $round = $this->fixture->start(1);
