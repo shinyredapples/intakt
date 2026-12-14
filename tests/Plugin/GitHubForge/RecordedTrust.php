@@ -25,7 +25,7 @@ final class RecordedTrust
     public const string READER = 'acme-reader[bot]';
     public const string APP_WRITER = 'acme-builder[bot]';
 
-    // The App's answer is what GitHub really returns for an App's bot account, `none` whatever its installation may write (#5102).
+    // The App's answer reads `none`, because that is what GitHub really returns for an App's bot account whatever its installation may write (#5102).
     private const array PERMISSIONS = [
         self::APP_WRITER => 'permission_app_writer.json',
         self::WRITER => 'permission_writer.json',
@@ -86,7 +86,7 @@ final class RecordedTrust
         21 => 'pull_by_app_whose_pusher_was_deleted.json',
     ];
 
-    // The activity GitHub lists for each branch, newest first; a branch without an entry answers 404.
+    // Keyed by the full ref and listed newest first, because the author trust asks for `refs/heads/<branch>` in GitHub's default order.
     private const array ACTIVITIES = [
         'refs/heads/feat/12-part-one' => 'activity_app_pushed.json',
         'refs/heads/feat/8-part-one' => 'activity_app_pushed_titled.json',

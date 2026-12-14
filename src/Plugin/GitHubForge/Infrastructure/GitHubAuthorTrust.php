@@ -140,7 +140,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         $after = is_array($activity) ? ($activity['after'] ?? null) : null;
         $type = is_array($activity) ? ($activity['activity_type'] ?? null) : null;
         $actor = is_array($activity) && array_key_exists('actor', $activity) ? $activity['actor'] : false;
-        // A deleted account leaves the actor null, which is nobody this author can be.
+        // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null.
         $account = is_array($actor) ? ($actor['id'] ?? false) : $actor;
 
         return is_string($after) && is_string($type) && (null === $account || is_int($account)) ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
