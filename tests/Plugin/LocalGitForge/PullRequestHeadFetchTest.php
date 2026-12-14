@@ -405,16 +405,6 @@ final class PullRequestHeadFetchTest extends TestCase
         return new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews, $clock));
     }
 
-    private function review(ChangeReviews $reviews, ?ClockInterface $clock = null): LocalChangeReview
-    {
-        $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
-        $panels = self::createStub(Panels::class);
-        $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
-
-        // A mock clock, so the retries of a failing fetch do not sleep.
-        return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit($clock ?? new MockClock(), new NullLogger())));
-    }
-
     private function startAt(string $head): StartReviewAtHead
     {
         return new StartReviewAtHead(new StartReview('alpha', 'Add the thing.', new RequestedRound(self::PULL_REQUEST, null, new ChangeSource($this->clone, 'main'))), new CommitId($head));
@@ -453,6 +443,16 @@ final class PullRequestHeadFetchTest extends TestCase
         $this->git($this->author->path, 'push', '--quiet', '--force', $this->remote, 'HEAD:'.$ref);
 
         return $this->git($this->author->path, 'rev-parse', 'HEAD');
+    }
+
+    private function review(ChangeReviews $reviews, ?ClockInterface $clock = null): LocalChangeReview
+    {
+        $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
+        $panels = self::createStub(Panels::class);
+        $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
+
+        // A mock clock, so the retries of a failing fetch do not sleep.
+        return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit($clock ?? new MockClock(), new NullLogger())));
     }
 
     private function failureOf(callable $start): ForgeReadFailed
