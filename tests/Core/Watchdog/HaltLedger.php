@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
 use RuntimeException;
 use Symfony\Component\Uid\Uuid;
@@ -98,11 +99,8 @@ final class HaltLedger implements Ledger
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
     }
 
-    /**
-     * @param list<string> $subjects
-     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         foreach ($kinds as $kind) {
             $this->reads[$kind->value] = ($this->reads[$kind->value] ?? 0) + 1;
@@ -118,7 +116,7 @@ final class HaltLedger implements Ledger
             return new RecordedEvents([]);
         }
 
-        return new RecordedEvents(array_values(array_filter(array_slice($this->recorded, $at), static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true) && (null === $recorded->event->subject || in_array($recorded->event->subject, $subjects, true)))));
+        return new RecordedEvents(array_values(array_filter(array_slice($this->recorded, $at), static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true) && (null === $recorded->event->subject || in_array($recorded->event->subject, [...$subjects], true)))));
     }
 
     #[Override]

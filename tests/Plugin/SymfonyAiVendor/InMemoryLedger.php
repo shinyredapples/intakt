@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
 use Symfony\Component\Uid\Uuid;
 
@@ -83,11 +84,8 @@ final class InMemoryLedger implements Ledger
         return new RecordedEvents([]);
     }
 
-    /**
-     * @param list<string> $subjects
-     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         return new RecordedEvents([]);
     }

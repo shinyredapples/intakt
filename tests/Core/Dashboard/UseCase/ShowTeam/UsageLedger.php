@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use InvalidArgumentException;
 use Override;
@@ -97,11 +98,8 @@ final class UsageLedger implements Ledger
         return new RecordedEvents(in_array(LedgerEventKind::UsageRecorded, $kinds, true) ? $this->rows : []);
     }
 
-    /**
-     * @param list<string> $subjects
-     */
     #[Override]
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         $at = array_find_key($this->rows, static fn (RecordedEvent $row): bool => $row->id->equals($first));
 

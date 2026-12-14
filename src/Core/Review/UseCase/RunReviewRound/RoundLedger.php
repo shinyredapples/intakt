@@ -298,12 +298,6 @@ final readonly class RoundLedger
         return ['round' => $reviewer->round()->id()->toRfc4122(), 'reviewer' => $reviewer->id()->toRfc4122(), 'role' => $reviewer->roleName(), 'tier' => $reviewer->tier()];
     }
 
-    // Every row of a reviewer is appended about its round, because the board then reads the rows of the rounds it shows through the subject index without loading any other round's (#4859).
-    private function subjectOf(RoundReviewer $reviewer): string
-    {
-        return $reviewer->round()->id()->toRfc4122();
-    }
-
     // A tier that does not resolve still records the start, without a model, because the reviewer's own call then fails on its usual path.
     private function modelOf(RoundReviewer $reviewer): ?string
     {
@@ -312,6 +306,12 @@ final readonly class RoundLedger
         } catch (TierResolutionFailure) {
             return null;
         }
+    }
+
+    // Every row of a reviewer is appended about its round, because the board then reads the rows of the rounds it shows through the subject index without loading any other round's (#4859).
+    private function subjectOf(RoundReviewer $reviewer): string
+    {
+        return $reviewer->round()->id()->toRfc4122();
     }
 
     private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void

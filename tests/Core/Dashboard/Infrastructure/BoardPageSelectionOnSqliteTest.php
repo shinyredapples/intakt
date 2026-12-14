@@ -25,6 +25,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -49,6 +50,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
+#[UsesClass(Subjects::class)]
 final class BoardPageSelectionOnSqliteTest extends KernelTestCase
 {
     private const int BUSY_DONE = 14;
@@ -489,7 +491,7 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => $model], $round);
     }
 
-    // With its round as the subject, as RoundLedger appends every reviewer row.
+    // With its round as the subject, because RoundLedger appends every reviewer row so and the card read finds the shown rounds' rows by that subject.
     private function failReviewer(string $round, string $reviewer): void
     {
         $this->append(LedgerEventKind::ReviewerFailed, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'failure' => 'timeout'], $round);

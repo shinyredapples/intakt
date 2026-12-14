@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Symfony\Component\Uid\Uuid;
@@ -99,10 +100,7 @@ final class DashboardLedger implements Ledger
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
     }
 
-    /**
-     * @param list<string> $subjects
-     */
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         foreach ($kinds as $kind) {
             $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
@@ -114,7 +112,7 @@ final class DashboardLedger implements Ledger
             return new RecordedEvents([]);
         }
 
-        return new RecordedEvents(array_values(array_filter(array_slice($this->recorded, $at), static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true) && (null === $recorded->event->subject || in_array($recorded->event->subject, $subjects, true)))));
+        return new RecordedEvents(array_values(array_filter(array_slice($this->recorded, $at), static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true) && (null === $recorded->event->subject || in_array($recorded->event->subject, [...$subjects], true)))));
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

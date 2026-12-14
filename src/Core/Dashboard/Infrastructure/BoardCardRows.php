@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Uid\Uuid;
 
@@ -56,7 +57,7 @@ final class BoardCardRows
             return;
         }
 
-        foreach ($this->kept($this->ledger->readOfKindsFrom($first, $rounds, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS), array_fill_keys($rounds, true)) as $recorded) {
+        foreach ($this->kept($this->ledger->readOfKindsFrom($first, new Subjects(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS), array_fill_keys($rounds, true)) as $recorded) {
             $this->addOnce($recorded);
         }
     }

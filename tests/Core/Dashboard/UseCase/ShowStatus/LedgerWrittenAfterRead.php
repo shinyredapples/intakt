@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Symfony\Component\Uid\Uuid;
 
 // The watcher appends without waiting for a status read to end, so a line can land between two reads of the same status.
@@ -58,10 +59,7 @@ final class LedgerWrittenAfterRead implements Ledger
         return $this->ledger->readOfKinds(...$kinds);
     }
 
-    /**
-     * @param list<string> $subjects
-     */
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }

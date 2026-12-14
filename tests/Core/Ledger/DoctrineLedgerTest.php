@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
@@ -34,6 +35,7 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(AppendResult::class)]
 #[CoversClass(RecordedEvents::class)]
 #[CoversClass(RefuseChangesToStoredEvents::class)]
+#[CoversClass(Subjects::class)]
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
@@ -233,7 +235,7 @@ final class DoctrineLedgerTest extends KernelTestCase
             self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
         }
 
-        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, [], LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects(), LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
 
         self::assertSame(['first', 'later', 'last'], $payloads);
     }
@@ -248,7 +250,7 @@ final class DoctrineLedgerTest extends KernelTestCase
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, $payload, $subject))->succeeded());
         }
 
-        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, ['r-1', 'r-3'], LedgerEventKind::ReviewerStarted, LedgerEventKind::ReviewerFailed)));
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects('r-1', 'r-3'), LedgerEventKind::ReviewerStarted, LedgerEventKind::ReviewerFailed)));
 
         self::assertSame(['start', 'no subject', 'shown round', 'second shown round'], $payloads);
     }
@@ -260,7 +262,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertInstanceOf(Uuid::class, $first);
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'about r-1', 'r-1'))->succeeded());
 
-        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, [], LedgerEventKind::UsageRecorded)));
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects(), LedgerEventKind::UsageRecorded)));
 
         self::assertSame(['no subject'], $payloads);
     }
@@ -270,7 +272,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->succeeded());
 
-        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), [], LedgerEventKind::ReviewStarted)));
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), new Subjects(), LedgerEventKind::ReviewStarted)));
     }
 
     public function testAReadOfNoKindFromAnEventReadsNothing(): void
@@ -279,7 +281,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->id;
         self::assertInstanceOf(Uuid::class, $first);
 
-        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first, ['r-1'])));
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first, new Subjects('r-1'))));
     }
 
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void

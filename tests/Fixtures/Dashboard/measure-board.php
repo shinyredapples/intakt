@@ -22,6 +22,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
@@ -148,8 +149,9 @@ printf("  of it placing the cards %.0f ms\n", median(static fn (): mixed => $pag
 $shown = shownRoundsOf($ledger, $boundedCards());
 printf("rows: whole ledger %d, placing rows %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]));
 // The card read loads reviewer and usage rows in one query; timed here by kind. Reviewer rows go by the shown rounds as subject (plus any stored before they carried one); usage rows carry no subject, so every usage row from the oldest shown or working start on is loaded.
-printf("  reviewer rows of %d shown rounds by subject: %d rows, %.1f ms\n", count($shown['rounds']), count([...$ledger->readOfKindsFrom($shown['first'], $shown['rounds'], ...RoundPayloads::REVIEWER_ROWS)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], $shown['rounds'], ...RoundPayloads::REVIEWER_ROWS)]));
-printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], [], LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], [], LedgerEventKind::UsageRecorded)]));
+$shownRounds = new Subjects(...$shown['rounds']);
+printf("  reviewer rows of %d shown rounds by subject: %d rows, %.1f ms\n", count($shown['rounds']), count([...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]));
+printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));

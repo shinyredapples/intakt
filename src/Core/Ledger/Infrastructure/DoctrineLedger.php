@@ -25,6 +25,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use NoDiscard;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -88,10 +89,7 @@ final readonly class DoctrineLedger implements Ledger
     }
 
     // Bounded by the place of the row with that id, looked up through its unique index in the same query, so the kind and place index finds the rows without reading older ones; an unknown id compares with null and reads nothing.
-    /**
-     * @param list<string> $subjects
-     */
-    public function readOfKindsFrom(Uuid $first, array $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         if ([] === $kinds) {
             return new RecordedEvents([]);
@@ -106,11 +104,13 @@ final readonly class DoctrineLedger implements Ledger
             ->setParameter('first', $first, UuidType::NAME)
             ->orderBy('event.position', 'ASC');
 
+        $about = array_values(array_unique([...$subjects]));
+
         // An empty IN list is not valid SQL, so no subject keeps only the rows appended without one.
-        if ([] === $subjects) {
+        if ([] === $about) {
             $query->andWhere('event.subject IS NULL');
         } else {
-            $query->andWhere('(event.subject IS NULL OR event.subject IN (:subjects))')->setParameter('subjects', array_values(array_unique($subjects)));
+            $query->andWhere('(event.subject IS NULL OR event.subject IN (:subjects))')->setParameter('subjects', $about);
         }
 
         /** @var list<EventRecord> $found */
