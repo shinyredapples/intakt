@@ -97,7 +97,7 @@ final class PhpLooseScan
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
     }
 
-    // A `;` at the start of a top-level statement is an empty statement, which is code and no declaration; the terminator of a constant gets there too when its initializer ends in a brace.
+    // A lone `;` at the start of a top-level statement counts as code, because an empty statement is no namespace, declare, import or declaration; a constant's terminator is exempt, because a brace in its initializer also puts it there.
     private function statementEnd(int $i): int
     {
         $this->blocks->forgetExpectedBody();
