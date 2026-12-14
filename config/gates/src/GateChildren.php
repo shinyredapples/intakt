@@ -129,7 +129,7 @@ final readonly class GateChildren
             }
 
             $stderr->writeAll();
-        // Boundary: the gates still running, which the caller never learns of, so a collection that fails stops them itself, or their sessions outlive bin/check.
+            // Boundary: the gates still running, which the caller never learns of, so a collection that fails stops them itself, or their sessions outlive bin/check.
         } catch (Throwable $failure) {
             self::stopAll($running);
 
