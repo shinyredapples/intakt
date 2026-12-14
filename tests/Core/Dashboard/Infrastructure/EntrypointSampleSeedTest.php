@@ -1089,9 +1089,9 @@ final class EntrypointSampleSeedTest extends TestCase
         return $gaps;
     }
 
-    // The measurement the gap test made before it read the entrypoint's passes: polls counted from the stand-in's failure line, so an attempt that ends after that line widens it.
+    // The measurement the gap test made before it read the entrypoint's passes, keyed by the attempt whose failure line started the count: polls counted from the stand-in's failure line, so an attempt that ends after that line widens it.
     /**
-     * @return array<int, int> the polls by the number of the attempt whose failure line started them
+     * @return array<int, int>
      */
     private function pollsFromEachFailureLineToTheNextAttempt(): array
     {
