@@ -996,7 +996,7 @@ Because the test workers need processors too, the `tests` gate counts for as man
 
 When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container`, `routes` and `registration` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority.
 
-Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once.
+Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once; only the order of the gate lines can differ, because each gate's line is printed as soon as that gate ends.
 
 The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`withParallel` in `config/gates/rector.php`), whatever the processor count. With Rector's defaults (a worker per core, 120 s), several `bin/check` runs at once on one machine starved each other's workers until they timed out, and the gate failed with `Child process timed out after 120 seconds` and no finding of its own.
 
@@ -1094,7 +1094,21 @@ Each module in the dashboard's import map also carries a sha384 integrity hash o
 
 ## When `bin/check` reports a gate process that ended without a result line
 
-`bin/check` runs each selected gate in a process of its own, several at the same time, and prints their lines in the usual gate order once all have finished, then the result line. A gate whose process crashes, runs longer than 3600 seconds, or prints anything but that gate's own result line fails with the finding `gate process ended with exit code <n> and no valid result line: ...`, followed by what the process wrote to its output and then to its error output; when that does not fit the finding's 300 characters, only its end is kept, after `...` (for a timeout, it ends with `... timed out after 3600 seconds`; for a process killed by a signal, with `... was killed by signal <n>`). When a gate's process ends or is stopped, or `bin/check` is interrupted (Ctrl-C), any program the gate started and left running is stopped with it. One exception: a program the gate started in a contained run of its own (such as a journey's instance) may keep running if the gate's process is killed outright (signal 9), because then it has no chance to stop it. Exit code 124 means it timed out, 255 usually a PHP fatal error, 128 plus the signal number a kill by that signal (137 for signal 9). Warnings and notices a gate's process gives appear on `bin/check`'s error output, not in its lines. To resolve it, read the quoted output, fix its cause, and run the gate alone with `bin/check --only=<gate>`.
+`bin/check` runs each selected gate in a process of its own, several at the same time, and prints each gate's line as soon as that gate ends, then, once all have ended, the result line, whose `failed` list keeps the usual gate order.
+
+A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it.
+
+A gate whose process crashes, runs longer than 3600 seconds, or prints anything but that gate's own result line fails with the finding `gate process ended with exit code <n> and no valid result line: ...`, followed by what the process wrote to its output and then to its error output.
+
+When that does not fit the finding's 300 characters, only its end is kept, after `...` (for a timeout, it ends with `... timed out after 3600 seconds`; for a process killed by a signal, with `... was killed by signal <n>`). Exit code 124 means it timed out, 255 usually a PHP fatal error, 128 plus the signal number a kill by that signal (137 for signal 9).
+
+When a gate's process ends or is stopped, or `bin/check` is interrupted (Ctrl-C), any program the gate started and left running is stopped with it. One exception: a program the gate started in a contained run of its own (such as a journey's instance) may keep running if the gate's process is killed outright (signal 9), because then it has no chance to stop it.
+
+Warnings and notices a gate's process gives appear on `bin/check`'s error output, not in its lines, each line starting with the gate's name in brackets, such as `[tests] `. They come once every gate has ended, after the last gate's line and before the result line, so a run stopped or cancelled earlier shows none of them.
+
+The one exception is a system temp directory inside the checked tree: there, once more than 1 MiB of them has piled up, they come out at once, between gate lines.
+
+To resolve a failed gate process, read the quoted output, fix its cause, and run the gate alone with `bin/check --only=<gate>`.
 
 When `INTAKT_CHECK_RESULT` names a file, `bin/check` also sets `INTAKT_GATE_TEST_IDS` for each gate's process, which must then print a second line after its result line, `{"tests":[...]}` with the ids of the failed tests. A gate whose process leaves out that line, or prints it without being asked, fails the same way.
 
@@ -1649,6 +1663,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
 
   Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
+
+  A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
+
+  A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.
 
   The `id` is kept on one line, has secrets redacted and has `<!--` written as `&lt;!--`, as the finding lines do.
 - for an approval on a split vote (see [Reading a verdict](#reading-a-verdict)), a section of the pull request text, before the status: the heading `**Open P2 findings** (head <first 12 characters>)`, one sentence, and one line `- [P2] file:line: text` per open P2, written like the comment's finding lines, between the hidden markers `<!-- intakt-open-findings -->` and `<!-- /intakt-open-findings -->`.
@@ -3081,11 +3099,11 @@ While a pause or a drain is in effect, a queue worker gives no free slot a task,
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
-A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: the message becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
+A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: at the next start of the Docker image ([Restarts and the queue](#restarts-and-the-queue)), or once it becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
 
-A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds).
+A keepalive is refused, and logged as a warning, once 89 minutes 20 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds). A refused keepalive leaves the mark and its date unchanged.
 
 A keepalive that fails, or that takes 10 seconds or more by elapsed time or by the system clock, clears the mark and is logged too, and the later keepalives of that message are refused. Either way the worker goes on handling the message and keeps its other messages alive.
 
@@ -3093,7 +3111,9 @@ During an update, a worker of this release and a worker of an earlier release th
 
 ### Restarts and the queue
 
-`php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Intakt does not run it at startup yet. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
+`php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
+
+Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. When it fails, the start prints its reason and starts nothing. Reviewer messages still wait the 90 minutes.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 
