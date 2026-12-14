@@ -13,7 +13,7 @@ use Doctrine\DBAL\Types\DateTimeImmutableType;
 // Keeps the microseconds, because a kept publication tells its own status time from a whole-second rewrite by the release before only by them (KeptPublication::ownerFindings()). Reading needs no override: the parent parses a fraction it does not expect with the full parser.
 final class MicrosecondDateTimeImmutableType extends DateTimeImmutableType
 {
-    // The name config/packages/doctrine.yaml registers it under, which a column of the schema names instead of holding the type.
+    // Public, because a schema column holds only its type's name (WidenMicrosecondColumns finds the columns by it); config/packages/doctrine.yaml registers the type under it.
     public const string NAME = 'microsecond_datetime_immutable';
 
     // Without a fraction on a whole second, so the text stays the one the plain type writes, which the releases before compare as written.
