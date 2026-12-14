@@ -162,7 +162,7 @@ jobs:
       - name: Build or restore the CI image
         uses: $/.github/actions/ci-image
       # Composer's cache, keyed by the runner OS and composer.lock, so a hosted runner's fresh VM does not download every
-      # dist from GitHub. Only a push to main saves it (a step after the gates); a pull request restores only.
+      # dist from GitHub. Only a push to main saves it (the step after the gates); a pull request restores only.
       - name: Restore Composer's cache
         id: composer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -237,7 +237,6 @@ jobs:
           gates_cache="$RUNNER_TEMP/gates-cache"
           mkdir -p "$gates_cache"
           chmod -R a+rwX "$gates_cache"
-          # bin/check runs on a copy that goes with the container, so the raw report needs a mounted folder to outlive it.
           check_result="$RUNNER_TEMP/check-result"
           mkdir -p "$check_result"
           chmod a+rwx "$check_result"
@@ -252,6 +251,12 @@ jobs:
             --volume "$check_result:/check-result" --env INTAKT_CHECK_RESULT=/check-result/raw.json \
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
+      - name: Save Composer's cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/composer-cache
+          key: ${{ steps.composer-cache.outputs.cache-primary-key }}
       - name: Upload the raw check report
         if: failure() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -261,12 +266,6 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
           overwrite: true
-      - name: Save Composer's cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/composer-cache
-          key: ${{ steps.composer-cache.outputs.cache-primary-key }}
       # A timeout stops only the docker client, so the analysers go first; nothing is saved unless they are gone.
       - name: Stop the gates container
         id: gates-stop

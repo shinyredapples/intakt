@@ -45,7 +45,7 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 
 `upgrade-needed.sh` counts a renamed file under its old path too. It reads every path unquoted, NUL-separated and as bytes (`LC_ALL=C`), so a name with a tab, a newline or a non-ASCII character counts like any other.
 
-On a failed pull request run, `ci.yml`'s `check` job uploads the raw report `bin/check` wrote to `INTAKT_CHECK_RESULT` as `check-raw-<head sha>-<attempt>` (1 day). `.github/workflows/check-result.yml` (`workflow_run`) has only `actions: read`, no secret, and checks out only the default branch. When the attempt's `check` job failed, it runs `bin/check-result` on that attempt's report and metadata ([Quality gates](quality-gates.md#the-check-result-for-ci)), and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
+A failed pull request `check` job uploads its `INTAKT_CHECK_RESULT` report as `check-raw-<head sha>-<attempt>` (1 day). `check-result.yml` (`workflow_run`, only `actions: read`, no secret, checkout of the default branch only) then runs `bin/check-result` on that attempt's report and metadata ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
 
 `.github/workflows/install-check.yml` runs `bin/install-check` daily and on manual dispatch, never on a push or a pull request. Its `install-check` job has a read-only token and keeps the logs, screenshots and report as the artifact `install-check`. Its `alarm` job is the only one with `issues: write` and reports that artifact.
 
