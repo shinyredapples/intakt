@@ -68,7 +68,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'pull_request', 'refs/pull/1/merge');
+        $result = $this->runGates($sandbox, ['EVENT' => 'pull_request', 'GITHUB_REF' => 'refs/pull/1/merge', 'MAIN' => 'false']);
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -82,7 +82,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'push', 'refs/heads/main');
+        $result = $this->runGates($sandbox, ['EVENT' => 'push', 'GITHUB_REF' => 'refs/heads/main', 'MAIN' => 'false']);
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -95,7 +95,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'schedule', 'refs/heads/main', 'true');
+        $result = $this->runGates($sandbox, ['EVENT' => 'schedule', 'GITHUB_REF' => 'refs/heads/main', 'MAIN' => 'true']);
 
         self::assertSame('${{ needs.ref.outputs.main }}', $this->step('Run the gates')['env']['MAIN'] ?? null);
         self::assertTrue($result->succeeded(), $result->errors);
@@ -105,11 +105,14 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertSame(0o777, $this->mode($sandbox));
     }
 
-    private function runGates(Sandbox $sandbox, string $event, string $ref, string $main = 'false'): ProcessResult
+    /**
+     * @param array{EVENT: string, GITHUB_REF: string, MAIN: string} $run
+     */
+    private function runGates(Sandbox $sandbox, array $run): ProcessResult
     {
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
-        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'MAIN' => $main, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        $environment = $run + ['BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);
     }
