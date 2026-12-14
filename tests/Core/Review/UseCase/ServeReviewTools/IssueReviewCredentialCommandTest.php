@@ -65,7 +65,7 @@ final class IssueReviewCredentialCommandTest extends KernelTestCase
         $exit = $this->command->execute(['round' => $round]);
 
         self::assertSame(Command::FAILURE, $exit);
-        self::assertStringContainsString('no longer under review', $this->command->getDisplay());
+        self::assertStringContainsString("The Code reviewers' verdict step has decided the round, so its head is no longer under review.", preg_replace('/\s+/', ' ', $this->command->getDisplay()));
     }
 
     protected function setUp(): void

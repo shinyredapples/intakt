@@ -257,7 +257,7 @@ final class RunBuildJobTest extends TestCase
     {
         $this->toolTimeLimit = $seconds;
 
-        $this->expectExceptionObject(new InvalidArgumentException(sprintf('The builder\'s tool time limit must be at least 1 second and below the session\'s allowance of 3000 seconds, not %d.', $seconds)));
+        $this->expectExceptionObject(new InvalidArgumentException(sprintf('The Developer\'s tool time limit must be at least 1 second and below the session\'s allowance of 3000 seconds, not %d.', $seconds)));
 
         $this->runBuilds(OutputFiles::of([]));
     }
@@ -328,7 +328,7 @@ final class RunBuildJobTest extends TestCase
             (void) $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
             self::fail('a missing check script must stop the build');
         } catch (IOException $failure) {
-            self::assertSame(sprintf('The builder\'s check script "%s" is not a readable file.', $this->precheck), $failure->getMessage());
+            self::assertSame(sprintf('The Developer\'s check script "%s" is not a readable file.', $this->precheck), $failure->getMessage());
         }
 
         self::assertDirectoryDoesNotExist($this->folder.'/prompts');
@@ -338,7 +338,7 @@ final class RunBuildJobTest extends TestCase
     {
         $this->precheck = $this->folder.'/clone';
 
-        $this->expectExceptionObject(new IOException(sprintf('The builder\'s check script "%s" is not a readable file.', $this->folder.'/clone')));
+        $this->expectExceptionObject(new IOException(sprintf('The Developer\'s check script "%s" is not a readable file.', $this->folder.'/clone')));
 
         (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
     }

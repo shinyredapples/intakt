@@ -116,7 +116,7 @@ The change's finding ledger does not keep which reviewer reported which id. The 
 
 Another reviewer's finding of the same text that differs in any of those fields (another severity, requirement, evidence, `regression` or `gate_gap`) never counts for it. The severity that counts is the ledger's, which a new finding's stored verdict already holds, because `GoalpostRule` is applied before the verdict is stored.
 
-Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
+Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M Code reviewers approve`) counts such a reviewer as approving.
 
 Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
@@ -139,7 +139,7 @@ The other tests:
 - `ReviewChangeTest`, with the scripted vendor: P3s all deferred, or rejected, approve with an empty act list while the shown verdict stays `changes`. A P3 marked act, or a P2 beside a deferred P3, gives `changes` with that finding on the act list. A dropped P2 or P3, a P3 the verdict step left without a mark and a `changes` verdict naming a reserved failure id are `blocked` with an empty act list.
 - `DecidedFindingsTest`: only a P3 marked `reject` is among the rejected.
 - `FindingsAcrossRoundsTest`: every reviewer is told its round's number.
-- `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
+- `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 Code reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
 - `LedgerRoundsTest`: the page counts the recorded vote, and an older row without votes decides as given.
 - `RoundLedgerPayloadsTest` and `RoundLedgerReadingTest`: the `votes` written and read back.
 - `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept.
@@ -198,7 +198,7 @@ The class and test names in this section are the ones in the code: #4458 and #46
 
 A merged entry keeps its own note, or else the first note of a finding it merged. The `review_act_list` and `start_review` answers show it as `verdict_note`, fenced (see the note of a `Finding` in [Review verdicts](review-verdicts.md)).
 
-The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `judge: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
+The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `verdict step: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
 
 Reported findings at one file and line, both among the act ids, become one entry: the highest severity, the id and text of the first reviewer in panel order (when that finding is a P3, of the first P1 or P2 that joins it, so a P3's text never shows under a higher severity), and the ids of the others in `merged`, each listed once and never the entry's own id (a finding reported twice with one id merges nothing).
 
