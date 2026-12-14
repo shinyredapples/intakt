@@ -49,6 +49,34 @@ final readonly class ProductionCallers
         return ($addsCode && $this->mentions($code, $quoted)) || $this->uncommentsMention($hunk, $code, $quoted);
     }
 
+    // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
+    private function textCallsIn(string $hunk, string $quoted): bool
+    {
+        [$source, $added] = $this->sideOf($hunk, self::ADDED);
+        $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
+
+        return $addsText && $this->mentions(implode("\n", $source), $quoted);
+    }
+
+    // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.
+    /**
+     * @return array{list<string>, array<int, bool>}
+     */
+    private function sideOf(string $hunk, string $marker): array
+    {
+        $source = [];
+        $changed = [];
+
+        foreach (array_slice(explode("\n", $hunk), 1) as $line) {
+            if (str_starts_with($line, $marker) || str_starts_with($line, ' ')) {
+                $source[] = substr($line, 1);
+                $changed[count($source) + 1] = str_starts_with($line, $marker);
+            }
+        }
+
+        return [$source, $changed];
+    }
+
     // The hunk's side read by PHP's tokenizer as a whole, so a docblock line, a "*" that continues a multiplication and a comment marker inside a string are told apart by their context; the side holds changed code when a token that is no closed comment and no whitespace spans a changed line. A comment is blanked byte for byte, so a context line keeps its columns on both sides.
     /**
      * @param array{list<string>, array<int, bool>} $side
@@ -73,15 +101,6 @@ final readonly class ProductionCallers
         return [$code, $changesCode];
     }
 
-    // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
-    private function textCallsIn(string $hunk, string $quoted): bool
-    {
-        [$source, $added] = $this->sideOf($hunk, self::ADDED);
-        $addsText = array_any(array_keys(array_filter($added)), static fn (int $line): bool => '' !== trim($source[$line - 2]));
-
-        return $addsText && $this->mentions(implode("\n", $source), $quoted);
-    }
-
     private function mentions(string $code, string $quoted): bool
     {
         return 1 === preg_match(sprintf(self::WORD, $quoted), $this->withoutDeclaration($code, $quoted));
@@ -99,31 +118,6 @@ final readonly class ProductionCallers
         $oldLines = explode("\n", $this->phpCodeOf($this->sideOf($hunk, self::DELETED))[0]);
 
         return array_any($pairs, fn (int $old, int $new): bool => $this->uncovered($newLines[$new - 1] ?? '', $oldLines[$old - 1] ?? '', $quoted));
-    }
-
-    // The declaration is no caller of itself, so it is blanked before the name is searched; over the side's whole code, so a declaration across lines is seen as one, and byte for byte, so the columns stay.
-    private function withoutDeclaration(string $code, string $quoted): string
-    {
-        return (string) preg_replace_callback(sprintf(self::DECLARATION, $quoted), fn (array $declaration): string => $this->blanked($declaration[0]), $code);
-    }
-
-    // Keyed by the tokenizer's line number, because the opening tag the tokenizer needs takes line 1.
-    /**
-     * @return array{list<string>, array<int, bool>}
-     */
-    private function sideOf(string $hunk, string $marker): array
-    {
-        $source = [];
-        $changed = [];
-
-        foreach (array_slice(explode("\n", $hunk), 1) as $line) {
-            if (str_starts_with($line, $marker) || str_starts_with($line, ' ')) {
-                $source[] = substr($line, 1);
-                $changed[count($source) + 1] = str_starts_with($line, $marker);
-            }
-        }
-
-        return [$source, $changed];
     }
 
     // A block comment the hunk leaves open counts as code, because the hunk may end before the comment does and a caller after it must not be hidden.
@@ -152,7 +146,13 @@ final readonly class ProductionCallers
         return array_any(range($from, $to), static fn (int $line): bool => $changed[$line] ?? false);
     }
 
-    // Each context line's tokenizer line number on the new side, mapped to its number on the old side.
+    // The declaration is no caller of itself, so it is blanked before the name is searched; over the side's whole code, so a declaration across lines is seen as one, and byte for byte, so the columns stay.
+    private function withoutDeclaration(string $code, string $quoted): string
+    {
+        return (string) preg_replace_callback(sprintf(self::DECLARATION, $quoted), fn (array $declaration): string => $this->blanked($declaration[0]), $code);
+    }
+
+    // Keyed by the new side's tokenizer line number, because that is the line the mention is read on; the value is the same line's number on the old side.
     /**
      * @return array<int, int>
      */
@@ -174,7 +174,7 @@ final readonly class ProductionCallers
         return $pairs;
     }
 
-    // A mention whose bytes the old side blanked as a comment.
+    // Blank bytes on the old side at the mention's place mean a comment held it there, because a comment is blanked byte for byte.
     private function uncovered(string $newLine, string $oldLine, string $quoted): bool
     {
         preg_match_all(sprintf(self::WORD, $quoted), $newLine, $matches, PREG_OFFSET_CAPTURE);
