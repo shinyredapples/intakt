@@ -51,16 +51,9 @@ final readonly class WatchedHeads
         $open = null;
 
         foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
-            $payload = PayloadFields::of($line);
-
-            if (!$this->names($line, $project, $change) || $head !== $payload->text('head')) {
-                continue;
+            if ($this->namesHead($line, $project, $change, $head)) {
+                $open = $this->awaitedAfter($line, $open);
             }
-
-            $round = $payload->text('round');
-            $open = LedgerEventKind::OwnerFindingsPublished === $line->event->kind
-                ? ('open' === $payload->text('findings') ? $round : null)
-                : ($round === $open ? null : $open);
         }
 
         return $open;
@@ -91,5 +84,22 @@ final readonly class WatchedHeads
     private function isFailedBoot(RecordedEvent $line): bool
     {
         return LedgerEventKind::HeadRed === $line->event->kind && !PayloadFields::of($line)->lacks('cause');
+    }
+
+    private function namesHead(RecordedEvent $line, string $project, string $change, string $head): bool
+    {
+        return $this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head');
+    }
+
+    private function awaitedAfter(RecordedEvent $line, ?string $open): ?string
+    {
+        $payload = PayloadFields::of($line);
+        $round = $payload->text('round');
+
+        if (LedgerEventKind::OwnerApprovedHead === $line->event->kind) {
+            return $round === $open ? null : $open;
+        }
+
+        return 'open' === $payload->text('findings') ? $round : null;
     }
 }

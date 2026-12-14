@@ -70,7 +70,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     public function testAnApprovalOfAnEarlierPublicationLeavesANewRoundOnTheSameHeadOpen(): void
     {
         $first = $this->publishedWithOpenOwnerFindings();
-        // As GitHubOwnerApprovals answers: the owner's comment follows the first round's verdict comment only.
+        // Only for the first round, because the owner's comment follows that round's verdict comment and not the second's, as GitHubOwnerApprovals reads them.
         $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $first === $awaited->round->value;
         $this->pass();
 
@@ -85,7 +85,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $first = $this->publishedWithOpenOwnerFindings();
         $second = null;
-        // The new round publishes while the forge read of the first round's approval is on the way.
+        // Published inside the forge read, because that forces the order in which the first round's approval is read before the new round's publication and recorded after it.
         $this->forge = function () use (&$second): bool {
             $second = $this->publishedWithOpenOwnerFindings();
 
@@ -103,7 +103,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $round = $this->publishedWithOpenOwnerFindings();
         $overlapped = false;
-        // The second pass runs while the first waits on its forge read, and records first.
+        // The second pass inside the first one's forge read, because that forces the overlap in which the second records before the first takes the lock.
         $this->forge = function () use (&$overlapped): bool {
             if (!$overlapped) {
                 $overlapped = true;
@@ -187,7 +187,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $round = $this->fixture->startAtHead(self::PULL, $this->head());
         $this->publish($round, OwnerFindings::None);
-        // Emptied as a round published before migration Version20261213100000 holds them.
+        // Emptied, because a round published before migration Version20261213100000 holds them so.
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL, published_owner_findings_at = NULL');
 
         self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($round), OwnerFindings::Open));
