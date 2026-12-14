@@ -57,7 +57,7 @@ final readonly class WatchedProject
     private function authorTrusted(OpenChange $open): bool
     {
         try {
-            return $this->authors->isAuthorTrusted($open->id);
+            return $this->authors->isAuthorTrusted($open->id, $open->head);
             // Boundary: logs a trust check that throws and counts the author as untrusted, because a check that cannot answer must neither let the pull request text in nor stop the round.
         } catch (Throwable $unanswered) {
             $this->logger->warning('The pull request title and description stay out of the task, because the trust check failed.', ['change' => $open->id->value, 'exception' => $unanswered]);

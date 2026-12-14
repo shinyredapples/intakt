@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher;
 
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use NoDiscard;
 use Override;
 
@@ -19,7 +20,7 @@ final readonly class TrustedAuthors implements AuthorTrust
 
     #[Override]
     #[NoDiscard('an author nobody looks at may run code on the host')]
-    public function isAuthorTrusted(ChangeId $change): bool
+    public function isAuthorTrusted(ChangeId $change, CommitId $head): bool
     {
         return $this->trusted;
     }
