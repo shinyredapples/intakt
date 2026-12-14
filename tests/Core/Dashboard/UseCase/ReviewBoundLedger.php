@@ -62,6 +62,12 @@ final readonly class ReviewBoundLedger implements Ledger
 
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
+        $refused = array_find($kinds, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewStarted !== $kind);
+
+        if ($refused instanceof LedgerEventKind) {
+            throw new LogicException('Every '.$refused->value.' row was read.');
+        }
+
         return $this->ledger->readOfKinds(...$kinds);
     }
 
