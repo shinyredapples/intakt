@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ledger;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -128,12 +129,9 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->appliedPosition());
     }
 
-    public function testACatchUpInsideAnOpenTransactionOnAnotherEngineThanSqliteLeavesALateRowToTheNextOne(): void
+    // SQLite builds the state again inside an open transaction, because its write lock waits for every reader; another engine leaves the late row to the next catch-up. Both end with every row applied.
+    public function testACatchUpInsideAnOpenTransactionAppliesALateRowOnSqliteAndLeavesItToTheNextOneElsewhere(): void
     {
-        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('SQLite builds the state again inside an open transaction, because its write lock waits for every reader.');
-        }
-
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
         $this->storeWithoutTheListener(1, 'first');
@@ -141,48 +139,32 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $this->connection->transactional(function (): void {
             $this->projections->catchUp($this->projection);
         });
-        self::assertSame([[2, '"second"']], $this->projection->applied);
+        $both = [[1, '"first"'], [2, '"second"']];
+        self::assertSame($this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $both : [[2, '"second"']], $this->projection->applied);
 
         $this->projections->catchUp($this->projection);
 
-        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame($both, $this->projection->applied);
     }
 
-    public function testACatchUpInsideAnOpenTransactionOnSqliteAppliesALateRow(): void
-    {
-        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('Only SQLite builds the state again inside an open transaction.');
-        }
-
-        $this->storeWithoutTheListener(2, 'second');
-        $this->projections->catchUp($this->projection);
-        $this->storeWithoutTheListener(1, 'first');
-
-        $this->connection->transactional(function (): void {
-            $this->projections->catchUp($this->projection);
-        });
-
-        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
-    }
-
-    // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction (InnoDB's repeatable read) holds a view without the other writer's row, which the other writer then commits with its position before this one appends. One recorded state serves both, as the kept table does, so a rebuild from the stale view would show as a lost row.
+    // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction (InnoDB's repeatable read) holds a view without the other writer's row, which the other writer then commits with its position before this one appends. One recorded state serves both, as the kept table does, so a rebuild from the stale view would show as a lost row. SQLite has one writer, and its write lock waits for every reader, so there the other writer's commit is refused: its row and its state are rolled back, so it records into a state of its own.
     public function testAnAppendWhoseSnapshotPredatesAnotherWritersCommitDropsNoneOfItsRows(): void
     {
-        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('SQLite has one writer, and its write lock waits for every reader, so no transaction reads before another commits and writes after it.');
-        }
-
+        $sqlite = $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
         $other = DriverManager::getConnection($this->connection->getParams());
+        if ($sqlite) {
+            $other->executeStatement('PRAGMA busy_timeout = 0');
+        }
         $this->storeWithoutTheListener(1, 'first');
         $this->projections->catchUp($this->projection);
 
         try {
             $this->connection->beginTransaction();
             $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
-            $other->transactional(function (Connection $other): void {
-                $this->storeWithoutTheListener(2, 'second', $other);
-                new DoctrineLedgerProjections($other)->catchUpWith($this->projection, 2);
-            });
+            $other->beginTransaction();
+            $this->storeWithoutTheListener(2, 'second', $other);
+            new DoctrineLedgerProjections($other)->catchUpWith($sqlite ? new RecordingProjection() : $this->projection, 2);
+            $refused = $this->refusedCommit($other);
             $this->storeWithoutTheListener(3, 'third');
             $this->projections->catchUpWith($this->projection, 3);
             $this->connection->commit();
@@ -190,14 +172,15 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $other->close();
         }
 
-        // Only the rows both engines agree on, because on a statement snapshot (PostgreSQL's read committed) the append already sees the second row and applies the third.
-        self::assertSame([1, [[1, '"first"'], [2, '"second"']]], [$this->projection->forgotten, array_slice($this->projection->applied, 0, 2)]);
+        $rows = $sqlite ? [[1, '"first"'], [3, '"third"']] : [[1, '"first"'], [2, '"second"'], [3, '"third"']];
+        // Only the rows all engines agree on, because on a statement snapshot (PostgreSQL's read committed) the append already sees the second row and applies the third.
+        self::assertSame([$sqlite, 1, array_slice($rows, 0, 2)], [$refused, $this->projection->forgotten, array_slice($this->projection->applied, 0, 2)]);
         self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
 
         $this->projections->catchUp($this->projection);
 
-        self::assertSame([1, [[1, '"first"'], [2, '"second"'], [3, '"third"']]], [$this->projection->forgotten, $this->projection->applied]);
-        self::assertSame([3, 3], [$this->appliedPosition(), $this->appliedRows()]);
+        self::assertSame([1, $rows], [$this->projection->forgotten, $this->projection->applied]);
+        self::assertSame([3, count($rows)], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
     public function testALedgerThatLostRowsAppliesTheRemainingRowsAgain(): void
@@ -278,6 +261,20 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     }
 
     // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
+    private function refusedCommit(Connection $connection): bool
+    {
+        try {
+            $connection->commit();
+
+            return false;
+        } catch (LockWaitTimeoutException) {
+            // Closing ends the refused transaction and its lock: DBAL already counts it as ended.
+            $connection->close();
+
+            return true;
+        }
+    }
+
     private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
     {
         ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
