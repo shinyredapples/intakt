@@ -925,15 +925,8 @@ final class PublishVerdictTest extends KernelTestCase
     public function testAPublicationOfAChangeWhoseLockIsHeldIsRefusedForMessengerToBringBack(): void
     {
         $roundId = $this->judgedRound(self::PULL, []);
-        $refused = null;
 
-        new ChangePublications($this->locks)->whileHeld('alpha', self::PULL, function () use ($roundId, &$refused): void {
-            try {
-                $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
-            } catch (PublicationBusy $busy) {
-                $refused = $busy;
-            }
-        });
+        $refused = $this->refusedWhilePublishing(fn () => $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId)));
 
         self::assertInstanceOf(PublicationBusy::class, $refused);
         self::assertTrue($refused->forceRetry());
@@ -1370,17 +1363,8 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
         $this->forgetOwnerFindings($roundId);
-        $refused = null;
 
-        new ChangePublications($this->locks)->whileHeld('alpha', self::PULL, function () use (&$refused): void {
-            try {
-                $this->recovery()->recover();
-            } catch (PublicationBusy $busy) {
-                $refused = $busy;
-            }
-        });
-
-        self::assertInstanceOf(PublicationBusy::class, $refused);
+        self::assertInstanceOf(PublicationBusy::class, $this->refusedWhilePublishing($this->recovery()->recover(...)));
         self::assertNull($this->fixture->transactions()->stored($roundId)->publishedOwnerFindings());
         self::assertSame([1, [HeadStatus::Success, OwnerFindings::Open]], [$this->recovery()->recover(), $this->recordedPublication($roundId)]);
     }
@@ -1412,17 +1396,8 @@ final class PublishVerdictTest extends KernelTestCase
     public function testListingDuringAPublicationOfTheChangeWritesNoLine(): void
     {
         $this->publishedWithoutALedgerLine(self::PULL, 'open');
-        $refused = null;
 
-        new ChangePublications($this->locks)->whileHeld('alpha', self::PULL, function () use (&$refused): void {
-            try {
-                $this->recovery()->listUnlisted();
-            } catch (PublicationBusy $busy) {
-                $refused = $busy;
-            }
-        });
-
-        self::assertInstanceOf(PublicationBusy::class, $refused);
+        self::assertInstanceOf(PublicationBusy::class, $this->refusedWhilePublishing($this->recovery()->listUnlisted(...)));
         self::assertSame([], $this->roundsWithAnOwnerFindingsLine());
     }
 
@@ -1881,7 +1856,23 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL');
     }
 
-    // Written into the columns alone, as the release before the owner_findings_published line stored a publication.
+    // Run while the test holds the change's publication lock, as a publication on the way holds it.
+    private function refusedWhilePublishing(Closure $work): ?PublicationBusy
+    {
+        $lock = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL) ?? self::fail('The publication lock was held already.');
+
+        try {
+            $work();
+
+            return null;
+        } catch (PublicationBusy $busy) {
+            return $busy;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // In the columns alone, because the release before the owner_findings_published line stored a publication without one.
     private function publishedWithoutALedgerLine(string $change, string $ownerFindings): string
     {
         $roundId = $this->judgedRound($change, []);
