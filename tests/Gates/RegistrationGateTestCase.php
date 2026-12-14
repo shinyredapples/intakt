@@ -49,6 +49,29 @@ abstract class RegistrationGateTestCase extends SandboxTestCase
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
     }
 
+    // Because a route the kernel's boot loads only on its first load is gone on any later one, the kernel imports the folder config/first-load only until its own boot has loaded the routes.
+    final protected function sandboxLoadingRoutesInBoot(string $file, string $firstLoadRoutes): Sandbox
+    {
+        $sandbox = $this->routeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->loadRoutesInBoot($sandbox);
+        $this->replaceIn($kernel, "'glob');\n", "'glob');\n        if (!\$this->routesLoaded) {\n            \$routes->import(__DIR__.'/../config/first-load/*.{php,yaml}', 'glob');\n        }\n");
+        $sandbox->write('config/first-load/'.$file, $firstLoadRoutes);
+
+        return $sandbox;
+    }
+
+    final protected function loadRoutesInBoot(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '    protected function configureContainer', "    private bool \$routesLoaded = false;\n\n    public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n        \$this->routesLoaded = true;\n    }\n\n    protected function configureContainer");
+    }
+
+    final protected function addOwnLoader(string $kernel, string $body): void
+    {
+        $this->replaceIn($kernel, '->public();', "->public();\n        \$container->services()->set('fixture.own_loader', OwnLoader::class)->tag('routing.loader');");
+        $this->replaceIn($kernel, 'final class Kernel', "final class OwnLoader extends \\Symfony\\Component\\Config\\Loader\\Loader\n{\n    public function load(mixed \$resource, ?string \$type = null): mixed\n    {\n        ".$body."\n    }\n\n    public function supports(mixed \$resource, ?string \$type = null): bool\n    {\n        return 'own' === \$type;\n    }\n}\n\nfinal class Kernel");
+    }
+
     final protected function addService(Sandbox $sandbox, string $definition, string $factoryBody): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', '$container->services()->'.$definition."->public();\n        \$container->services()->set(");
