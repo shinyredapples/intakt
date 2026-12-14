@@ -24,14 +24,6 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MicrosecondDateTimeImmutableType::class)]
 final class WidenMicrosecondColumnsTest extends TestCase
 {
-    // Registered as config/packages/doctrine.yaml registers it, because a column names its type and the table editor looks it up by that name.
-    protected function setUp(): void
-    {
-        if (!Type::hasType('microsecond_datetime_immutable')) {
-            Type::addType('microsecond_datetime_immutable', MicrosecondDateTimeImmutableType::class);
-        }
-    }
-
     public function testAMicrosecondColumnOnPostgreSqlIsCreatedWithSixFractionalDigits(): void
     {
         self::assertSame('TIMESTAMP(6) WITHOUT TIME ZONE', $this->widened(new PostgreSQLPlatform())->getColumn('published_status_at')->getColumnDefinition());
@@ -66,6 +58,14 @@ final class WidenMicrosecondColumnsTest extends TestCase
         $platform = new PostgreSQLPlatform();
 
         self::assertStringContainsString('published_status_at TIMESTAMP(6) WITHOUT TIME ZONE', implode("\n", $platform->getCreateTableSQL($this->widened($platform))));
+    }
+
+    // Registered as config/packages/doctrine.yaml registers it, because a column names its type and the table editor looks it up by that name.
+    protected function setUp(): void
+    {
+        if (!Type::hasType('microsecond_datetime_immutable')) {
+            Type::addType('microsecond_datetime_immutable', MicrosecondDateTimeImmutableType::class);
+        }
     }
 
     private function widened(AbstractPlatform $platform): Table
