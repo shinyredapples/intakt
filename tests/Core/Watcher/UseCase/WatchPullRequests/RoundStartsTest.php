@@ -12,6 +12,7 @@ use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
@@ -19,10 +20,13 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedTask;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -75,6 +79,25 @@ final class RoundStartsTest extends KernelTestCase
 
         self::assertSame(0, $reads);
         self::assertSame([], $bus->started);
+    }
+
+    // The start found the pull request merged since the listing, so the tick ends quietly with nothing stored, and the head is asked about again only while a listing still names it.
+    public function testAStartThatStopsForAClosedPullRequestStoresNoRoundAndFailsNoHead(): void
+    {
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturn(new ChangeText('fix: keep the watched title in the task', ''));
+        $bus = new RecordingCommandBus();
+        $bus->whileStarting = static fn (StartReviewAtHead $start): never => throw PullRequestClosed::before(new ChangeId($start->start->round->change), BranchChangeState::Merged);
+        $starts = $this->roundStarts($bus);
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
+        $rounds = self::getContainer()->get(StartedRounds::class);
+        self::assertInstanceOf(StartedRounds::class, $rounds);
+
+        $starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertCount(1, $bus->started);
+        self::assertFalse($rounds->hasStartedAt('alpha', $open));
     }
 
     private function roundStarts(RecordingCommandBus $bus): RoundStarts
