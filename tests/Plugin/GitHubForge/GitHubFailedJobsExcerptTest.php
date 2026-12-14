@@ -391,18 +391,44 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertSame("Error: fixture \nsubsequent detail", $excerpt?->lines);
     }
 
-    public function testALogThatNamesTheScannedRevisionsAndCommitsTheMirrorDoesNotHoldReturnsTheExcerpt(): void
+    public function testALogThatNamesOnlyTheScannedRevisionsReturnsTheExcerpt(): void
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->prepareRun();
         $merge = $this->pull['merge_commit_sha'];
         self::assertIsString($merge);
-        $named = [$this->head, $this->base, $merge, ...self::unknownCommitIds(GitHubCiExcerpt::MOST_NAMED_COMMITS)];
-        $this->log = $this->stepLines([implode(' ', $named), 'Failed asserting that 1 is identical to 2.']);
+        $this->log = $this->stepLines([implode(' ', [$this->head, $this->base, $merge]), 'Failed asserting that 1 is identical to 2.']);
 
         $excerpt = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci())->excerpt;
 
         self::assertSame('Failed asserting that 1 is identical to 2.', $excerpt?->lines);
+    }
+
+    public function testALogThatNamesAnAbbreviatedIdOfAMergeTheMirrorDoesNotHoldReturnsTheCountAlone(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
+        $this->repository->checkoutDetached($this->base);
+        $other = $this->repository->craftMerge($this->head, '.github/workflows/ci.yml', $this->workflow('risky.yml'));
+        $this->repository->checkout('main');
+        $object = $this->repository->path.'/.git/objects/'.substr($other, 0, 2).'/'.substr($other, 2);
+        self::assertTrue(unlink($object));
+        $this->log = $this->stepLines(['HEAD is now at '.substr($other, 0, 12).' Merge', 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    public function testALogThatNamesAnIdOfAnObjectThatIsNotACommitReturnsTheCountAlone(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $blob = sha1('blob '.strlen("<?php\n")."\0<?php\n");
+        $this->log = $this->stepLines(['HEAD is now at '.substr($blob, 0, 12).' Merge', 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
     }
 
     public function testALogThatNamesMoreCommitsThanTheMirrorIsAskedAboutReturnsTheCountAlone(): void
@@ -570,7 +596,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
     }
 
-    // In the shape of a pinned action's commit, because real logs name such commits and the mirror does not hold them.
+    // In the shape of a pinned action's commit, because real logs name such commits and the bound must hold before git is asked.
     /**
      * @return list<string>
      */

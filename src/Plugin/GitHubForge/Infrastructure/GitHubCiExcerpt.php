@@ -16,6 +16,7 @@ use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use JsonException;
+use Symfony\Component\Process\Process;
 
 // The log is asked for only after the workflow scan cleared the run, because a risky workflow can make its job print whatever the job can reach.
 final readonly class GitHubCiExcerpt
@@ -133,18 +134,31 @@ final readonly class GitHubCiExcerpt
             return false;
         }
 
-        // One call for all of them, so a long log costs one process; git resolves an abbreviated ID and leaves out one it does not hold as a commit.
+        // Every ID must resolve to exactly one commit, because a merge the mirror does not hold, or an ID shared with another object, can still be the merge that ran.
         try {
-            $listed = $this->commits->run($this->commits->absolute($mirror), ['rev-list', '--no-walk', '--parents', '--ignore-missing', '--end-of-options', ...$others]);
+            $mirror = $this->commits->absolute($mirror);
+            $resolved = $this->commits->run($mirror, ['rev-parse', '--end-of-options', ...$others, '--']);
+            $full = array_values(array_filter(explode("\n", trim($resolved->getOutput())), static fn (string $line): bool => '--' !== $line));
+            if (!$this->answered($resolved) || count($full) !== count($others)) {
+                return true;
+            }
+
+            // Asked as commits, because the resolved ID can name a tree or a blob, which rev-list would otherwise pass over in silence.
+            $listed = $this->commits->run($mirror, ['rev-list', '--no-walk', '--parents', '--end-of-options', ...array_map(static fn (string $id): string => $id.'^{commit}', $full), '--']);
         } catch (CommitNotRead|RepositoryAttributesRefused) {
             return true;
         }
 
         $parents = sprintf(' %s %s', $run->base, $run->head);
 
-        // Any complaint refuses, because git skips an ambiguous abbreviated ID with only an error line, and that ID can be the other merge.
-        return !$listed->isSuccessful() || '' !== trim($listed->getErrorOutput())
+        return !$this->answered($listed)
             || array_any(explode("\n", trim($listed->getOutput())), static fn (string $commit): bool => str_ends_with($commit, $parents) && $run->merge.$parents !== $commit);
+    }
+
+    // Any complaint refuses, because git can report an ambiguous abbreviated ID with only an error line, and that ID can be the other merge.
+    private function answered(Process $git): bool
+    {
+        return $git->isSuccessful() && '' === trim($git->getErrorOutput());
     }
 
     // Terminal controls taken out first, because an escape or a control byte inside a private key's begin or end line hides it from redaction, which then lets the key's body through.
