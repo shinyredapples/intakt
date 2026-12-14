@@ -105,6 +105,25 @@ final class ConfiguredCliCallSitesTest extends TestCase
         self::assertSame(['judge: in process'], array_map(static fn (CliCallSite $site): string => $site->label(), $sites->of('alpha', Tier::Light)));
     }
 
+    public function testAnUnsupportedEngineIsReportedAsRefusedForReviewers(): void
+    {
+        $labels = $this->labels('podman', Tier::Standard);
+
+        self::assertContains('reviewer docs: refused: unsupported container engine', $labels);
+        self::assertContains('sizing: in process', $labels);
+    }
+
+    public function testAnEnabledClaudeCodeSubstituteIsListedForAnApiTier(): void
+    {
+        $resolver = self::createStub(TierResolver::class);
+        $resolver->method('configured')->willReturn(new ResolvedModel(Provider::Anthropic, 'm'));
+        $resolver->method('substitutes')->willReturn([new ResolvedModel(Provider::ClaudeCode, 'f')]);
+        $panels = new ConfiguredPanels(['alpha' => ['quorum' => 'majority', 'reviewers' => [self::reviewer('docs', 'light')]]], ['alpha' => ['tiers' => self::tiers(['light' => 'anthropic'])]]);
+        $sites = new ConfiguredCliCallSites($resolver, $panels, new ContainerEngine('docker'));
+
+        self::assertSame(['reviewer docs: review job', 'judge: in process'], array_map(static fn (CliCallSite $site): string => $site->label(), $sites->of('alpha', Tier::Light)));
+    }
+
     /**
      * @return list<string>
      */

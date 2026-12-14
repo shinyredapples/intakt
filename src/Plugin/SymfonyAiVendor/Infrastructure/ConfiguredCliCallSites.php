@@ -7,6 +7,7 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 use Intakt\Core\Ai\Contract\CliCallLocation;
 use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
+use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
@@ -39,7 +40,17 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
     private function mapsToClaudeCode(string $project, Tier $tier): bool
     {
         try {
-            return Provider::ClaudeCode === $this->tiers->configured($project, $tier)->provider;
+            if (Provider::ClaudeCode === $this->tiers->configured($project, $tier)->provider) {
+                return true;
+            }
+
+            foreach ($this->tiers->substitutes($project, $tier) as $substitute) {
+                if (Provider::ClaudeCode === $substitute->provider) {
+                    return true;
+                }
+            }
+
+            return false;
         } catch (TierResolutionFailure) {
             return false;
         }
@@ -56,7 +67,7 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
             return [];
         }
 
-        $location = $this->engine->isLeftEmpty() ? CliCallLocation::InProcess : CliCallLocation::ReviewJob;
+        $location = $this->reviewLocation();
         $sites = [];
 
         foreach ($reviewers as $reviewer) {
@@ -66,6 +77,15 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
         }
 
         return array_values($sites);
+    }
+
+    private function reviewLocation(): CliCallLocation
+    {
+        try {
+            return $this->engine->isConfigured() ? CliCallLocation::ReviewJob : CliCallLocation::InProcess;
+        } catch (InvalidArgumentException) {
+            return CliCallLocation::Refused;
+        }
     }
 
     /**
