@@ -422,7 +422,7 @@ final class GitHubCiExcerptTest extends TestCase
     private function twoBlobsSharingAPrefix(): string
     {
         $seen = [];
-        for ($i = 0; ; ++$i) {
+        for ($i = 0;; ++$i) {
             $content = 'blob '.$i."\n";
             $prefix = substr(sha1('blob '.strlen($content)."\0".$content), 0, 7);
             if (isset($seen[$prefix])) {
