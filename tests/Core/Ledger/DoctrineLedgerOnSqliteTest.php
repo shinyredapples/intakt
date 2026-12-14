@@ -14,6 +14,8 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Tests\Core\Dashboard\Infrastructure\LedgerSelects;
@@ -29,6 +31,8 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(Subjects::class)]
 final class DoctrineLedgerOnSqliteTest extends KernelTestCase
 {
     private Connection $connection;
@@ -62,6 +66,28 @@ final class DoctrineLedgerOnSqliteTest extends KernelTestCase
         $plan = implode(', ', array_map(static fn (mixed $detail): string => is_string($detail) ? $detail : '', array_column($this->connection->fetchAllAssociative('EXPLAIN QUERY PLAN SELECT position, kind, payload FROM ledger_event WHERE kind IN (?) ORDER BY position DESC LIMIT 1', [LedgerEventKind::OutageBegan->value]), 'detail')));
 
         self::assertStringNotContainsString('TEMP B-TREE', $plan);
+    }
+
+    // 30 failures of rounds no card shows come after the bound, so a seek by kind and place alone would walk them; the shown round and the rows without a subject are found through the subject index (#4859).
+    public function testAReadFromAnEventSeeksToTheAskedSubjectsThroughTheSubjectIndex(): void
+    {
+        $first = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, 'start', 'shown'))->id;
+        self::assertNotNull($first);
+        foreach (range(1, 30) as $round) {
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, 'off '.$round, 'off-'.$round))->succeeded());
+        }
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, 'shown failed', 'shown'))->succeeded());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, 'legacy failed'))->succeeded());
+        $this->selects->clear();
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($this->ledger->readOfKindsFrom($first, new Subjects('shown'), LedgerEventKind::ReviewerStarted, LedgerEventKind::ReviewerFailed)));
+
+        self::assertSame(['shown failed', 'legacy failed'], $payloads);
+        self::assertCount(1, $this->selects->queries());
+        [$sql, $params] = $this->selects->queries()[0];
+        $plan = implode(', ', array_map(static fn (mixed $detail): string => is_string($detail) ? $detail : '', array_column($this->connection->fetchAllAssociative('EXPLAIN QUERY PLAN '.$sql, $params), 'detail')));
+        self::assertStringContainsString('USING INDEX ledger_event_subject (kind=? AND subject=? AND position>?)', $plan, $plan);
+        self::assertStringNotContainsString('ledger_event_kind_position', $plan, $plan);
     }
 
     protected function setUp(): void

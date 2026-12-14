@@ -242,11 +242,10 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
 
         $this->shownFirstPages($read);
 
+        // SQLite and MySQL bind an id as its bytes, PostgreSQL as its text, so both forms are compared.
         $bound = array_merge([], ...array_map(static fn (array $query): array => $query[1], $this->ledgerReadsIn($queries)));
-        self::assertSame([true, false], [
-            in_array($this->startRows['quiet-4']->toBinary(), $bound, true),
-            in_array($this->startRows['quiet-1']->toBinary(), $bound, true),
-        ]);
+        $isBound = static fn (Uuid $row): bool => in_array($row->toBinary(), $bound, true) || in_array($row->toRfc4122(), $bound, true);
+        self::assertSame([true, false], [$isBound($this->startRows['quiet-4']), $isBound($this->startRows['quiet-1'])]);
     }
 
     // Only the settled row carries the call's tokens and it names the call alone, so the shown card has a cost only when the read follows its call from the row that ties the call to its round.
@@ -262,6 +261,10 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     // The older review's rows come before every shown card's start, so the read must not compare their text at all; a read that searched the payloads for the shown rounds compared each of them (#4859).
     public function testTheShownCardsHistoryReadInspectsNoPayloadOfAReviewOffEveryPage(): void
     {
+        if (!$this->onSqlite()) {
+            self::markTestSkipped('Counting payload comparisons needs a SQLite user function; this engine has none.');
+        }
+
         [$older] = $this->start('widgets', 1, 'older');
         $this->judge($older);
         for ($reviewer = 0; $reviewer < 300; ++$reviewer) {
@@ -599,6 +602,16 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Uuid::class, $id);
 
         return $id;
+    }
+
+    private function onSqlite(): bool
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection->getNativeConnection() instanceof Sqlite;
     }
 
     private function sqlite(): Sqlite
