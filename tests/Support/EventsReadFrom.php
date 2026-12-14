@@ -24,7 +24,7 @@ final readonly class EventsReadFrom
     {
         $at = array_find_key($this->recorded, static fn (RecordedEvent $recorded): bool => $recorded->id->equals($first));
 
-        // An unknown id reads nothing, as the database's position subquery compares with null.
+        // Nothing for an unknown id, because the database's position subquery then compares with null.
         if (null === $at) {
             return new RecordedEvents([]);
         }
