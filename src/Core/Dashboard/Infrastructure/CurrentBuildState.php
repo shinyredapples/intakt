@@ -35,7 +35,15 @@ final readonly class CurrentBuildState implements LedgerProjection
         $key = CurrentBuildTask::keyOf($row['project'], $row['task']);
         $before = $this->runsOf($key);
         $after = ($before ?? new BuildTaskRuns())->after($row['row'], $this->buildSteps->stepOf($recorded), $position);
-        $this->store(new CurrentBuildTask($key, $row['project'], $row['task'], $this->encoded($after), $this->inFlightOf($after), $after->first, $after->last), $before instanceof BuildTaskRuns);
+        $task = new CurrentBuildTask($key, $row['project'], $row['task'], $this->encoded($after), $this->inFlightOf($after), $after->first, $after->last);
+
+        if (null === $before) {
+            $this->connection->insert(CurrentBuildTask::TABLE, $task->row(), CurrentBuildTask::rowTypes());
+
+            return;
+        }
+
+        $this->connection->update(CurrentBuildTask::TABLE, $task->row(), ['task_key' => $key], CurrentBuildTask::rowTypes());
     }
 
     public function forget(): void
@@ -69,19 +77,6 @@ final readonly class CurrentBuildState implements LedgerProjection
 
     private function inFlightOf(BuildTaskRuns $runs): ?bool
     {
-        return null === $runs->shown ? null : $this->buildSteps->taskOf($runs->shown)->inFlight;
-    }
-
-    private function store(CurrentBuildTask $task, bool $stored): void
-    {
-        $row = $task->row();
-
-        if ($stored) {
-            $this->connection->update(CurrentBuildTask::TABLE, $row, ['task_key' => $row['task_key']], CurrentBuildTask::rowTypes());
-
-            return;
-        }
-
-        $this->connection->insert(CurrentBuildTask::TABLE, $row, CurrentBuildTask::rowTypes());
+        return null === $runs->shown ? null : BuildTaskOfStep::of($runs->shown)->inFlight;
     }
 }

@@ -6,7 +6,6 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
-use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -83,15 +82,6 @@ final readonly class LedgerBuildSteps
         }
 
         return ['project' => $project, 'task' => $task, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'ended_at' => $recorded->recordedAt->format(DATE_ATOM), 'run' => $this->namedRunOf($recorded), 'final' => FinalBuildStep::is($step, $outcome, $payload)];
-    }
-
-    // A task is in flight while its latest step passed short of its run's last step, because a build run stops at its first failed step and ends with its pull request step (a run recorded before that step ends with its push), so either leaves the task at rest (#2732).
-    /**
-     * @param array{project: string, task: string, outcome: string, final: bool} $step
-     */
-    public function taskOf(array $step): BuildTask
-    {
-        return new BuildTask($step['project'], $step['task'], BuildStepOutcome::Passed->value === $step['outcome'] && !$step['final']);
     }
 
     /**

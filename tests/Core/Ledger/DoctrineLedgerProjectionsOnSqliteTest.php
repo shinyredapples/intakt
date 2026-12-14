@@ -87,7 +87,9 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $second = $this->append(LedgerEventKind::ReviewStarted, 'second');
         $this->projections->catchUp($this->projection);
 
-        $this->connection->transactional(fn (): mixed => $this->projections->catchUpWith($this->projection, $first));
+        $this->connection->transactional(function () use ($first): void {
+            $this->projections->catchUpWith($this->projection, $first);
+        });
 
         self::assertSame([[$first, '"first"'], [$second, '"second"']], $this->projection->applied);
         self::assertSame(2, $this->projection->forgotten);

@@ -236,8 +236,8 @@ function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBui
     $firstRead = (hrtime(true) - $started) / 1e6;
     $read = new ReflectionMethod($pages, 'tasks')->invoke($pages, $events);
     assert(is_array($read));
-    $board = array_map(static fn (BuildTask $task): string => sprintf('%s/%s %s', $task->project, $task->task, $task->inFlight ? 'active' : 'ended'), $read);
-    $state = array_map(static fn (BuildTask $task): string => sprintf('%s/%s %s', $task->project, $task->task, $task->inFlight ? 'active' : 'ended'), $kept);
+    $board = array_map(describedTask(...), $read);
+    $state = array_map(describedTask(...), $kept);
 
     if ($state !== $board) {
         throw new RuntimeException(sprintf("The kept build state differs from the board's build input:\n  kept:  %s\n  board: %s", implode(', ', $state), implode(', ', $board)));
@@ -246,6 +246,12 @@ function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBui
     $active = count(array_filter($kept, static fn (BuildTask $task): bool => $task->inFlight));
 
     return sprintf('kept state agrees with the board build input on %d tasks in order (%d active, %d ended), first read %.1f ms, caught-up read median %.1f ms', count($kept), $active, count($kept) - $active, $firstRead, median($current->all(...)));
+}
+
+// Mixed, because the board's read is reached by reflection, so a value that is no task shows its type and fails the comparison.
+function describedTask(mixed $task): string
+{
+    return $task instanceof BuildTask ? sprintf('%s/%s %s', $task->project, $task->task, $task->inFlight ? 'active' : 'ended') : get_debug_type($task);
 }
 
 function keptBuildState(LedgerSeed $seed): string

@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
+use LogicException;
 
 // The board's build input read from the state kept beside the ledger, one row per task, so a request does not read every build step the ledger holds.
 final readonly class CurrentBuildTasks
@@ -29,28 +30,45 @@ final readonly class CurrentBuildTasks
         $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE shown_last IS NOT NULL');
 
         return array_map(
-            static fn (array $row): BuildTask => new BuildTask((string) $row['project'], (string) $row['task'], (bool) $row['in_flight']),
-            $this->inBoardOrder($rows),
+            static fn (array $shown): BuildTask => $shown['task'],
+            $this->inBoardOrder(array_map($this->shownOf(...), $rows)),
         );
+    }
+
+    // A row this state did not write fails the read, because a guessed task or order would show a build that is not there.
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return array{task: BuildTask, first: int, last: int}
+     */
+    private function shownOf(array $row): array
+    {
+        ['project' => $project, 'task' => $task, 'shown_first' => $first, 'shown_last' => $last] = $row;
+
+        if (!is_string($project) || !is_string($task) || !is_numeric($first) || !is_numeric($last)) {
+            throw new LogicException(sprintf('The kept build state holds a row it cannot read in %s.', CurrentBuildTask::TABLE));
+        }
+
+        return ['task' => new BuildTask($project, $task, (bool) $row['in_flight']), 'first' => (int) $first, 'last' => (int) $last];
     }
 
     // Each project where its first shown step stands in the ledger, its tasks newest first, as LedgerBuildSteps::in() orders them, because Working now lists the tasks in this order.
     /**
-     * @param list<array<string, mixed>> $rows
+     * @param list<array{task: BuildTask, first: int, last: int}> $shown
      *
-     * @return list<array<string, mixed>>
+     * @return list<array{task: BuildTask, first: int, last: int}>
      */
-    private function inBoardOrder(array $rows): array
+    private function inBoardOrder(array $shown): array
     {
         $projectFirst = [];
 
-        foreach ($rows as $row) {
-            $project = (string) $row['project'];
-            $projectFirst[$project] = min($projectFirst[$project] ?? PHP_INT_MAX, (int) $row['shown_first']);
+        foreach ($shown as $one) {
+            $project = $one['task']->project;
+            $projectFirst[$project] = min($projectFirst[$project] ?? PHP_INT_MAX, $one['first']);
         }
 
-        usort($rows, static fn (array $one, array $other): int => [$projectFirst[(string) $one['project']], (int) $other['shown_last']] <=> [$projectFirst[(string) $other['project']], (int) $one['shown_last']]);
+        usort($shown, static fn (array $one, array $other): int => [$projectFirst[$one['task']->project], $other['last']] <=> [$projectFirst[$other['task']->project], $one['last']]);
 
-        return $rows;
+        return $shown;
     }
 }

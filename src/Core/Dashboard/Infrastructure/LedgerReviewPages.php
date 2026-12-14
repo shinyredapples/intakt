@@ -149,7 +149,7 @@ final readonly class LedgerReviewPages
      */
     private function tasks(RecordedEvents $events): array
     {
-        return array_map($this->buildSteps->taskOf(...), $this->buildSteps->in($events));
+        return array_map(BuildTaskOfStep::of(...),$this->buildSteps->in($events));
     }
 
     private function rounds(RecordedEvents $events): LedgerRounds

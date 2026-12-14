@@ -9,6 +9,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
+use Intakt\Core\Dashboard\Infrastructure\BuildTaskOfStep;
 use Intakt\Core\Dashboard\Infrastructure\BuildTaskRuns;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
@@ -23,6 +24,7 @@ use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Ledger\Infrastructure\ProjectStoredEvents;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -34,6 +36,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(CurrentBuildTasks::class)]
 #[CoversClass(CurrentBuildState::class)]
 #[CoversClass(BuildTaskRuns::class)]
+#[CoversClass(BuildTaskOfStep::class)]
 #[CoversClass(CurrentBuildTask::class)]
 #[CoversClass(ProjectStoredEvents::class)]
 #[UsesClass(DoctrineLedgerProjections::class)]
@@ -62,7 +65,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     public function testStepsAppendedThroughTheLedgerGiveTheBoardsBuildInput(): void
     {
         $this->buildRun('widgets', '1', ['task', 'mirror', 'clone']);
-        $this->buildRun('gadgets', '2', ['task', 'mirror'], 'clone');
+        $this->failedRun('gadgets', '2', ['task', 'mirror', 'clone']);
         $this->buildRun('widgets', '3', ['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request']);
         $this->buildRun('widgets', '4', ['task']);
 
@@ -164,13 +167,23 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
 
     public function testAnEndedBuildKeepsItsProjectSelectableWithoutAnyReview(): void
     {
-        $this->buildRun('gadgets', '2', ['task'], 'mirror');
+        $this->failedRun('gadgets', '2', ['task', 'mirror']);
         $this->buildRun('widgets', '1', ['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request']);
 
         $tasks = $this->current();
 
         self::assertEquals([new BuildTask('gadgets', '2', false), new BuildTask('widgets', '1', false)], $tasks);
         self::assertSame(['gadgets', 'widgets'], new Board($this->clock->now(), [], $tasks)->idleProjects());
+    }
+
+    public function testAKeptRowWithoutItsPositionsFailsTheRead(): void
+    {
+        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->connection->executeStatement("UPDATE dashboard_build_task SET shown_first = 'not a position'");
+
+        $this->expectException(LogicException::class);
+
+        $this->current();
     }
 
     public function testARolledBackAppendLeavesTheStateAsItWas(): void
@@ -210,7 +223,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     /**
      * @param list<string> $passed
      */
-    private function buildRun(string $project, string $task, array $passed, ?string $failed = null): void
+    private function buildRun(string $project, string $task, array $passed): string
     {
         $run = Uuid::v7()->toRfc4122();
 
@@ -218,9 +231,17 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
             $this->step(['project' => $project, 'run' => $run, 'step' => $step] + ('push' === $step ? ['next' => 'pull_request'] : []), $task);
         }
 
-        if (null !== $failed) {
-            $this->step(['project' => $project, 'run' => $run, 'step' => $failed, 'outcome' => 'failed', 'failure' => 'The step failed.'], $task);
-        }
+        return $run;
+    }
+
+    // The last step fails, because a build run stops at its first failed step.
+    /**
+     * @param non-empty-list<string> $steps
+     */
+    private function failedRun(string $project, string $task, array $steps): void
+    {
+        $run = $this->buildRun($project, $task, array_slice($steps, 0, -1));
+        $this->step(['project' => $project, 'run' => $run, 'step' => array_last($steps), 'outcome' => 'failed', 'failure' => 'The step failed.'], $task);
     }
 
     /**
@@ -257,8 +278,6 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
      */
     private function boardInput(): array
     {
-        $steps = new LedgerBuildSteps();
-
-        return array_map($steps->taskOf(...), $steps->in($this->ledger->readInOrder()));
+        return array_map(BuildTaskOfStep::of(...), new LedgerBuildSteps()->in($this->ledger->readInOrder()));
     }
 }

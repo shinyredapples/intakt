@@ -44,6 +44,20 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $this->applyAfter($projection, $this->lockedPositionOf($projection), $stored);
     }
 
+    private function newestPositionOf(LedgerProjection $projection): int
+    {
+        $newest = $this->connection->fetchOne('SELECT MAX(position) FROM ledger_event WHERE kind = ?', [$projection->kind()->value]);
+
+        return is_numeric($newest) ? (int) $newest : 0;
+    }
+
+    private function appliedPositionOf(LedgerProjection $projection): int
+    {
+        $applied = $this->connection->fetchOne('SELECT position FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
+
+        return is_numeric($applied) ? (int) $applied : 0;
+    }
+
     // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read.
     private function lockedPositionOf(LedgerProjection $projection): int
     {
@@ -96,33 +110,22 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             [$projection->kind()->value, $applied],
         );
 
-        return array_map(fn (array $row): array => [(int) $row['position'], $this->recordedOf($projection, $row)], $rows);
+        return array_map(fn (array $row): array => $this->recordedOf($projection, $row), $rows);
     }
 
     /**
      * @param array<string, mixed> $row
+     *
+     * @return array{int, RecordedEvent}
      */
-    private function recordedOf(LedgerProjection $projection, array $row): RecordedEvent
+    private function recordedOf(LedgerProjection $projection, array $row): array
     {
         $id = $this->connection->convertToPHPValue($row['id'], UuidType::NAME);
         $recordedAt = $this->connection->convertToPHPValue($row['recorded_at'], self::RECORDED_AT_TYPE);
-        assert($id instanceof Uuid && $recordedAt instanceof DateTimeImmutable && is_string($row['payload']));
+        $position = $row['position'];
+        assert($id instanceof Uuid && $recordedAt instanceof DateTimeImmutable && is_string($row['payload']) && is_numeric($position));
         $subject = $row['subject'];
 
-        return new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt);
-    }
-
-    private function newestPositionOf(LedgerProjection $projection): int
-    {
-        $newest = $this->connection->fetchOne('SELECT MAX(position) FROM ledger_event WHERE kind = ?', [$projection->kind()->value]);
-
-        return is_numeric($newest) ? (int) $newest : 0;
-    }
-
-    private function appliedPositionOf(LedgerProjection $projection): int
-    {
-        $applied = $this->connection->fetchOne('SELECT position FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
-
-        return is_numeric($applied) ? (int) $applied : 0;
+        return [(int) $position, new RecordedEvent($id, new LedgerEvent($projection->kind(), $row['payload'], is_string($subject) ? $subject : null), $recordedAt)];
     }
 }
