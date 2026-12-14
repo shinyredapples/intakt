@@ -11,10 +11,10 @@ use Intakt\Core\Build\Contract\BuildStepOutcome;
 final readonly class BuildTaskRuns
 {
     /**
-     * @param list<string>                                                                                                                              $named
+     * @param list<string>                                                                                                                             $named
      * @param list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}> $steps
-     * @param ?array{step: string, outcome: string}                                                                                                     $unnamed
-     * @param array<string, int>                                                                                                                        $firsts
+     * @param ?array{step: string, outcome: string}                                                                                                    $unnamed
+     * @param array<string, int>                                                                                                                       $firsts
      */
     public function __construct(
         public array $named = [],
