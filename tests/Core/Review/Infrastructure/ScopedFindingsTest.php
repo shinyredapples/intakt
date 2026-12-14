@@ -69,7 +69,7 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision after a longer tilde closing fence' => ["## Decisions\n\n~~~~\n1. An example.\n~~~~~~~ \n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a thematic break' => ["## Decisions\n\n---\n\n1. The caller of `Cart::total` moves to #12.\n"];
         yield 'a decision after a fence closed under two list markers on one line' => ["## Decisions\n\n- - ```\n    1. An example.\n    ```\n\n1. The caller of `Cart::total` moves to #12.\n"];
-        yield 'a decision after a fence closed four spaces in under an empty marker it continues' => ["## Decisions\n\n-\n  ```\n  1. An example.\n    ```\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a fence closed four spaces in under an empty marker it continues' => ["## Decisions\n\n-\n  ```\n  1. An example.\n    ```\n\n  1. The caller of `Cart::total` moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
