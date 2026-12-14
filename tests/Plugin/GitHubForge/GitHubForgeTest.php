@@ -421,7 +421,7 @@ final class GitHubForgeTest extends TestCase
         // Past the recorded expiry, so the next mint answers with a token that already lapsed.
         $clock->modify('+2 hours');
         $calls = new GitHubCalls(new MockHttpClient(), FreshReadings::at($clock), $tokens);
-        $forge = GitHubForges::over($calls, $checked);
+        $forge = new GitHubForges()->over($calls, $checked);
 
         try {
             $forge->change(new ChangeId(self::PULL));
@@ -636,7 +636,7 @@ final class GitHubForgeTest extends TestCase
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return GitHubForges::over($calls, $checked);
+        return new GitHubForges()->over($calls, $checked);
     }
 
     /**

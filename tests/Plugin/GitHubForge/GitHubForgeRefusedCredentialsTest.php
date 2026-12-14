@@ -181,7 +181,7 @@ final class GitHubForgeRefusedCredentialsTest extends TestCase
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return GitHubForges::over($calls, $checked);
+        return new GitHubForges()->over($calls, $checked);
     }
 
     private function failureOf(Closure $call): Throwable

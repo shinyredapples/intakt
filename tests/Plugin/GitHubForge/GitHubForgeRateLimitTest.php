@@ -240,7 +240,7 @@ final class GitHubForgeRateLimitTest extends TestCase
         $calls = new GitHubCalls($http, $this->readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return GitHubForges::over($calls, $checked);
+        return new GitHubForges()->over($calls, $checked);
     }
 
     private function rateLimitOf(Closure $call): ForgeRateLimited

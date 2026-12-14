@@ -302,7 +302,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return GitHubForges::over($calls, $checked, verdictLog: $this->log);
+        return new GitHubForges()->loggingVerdictsTo($this->log)->over($calls, $checked);
     }
 
     private function publish(GitHubForge $forge, ?string $comment): void

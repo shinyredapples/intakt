@@ -22,28 +22,45 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// Wires the forge's collaborators in one place, because every forge test builds the same stack over its own calls and only a few of them choose a logger, the lock store or the App id.
-final class GitHubForges
+// Wires the forge's collaborators in one place, because every forge test builds the same stack over its own calls and only a few of them choose the verdict log, the lock store or the App setting.
+final readonly class GitHubForges
 {
     public const string APP_ID = '12345';
 
-    public static function over(
-        GitHubCalls $calls,
-        CheckedInstallationTokens $checked,
-        LoggerInterface $verdictLog = new NullLogger(),
-        LockFactory $locks = new LockFactory(new InMemoryStore()),
-        string $appId = self::APP_ID,
-        LoggerInterface $appLog = new NullLogger(),
-    ): GitHubForge {
+    public function __construct(
+        private LoggerInterface $verdictLog = new NullLogger(),
+        private LockFactory $locks = new LockFactory(new InMemoryStore()),
+        private GitHubAppSetting $app = new GitHubAppSetting(self::APP_ID, new NullLogger()),
+    ) {
+    }
+
+    public function loggingVerdictsTo(LoggerInterface $log): self
+    {
+        return clone($this, ['verdictLog' => $log]);
+    }
+
+    // Shares the lock store, because a retry must meet the lock an earlier delivery took.
+    public function sharingLocks(LockFactory $locks): self
+    {
+        return clone($this, ['locks' => $locks]);
+    }
+
+    public function withApp(GitHubAppSetting $app): self
+    {
+        return clone($this, ['app' => $app]);
+    }
+
+    public function over(GitHubCalls $calls, CheckedInstallationTokens $checked): GitHubForge
+    {
         return new GitHubForge(
             $calls,
             $checked,
             new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
             new PostedComments($calls, $checked, self::APP_ID),
-            new VerdictLocks($locks),
-            new GitHubAppSetting($appId, $appLog),
+            new VerdictLocks($this->locks),
+            $this->app,
             new PullRequestOpenFindings($calls, $checked),
-            new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $verdictLog),
+            new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
         );
     }
 }

@@ -121,12 +121,7 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return GitHubForges::over(
-            $calls,
-            $checked,
-            verdictLog: $this->log,
-            locks: $this->locks,
-        );
+        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
     }
 
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
