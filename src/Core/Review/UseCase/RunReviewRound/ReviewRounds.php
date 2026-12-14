@@ -250,16 +250,6 @@ final readonly class ReviewRounds
         return $recovered;
     }
 
-    // Skipped once a later round of the head was published, because the watcher takes the head's newest publication line as the one in force, and a recovered older round appended after it would replace the newer round's findings with obsolete ones; the later round's own line, or its own recovery, speaks for the head.
-    private function recordRecoveredPublication(ReviewRound $locked): void
-    {
-        $publishedLater = array_filter($this->ofChange($locked), static fn (ReviewRound $other): bool => $other->number() > $locked->number() && $other->sharesHeadWith($locked) && null !== $other->publishedAt());
-
-        if ([] === $publishedLater) {
-            $this->ledger->ownerFindingsPublished($locked, null);
-        }
-    }
-
     /**
      * @param Closure(ReviewRound): mixed $work
      */
@@ -320,6 +310,16 @@ final readonly class ReviewRounds
         }
 
         return $changes;
+    }
+
+    // Skipped once a later round of the head was published, because the watcher takes the head's newest publication line as the one in force, and a recovered older round appended after it would replace the newer round's findings with obsolete ones; the later round's own line, or its own recovery, speaks for the head.
+    private function recordRecoveredPublication(ReviewRound $locked): void
+    {
+        $publishedLater = array_filter($this->ofChange($locked), static fn (ReviewRound $other): bool => $other->number() > $locked->number() && $other->sharesHeadWith($locked) && $other->publishedAt() instanceof DateTimeImmutable);
+
+        if ([] === $publishedLater) {
+            $this->ledger->ownerFindingsPublished($locked, null);
+        }
     }
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
