@@ -11,6 +11,6 @@ final class VerdictStepLimited extends RecoverableMessageHandlingException
 {
     public static function after(?int $resetInSeconds): self
     {
-        return new self('The provider limited the judge\'s call.', retryDelay: null === $resetInSeconds ? null : $resetInSeconds * 1000);
+        return new self('The provider limited the verdict step\'s call.', retryDelay: null === $resetInSeconds ? null : $resetInSeconds * 1000);
     }
 }

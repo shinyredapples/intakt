@@ -19,7 +19,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-#[AsCommand(name: 'intakt:check:pull-request-text', description: 'Check that a build\'s pull request text references every top-level Evidence item of the task and that its body stays under the cap; with a repository and a branch, run the build\'s round, which sends a miss back once and a second in a row to the reviewers')]
+#[AsCommand(name: 'intakt:check:pull-request-text', description: 'Check that a build\'s pull request text references every top-level Evidence item of the task and that its body stays under the cap; with a repository and a branch, run the build\'s round, which sends a miss back once and a second in a row to the Code reviewers')]
 final readonly class CheckPullRequestTextCommand
 {
     public function __construct(
@@ -73,8 +73,8 @@ final readonly class CheckPullRequestTextCommand
     private function wordsOf(PullRequestTextRoute $route): string
     {
         return match ($route) {
-            PullRequestTextRoute::SentBack => 'sent back to the builder',
-            PullRequestTextRoute::ToReviewers => 'handed to the reviewers',
+            PullRequestTextRoute::SentBack => 'sent back to the Developer',
+            PullRequestTextRoute::ToReviewers => 'handed to the Code reviewers',
         };
     }
 
