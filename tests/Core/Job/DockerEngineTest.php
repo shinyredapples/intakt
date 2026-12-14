@@ -14,6 +14,7 @@ use Intakt\Core\Job\Infrastructure\JobInstall;
 use Intakt\Core\Job\Infrastructure\JobNetwork;
 use Intakt\Core\Job\Infrastructure\SweepScope;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -101,13 +102,12 @@ final class DockerEngineTest extends TestCase
         $engine->jobContainers();
     }
 
+    #[DoesNotPerformAssertions]
     public function testAContainerAlreadyGoneCountsAsRemoved(): void
     {
         $engine = $this->engineAnswering('{"message":"No such container"}', 404);
 
         $engine->remove('abc123');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testAWaitRefusedByTheEngineFails(): void
