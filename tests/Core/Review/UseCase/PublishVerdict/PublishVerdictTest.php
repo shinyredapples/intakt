@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -80,10 +81,12 @@ use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -91,6 +94,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Uid\Uuid;
 
 // A real round on SQLite, judged by the application's workflow, published through the GitHub forge over a scripted GitHub, so the test sees the very requests the loop would read.
 #[Group('persistence')]
@@ -1225,14 +1229,23 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
-    public function testAPublishedOwnerP1RecordsOpenOwnerFindingsWithItsFailure(): void
+    /**
+     * @param Closure(self, string): void $upgrade
+     */
+    #[DataProvider('publishedRoundKinds')]
+    public function testAPublishedOwnerP1RecordsOpenOwnerFindingsWithItsFailure(Closure $upgrade): void
     {
         $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->forTheOwner(Severity::P1))]);
+        $upgrade($this, $roundId);
 
         self::assertSame([HeadStatus::Failure, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
-    public function testAPublishedOwnerP3AloneRecordsNoOpenOwnerFindings(): void
+    /**
+     * @param Closure(self, string): void $upgrade
+     */
+    #[DataProvider('publishedRoundKinds')]
+    public function testAPublishedOwnerP3AloneRecordsNoOpenOwnerFindings(Closure $upgrade): void
     {
         $verdicts = ['Look at part 1.' => $this->approval($this->forTheOwner(Severity::P3))];
         $roundId = $this->reviewedRound(self::PULL, $verdicts);
@@ -1242,23 +1255,35 @@ final class PublishVerdictTest extends KernelTestCase
         foreach ($this->publicationsOf($roundId) as $publication) {
             $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
         }
+        $upgrade($this, $roundId);
 
         self::assertStringContainsString('"findings":[{"id":"F1","severity":"P3","fixable_by":"owner"}]', $this->commentBody());
         self::assertSame([HeadStatus::Success, OwnerFindings::None], $this->recordedPublication($roundId));
     }
 
-    public function testAPublishedDeveloperP1RecordsNoOpenOwnerFindings(): void
+    /**
+     * @param Closure(self, string): void $upgrade
+     */
+    #[DataProvider('publishedRoundKinds')]
+    public function testAPublishedDeveloperP1RecordsNoOpenOwnerFindings(Closure $upgrade): void
     {
         $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, 'The thing breaks.'))]);
+        $upgrade($this, $roundId);
 
         self::assertSame([HeadStatus::Failure, OwnerFindings::None], $this->recordedPublication($roundId));
     }
 
-    // In the order the issue names (publication, stale mark, refused withdrawal, accepted withdrawal), each read back from the database, so only the write the forge took clears what the pull request showed.
-    public function testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal(): void
+    // In the order the issue names (publication, stale mark, refused withdrawal, accepted withdrawal), each read back from the database, so only the write the forge took clears what the pull request showed, for a round published before the owner-findings column as for one stored with it.
+    /**
+     * @param Closure(self, string): void $upgrade
+     */
+    #[DataProvider('publishedRoundKinds')]
+    public function testAPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal(Closure $upgrade): void
     {
         $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
         $alreadyHandled = count($this->publicationsOf($roundId));
+        $upgrade($this, $roundId);
+        $beforeTheMark = $this->recordedPublication($roundId);
 
         $this->markStale($roundId);
         $afterTheMark = $this->recordedPublication($roundId);
@@ -1275,9 +1300,35 @@ final class PublishVerdictTest extends KernelTestCase
         $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($withdrawal);
 
         self::assertSame(
-            [[HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Failure, OwnerFindings::None]],
-            [$afterTheMark, $afterTheRefusal, $this->recordedPublication($roundId)],
+            [[HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Success, OwnerFindings::Open], [HeadStatus::Failure, OwnerFindings::None]],
+            [$beforeTheMark, $afterTheMark, $afterTheRefusal, $this->recordedPublication($roundId)],
         );
+    }
+
+    // A later status time alone, because the release before writes it, and not the owner findings, when it publishes the round again after a rollback; recovering from the act list then would tell the owner what that release's write may have withdrawn.
+    public function testOwnerFindingsAnOlderReleasePublishedOverStayUnknown(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+
+        $this->publicationColumns($roundId, 'r.publication.statusAt = :later', ['later' => new DateTimeImmutable('2026-10-30 12:00:01')]);
+
+        self::assertNull($this->verdicts()->publishedOwnerFindingsOf($this->fixture->transactions()->stored($roundId)));
+    }
+
+    public function testARoundTheForgeNeverTookHasNoOwnerFindingsToRecover(): void
+    {
+        $roundId = $this->judgedRound(self::PULL, ['Look at part 1.' => $this->changes($this->forTheOwner(Severity::P1))]);
+
+        self::assertNull($this->verdicts()->publishedOwnerFindingsOf($this->fixture->transactions()->stored($roundId)));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self, string): void}>
+     */
+    public static function publishedRoundKinds(): iterable
+    {
+        yield 'a round stored with its owner findings' => [static function (): void {}];
+        yield 'a round published before the owner-findings column' => [static fn (self $test, string $roundId) => $test->forgetOwnerFindings($roundId)];
     }
 
     protected function setUp(): void
@@ -1678,6 +1729,26 @@ final class PublishVerdictTest extends KernelTestCase
      */
     private function recordedPublication(string $roundId): array
     {
-        return [$this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null, $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()];
+        return [$this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null, $this->verdicts()->publishedOwnerFindingsOf($this->fixture->transactions()->stored($roundId))];
+    }
+
+    // Both columns emptied, as a round published before migration Version20261213100000 holds them.
+    private function forgetOwnerFindings(string $roundId): void
+    {
+        $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL');
+    }
+
+    // Through DQL, so the update reaches the round's row on every database the persistence group runs on.
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function publicationColumns(string $roundId, string $assignments, array $values = []): void
+    {
+        $update = $this->fixture->entities->createQuery('UPDATE '.ReviewRound::class.' r SET '.$assignments.' WHERE r.id = :id')->setParameter('id', Uuid::fromString($roundId), UuidType::NAME);
+        foreach ($values as $name => $value) {
+            $update->setParameter($name, $value);
+        }
+
+        self::assertSame(1, $update->execute());
     }
 }

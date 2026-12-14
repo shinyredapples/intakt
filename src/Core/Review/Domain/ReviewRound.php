@@ -136,6 +136,11 @@ final class ReviewRound implements HasPlace
         return $this->publication->ownerFindings();
     }
 
+    public function publishedBeforeOwnerFindingsWereKept(): bool
+    {
+        return $this->publication->predatesOwnerFindings();
+    }
+
     public function markAsReplay(): void
     {
         $this->replay = true;

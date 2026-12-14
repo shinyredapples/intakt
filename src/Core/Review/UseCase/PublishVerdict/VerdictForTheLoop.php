@@ -55,6 +55,38 @@ final readonly class VerdictForTheLoop
             return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.', null, $this->tokenOf($round)));
         }
 
+        return $this->reviewOf($round);
+    }
+
+    // Recovered from the round's own act list when the forge took it before migration Version20261213100000, because that round's pull request still shows the findings, so reading it as none would end the owner's wait early (issue #5046). Whatever the stale mark says, because the wait ends only when the forge takes the withdrawal, which records none.
+    public function publishedOwnerFindingsOf(ReviewRound $round): ?OwnerFindings
+    {
+        if (!$round->publishedBeforeOwnerFindingsWereKept()) {
+            return $round->publishedOwnerFindings();
+        }
+
+        return ReplayMark::Replay === $round->replayMark() ? OwnerFindings::None : $this->reviewOf($round)->ownerFindings;
+    }
+
+    // The status alone, because a comment that would leak a secret must not reach the forge in any form.
+    public function unpublishable(ReviewRound $round): PublishedVerdict
+    {
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round));
+    }
+
+    // The round's id, so a retried publication finds the comment an earlier attempt posted.
+    private function tokenOf(ReviewRound $round): ReviewToken
+    {
+        return new ReviewToken($round->id()->toRfc4122());
+    }
+
+    private function withoutFindings(PublishedVerdict $verdict): LoopPublication
+    {
+        return new LoopPublication($verdict, OwnerFindings::None);
+    }
+
+    private function reviewOf(ReviewRound $round): LoopPublication
+    {
         // Not reviewed, because only a judging that failed for good publishes a round before its judge transition, so the round has no act list.
         if (RoundState::Judged !== $round->state()) {
             return $this->withoutFindings($this->unreviewed($round));
@@ -75,23 +107,6 @@ final readonly class VerdictForTheLoop
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
 
         return new LoopPublication($verdict, $comment->ownerFindings());
-    }
-
-    // The status alone, because a comment that would leak a secret must not reach the forge in any form.
-    public function unpublishable(ReviewRound $round): PublishedVerdict
-    {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round));
-    }
-
-    // The round's id, so a retried publication finds the comment an earlier attempt posted.
-    private function tokenOf(ReviewRound $round): ReviewToken
-    {
-        return new ReviewToken($round->id()->toRfc4122());
-    }
-
-    private function withoutFindings(PublishedVerdict $verdict): LoopPublication
-    {
-        return new LoopPublication($verdict, OwnerFindings::None);
     }
 
     private function unreviewed(ReviewRound $round): PublishedVerdict

@@ -57,6 +57,12 @@ final class KeptPublication
         return $this->isKept() && $this->ownerFindingsAt?->format('Y-m-d H:i:s') === $this->statusAt?->format('Y-m-d H:i:s') ? $this->ownerFindings : null;
     }
 
+    // Published with both owner-findings columns empty, because only a release before migration Version20261213100000 publishes that way; a row with either column written is this release's, and one whose status time no longer matches stays unknown, since a later write by the release before may have withdrawn them.
+    public function predatesOwnerFindings(): bool
+    {
+        return $this->at instanceof DateTimeImmutable && null === $this->ownerFindings && null === $this->ownerFindingsAt;
+    }
+
     // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).
     private function isKept(): bool
     {

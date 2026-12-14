@@ -17,7 +17,7 @@ final class Version20261213100000 extends AbstractMigration
         return 'Keep on review_round whether the findings the forge took with its verdict leave a P1 or P2 open for the owner';
     }
 
-    // Nullable for good and without a backfill, because a rollback keeps the database and the release before publishes its rounds without the column; a round published before it reads its owner findings as unknown until its next publication (docs/design/02-principles.md, add, don't move, on upgrade).
+    // Nullable for good and without a backfill, because a rollback keeps the database and the release before publishes its rounds without the column (docs/design/02-principles.md, add, don't move, on upgrade); a round published before it has its owner findings recovered from its stored act list when they are read (VerdictForTheLoop::publishedOwnerFindingsOf(), issue #5046).
     public function up(Schema $schema): void
     {
         $table = $schema->getTable('review_round');
