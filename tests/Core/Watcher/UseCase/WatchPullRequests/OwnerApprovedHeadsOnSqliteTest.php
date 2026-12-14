@@ -224,9 +224,9 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     private function approvedHeads(): OwnerApprovedHeads
     {
         $ledger = $this->fixture->ledger();
-        $approvals = new class($this->askForge(...)) implements OwnerApprovals {
+        $approvals = new readonly class($this->askForge(...)) implements OwnerApprovals {
             /** @param Closure(AwaitedOwnerApproval): bool $ask */
-            public function __construct(private readonly Closure $ask)
+            public function __construct(private Closure $ask)
             {
             }
 

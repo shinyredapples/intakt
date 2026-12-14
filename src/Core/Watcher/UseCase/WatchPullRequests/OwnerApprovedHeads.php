@@ -13,6 +13,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Symfony\Component\Lock\LockInterface;
 
 // Records the owner's approval of the round whose owner findings are open at a pull request's head, once per round, so the findings it settles are read from the ledger and not from the forge on every view.
 final readonly class OwnerApprovedHeads
@@ -51,7 +52,7 @@ final readonly class OwnerApprovedHeads
     {
         $lock = $this->holds->tryToHold($project, $change->id->value);
 
-        if (null === $lock) {
+        if (!$lock instanceof LockInterface) {
             return;
         }
 
