@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Platform;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use RuntimeException;
 
-// Asks flock() directly instead of a production probe, because no production code reads a delivery's lock before queue recovery lands; flock tells apart open files, so a lock this process holds through another handle reads as held too.
+// Asks flock() directly instead of the recovery's freeHold(), because a test must read a lock without taking it or removing its files; flock tells apart open files, so a lock this process holds through another handle reads as held too.
 final readonly class DeliveryLockProbe
 {
     public function __construct(private string $directory)
