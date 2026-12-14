@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Dashboard\Infrastructure\BuildTaskRuns;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 #[CoversClass(ShowTaskController::class)]
 #[CoversClass(LedgerBuildSteps::class)]
 #[CoversClass(LatestBuildRun::class)]
+#[CoversClass(BuildTaskRuns::class)]
 #[CoversClass(ParkedQuestionTexts::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(ParkedQuestion::class)]

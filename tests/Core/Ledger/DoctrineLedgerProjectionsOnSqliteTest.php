@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Ledger;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -83,7 +85,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(0, $this->projection->forgotten);
     }
 
-    public function testARowStoredBelowTheAppliedOnesAppliesEveryRowAgain(): void
+    public function testAnAppendBelowTheAppliedPositionLeavesTheStateAndItsPositionAsTheyWere(): void
     {
         $first = $this->append(LedgerEventKind::ReviewStarted, 'first');
         $second = $this->append(LedgerEventKind::ReviewStarted, 'second');
@@ -94,7 +96,103 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         });
 
         self::assertSame([[$first, '"first"'], [$second, '"second"']], $this->projection->applied);
-        self::assertSame(2, $this->projection->forgotten);
+        self::assertSame(1, $this->projection->forgotten);
+        self::assertSame($second, $this->appliedPosition());
+    }
+
+    public function testAnAppendAboveTheAppliedOnesAppliesItsRowWithoutForgettingTheState(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(2, 'second');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUpWith($this->projection, 2);
+        });
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame(1, $this->projection->forgotten);
+        self::assertSame(2, $this->appliedPosition());
+    }
+
+    public function testTheFirstAppendOfAProjectionNeverAppliedBuildsItsState(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->storeWithoutTheListener(2, 'second');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUpWith($this->projection, 2);
+        });
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+        self::assertSame(2, $this->appliedPosition());
+    }
+
+    public function testACatchUpInsideAnOpenTransactionOnAnotherEngineThanSqliteLeavesALateRowToTheNextOne(): void
+    {
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('SQLite builds the state again inside an open transaction, because its write lock waits for every reader.');
+        }
+
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUp($this->projection);
+        });
+        self::assertSame([[2, '"second"']], $this->projection->applied);
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+    }
+
+    public function testACatchUpInsideAnOpenTransactionOnSqliteAppliesALateRow(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Only SQLite builds the state again inside an open transaction.');
+        }
+
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+
+        $this->connection->transactional(function (): void {
+            $this->projections->catchUp($this->projection);
+        });
+
+        self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
+    }
+
+    // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction holds a view without the other writer's row, which the other writer then commits with its position before this one appends.
+    public function testAnAppendWhoseSnapshotPredatesAnotherWritersCommitDropsNoneOfItsRows(): void
+    {
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('SQLite has one writer, and its write lock waits for every reader, so no transaction reads before another commits and writes after it.');
+        }
+
+        $other = DriverManager::getConnection($this->connection->getParams());
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+
+        try {
+            $this->connection->beginTransaction();
+            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
+            $other->transactional(function (Connection $other): void {
+                $this->storeWithoutTheListener(2, 'second', $other);
+                new DoctrineLedgerProjections($other)->catchUpWith(new RecordingProjection(), 2);
+            });
+            $this->storeWithoutTheListener(3, 'third');
+            $this->projections->catchUpWith($this->projection, 3);
+            $this->connection->commit();
+        } finally {
+            $other->close();
+        }
+
+        self::assertSame(1, $this->projection->forgotten);
+        self::assertSame([[1, '"first"']], array_slice($this->projection->applied, 0, 1));
+        self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
     }
 
     public function testALedgerThatLostRowsAppliesTheRemainingRowsAgain(): void
@@ -121,7 +219,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(2, $this->projection->forgotten);
     }
 
-    public function testARowNumberedBelowTheAppliedOnesIsAppliedWithTheNextStoredRowOfItsKind(): void
+    public function testARowNumberedBelowTheAppliedOnesIsLeftByTheNextAppendToTheNextCatchUp(): void
     {
         $this->storeWithoutTheListener(2, 'second');
         $this->projections->catchUp($this->projection);
@@ -131,9 +229,12 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         $this->connection->transactional(function (): void {
             $this->projections->catchUpWith($this->projection, 3);
         });
+        // Equal rather than same, because engines return the numbers as text or as integers.
+        self::assertEquals([2, 1], $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE));
+
+        $this->projections->catchUp($this->projection);
 
         self::assertSame([[1, '"first"'], [2, '"second"'], [3, '"third"']], $this->projection->applied);
-        // Equal rather than same, because engines return the numbers as text or as integers.
         self::assertEquals([3, 3], $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE));
     }
 
@@ -172,9 +273,25 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
     }
 
     // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
-    private function storeWithoutTheListener(int $position, string $payload): void
+    private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
     {
-        $this->connection->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+        ($connection ?? $this->connection)->insert('ledger_event',['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+    }
+
+    private function appliedRows(): int
+    {
+        $rows = $this->connection->fetchOne('SELECT applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [RecordingProjection::class]);
+        self::assertIsNumeric($rows);
+
+        return (int) $rows;
+    }
+
+    private function rowsUpToTheAppliedPosition(): int
+    {
+        $rows = $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [LedgerEventKind::ReviewStarted->value, $this->appliedPosition()]);
+        self::assertIsNumeric($rows);
+
+        return (int) $rows;
     }
 
     private function appliedPosition(): ?int

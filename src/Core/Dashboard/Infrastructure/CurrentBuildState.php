@@ -62,10 +62,10 @@ final readonly class CurrentBuildState implements LedgerProjection
             return null;
         }
 
-        /** @var array{named: list<string>, current: ?string, steps: list<string>, unnamed: ?array{step: string, outcome: string}, shown: ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}, firsts: array<string, int>} $runs */
+        /** @var array{named: list<string>, current: ?string, steps: list<array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>, unnamed: ?array{step: string, outcome: string}, firsts: array<string, int>} $runs */
         $runs = json_decode($row['runs'], true, flags: JSON_THROW_ON_ERROR);
 
-        return new BuildTaskRuns($runs['named'], $runs['current'], $runs['steps'], $runs['unnamed'], $runs['shown'], $this->positionOf($row['shown_first']), $this->positionOf($row['shown_last']), $runs['firsts']);
+        return new BuildTaskRuns($runs['named'], $runs['current'], $runs['steps'], $runs['unnamed'], $this->positionOf($row['shown_first']), $this->positionOf($row['shown_last']), $runs['firsts']);
     }
 
     private function positionOf(mixed $position): ?int
@@ -75,11 +75,13 @@ final readonly class CurrentBuildState implements LedgerProjection
 
     private function encoded(BuildTaskRuns $runs): string
     {
-        return json_encode(['named' => $runs->named, 'current' => $runs->current, 'steps' => $runs->steps, 'unnamed' => $runs->unnamed, 'shown' => $runs->shown, 'firsts' => $runs->firsts], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return json_encode(['named' => $runs->named, 'current' => $runs->current, 'steps' => $runs->steps, 'unnamed' => $runs->unnamed, 'firsts' => $runs->firsts], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     private function inFlightOf(BuildTaskRuns $runs): ?bool
     {
-        return null === $runs->shown ? null : BuildTaskOfStep::of($runs->shown)->inFlight;
+        $shown = $runs->shown();
+
+        return null === $shown ? null : BuildTaskOfStep::of($shown)->inFlight;
     }
 }

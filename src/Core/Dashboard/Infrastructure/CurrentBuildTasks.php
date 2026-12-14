@@ -27,7 +27,8 @@ final readonly class CurrentBuildTasks
     public function all(): array
     {
         $this->projections->catchUp($this->state);
-        $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE shown_last IS NOT NULL');
+        // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it.
+        $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE in_flight IS NOT NULL OR shown_first IS NOT NULL OR shown_last IS NOT NULL');
 
         return array_map(
             static fn (array $shown): BuildTask => $shown['task'],
@@ -43,13 +44,13 @@ final readonly class CurrentBuildTasks
      */
     private function shownOf(array $row): array
     {
-        ['project' => $project, 'task' => $task, 'shown_first' => $first, 'shown_last' => $last] = $row;
+        ['project' => $project, 'task' => $task, 'in_flight' => $inFlight, 'shown_first' => $first, 'shown_last' => $last] = $row;
 
-        if (!is_string($project) || !is_string($task) || !is_numeric($first) || !is_numeric($last)) {
+        if (!is_string($project) || !is_string($task) || null === $inFlight || !is_numeric($first) || !is_numeric($last)) {
             throw new LogicException(sprintf('The kept build state holds a row it cannot read in %s.', CurrentBuildTask::TABLE));
         }
 
-        return ['task' => new BuildTask($project, $task, (bool) $row['in_flight']), 'first' => (int) $first, 'last' => (int) $last];
+        return ['task' => new BuildTask($project, $task, (bool) $inFlight), 'first' => (int) $first, 'last' => (int) $last];
     }
 
     // Each project where its first shown step stands in the ledger, its tasks newest first, as LedgerBuildSteps::in() orders them, because Working now lists the tasks in this order.

@@ -33,15 +33,23 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             return;
         }
 
-        $this->connection->transactional(function () use ($projection): void {
-            $this->applyAfter($projection, $this->lockedAppliedOf($projection), $this->storedOf($projection)[0]);
+        $rebuilds = $this->readsEveryCommitOnceLocked();
+
+        $this->connection->transactional(function () use ($projection, $rebuilds): void {
+            $this->applyAfter($projection, $this->lockedAppliedOf($projection), $this->storedOf($projection)[0], $rebuilds);
         });
     }
 
-    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it.
+    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It never builds the state again, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its plain reads would miss that writer's rows; catchUp() does it in a transaction of its own.
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
-        $this->applyAfter($projection, $this->lockedAppliedOf($projection), $stored);
+        $this->applyAfter($projection, $this->lockedAppliedOf($projection), $stored, rebuilds: false);
+    }
+
+    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
+    private function readsEveryCommitOnceLocked(): bool
+    {
+        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     /**
@@ -99,15 +107,22 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         }
     }
 
-    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind.
+    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind. Where the transaction's reads may predate the lock, the state and its position are left as they are: the count cannot tell a late row from rows its snapshot misses, and the next catch-up in its own transaction builds the state again.
     /**
      * @param array{int, int} $applied
      */
-    private function applyAfter(LedgerProjection $projection, array $applied, int $stored): void
+    private function applyAfter(LedgerProjection $projection, array $applied, int $stored, bool $rebuilds): void
     {
         [$position, $rows] = $applied;
 
+        // A state never applied is built in any transaction, because a writer that keeps it would have left a position, so no row its snapshot misses was applied by one.
+        $rebuilds = $rebuilds || 0 === $position;
+
         if (0 === $position || $position > $stored || $this->rowsUpTo($projection, $position) !== $rows) {
+            if (!$rebuilds) {
+                return;
+            }
+
             $projection->forget();
             [$position, $rows] = [0, 0];
         }

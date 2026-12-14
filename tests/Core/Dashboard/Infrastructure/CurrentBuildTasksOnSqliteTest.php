@@ -176,7 +176,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertSame(['gadgets', 'widgets'], new Board($this->clock->now(), [], $tasks)->idleProjects());
     }
 
-    public function testAKeptRowWithoutItsPositionsFailsTheRead(): void
+    public function testAKeptRowWithoutItsFirstPositionFailsTheRead(): void
     {
         $this->step(['run' => self::NEWER, 'step' => 'task']);
         $this->connection->executeStatement('UPDATE dashboard_build_task SET shown_first = NULL');
@@ -186,15 +186,51 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->current();
     }
 
+    public function testAKeptRowWithoutItsLastPositionFailsTheRead(): void
+    {
+        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->connection->executeStatement('UPDATE dashboard_build_task SET shown_last = NULL');
+
+        $this->expectException(LogicException::class);
+
+        $this->current();
+    }
+
+    public function testAKeptRowWithoutItsActiveFlagFailsTheRead(): void
+    {
+        $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $this->connection->executeStatement('UPDATE dashboard_build_task SET in_flight = NULL');
+
+        $this->expectException(LogicException::class);
+
+        $this->current();
+    }
+
+    public function testAKeptRowThatShowsNoStepLeavesItsTaskOutOfTheRead(): void
+    {
+        $this->step(['run' => self::OLDER, 'step' => 'task']);
+        $this->step(['run' => self::NEWER, 'step' => 'no such step']);
+
+        self::assertEquals([['in_flight' => null, 'shown_first' => null, 'shown_last' => null]], $this->connection->fetchAllAssociative('SELECT in_flight, shown_first, shown_last FROM dashboard_build_task'));
+        self::assertSame([], $this->current());
+    }
+
+    // The kept rows are read straight from their tables at each point, because a read through CurrentBuildTasks::all() catches up first and would repair a state the rollback left wrong.
     public function testARolledBackAppendLeavesTheStateAsItWas(): void
     {
         $this->step(['run' => self::NEWER, 'step' => 'task']);
+        $before = $this->keptRows();
         $this->connection->beginTransaction();
         $this->step(['run' => self::NEWER, 'step' => 'mirror', 'outcome' => 'failed', 'failure' => 'The mirror is gone.']);
+        $inside = $this->keptRows();
         $this->connection->rollBack();
+        $after = $this->keptRows();
 
+        self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => (int) $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
+        self::assertEquals([[$this->newestPosition() + 1, 2]], $inside['position']);
+        self::assertEquals(0, $inside['tasks'][0]['in_flight']);
+        self::assertEquals($before, $after);
         self::assertEquals([new BuildTask('widgets', '1', true)], $this->current());
-        self::assertEquals($this->boardInput(), $this->current());
     }
 
     public function testARowStoredBelowTheAppliedOnesBuildsTheStateAgain(): void
@@ -315,6 +351,25 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     {
         $this->clock->sleep(1);
         $this->connection->insert('ledger_event', ['id' => Uuid::v7(), 'kind' => LedgerEventKind::BuildStepEnded->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => $this->clock->now(), 'subject' => null] + (null === $position ? [] : ['position' => $position]), ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
+    }
+
+    /**
+     * @return array{tasks: list<array<string, mixed>>, position: list<list<mixed>>}
+     */
+    private function keptRows(): array
+    {
+        return [
+            'tasks' => $this->connection->fetchAllAssociative('SELECT task_key, runs, in_flight, shown_first, shown_last FROM dashboard_build_task ORDER BY task_key'),
+            'position' => $this->connection->fetchAllNumeric('SELECT position, applied_rows FROM ledger_projection'),
+        ];
+    }
+
+    private function newestPosition(): int
+    {
+        $position = $this->connection->fetchOne('SELECT MAX(position) FROM ledger_event');
+        self::assertIsNumeric($position);
+
+        return (int) $position;
     }
 
     /**
