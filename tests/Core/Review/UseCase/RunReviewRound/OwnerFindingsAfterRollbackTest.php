@@ -22,7 +22,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(HeadStatus::class)]
 final class OwnerFindingsAfterRollbackTest extends KernelTestCase
 {
-    // The three columns as the release before writes them when the forge takes its withdrawal, a second after this release published.
+    // Written by hand, because the release before writes these three columns, and no others, when the forge takes its withdrawal after a rollback.
     public function testAWithdrawalTheReleaseBeforePublishedLeavesTheOwnerFindingsUnknown(): void
     {
         $fixture = new RoundFixture(self::getContainer());
