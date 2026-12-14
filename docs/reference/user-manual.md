@@ -137,6 +137,8 @@ On a new install, before any review has run, a **Set up Intakt** button beside *
 
 A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards of the next page, at most 12), which opens the board on that column's next page. A later page also has **Show the newest 12**, back to the first page.
 
+The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows.
+
 With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
 
 When a column changes while the board is open (a review starts or is judged), the live update brings its newest 12 cards across every project and each project's newest 12, so with a project chosen the column shows that project's newest 12 and its own **Show more** link, as on a loaded board. A column showing a later page shows its first page again.
@@ -815,7 +817,7 @@ php bin/console messenger:consume async
 
 The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
 
-Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
+Each worker marks each message it handles with a lock file in `var/data/locks/async-deliveries`, beside the database, and a second file holding when it took the message or last kept it alive. That file is empty when taking the message or a keepalive took 10 seconds or more. The lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks after a restart, so a stopped worker's message waits the ninety minutes below.
 
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
@@ -2999,6 +3001,12 @@ When a task's build cannot start for a reason of its own, `php bin/console intak
 A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: the message becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
+
+A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds).
+
+A keepalive that fails, or that takes 10 seconds or more by elapsed time or by the system clock, clears the mark and is logged too, and the later keepalives of that message are refused. Either way the worker goes on handling the message and keeps its other messages alive.
+
+During an update, a worker of this release and a worker of an earlier release that already marks its messages never handle the same message at once: both lock the same file for it.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

@@ -194,21 +194,30 @@ final class LedgerRounds
         return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
     }
 
-    // The same reviews as reviews(), placed, decided, priced and marked the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work.
+    // The same reviews as reviews(), placed and decided the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work; neither priced nor marked, because only the cards a column shows carry a cost and a mark (priced()), while Working now and the counts need every card placed (#4858).
     /**
      * @return list<Review>
      */
     public function cards(): array
     {
-        $grouped = $this->grouped();
+        return array_map($this->cardOn(...), $this->grouped());
+    }
 
-        if ([] === $grouped) {
+    // Every round of each shown card priced in one batch and marked, as reviews() prices and marks it, so a card's cost is still the sum of all its rounds.
+    /**
+     * @param list<Review> $shown
+     *
+     * @return list<Review>
+     */
+    public function priced(array $shown): array
+    {
+        if ([] === $shown) {
             return [];
         }
 
-        $costs = $this->costsOf(array_merge(...$grouped));
+        $costs = $this->costsOf(array_merge(...array_map(static fn (Review $card): array => $card->rounds, $shown)));
 
-        return array_map(fn (array $rounds): Review => $this->cardOn($rounds, $costs), $grouped);
+        return array_map(fn (Review $card): Review => $this->pricedAndMarked($card, $costs), $shown);
     }
 
     // In the ledger order of each round's first readable start, because the review list sorts by it and a later start must not move a round; without cost, tokens or replay mark, because the list shows none of them and each costs a query per round.
@@ -368,6 +377,11 @@ final class LedgerRounds
         return Decision::Blocked === $decision ? self::UNRECORDED_REASON : null;
     }
 
+    private function pricedAndMarked(Review $card, RoundCostList $costs): Review
+    {
+        return $card->withRounds(array_map(fn (ReviewedRound $round): ReviewedRound => $round->withCost($costs->of($round->round))->markedAs($this->markOf($round)), $card->rounds));
+    }
+
     // Priced together, because each pricing goes through every usage row of the read.
     /**
      * @param list<ReviewedRound> $rounds
@@ -390,11 +404,11 @@ final class LedgerRounds
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    private function cardOn(array $rounds, RoundCostList $costs): Review
+    private function cardOn(array $rounds): Review
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->decidedForTheCard($member->withCost($costs->of($member->round))->markedAs($this->markOf($member))), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        return new Review(array_map($this->decidedForTheCard(...), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.

@@ -125,6 +125,14 @@ abstract class DashboardPageTestCase extends WebTestCase
         $this->replayMarks->store($round, $mark);
     }
 
+    /**
+     * @return list<string>
+     */
+    protected function roundsAskedForTheirReplayMark(): array
+    {
+        return $this->replayMarks->roundsAsked();
+    }
+
     private function serveTheSameFactsIn(TestContainer $container): void
     {
         $container->set(Ledger::class, $this->ledger);
