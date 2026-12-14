@@ -45,6 +45,27 @@ final readonly class WatchedHeads
         return $red;
     }
 
+    // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
+    public function ownerFindingsOpenAt(string $project, string $change, string $head): ?string
+    {
+        $open = null;
+
+        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
+            $payload = PayloadFields::of($line);
+
+            if (!$this->names($line, $project, $change) || $head !== $payload->text('head')) {
+                continue;
+            }
+
+            $round = $payload->text('round');
+            $open = LedgerEventKind::OwnerFindingsPublished === $line->event->kind
+                ? ('open' === $payload->text('findings') ? $round : null)
+                : ($round === $open ? null : $open);
+        }
+
+        return $open;
+    }
+
     // By the number alone for a pull request, as the payload stores it (slashes escaped), so every spelling of it is read and names() keeps the right ones.
     private function mentionOf(string $change): Mentions
     {

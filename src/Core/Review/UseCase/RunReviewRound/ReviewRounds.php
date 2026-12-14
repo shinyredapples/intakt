@@ -212,10 +212,14 @@ final readonly class ReviewRounds
         return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later)));
     }
 
-    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
+    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile; the owner findings' ledger line in the same transaction, so no approval is read against a publication that rolled back.
     public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
+        $this->withLockedRound($round->id(), function (ReviewRound $locked) use ($status, $ownerFindings): void {
+            $before = $locked->publishedOwnerFindings();
+            $locked->recordPublication($this->clock->now(), $status, $ownerFindings);
+            $this->ledger->ownerFindingsPublished($locked, $before);
+        });
     }
 
     // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
@@ -235,9 +239,10 @@ final readonly class ReviewRounds
     public function recoverOwnerFindings(Uuid $roundId, OwnerFindings $ownerFindings): bool
     {
         $recovered = false;
-        $this->withLockedRound($roundId, static function (ReviewRound $locked) use ($ownerFindings, &$recovered): void {
+        $this->withLockedRound($roundId, function (ReviewRound $locked) use ($ownerFindings, &$recovered): void {
             if ($locked->publishedBeforeOwnerFindingsWereKept()) {
                 $locked->recoverOwnerFindings($ownerFindings);
+                $this->ledger->ownerFindingsPublished($locked, null);
                 $recovered = true;
             }
         });

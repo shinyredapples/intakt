@@ -1,0 +1,266 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
+
+use Closure;
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Domain\OwnerFindings;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\RunReviewRound\OwnerFindingsPublished;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerApprovals;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
+
+// On SQLite through the stored rounds and the Doctrine ledger, because the order that decides is the ledger's append order between a round's publication and an approval.
+#[CoversClass(OwnerApprovedHeads::class)]
+#[CoversClass(WatchedHeads::class)]
+#[CoversClass(RoundLedger::class)]
+#[CoversClass(ReviewRounds::class)]
+#[UsesClass(WatcherLedger::class)]
+#[UsesClass(OwnerFindingsPublished::class)]
+#[UsesClass(ChangePublications::class)]
+final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
+{
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+
+    private RoundFixture $fixture;
+
+    private LockFactory $locks;
+
+    /** @var Closure(AwaitedOwnerApproval): bool */
+    private Closure $forge;
+
+    /** @var list<string> */
+    private array $roundsAsked = [];
+
+    public function testAnApprovalAfterThePublicationSettlesTheRoundOnce(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (): bool => true;
+
+        $this->pass();
+        $this->pass();
+
+        self::assertNull($this->awaitedRound());
+        self::assertSame([$round], $this->approvedRounds());
+        self::assertSame([$round], $this->roundsAsked);
+    }
+
+    public function testAnApprovalOfAnEarlierPublicationLeavesANewRoundOnTheSameHeadOpen(): void
+    {
+        $first = $this->publishedWithOpenOwnerFindings();
+        // As GitHubOwnerApprovals answers: the owner's comment follows the first round's verdict comment only.
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $first === $awaited->round->value;
+        $this->pass();
+
+        $second = $this->publishedWithOpenOwnerFindings();
+        $this->pass();
+
+        self::assertSame($second, $this->awaitedRound());
+        self::assertSame([$first], $this->approvedRounds());
+    }
+
+    public function testAnApprovalReadBeforeANewPublicationOfTheSameHeadIsNotRecordedAfterIt(): void
+    {
+        $first = $this->publishedWithOpenOwnerFindings();
+        $second = null;
+        // The new round publishes while the forge read of the first round's approval is on the way.
+        $this->forge = function () use (&$second): bool {
+            $second = $this->publishedWithOpenOwnerFindings();
+
+            return true;
+        };
+
+        $this->pass();
+
+        self::assertNotSame($first, $second);
+        self::assertSame($second, $this->awaitedRound());
+        self::assertSame([], $this->approvedRounds());
+    }
+
+    public function testTwoOverlappingPassesRecordOneApproval(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $overlapped = false;
+        // The second pass runs while the first waits on its forge read, and records first.
+        $this->forge = function () use (&$overlapped): bool {
+            if (!$overlapped) {
+                $overlapped = true;
+                $this->pass();
+            }
+
+            return true;
+        };
+
+        $this->pass();
+
+        self::assertSame([$round], $this->approvedRounds());
+        self::assertSame([$round, $round], $this->roundsAsked);
+    }
+
+    public function testAPassThatFindsThePublicationLockHeldLeavesTheApprovalToTheNextPass(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (): bool => true;
+        $held = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL);
+        self::assertNotNull($held);
+
+        $this->pass();
+        self::assertSame([], $this->approvedRounds());
+
+        $held->release();
+        $this->pass();
+        self::assertSame([$round], $this->approvedRounds());
+    }
+
+    public function testTheSamePublicationTakenAgainKeepsItsApproval(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (): bool => true;
+        $this->pass();
+
+        $this->publish($round, OwnerFindings::Open);
+
+        self::assertNull($this->awaitedRound());
+    }
+
+    public function testAWithdrawnPublicationAsksTheForgeNothing(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->publish($round, OwnerFindings::None);
+        $this->forge = static fn (): bool => true;
+
+        $this->pass();
+
+        self::assertNull($this->awaitedRound());
+        self::assertSame([], $this->roundsAsked);
+    }
+
+    public function testAPublicationWithoutOpenOwnerFindingsAwaitsNoApproval(): void
+    {
+        $this->publish($this->fixture->startAtHead(self::PULL, $this->head()), OwnerFindings::None);
+
+        self::assertNull($this->awaitedRound());
+    }
+
+    public function testADeclinedApprovalRecordsNothing(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (): bool => false;
+
+        $this->pass();
+
+        self::assertSame($round, $this->awaitedRound());
+        self::assertSame([], $this->approvedRounds());
+    }
+
+    public function testOpenOwnerFindingsOfAnotherHeadAwaitNothingAtThisHead(): void
+    {
+        $this->publishedWithOpenOwnerFindings();
+
+        self::assertNull(new WatchedHeads($this->fixture->ledger())->ownerFindingsOpenAt('alpha', self::PULL, str_repeat('d', 40)));
+        self::assertNull(new WatchedHeads($this->fixture->ledger())->ownerFindingsOpenAt('beta', self::PULL, $this->head()));
+    }
+
+    public function testRecoveredOpenOwnerFindingsAwaitTheOwnersApproval(): void
+    {
+        $round = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($round, OwnerFindings::None);
+        // Emptied as a round published before migration Version20261213100000 holds them.
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL, published_owner_findings_at = NULL');
+
+        self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($round), OwnerFindings::Open));
+
+        self::assertSame($round, $this->awaitedRound());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->forge = static fn (): bool => false;
+    }
+
+    private function publishedWithOpenOwnerFindings(): string
+    {
+        $round = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($round, OwnerFindings::Open);
+
+        return $round;
+    }
+
+    private function publish(string $round, OwnerFindings $ownerFindings): void
+    {
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($round), HeadStatus::Success, $ownerFindings);
+    }
+
+    private function pass(): void
+    {
+        $this->approvedHeads()->recordFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($this->head()), new DateTimeImmutable('2026-10-30 12:00:00')));
+    }
+
+    private function approvedHeads(): OwnerApprovedHeads
+    {
+        $ledger = $this->fixture->ledger();
+        $approvals = new class($this->askForge(...)) implements OwnerApprovals {
+            /** @param Closure(AwaitedOwnerApproval): bool $ask */
+            public function __construct(private readonly Closure $ask)
+            {
+            }
+
+            public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool
+            {
+                return ($this->ask)($awaited);
+            }
+        };
+
+        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger));
+    }
+
+    private function askForge(AwaitedOwnerApproval $awaited): bool
+    {
+        $this->roundsAsked[] = $awaited->round->value;
+
+        return ($this->forge)($awaited);
+    }
+
+    private function awaitedRound(): ?string
+    {
+        return new WatchedHeads($this->fixture->ledger())->ownerFindingsOpenAt('alpha', self::PULL, $this->head());
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function approvedRounds(): array
+    {
+        return array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('round'), iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerApprovedHead), false));
+    }
+
+    private function head(): string
+    {
+        return str_repeat('a', 40);
+    }
+}
