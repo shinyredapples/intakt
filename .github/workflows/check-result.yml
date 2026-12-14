@@ -1,0 +1,56 @@
+name: check-result
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only: no checkout of pull request code, no secrets, read-only token
+    workflows: [ci]
+    types: [completed]
+permissions: {}
+jobs:
+  publish:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # A run ID spans attempts, so job, metadata and report are of this attempt only.
+      - name: Look up the failed check job of this attempt
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          failed=$(gh api "$api/jobs?per_page=100" --jq 'any(.jobs[]; .name == "check" and .conclusion == "failure")')
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          if [ "$failed" = true ]; then gh api "$api" > "$RUNNER_TEMP/run.json"; fi
+      - name: Download the raw check report
+        if: steps.check.outputs.failed == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: check-raw-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/raw
+      - name: Build the check result
+        if: steps.check.outputs.failed == 'true'
+        run: bin/check-result "$RUNNER_TEMP/raw/raw.json" "$RUNNER_TEMP/run.json" config/gates/gate-names.txt "$RUNNER_TEMP/result"
+      - name: Upload the check result
+        if: steps.check.outputs.failed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/result/check-result.json
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+      - name: Write the job summary
+        if: steps.check.outputs.failed == 'true'
+        run: cat "$RUNNER_TEMP/result/summary.md" >> "$GITHUB_STEP_SUMMARY"
