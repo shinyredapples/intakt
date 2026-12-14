@@ -9,7 +9,6 @@ use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
-use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
@@ -22,15 +21,12 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
-use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
-use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
-use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -125,7 +121,12 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return GitHubForges::over($calls, $checked, verdictLog: $this->log, locks: $this->locks);
+        return GitHubForges::over(
+            $calls,
+            $checked,
+            verdictLog: $this->log,
+            locks: $this->locks,
+        );
     }
 
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
