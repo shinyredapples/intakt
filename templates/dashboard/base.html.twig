@@ -246,9 +246,10 @@
     const linkedProject = [...projectFilter.options].find((option) => option.defaultSelected && option.value !== '');
     const storedProject = read('intakt-project');
     // A board Show more link names its column and page, and a project only when it pages that project's cards. Another page may take the same names for its own, so only a page holding the board counts.
+    const shownBoardScope = () => document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
     const boardPage = (address) => document.querySelector('.board[data-scope]') !== null && address.searchParams.has('column') && address.searchParams.has('page');
     // The board scopes a link to any project a card carries, which the picker may not list (assets/column-more.js).
-    const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
+    const boardScope = shownBoardScope();
     const unlistedScope = boardScope !== '' && ![...projectFilter.options].some((option) => option.value === boardScope);
     // The option for a linked board project the picker does not list is the page's own, so a pushed list keeps it, and the board's, so choosing it keeps the project in the address a reload sends.
     const boardOption = (scope) => {
@@ -326,9 +327,9 @@
                     // Hide on an open column or the strip of a folded one is found again by its class, so Escape still folds a column opened from its strip after a push.
                     const focusedControl = ['.col-hide', '.col-fold'].find((control) => focused?.matches(control)) ?? null;
                     render(stream);
-                    // The pushed column shows first pages, so on a project's board page the address drops the column's later page and keeps the rest, and a reload shows what the column shows. An address without a project is every project's later page, which the startup above shows as All projects over the stored project, so it stays as it is and a reload keeps All projects.
+                    // The pushed column shows first pages, so on a project's board page the address drops the column's later page and keeps the rest, and a reload shows what the column shows. An address without a project, or with an empty one, is every project's later page, which the startup above shows as All projects over the stored project, so it stays as it is and a reload keeps All projects. The board's resolved scope tells the two apart, not the parameter's presence.
                     const address = new URL(location.href);
-                    if (address.searchParams.has('project') && `col-${address.searchParams.get('column')}` === replaced.id) {
+                    if (shownBoardScope() !== '' && `col-${address.searchParams.get('column')}` === replaced.id) {
                         address.searchParams.delete('column');
                         address.searchParams.delete('page');
                         history.replaceState(history.state, '', address);
@@ -380,7 +381,7 @@
                 // The shared list lacks the projects a page offers for its own rows (History), so those are kept, or the push would take them and their choice away.
                 const pageOptions = [...shownFilter.options].filter((option) => 'pageOption' in option.dataset);
                 // The linked board's project is the page's own as well, so a pushed list that drops it keeps it and the picker still names the cards the board shows.
-                const boardScope = document.querySelector('.board[data-scope]')?.dataset.scope ?? '';
+                const boardScope = shownBoardScope();
                 render(stream);
                 const missing = (value) => ![...shownFilter.options].some((option) => option.value === value);
                 const lost = pageOptions.filter((kept) => missing(kept.value));

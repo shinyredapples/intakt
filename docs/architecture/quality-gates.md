@@ -594,7 +594,7 @@ Tests in `tests/Gates/RegistrationGateCommandsTest.php`, on the fixture's real c
 
 It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
 
-Nothing calls it yet: no workflow runs it. `bin/check` writes the raw report only when `INTAKT_CHECK_RESULT` names a file ([the raw report](#the-raw-report)). The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
+`check-result.yml` runs it from the default branch ([CI](ci.md)). `bin/check` writes the raw report only when `INTAKT_CHECK_RESULT` names a file ([the raw report](#the-raw-report)). The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
 
 The gate list is `config/gates/gate-names.txt`, one gate name per line, the gate order that `bin/check --static-gates` prints under `order`. The result holds only these fields:
 

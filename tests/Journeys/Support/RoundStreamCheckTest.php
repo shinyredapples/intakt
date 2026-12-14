@@ -7,6 +7,7 @@ namespace Intakt\Tests\Journeys\Support;
 use Intakt\Core\Dashboard\Infrastructure\MercureRoundUpdates;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DomCrawler\Crawler;
@@ -30,10 +31,9 @@ final class RoundStreamCheckTest extends TestCase
         </body></html>
         HTML;
 
+    #[DoesNotPerformAssertions]
     public function testARecordingThatFitsThePageAndEndsJudgedPasses(): void
     {
-        $this->expectNotToPerformAssertions();
-
         $this->check([
             $this->placed('correctness')."\n".$this->update('append', 'reviewer-round-1-correctness-activity', '<li>read_file</li>'),
             $this->progress(1),
@@ -43,17 +43,15 @@ final class RoundStreamCheckTest extends TestCase
         ]);
     }
 
+    #[DoesNotPerformAssertions]
     public function testProgressThatStaysTheSamePasses(): void
     {
-        $this->expectNotToPerformAssertions();
-
         $this->check([$this->progress(1), $this->progress(1), $this->judged()]);
     }
 
+    #[DoesNotPerformAssertions]
     public function testAReviewerPlacedAfterThePageLoadedMayBeTargetedOnceItsPlaceIsAppended(): void
     {
-        $this->expectNotToPerformAssertions();
-
         $this->check([
             $this->placed('security').$this->update('append', 'reviewer-round-1-security-text', 'Looking'),
             $this->update('append', 'reviewer-round-1-security-activity', '<li>read_file</li>'),
@@ -61,10 +59,9 @@ final class RoundStreamCheckTest extends TestCase
         ]);
     }
 
+    #[DoesNotPerformAssertions]
     public function testTheCellsOfATableRowPlacedAfterThePageLoadedMayBeTargeted(): void
     {
-        $this->expectNotToPerformAssertions();
-
         $this->check([
             '<turbo-stream action="append" targets="#round-round-1-reviewers:not(:has(#round-round-1-reviewer-security-state))"><template><tr><td id="round-round-1-reviewer-security-state">verdict</td><td id="round-round-1-reviewer-security-stop"></td></tr></template></turbo-stream>'
             .$this->update('replace', 'round-round-1-reviewer-security-state', '<td id="round-round-1-reviewer-security-state">verdict</td>')
@@ -73,10 +70,9 @@ final class RoundStreamCheckTest extends TestCase
         ]);
     }
 
+    #[DoesNotPerformAssertions]
     public function testUpdatesOnAnotherRoundsTopicAreLeftOut(): void
     {
-        $this->expectNotToPerformAssertions();
-
         new RoundStreamCheck()->assertFitsThePage(self::ROUND, [
             $this->onTopic($this->judged()),
             new Update(MercureRoundUpdates::topicOf('round-2'), 'plain text', true),
@@ -154,10 +150,9 @@ final class RoundStreamCheckTest extends TestCase
         ]);
     }
 
+    #[DoesNotPerformAssertions]
     public function testATargetsStreamThatMatchesNothingOnThePageIsNoFailureByItself(): void
     {
-        $this->expectNotToPerformAssertions();
-
         $this->check([$this->placed('correctness'), $this->judged()]);
     }
 

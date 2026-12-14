@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Platform;
 
 use Closure;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
 use Intakt\Core\Platform\Infrastructure\TransportCallStart;
+use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
 use Intakt\Tests\Support\SecondProcess;
@@ -41,6 +45,7 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Worker;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 // Every receiver and lock set is built anew on the same queue file and lock directory, as two containers on one volume would build theirs, because flock tells apart open files, not processes.
 #[Group('persistence')]
@@ -50,7 +55,9 @@ use Symfony\Component\Process\Process;
 #[CoversClass(AsyncDeliveryLocks::class)]
 #[CoversClass(HeldDelivery::class)]
 #[CoversClass(TransportCallStart::class)]
+#[CoversClass(AbandonedAsyncDeliveries::class)]
 #[UsesClass(DeliveryLockFailed::class)]
+#[UsesClass(ReviewWithReviewer::class)]
 final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 {
     private const string DELIVERED_LONG_AGO = '2026-01-01 00:00:00';
@@ -554,6 +561,308 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame(self::FETCHED_AT, $this->markerDateOf($id));
     }
 
+    public function testRecoveryGivesBackTheDeliveryOfAKilledConsumerBeforeItsRedeliveryTimeout(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+
+        $givenBack = $this->recovery()->giveBack();
+
+        self::assertSame(1, $givenBack);
+        self::assertNull($this->deliveredAt($id));
+        self::assertFileDoesNotExist(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
+        self::assertFileDoesNotExist($this->markerOf($id));
+        self::assertCount(1, $this->receiverOnTheSystemClock()->get());
+    }
+
+    public function testTwoRecoveryAndReceiverInstancesOnTheSameDirectoryLeaveALiveDeliveryAlone(): void
+    {
+        $id = $this->queued();
+        [$envelope] = $this->receiverOnTheSystemClock()->get();
+        $deliveredAt = $this->deliveredAt($id);
+
+        $givenBack = [$this->recovery()->giveBack(), $this->recovery()->giveBack()];
+        $fetchedByTheOther = $this->receiverOnTheSystemClock()->get();
+
+        self::assertSame([0, 0], $givenBack);
+        self::assertSame([], $fetchedByTheOther);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+        self::assertTrue($this->heldElsewhere($id));
+        self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
+    }
+
+    // The row was left by a killed consumer and timed out, so a second consumer takes it again; recovery is tried while Doctrine has marked it delivered and the receiver has not yet locked it.
+    public function testRecoveryCannotRunWhileDoctrineHasDeliveredARowWhoseLockTheReceiverHasNotYetTaken(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->deliveredLongAgo($id);
+        file_put_contents($this->markerOf($id), self::DELIVERED_LONG_AGO);
+        $insideTheFetch = null;
+        $paused = new SerializerPausedInsideTheFetch(function () use (&$insideTheFetch, $id): void {
+            $insideTheFetch ??= ['row delivered again' => self::DELIVERED_LONG_AGO !== $this->deliveredAt($id), 'recovery' => $this->recoveryOutcome()];
+        });
+
+        [$envelope] = $this->receiverOn($this->transport($paused), new NativeClock())->get();
+        $deliveredAt = $this->deliveredAt($id);
+        $afterTheFetch = $this->recovery()->giveBack();
+
+        self::assertSame(['row delivered again' => true, 'recovery' => 'refused'], $insideTheFetch);
+        self::assertSame(0, $afterTheFetch);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+        self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
+    }
+
+    public function testRecoveryLeavesADeliveryOfAConsumerWithoutDeliveryLocksAlone(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $deliveredAt = $this->deliveredAt($id);
+
+        $givenBack = [$this->recovery()->giveBack(), $this->recovery()->giveBack()];
+
+        self::assertSame([0, 0], $givenBack);
+        self::assertNotNull($deliveredAt);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+    }
+
+    // The killed consumer's fetch is aged with its row, because a row is handed out again only a redeliver timeout after the fetch that dated its marker; the worker of the earlier release takes no lock and leaves that free lock file in place.
+    public function testRecoveryLeavesARowAWorkerOfTheEarlierReleaseTookAgainOverAStaleLockAlone(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->deliveredLongAgo($id);
+        file_put_contents($this->markerOf($id), self::DELIVERED_LONG_AGO);
+        $this->transport(new PhpSerializer())->get();
+        $deliveredAt = $this->deliveredAt($id);
+
+        $givenBack = $this->recovery()->giveBack();
+
+        self::assertSame(0, $givenBack);
+        self::assertNotSame(self::DELIVERED_LONG_AGO, $deliveredAt);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+    }
+
+    // The fetch is aged ten minutes before the keepalive, so only the keepalive's date can match the row's delivered_at it moved.
+    public function testATrackedDeliveryKeptAliveAndThenLeftByAKilledConsumerIsGivenBack(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer(function (TrackedAsyncReceiver $receiver, Envelope $envelope) use ($id): void {
+            $tenMinutesAgo = new NativeClock()->now()->modify('-600 seconds')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+            $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$tenMinutesAgo, $id]);
+            file_put_contents($this->markerOf($id), $tenMinutesAgo);
+            $receiver->keepalive($envelope);
+        });
+        $keptAliveAt = $this->deliveredAt($id);
+        $markerDate = $this->markerDateOf($id);
+
+        $givenBack = $this->recovery()->giveBack();
+
+        self::assertNotNull($keptAliveAt);
+        self::assertGreaterThanOrEqual($keptAliveAt, $markerDate);
+        self::assertSame(1, $givenBack);
+        self::assertNull($this->deliveredAt($id));
+    }
+
+    // The consumer keeps the row alive and dies between the recovery's read of the row and its lock, so only a read under the lock sees the date its marker carries.
+    public function testADeliveryKeptAliveAndAbandonedWhileRecoveryHasItListedIsStillGivenBack(): void
+    {
+        $id = $this->queued();
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($id): string {
+            $receiver = $this->receiverOnTheSystemClock();
+            [$envelope] = $receiver->get();
+            $consumer->mark('fetched');
+            $consumer->waitFor('go');
+            $tenMinutesAgo = new NativeClock()->now()->modify('-600 seconds')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+            $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [$tenMinutesAgo, $id]);
+            file_put_contents($this->markerOf($id), $tenMinutesAgo);
+            $receiver->keepalive($envelope);
+            $consumer->mark('kept');
+            sleep(60);
+
+            return 'not killed';
+        });
+        $consumer->waitFor('fetched');
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE id = ?', [new NativeClock()->now()->modify('-1200 seconds')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'), $id]);
+        $listedAt = $this->deliveredAt($id);
+        $recovery = $this->recoveryIn($this->folder.'/locks', new SerializerPausedInsideTheFetch(static function () use ($consumer): void {
+            $consumer->mark('go');
+            $consumer->waitFor('kept');
+            $consumer->abandon();
+        }));
+
+        $givenBack = $recovery->giveBack();
+
+        self::assertNotNull($listedAt);
+        self::assertSame(1, $givenBack);
+        self::assertNull($this->deliveredAt($id));
+    }
+
+    public function testTheCommandTheContainerStartRunsGivesBackAKilledConsumersDeliveryBeforeItsRedeliveryTimeout(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+
+        $output = $this->recoveryTheContainerStartRuns();
+
+        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $output);
+        self::assertNull($this->deliveredAt($id));
+        self::assertCount(1, $this->receiverOnTheSystemClock()->get());
+    }
+
+    // The live consumer stays blocked after its fetch through both runs, as a consumer of the same start would be while a second container on the volume starts.
+    public function testTheCommandTheContainerStartRunsTwiceLeavesALiveConsumersDeliveryAndLockAlone(): void
+    {
+        $abandoned = $this->queued();
+        $this->killedConsumer();
+        $live = $this->queued();
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer): string {
+            $held = $this->receiverOnTheSystemClock()->get();
+            $consumer->mark('fetched');
+            $consumer->waitFor('recovered twice');
+
+            return count($held).' held';
+        });
+        $consumer->waitFor('fetched');
+        $deliveredAt = $this->deliveredAt($live);
+
+        try {
+            $first = $this->recoveryTheContainerStartRuns();
+            $afterTheFirst = [$this->deliveredAt($live), $this->heldElsewhere($live)];
+            $second = $this->recoveryTheContainerStartRuns();
+            $afterTheSecond = [$this->deliveredAt($live), $this->heldElsewhere($live)];
+        } finally {
+            $consumer->mark('recovered twice');
+        }
+
+        self::assertSame('1 held', $consumer->outcome());
+        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $first);
+        self::assertStringContainsString('Deliveries given back to the async queue: 0.', $second);
+        self::assertNull($this->deliveredAt($abandoned));
+        self::assertNotNull($deliveredAt);
+        self::assertSame([$deliveredAt, true], $afterTheFirst);
+        self::assertSame([$deliveredAt, true], $afterTheSecond);
+    }
+
+    public function testRecoveryLeavesAReviewerDeliveryAloneThoughItsLockProvesItAbandoned(): void
+    {
+        $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
+        $id = $sent->last(TransportMessageIdStamp::class)?->getId();
+        self::assertIsNumeric($id);
+        $id = (string) $id;
+        $this->killedConsumer();
+        $deliveredAt = $this->deliveredAt($id);
+
+        $givenBack = [$this->recovery()->giveBack(), $this->recovery()->giveBack()];
+
+        self::assertSame([0, 0], $givenBack);
+        self::assertNotNull($deliveredAt);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+        self::assertFileExists(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
+        self::assertFileExists($this->markerOf($id));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function markersThatProveNothing(): iterable
+    {
+        yield 'no date' => [''];
+        yield 'a date that is not on the calendar' => ['2026-02-30 10:00:00'];
+        yield 'a date followed by a NUL byte' => ["2026-12-12 10:00:00\0"];
+        yield 'a date before the delivery' => [self::DELIVERED_LONG_AGO];
+        yield 'a date past the touch window of the delivery' => ['2099-01-01 00:00:00'];
+    }
+
+    #[DataProvider('markersThatProveNothing')]
+    public function testAFreeLockWhoseMarkerProvesNothingLeavesItsRowToTheTimeoutAndIsRemoved(string $date): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        file_put_contents($this->markerOf($id), $date);
+        $deliveredAt = $this->deliveredAt($id);
+
+        $givenBack = $this->recovery()->giveBack();
+
+        self::assertSame(0, $givenBack);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+        self::assertFileDoesNotExist(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
+        self::assertFileDoesNotExist($this->markerOf($id));
+    }
+
+    public function testARecoveryWhoseUpdateFailsKeepsTheProofForTheNextRun(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->connection()->executeStatement('CREATE TRIGGER refuse_give_back BEFORE UPDATE ON messenger_messages BEGIN SELECT RAISE(ABORT, \'database is locked\'); END');
+
+        try {
+            $this->recovery()->giveBack();
+            self::fail('The recovery was expected to fail.');
+        } catch (Throwable) {
+        }
+
+        $this->connection()->executeStatement('DROP TRIGGER refuse_give_back');
+        $afterTheFailure = $this->recovery()->giveBack();
+
+        self::assertSame(1, $afterTheFailure);
+        self::assertNull($this->deliveredAt($id));
+    }
+
+    public function testTheFreeLockOfARowThatIsGoneIsRemoved(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->connection()->executeStatement('DELETE FROM messenger_messages WHERE id = ?', [$id]);
+
+        $givenBack = $this->recovery()->giveBack();
+
+        self::assertSame(0, $givenBack);
+        self::assertFileDoesNotExist(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
+        self::assertFileDoesNotExist($this->markerOf($id));
+    }
+
+    public function testRecoveryWithAnUnsearchableLockDirectoryFailsAndLeavesTheQueueAlone(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $deliveredAt = $this->deliveredAt($id);
+        chmod($this->folder.'/locks', 0o600);
+
+        if (is_executable($this->folder.'/locks')) {
+            self::markTestSkipped('This process bypasses directory permissions, so the lock directory stays searchable.');
+        }
+
+        try {
+            $this->recovery()->giveBack();
+            self::fail('The recovery was expected to fail.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+    }
+
+    public function testRecoveryUnderAnUnsearchableParentFailsAndLeavesTheQueueAlone(): void
+    {
+        $id = $this->queued();
+        $this->transport(new PhpSerializer())->get();
+        $deliveredAt = $this->deliveredAt($id);
+        mkdir($this->folder.'/closed');
+        chmod($this->folder.'/closed', 0o600);
+
+        if (is_executable($this->folder.'/closed')) {
+            self::markTestSkipped('This process bypasses directory permissions, so the parent stays searchable.');
+        }
+
+        try {
+            $this->recoveryIn($this->folder.'/closed/locks')->giveBack();
+            self::fail('The recovery was expected to fail.');
+        } catch (DeliveryLockFailed) {
+        }
+
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-async-deliveries-'.bin2hex(random_bytes(6));
@@ -564,7 +873,96 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ([$this->folder.'/locks', $this->folder.'/closed'] as $directory) {
+            if (is_dir($directory)) {
+                chmod($directory, 0o700);
+            }
+        }
+
         new Filesystem()->remove($this->folder);
+    }
+
+    // On the system clock, because the marker's date is compared with the delivered_at Doctrine writes from it.
+    /**
+     * @param ?Closure(TrackedAsyncReceiver, Envelope): void $beforeTheKill
+     */
+    private function killedConsumer(?Closure $beforeTheKill = null): void
+    {
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer) use ($beforeTheKill): string {
+            $receiver = $this->receiverOnTheSystemClock();
+            [$envelope] = $receiver->get();
+
+            if ($beforeTheKill instanceof Closure) {
+                $beforeTheKill($receiver, $envelope);
+            }
+
+            $consumer->mark('fetched');
+            sleep(60);
+
+            return 'not killed';
+        });
+        $consumer->waitFor('fetched');
+        $consumer->abandon();
+    }
+
+    private function recovery(): AbandonedAsyncDeliveries
+    {
+        return $this->recoveryIn($this->folder.'/locks');
+    }
+
+    // On a clock of its own, because only the recovery's pauses while it waits for the claim read it, and a test must not wait for them.
+    private function recoveryIn(string $directory, SerializerInterface $serializer = new PhpSerializer()): AbandonedAsyncDeliveries
+    {
+        $doctrine = self::createStub(ManagerRegistry::class);
+        $doctrine->method('getConnection')->willReturn($this->connection());
+        $clock = new MockClock(self::FETCHED_AT);
+
+        return new AbandonedAsyncDeliveries(
+            $doctrine,
+            'doctrine://default',
+            $serializer,
+            new AsyncDeliveryLocks($directory, $clock, self::REDELIVER_TIMEOUT, $clock),
+            ReviewWithReviewer::class,
+        );
+    }
+
+    // The command docker/entrypoint.sh runs, in a kernel of its own on this queue; the test kernel keeps its delivery locks under its share directory, so that place is linked to the directory every receiver here uses.
+    private function recoveryTheContainerStartRuns(): string
+    {
+        $filesystem = new Filesystem();
+
+        // Under test/, because the kernel's share directory is APP_SHARE_DIR followed by its environment.
+        if (!is_link($this->folder.'/share/test/locks/async-deliveries')) {
+            $filesystem->mkdir([$this->folder.'/locks', $this->folder.'/share/test/locks']);
+            $filesystem->symlink($this->folder.'/locks', $this->folder.'/share/test/locks/async-deliveries');
+        }
+
+        $recovery = new Process([PHP_BINARY, 'bin/console', 'intakt:messenger:recover-async-deliveries', '--no-interaction'], dirname(__DIR__, 3), [
+            'APP_ENV' => 'test',
+            'DATABASE_URL' => 'sqlite:///'.$this->folder.'/queue.db',
+            'MESSENGER_TRANSPORT_DSN' => 'doctrine://default',
+            'APP_SHARE_DIR' => $this->folder.'/share',
+            // Its own, because the compiled container keeps the share directory it was built with.
+            'APP_CACHE_DIR' => $this->folder.'/cache',
+            'APP_LOG_DIR' => $this->folder.'/log',
+            // Cleared, because Dotenv lets its files override every variable this list names, and the runner's own Dotenv may have named the ones above.
+            'SYMFONY_DOTENV_VARS' => false,
+        ]);
+        $recovery->setTimeout(120);
+        $recovery->run();
+
+        self::assertTrue($recovery->isSuccessful(), $recovery->getErrorOutput().$recovery->getOutput());
+
+        return $recovery->getOutput();
+    }
+
+    private function recoveryOutcome(): string
+    {
+        try {
+            return sprintf('%d given back', $this->recovery()->giveBack());
+        } catch (DeliveryLockFailed) {
+            return 'refused';
+        }
     }
 
     private function queued(): string
