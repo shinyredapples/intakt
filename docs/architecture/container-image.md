@@ -24,6 +24,8 @@ A failed rebuild ends the start. `EntrypointSampleSeedTest` rebuilds with `INTAK
 
 It ends the start on a dotenv file that cannot be parsed, an `APP_CACHE_DIR` or `APP_ENV` of two lines, an `APP_BUILD_DIR` with a carriage return, a read that prints other than the four named lines, an `INTAKT_CONTAINER_ENGINE` of two lines, and a failed warmup.
 
+Then, on every start, it runs `intakt:vendor:check-clis --no-interaction` in the foreground, which runs `claude --version` or `codex --version` for each tier that maps to `claude_code` or `codex` and is called in Intakt's own process ([Where a tier's calls run](requirements.md#where-a-tiers-calls-run)). A failed check prints the project, tier key and CLI of each such tier and ends the start before the sweep and any worker. `EntrypointProcessesTest` shows a failed one starting nothing.
+
 Then, when the last read gave `INTAKT_CONTAINER_ENGINE=docker`, it runs `intakt:job:sweep --no-interaction` in the foreground, so the job containers, egress proxies and networks a stopped, killed or rebooted start left are removed before any worker can start a job ([Job containers](job-containers.md#the-sweep-at-start)). A failed sweep prints its reason and ends the start; an empty, unset or other value skips it, so an install without an engine needs no Docker socket.
 
 `EntrypointProcessesTest` shows the sweep ending before any consumer starts, no sweep without `docker`, and a failed sweep starting nothing. `EntrypointSampleSeedTest` shows a `docker` value from `.env.test.local` sweeping after the warmup, and an empty value in the environment winning over it.
@@ -72,7 +74,7 @@ SQLite, the hub's Bolt file and the queue's delivery locks ([Queue recovery](que
 
   The stand-ins are bash scripts that loop over `sleep` without `exec`, so `/proc` keeps their arguments. They end on SIGTERM and can be stopped with SIGSTOP. A `sleep` stand-in runs the entrypoint's one second poll for a tenth of a second and leaves its 0.1 second stop steps, so the 8 second grace stays.
 
-  The `php` stand-in ends at once the migration, the start's inline `php -r` that reads the kernel's environment and folders (it prints `APP_ENV=test`, `APP_CACHE_DIR` with the test's folder, an empty `APP_BUILD_DIR` and the `INTAKT_CONTAINER_ENGINE` the test sets), and the start's `cache:warmup`. `APP_CACHE_DIR` points into the test's own folder, so the rebuild removes nothing in the checkout.
+  The `php` stand-in ends at once the migration, the start's inline `php -r` that reads the kernel's environment and folders (it prints `APP_ENV=test`, `APP_CACHE_DIR` with the test's folder, an empty `APP_BUILD_DIR` and the `INTAKT_CONTAINER_ENGINE` the test sets), the start's `cache:warmup` and its `intakt:vendor:check-clis`, which fails with `CLI_CHECK_FAILURE` when the test sets it. `APP_CACHE_DIR` points into the test's own folder, so the rebuild removes nothing in the checkout.
 
   Its `intakt:job:sweep` notes its start and end, waits while `HOLD_SWEEP` is set until the test releases it, and fails with `SWEEP_FAILURE`; its `intakt:messenger:recover-async-deliveries` does the same with `HOLD_RECOVERY` and `RECOVERY_FAILURE`. Each consumer notes whether the sweep and the recovery had ended when it started.
 

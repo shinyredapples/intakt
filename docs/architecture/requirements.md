@@ -120,12 +120,26 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 | Command | Called by | What for | Needed | Version | In the image |
 |---|---|---|---|---|---|
 | `claude` (Claude Code) | `symfony/ai-claude-code-platform` through `ConfinedClaudeCodeClient` | a reviewer or the judge on a subscription login (the judge's call without `--allowedTools`, `--disallowed-tools` and `--mcp-config`), called as `claude --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --allowedTools <tool>... --disallowed-tools <tool>... --append-system-prompt <instruction> --json-schema <schema> --mcp-config <file> --model <name> -p <prompt>`; a round's reviewer gets `--session-id <uuid>` instead of `--no-session-persistence`, and its resume `--resume <id>` with a short continue prompt ([Network outages](network-outages.md#session-ids-and-resume)) | only for that provider | a release with those flags (2.1.302 accepts them; 2.1.330 was tried with `--resume`) | yes: the release image ships it at `/usr/local/bin/claude` for callers in Intakt's own process, such as the judge (`IsolatedClaudeCodeCli`), pinned to the `@anthropic-ai/claude-code` version in `docker/job/cli/package.json` (#4713) |
+| `claude --version` | `intakt:vendor:check-clis` (`src/Plugin/SymfonyAiVendor/UseCase/CheckTierClis/LocalClis.php`), which `docker/entrypoint.sh` runs at every start | checking, before any worker starts, that the CLI of a tier called in Intakt's own process can run: looked up on `PATH` with Symfony's `ExecutableFinder`, as the bridge does, then run once in the temporary folder with a 10 second limit; not found, a start failure, the limit or an exit code other than 0 ends the start | when a tier called in the process maps to `claude_code` | any | yes |
+
+### Where a tier's calls run
+
+`InProcessTierCalls` (beside `LocalClis`) decides which tier calls run a CLI in Intakt's own process, for each project, from its tiers, their substitutes and its review panel:
+
+| Caller | Tier | Where its calls run |
+|---|---|---|
+| the judge (the Code reviewers' verdict step) | `light` (`Vendor::JUDGE_TIER`) | always in Intakt's own process |
+| the escalation review of a recurring P1 | `strong` (`EscalationReviews::TIER`) | always in Intakt's own process |
+| a Code reviewer (the core panel, a rule's reviewers, the technical writer, and every tier a `model:` label can move it to, which is any tier mapped to its own provider) | its tier | in a review job when `INTAKT_CONTAINER_ENGINE` names an engine and the provider is one `JobRoute` sends to a job (`claude_code` and `codex`), whose image ships both CLIs ([below](#called-in-a-review-job-on-an-install-with-a-container-engine)); otherwise in Intakt's own process |
+
+A tier's substitutes count with it, because a call reaches them when its own provider has no free account. Only the in-process calls are checked at start; a tier used only by review jobs is not, so a `codex` tier of reviewers boots on an image without `codex`. A failed check prints one line per call, naming the project, the tier key, the provider, the caller and the CLI, and the entrypoint then ends the start. Commands the owner runs by hand (`intakt:build:size` on the `standard` tier, `intakt:vendor:probe`, `intakt:codex:probe`) also call in the process, but are not checked at start: they fail at once with the bridge's own error.
 
 ## Called when a tier maps to `codex`, and by `intakt:codex:probe`
 
 | Command | Called by | What for | Needed | Version | In the image |
 |---|---|---|---|---|---|
 | `codex` (Codex CLI) | `symfony/ai-codex-platform` through `IsolatedCodexCli` (a reviewer through `ConfinedCodexClient` too) | a reviewer, or the probe's one call, on an account's subscription login, called as `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --disable <feature>... --model <name> --config web_search="disabled" --config model_reasoning_effort="<effort>" <prompt>` (a reviewer's call in a round also gets `--config mcp_servers.intakt-review.url=...`, `.bearer_token_env_var="INTAKT_REVIEW_SERVER_BEARER"`, `.enabled_tools=[...]` and `.required=true`; it runs without `--ephemeral`, and its resume as `codex exec --json <the same options> resume <id> <continue prompt>`, see [Network outages](network-outages.md#session-ids-and-resume)), the features `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks` | only for that provider or command | a release that knows those flags, feature names and MCP server settings (0.160.0 accepts them; it refuses an unknown feature; 0.171.0 was tried with `exec resume`; on a ChatGPT login 0.172.0 refuses `gpt-6.3-astra` and 0.177.1 runs it) | no |
+| `codex --version` | `intakt:vendor:check-clis`, as `claude --version` above | the same start check, for a tier called in Intakt's own process that maps to `codex` ([Where a tier's calls run](#where-a-tiers-calls-run)); on the release image, which has no `codex`, such a tier ends the start | when a tier called in the process maps to `codex` | any | no |
 
 ## Called in a review job, on an install with a container engine
 
