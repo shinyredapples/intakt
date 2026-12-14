@@ -2290,7 +2290,11 @@ Intakt also checks this itself on every new commit. When an earlier round record
 
 That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
 
-Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A code block ends as Markdown ends it: only at a line of at least as many of its opening backticks or tildes, indented at most three spaces, so a decision written after a more deeply indented marker is still part of the example. A decision in other words, or one that also says some of it stays here, moves nothing. Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
+Write that decision as exactly that one sentence, outside a code block, with the symbol as the finding names it. A decision in other words, or one that also says some of it stays here, moves nothing.
+
+A code block ends as Markdown ends it: only at a line of at least as many of its opening backticks or tildes, indented at most three spaces, so a decision written after a more deeply indented marker is still part of the example.
+
+Only a finding whose whole text is one short sentence such as "Nothing calls `Cart::total`." or "`Cart::total` is unused." is lowered; a finding that says more, or says something else is unused, keeps the reviewer's severity.
 
 The tools described below and the conversation kept for a round are those of a reviewer running inside Intakt. A Claude Code reviewer in a review job reads its read-only copy of the head with its own tool and stores no conversation (see [Job images](#job-images)).
 
