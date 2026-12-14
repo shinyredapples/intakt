@@ -330,6 +330,32 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertSame(0, $loaded());
     }
 
+    // On the migrated schema, because a seek that only the entity mapping's index allows would still scan the off-page reviewer rows by kind and position on an install (#4859 review).
+    public function testTheShownCardsHistoryReadSeeksTheirRoundsThroughTheSubjectIndexOfTheMigratedSchema(): void
+    {
+        if (!$this->onSqlite()) {
+            self::markTestSkipped('The query plan is read with SQLite\'s EXPLAIN QUERY PLAN; this engine words its plan otherwise.');
+        }
+
+        $this->seed();
+        for ($reviewer = 0; $reviewer < 30; ++$reviewer) {
+            $this->failReviewer($this->rounds['quiet-1'], 'quiet-1-again-'.$reviewer);
+        }
+        $read = $this->pages()->cardRead();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $this->shownFirstPages($read);
+
+        $history = array_find(array_merge([], ...array_values(array_filter($queries->getData(), is_array(...)))), static fn (mixed $query): bool => is_array($query) && is_string($query['sql'] ?? null) && str_contains($query['sql'], 'ledger_event') && in_array(LedgerEventKind::ReviewerFailed->value, self::boundIn([$query['sql'], array_values((array) ($query['params'] ?? []))]), true));
+        self::assertIsArray($history);
+        $connection = self::getContainer()->get('doctrine')->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+        $plan = implode(', ', array_map(static fn (mixed $detail): string => is_string($detail) ? $detail : '', array_column($connection->fetchAllAssociative('EXPLAIN QUERY PLAN '.$history['sql'], $history['params'], $history['types']), 'detail')));
+        self::assertStringContainsString('USING INDEX ledger_event_subject (kind=? AND subject=? AND position>?)', $plan, $plan);
+        self::assertStringNotContainsString('ledger_event_kind_position', $plan, $plan);
+    }
+
     public function testAShownCardsReviewerFailureAppendedAboutItsRoundIsOnTheCard(): void
     {
         $this->seed();
