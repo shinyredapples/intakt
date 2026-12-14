@@ -548,7 +548,6 @@
       "544ba2ee697c32e6": 619,
       "86afe449a3522629": 89,
       "ae2eb33388932dd1": 81,
-      "f19f256df5e9a85b": 4497,
       "f88df966d6366513": 193
     },
     "docs/architecture/quorum-policies.md": {
@@ -1615,7 +1614,6 @@
       "24f1a2a7dbd50224": 271,
       "2579d221e5383dba": 188,
       "258e62203a0588f4": 574,
-      "26506d0ab363c38b": 248,
       "26aac8d114908a7d": 232,
       "27ebcfed1c860e91": 89,
       "27f198b069ea3153": 303,
@@ -1861,7 +1859,7 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2368,
     "docs/guide/symfony-in-intakt.md": 2642,
-    "docs/guide/the-engine-room.md": 6122,
+    "docs/guide/the-engine-room.md": 6119,
     "docs/guide/the-journey-of-a-task.md": 5330,
     "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,

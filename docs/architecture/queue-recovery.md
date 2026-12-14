@@ -1,8 +1,8 @@
 # Queue recovery
 
-Issue #4956, part 1 of 3 of #4913 (from #4778), records which consumer holds each message of the `async` queue; issue #5013, part 1 of 2 of #4957, dates each consumer's marker; issue #5014, part 2 of 2 of #4957, gives back the messages of consumers that are gone, run by hand with `intakt:messenger:recover-async-deliveries`.
+Issue #4956, part 1 of 3 of #4913 (from #4778), records which consumer holds each message of the `async` queue; issue #5013, part 1 of 2 of #4957, dates each consumer's marker; issue #5014, part 2 of 2 of #4957, gives back the messages of consumers that are gone with `intakt:messenger:recover-async-deliveries`; issue #4958, part 3 of 3 of #4913, runs it at every container start before the consumers start.
 
-Running it at startup before the consumers start, and giving back reviewer messages with their holds, are not built yet. Until they are, a reviewer message whose consumer was killed, and any message nobody runs the recovery for, is handed out again only after the transport's `redeliver_timeout` (5400 seconds).
+Giving back reviewer messages with their holds is not built yet. Until it is, a reviewer message whose consumer was killed is handed out again only after the transport's `redeliver_timeout` (5400 seconds), and so is any other message whose consumer was killed while the containers kept running and nobody ran the command.
 
 ## Why startup recovery
 
@@ -69,6 +69,14 @@ A free lock file is meant to prove that its row's current delivery was abandoned
 
 A probe that fakes the transport clock, such as a trigger that rewrites `delivered_at` or two clocks 90 minutes apart, is a step of `redeliver_timeout` or more and falls under the known limit above.
 
+## At container start
+
+`docker/entrypoint.sh` runs `php bin/console intakt:messenger:recover-async-deliveries --no-interaction` once per start, in the foreground: after the migration, the container rebuild and the job sweep, where that sweep runs (`INTAKT_CONTAINER_ENGINE=docker`), and before Caddy's validation, the web server and every consumer. It runs on every install, with or without the sweep, because every install queues on Doctrine.
+
+- **Order:** no consumer of this start holds a lock yet, so every free dated lock is one an earlier start left. A consumer of another container still running on the same volume keeps its lock held and its row ([One directory for every consumer](#the-lock-files)).
+- **Failure:** a failed recovery (an unreachable lock directory, a claim held for 5 seconds, a DSN that is not `doctrine://`) prints its reason and `intakt: could not give back the deliveries of consumers an earlier start left, so nothing is started; the reason is above`, and the start ends with 1 before any consumer starts.
+- **Not supervised:** it runs once per start; a consumer that ends and is started again within the same start goes through the restart loop without a recovery.
+
 ## Tests
 
 - `tests/Core/Platform/AsyncDeliveryRecoveryOnSqliteTest.php` (group `persistence`) runs the receiver on a real Doctrine transport over a SQLite file, with a new receiver and lock set per step on the same directory, as two containers on one volume would build them. It reads a lock with the test helper `tests/Core/Platform/DeliveryLockProbe.php`, which asks `flock(LOCK_SH | LOCK_NB)` on its own open file.
@@ -82,6 +90,7 @@ A probe that fakes the transport clock, such as a trigger that rewrites `deliver
 - It covers a row an earlier-release worker still locks after its timeout, skipped by a fetch, and an earlier-release lock refused on a row this release holds. The stand-in worker locks the fixed name `<id>.lock` (`DeliveryLockProbe::earlierReleaseLockIn()`), not `AsyncDeliveryLocks::LOCK`, so both fail when this release's lock file is renamed.
 - With `tests/Core/Platform/BusHandlingWithAProbe.php` it runs Symfony's `Worker` on the receiver and forces a keepalive past the cutoff inside the handler: the worker logs the warning, the handler finishes and the message is acknowledged.
 - For the recovery, each row has one lock file, which earlier-release workers lock too, and the recovery takes a row only once that file is free. Consumers are forked and killed with `SecondProcess`, on the system clock that Doctrine dates `delivered_at` by. It covers a killed consumer's delivery given back and fetched again before the timeout, and two receiver and recovery instances on one directory that leave a live delivery alone on two runs.
+- It runs the console command the container start runs, in a process of its own with its own cache and share directory: a killed consumer's delivery given back and fetched again, and two runs beside a consumer still blocked after its fetch, which give back only the killed one's delivery and leave the live one's `delivered_at` and lock unchanged after each run.
 - It covers a recovery tried inside the real `get()` (paused by `SerializerPausedInsideTheFetch`), refused while the fetch holds the claim, then leaving the fetched row alone.
 - It covers a row without lock files left alone on two runs, a row an earlier-release worker took again over a stale lock left alone, a delivery kept alive and then left by a killed consumer given back, and a reviewer delivery left alone with its files on two runs.
 - It also covers markers that prove nothing (empty, off the calendar, a NUL byte, dated before the delivery or past the window), whose files are removed with the row left alone, a gone row's files removed, and an unsearchable lock directory or parent that fails with the queue unchanged.
@@ -91,4 +100,5 @@ A probe that fakes the transport clock, such as a trigger that rewrites `deliver
 - With the test clock `ClockPausedWhenRead` it covers a hold suspended for a minute at its wall-clock read, which is left undated.
 - It also covers a holder killed without releasing (its marker keeps its last date, its lock is free), a release that leaves neither file, a hold refused while an earlier-release worker locks `<id>.lock`, a free earlier-release lock file taken and removed, and a lock file or marker that cannot be opened (the marker case gives the lock back). The permission cases are skipped when the test process bypasses file permissions.
 - With the test stream wrapper `ShiftingLockFiles`, the same test covers a name replaced on every open (fails after the bounded tries), a name replaced once (held on the next open), a failing `fstat()` or `stat()`, and a date that cannot be written (fails, removes both files and unlocks).
+- `tests/Core/Dashboard/Infrastructure/EntrypointProcessesTest.php` holds the recovery's stand-in until the entrypoint waits on it as its only child: the recovery ends after the sweep with `docker` and runs without one for an unset, empty or other engine, before any consumer starts; a failed recovery starts no consumer. `EntrypointSampleSeedTest.php` shows it as the last console call before the consumers of the regular, Docker-backed and demo starts.
 - `tests/Core/Platform/Infrastructure/RegisterTrackedAsyncReceiverPassTest.php` covers the container's `async` receiver, the untouched `failed` receiver and a locator without `async`.

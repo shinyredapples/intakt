@@ -289,7 +289,7 @@ Anything else (the slot holds another task, the task is not `building`, the park
 
 **A killed consumer resumes from the database.** Each handler keeps no state of its own: every write of a slot and its task happens in one transaction, and Messenger acknowledges a message only after its handler returns, so a consumer killed at any point leaves either nothing written or a complete step.
 
-Once `redeliver_timeout` (5400 seconds) has passed since it was handed out, the message can be handed out again, and a running consumer then takes it. `intakt:messenger:recover-async-deliveries` gives it back sooner when the killed consumer's dated delivery lock proves it gone ([Queue recovery](queue-recovery.md#giving-back-an-abandoned-delivery)).
+Once `redeliver_timeout` (5400 seconds) has passed since it was handed out, the message can be handed out again, and a running consumer then takes it. `intakt:messenger:recover-async-deliveries` gives it back sooner when the killed consumer's dated delivery lock proves it gone ([Queue recovery](queue-recovery.md#giving-back-an-abandoned-delivery)); `docker/entrypoint.sh` runs it at every container start, before any consumer starts ([At container start](queue-recovery.md#at-container-start)).
 
 A fill killed inside its claim leaves the slot free and the task `waiting`, and the fill handed out again takes it. A fill killed after its commit finds its slot busy and asks the work source for no pick.
 
