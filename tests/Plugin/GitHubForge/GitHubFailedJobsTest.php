@@ -295,6 +295,17 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven(CiRunState::Cancelled);
     }
 
+    public function testASettledFailedRunOfAnOriginTheLaneDidNotReadCountsNothingInsteadOfFailingTheCancelledRead(): void
+    {
+        $shared = ['workflow_id' => 11, 'pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(704, 10, 'success');
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$shared, ['workflow_id' => 11] + $this->workflowRun(703, 9, 'failure'), $this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => '{"total_count":0,"jobs":[]}',
+        ];
+
+        self::assertSame([0, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(CiRunState::Cancelled), $this->requests]);
+    }
+
     public function testADecidingFailedRunOnItsSecondAttemptCountsTheFailedJobsOfThatAttempt(): void
     {
         $job = ['run_id' => 702, 'run_attempt' => 2, 'status' => 'completed'];

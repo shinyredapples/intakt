@@ -44,6 +44,10 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
         $byWorkflowAndEvent = array_map($this->workflowAndEventRunOf(...), $runs);
         $failedRuns = array_filter($deciding, fn (array $run): bool => $this->failed($run, self::PASSED) && !DecidingWorkflowRun::isSettledFailure($this->workflowAndEventRunOf($run), $byWorkflowAndEvent));
+        // After the settled filter, because a failure a newer run settled adds nothing the lane missed.
+        foreach ($failedRuns as $run) {
+            $this->checkLaneReadTheOrigin($repository, $ci, $run);
+        }
 
         return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
     }
@@ -70,20 +74,29 @@ final readonly class GitHubFailedJobs implements FailedJobs
      */
     private function checkLaneSaw(RepositoryAddress $repository, CiState $ci, array $run): void
     {
-        $origin = $this->origins->workflowOriginOf($repository, $run);
-        $held = array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
-        $failed = $this->failed($run, self::PASSED);
+        $held = $this->heldOf($repository, $ci, $run);
         $lane = new CiState($ci->head, $held);
-        // An unread origin only under a cancelled cause, because a failed run agrees with ci_failed.
         $refused = match (true) {
-            [] === $held => $failed && CiRunState::Cancelled === $ci->decidingState(),
+            [] === $held => false,
             // Only that very run, because any replacement means CI moved on.
             CiRunState::Cancelled === $lane->decidingState() => [CiRunState::Cancelled, $held[DecidingWorkflowRun::indexIn($lane)]->number] !== [$this->stateOf($run), $this->positive($run, 'run_number')],
-            default => $failed && $lane->decidingState() !== $this->stateOf($run),
+            default => $this->failed($run, self::PASSED) && $lane->decidingState() !== $this->stateOf($run),
         };
         if ($refused) {
-            throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
+            $this->refuse($run);
         }
+    }
+
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<CiRun>
+     */
+    private function heldOf(RepositoryAddress $repository, CiState $ci, array $run): array
+    {
+        $origin = $this->origins->workflowOriginOf($repository, $run);
+
+        return array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
     }
 
     // Without the pull request, so the order GitHub lists them in does not matter.
@@ -107,6 +120,17 @@ final readonly class GitHubFailedJobs implements FailedJobs
         }
 
         return 'completed' === $status && !in_array($this->text($entry, 'conclusion'), $passed, true);
+    }
+
+    // An unread origin only under a cancelled cause, because a failed run agrees with ci_failed.
+    /**
+     * @param array<mixed> $run
+     */
+    private function checkLaneReadTheOrigin(RepositoryAddress $repository, CiState $ci, array $run): void
+    {
+        if (CiRunState::Cancelled === $ci->decidingState() && [] === $this->heldOf($repository, $ci, $run)) {
+            $this->refuse($run);
+        }
     }
 
     /**
@@ -166,6 +190,14 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param array<mixed> $run
+     */
+    private function refuse(array $run): never
+    {
+        throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
     }
 
     /**
