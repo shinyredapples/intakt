@@ -154,7 +154,7 @@ final readonly class DoctrineLedger implements Ledger
 
     // Each kind bound once, so a caller that repeats a kind cannot push a query past SQLite's parameter limit, and no kind reads nothing, because an empty IN list is not valid SQL.
     /**
-     * @param array<LedgerEventKind>                  $kinds
+     * @param array<LedgerEventKind>                $kinds
      * @param Closure(list<string>): RecordedEvents $read
      */
     private function ofKinds(array $kinds, Closure $read): RecordedEvents
