@@ -68,7 +68,7 @@ final class KeptPublication
     // Written with the kept status time, so the recovered owner findings read back beside the status they belong to, and the next publication replaces both. With a fraction, because the release before wrote that time in whole seconds and may write the same second again after another rollback.
     public function withOwnerFindings(OwnerFindings $ownerFindings): self
     {
-        $statusAt = null === $this->statusAt ? null : self::withFraction($this->statusAt);
+        $statusAt = $this->statusAt instanceof DateTimeImmutable ? self::withFraction($this->statusAt) : null;
 
         return new self($this->at, $this->status, $statusAt, $ownerFindings, $statusAt);
     }
