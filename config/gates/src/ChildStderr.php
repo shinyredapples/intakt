@@ -88,12 +88,11 @@ final class ChildStderr
     }
 
     /**
-     * Newlines at the end of a chunk are held until more text follows, so trailing newlines add no empty tagged line.
-     *
      * @param resource $pending
      */
     private function writeTagged(mixed $pending, string $prefix, int $length): void
     {
+        // Newlines at the end of a chunk are held until more text follows, so trailing newlines add no empty tagged line.
         $started = false;
         $newlines = 0;
 
