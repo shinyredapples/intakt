@@ -36,6 +36,16 @@ final readonly class RoundPayloads
     private const array UNMARKED_VERDICT = ['mode' => ProjectMode::Live];
     private const array UNRECORDED_FINDINGS = ['findings' => [], 'dropped' => []];
 
+    // The kinds reviewerRowOf() reads, kept beside it, because the board reads exactly these rows for the cards it shows.
+    public const array REVIEWER_ROWS = [
+        LedgerEventKind::ReviewerStarted,
+        LedgerEventKind::VerdictReceived,
+        LedgerEventKind::ReviewerFailed,
+        LedgerEventKind::ReviewerBlocked,
+        LedgerEventKind::ReviewerStopped,
+        LedgerEventKind::CatchUpOwed,
+    ];
+
     public function __construct(private LedgerPayloads $payloads)
     {
     }

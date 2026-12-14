@@ -10,6 +10,7 @@ use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerMcpToolboxFactory;
 use Intakt\Core\Review\Infrastructure\ReviewerRuns;
@@ -152,8 +153,9 @@ final class WorkerModeTest extends TestCase
         $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
         $container->set(Ledger::class, $ledger);
         $container->set('command.bus', new StartedRoundBus());
-        // Answered without the database, because the review page reads the ledger in memory and another test may be emptying the database.
+        // Answered without the database, the marks and the stored round status alike, because the review page reads the ledger in memory and another test may be emptying the database.
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
+        $container->set(LatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
         $first = $this->browserOn($kernel);
         $second = $this->browserOn($kernel);
 

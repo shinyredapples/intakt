@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -12,8 +13,10 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
+use Intakt\Tests\Support\EventsReadFrom;
 use Symfony\Component\Uid\Uuid;
 
 final class DashboardLedger implements Ledger
@@ -27,6 +30,9 @@ final class DashboardLedger implements Ledger
     private array $readsOfKind = [];
 
     private int $fullReads = 0;
+
+    /** @var (Closure(self): void)|null */
+    private ?Closure $beforeTheNextFullRead = null;
 
     public function failNextAppend(): void
     {
@@ -55,7 +61,21 @@ final class DashboardLedger implements Ledger
     {
         ++$this->fullReads;
 
+        if ($this->beforeTheNextFullRead instanceof Closure) {
+            [$step, $this->beforeTheNextFullRead] = [$this->beforeTheNextFullRead, null];
+            $step($this);
+        }
+
         return new RecordedEvents($this->recorded);
+    }
+
+    // Forces a row in just before the next whole-ledger read, so a test sees which reads of a request share that read's moment.
+    /**
+     * @param Closure(self): void $step
+     */
+    public function beforeTheNextFullRead(Closure $step): void
+    {
+        $this->beforeTheNextFullRead = $step;
     }
 
     public function readsOfKind(LedgerEventKind $kind): int
@@ -88,6 +108,24 @@ final class DashboardLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
+    }
+
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
+        }
+
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+    }
+
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
+        }
+
+        return new EventsReadFrom($this->recorded)->read($first, $subjects, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents
