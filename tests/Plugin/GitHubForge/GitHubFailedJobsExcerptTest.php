@@ -207,6 +207,17 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertSame("Error: the key did not load\n".Redaction::MARKER."\nafter the key", $excerpt?->lines);
     }
 
+    public function testAPrivateKeyBlockWithColourCodesInItsBeginLineLeavesNoneOfItsBodyLinesInTheExcerpt(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $edge = str_repeat('-', 5);
+        $this->log = $this->stepLines(["\e[31mError: the key did not load\e[0m", $edge."BEGIN \e[31mRSA\e[0m PRIVATE KEY".$edge, self::keyBody(), self::keyEdge('END'), 'after the key']);
+
+        $excerpt = $this->resultOfPullRequestSeven()->excerpt;
+
+        self::assertSame("Error: the key did not load\n".Redaction::MARKER."\nafter the key", $excerpt?->lines);
+    }
+
     public function testAPrivateKeyBlockTheSelectionCutsOffBeforeItsEndLineLeavesNoneOfItsBodyLinesInTheExcerpt(): void
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");

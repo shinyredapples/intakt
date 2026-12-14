@@ -39,7 +39,7 @@ final readonly class GitHubCiExcerpt
             return null;
         }
 
-        // The count goes back alone on any failed read, because the send-back never waits for a log.
+        // The count goes back alone on any failed read, because an excerpt is optional and a log that cannot be read must not hold back the send-back.
         try {
             if (!$this->runIsCleared($project, $change, $first['run'])) {
                 return null;
@@ -52,6 +52,16 @@ final readonly class GitHubCiExcerpt
         }
 
         return $excerpt instanceof FailedStepExcerpt ? $this->redacted($excerpt) : null;
+    }
+
+    // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
+    private function redacted(FailedStepExcerpt $excerpt): ?RedactedCiExcerpt
+    {
+        $step = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $excerpt->step);
+        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', implode("\n", $excerpt->lines));
+
+        // Joined as one text, because redaction finds a private key block from its begin line to its end line or the end of the text.
+        return null === $step || null === $lines ? null : new RedactedCiExcerpt($this->redactor->redact($step), $this->redactor->redact($lines));
     }
 
     /**
@@ -125,11 +135,5 @@ final readonly class GitHubCiExcerpt
         $id = $job['id'] ?? null;
 
         return is_int($id) ? $id : 0;
-    }
-
-    // As one text, because redaction finds a private key block from its begin line to its end line or the end of the text, and line by line it would replace only the begin line.
-    private function redacted(FailedStepExcerpt $excerpt): RedactedCiExcerpt
-    {
-        return new RedactedCiExcerpt($this->redactor->redact($excerpt->step), $this->redactor->redact(implode("\n", $excerpt->lines)));
     }
 }
