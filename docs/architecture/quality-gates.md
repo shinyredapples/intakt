@@ -432,7 +432,9 @@ Tests of the rule, in `tests/Gates/RouteNamesFollowUseCasesTest.php`:
 - allowed: a declared function named like an Intakt service, under that service class's use case name;
 - skipped: a declared class or function outside `Intakt\`, also one named through an alias outside `Intakt\`, unless the route has a numeric name, refused also without a controller.
 
-Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes, a `null` host refused, a string host kept), and the route listing a hook answers (read with its numeric name and its `null` controller; refused when it is invalid JSON, JSON that is no array, or holds a route without a path).
+Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes, a `null` host refused, a string host kept).
+
+The same file tests the route listing a hook answers (read with its numeric name and its `null` controller; refused when it is invalid JSON, JSON that is no array, or holds a route without a path).
 
 Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `tests/Gates/Fixtures/routes-misnamed/` (a small kernel with one route that borrows this repository's `vendor/autoload.php`):
 
@@ -449,7 +451,9 @@ Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `te
 
 ### Routes use their attributes
 
-The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own. `BootedConsole::containerListing()` reads the services first and `commandListings()` the commands. The routes come from the hooked run that reads the imports (below), not from a `debug:router` listing of its own. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
+The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own.
+
+`BootedConsole::containerListing()` reads the services first and `commandListings()` the commands. The routes come from the hooked run that reads the imports (below), not from a `debug:router` listing of its own. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
 
 The rule `Intakt\Gates\Routing\RoutesUseTheirAttributes` takes each route's `_controller`: `Class`, `Class::method`, `[Class, method]` or a service ID, where no method means `__invoke`. It normalizes the name the way the locked Symfony does: `ControllerResolver::getController()` and `createController()` first, then `ContainerControllerResolver::instantiateController()`.
 
@@ -501,7 +505,9 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The route listing sends an object as `null`, and JSON could not tell an object from a function's name or two strings anyway, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The route listing sends an object as `null`, and JSON could not tell an object from a function's name or two strings anyway, so the gate judges the type on the PHP value.
+
+The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
 A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
 
