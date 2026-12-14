@@ -435,6 +435,8 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Once its pull request is decided, a line is skipped by its subject without decoding; any other watcher line is decoded, so a line whose payload names no pull request is skipped as the readers skip it.
 
+  Lines skipped by their subject stay candidates for their project's first line, and only for a project with a failure are they decoded, oldest first, until one names a pull request of that project. The chain asks the readers' own rules, `LedgerWaitingHeads::notFetched()` and `LedgerFailingHeads::handedOverHead()`, whether a line is a fetch wait and whether it decides a hand-over. A line without a subject (written before 2026-12-10) is keyed by `Watcher\Contract\WatcherLineSubject::of()`, the subject the watcher writes, so both kinds meet.
+
 - **Boot banner read (#5021, part 2 of #5011):** the board passes `FailingMains::in()` the same single ledger read as every other board part. `in()` is one walk. It checks a line's kind before decoding its payload, so other kinds cost no decoding. It keeps the failing and seen maps in its own loop, so cost grows with the ledger's lines, not the square of the boot lines.
 
   It does not shrink the events it walks: removing the shared full-ledger read is #4835.
