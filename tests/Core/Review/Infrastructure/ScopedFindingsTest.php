@@ -244,18 +244,6 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame([], $this->outOfScope(self::TASK, self::DECLARED.$diff, $this->claim('Cart::total')));
     }
 
-    // From git itself, so a long comment's deleted delimiters land in the two hunks git really writes.
-    private function gitDiff(string $base, string $head): string
-    {
-        $repository = new TemporaryRepository();
-
-        try {
-            return $repository->diff($repository->commitFile('src/Checkout.php', $base), $repository->commitFile('src/Checkout.php', $head));
-        } finally {
-            $repository->remove();
-        }
-    }
-
     /**
      * @return iterable<string, array{string}>
      */
@@ -442,6 +430,18 @@ final class ScopedFindingsTest extends TestCase
         $verdict = new OpenFindingIds()->asTheRoundCounts($this->brief([]), $this->changes($this->claim('Cart::total')));
 
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
+    }
+
+    // From git itself, so a long comment's deleted delimiters land in the two hunks git really writes.
+    private function gitDiff(string $base, string $head): string
+    {
+        $repository = new TemporaryRepository();
+
+        try {
+            return $repository->diff($repository->commitFile('src/Checkout.php', $base), $repository->commitFile('src/Checkout.php', $head));
+        } finally {
+            $repository->remove();
+        }
     }
 
     private function tracked(string $id, Severity $severity, int $round): TrackedFinding
