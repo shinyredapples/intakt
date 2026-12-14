@@ -36,7 +36,7 @@ final readonly class StartReviewAtHeadHandler
         $change = new ChangeId($command->start->round->change);
         $state = $this->pullRequests->stateOf($command->start->project, $change);
 
-        if (null === $state || BranchChangeState::Open === $state) {
+        if (!$state instanceof BranchChangeState || BranchChangeState::Open === $state) {
             return;
         }
 
