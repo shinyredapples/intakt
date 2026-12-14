@@ -10,6 +10,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Lock\Store\FlockStore;
 
@@ -30,6 +31,10 @@ final readonly class AsyncDeliveryLocks
 
     // The longest a transport call may take for the date read after it to be written, so a marker's date is never more than this after its row's delivered_at.
     private const int TOUCH_WINDOW = 10;
+
+    // Tried without waiting and bounded, because a fetch holds the claim for a moment only, and a recovery must fail instead of hanging behind a consumer that never lets go.
+    private const int CLAIM_TRIES = 50;
+    private const float CLAIM_PAUSE = 0.1;
 
     public function __construct(
         #[Autowire(param: PlatformServices::ASYNC_DELIVERY_LOCKS)]
@@ -58,6 +63,88 @@ final readonly class AsyncDeliveryLocks
         $claim->acquireRead(true);
 
         return $claim;
+    }
+
+    // Exclusive, so no fetch runs between Doctrine marking a row delivered and the receiver taking that row's lock while the recovery judges the rows.
+    public function claimForRecovery(): LockInterface
+    {
+        $this->makeDirectory();
+        $claim = new LockFactory(new FlockStore($this->directory))->createLock(self::CLAIM);
+
+        for ($try = 1; $try <= self::CLAIM_TRIES; ++$try) {
+            if ($claim->acquire(false)) {
+                return $claim;
+            }
+
+            $this->clock->sleep(self::CLAIM_PAUSE);
+        }
+
+        throw DeliveryLockFailed::claimBusy($this->directory);
+    }
+
+    // The directory is made and checked before it is listed, so an unreachable one fails instead of reading as a directory without locks.
+    /**
+     * @return list<string>
+     */
+    public function deliveryIdsWithLockFiles(): array
+    {
+        $this->makeDirectory();
+        $names = @scandir($this->directory);
+
+        if (false === $names) {
+            throw DeliveryLockFailed::unreachable($this->directory);
+        }
+
+        $pattern = '/\A(\d+)'.preg_quote(self::LOCK, '/').'\z/';
+        $ids = [];
+
+        foreach ($names as $name) {
+            if (1 === preg_match($pattern, $name, $match)) {
+                $ids[] = $match[1];
+            }
+        }
+
+        return $ids;
+    }
+
+    // Only a lock file that exists and nobody holds is taken, so a recovery never creates a lock for a row no consumer locked and never takes a live consumer's; read-only, because flock() needs no write access.
+    public function freeHold(string $deliveryId): ?HeldDelivery
+    {
+        $lockFile = $this->fileOf($deliveryId, self::LOCK);
+        $lock = @fopen($lockFile, 're');
+
+        if (false === $lock) {
+            clearstatcache(true, $lockFile);
+
+            return file_exists($lockFile) ? throw DeliveryLockFailed::unreachable($lockFile) : null;
+        }
+
+        $wouldBlock = 0;
+
+        if (!flock($lock, LOCK_EX | LOCK_NB, $wouldBlock)) {
+            fclose($lock);
+
+            return 1 === $wouldBlock ? null : throw DeliveryLockFailed::unreachable($lockFile);
+        }
+
+        if (!$this->stillNamed($lockFile, $lock)) {
+            // Released and removed by its holder while it was opened here, so its row was settled or is someone else's now.
+            fclose($lock);
+
+            return null;
+        }
+
+        $marker = $this->fileOf($deliveryId, self::MARKER);
+
+        return new HeldDelivery($lockFile, $lock, $marker, $this->openedOrGivenBack($marker, $lockFile, $lock));
+    }
+
+    // A free lock proves its row's current delivery abandoned only when its marker was dated within the touch window from that delivery's delivered_at, because the holder writes it no earlier than the transport's update and less than a window after; a stale marker of an earlier delivery, or no date, proves nothing.
+    public function provesAbandoned(HeldDelivery $held, DateTimeImmutable $deliveredAt): bool
+    {
+        $date = $held->writtenDate();
+
+        return $date instanceof DateTimeImmutable && $date >= $deliveredAt && $date <= $this->windowEnd($deliveredAt);
     }
 
     // The date replaces whatever an earlier holder left, and a hold too late to date it leaves the marker empty, so an old date never stands for this delivery.

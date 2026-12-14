@@ -2288,7 +2288,7 @@ A bug or a security or data-loss risk in the code under review stays a finding u
 
 When the change crosses that line (it does part of the moved work, adds the caller left to the successor, or removes the link to it), the reviewer judges that work by the ordinary rules again and reports only the problems that remain.
 
-Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line, and the verdict step defers it, so it never sends the change back.
+Intakt also checks this itself on every new commit. When an earlier round recorded a missing-caller finding on a symbol, the same claim on the same symbol comes back as a P3 follow-up, whatever its id or line, and the verdict step defers it, so it never sends the change back. The quote check never drops it, also when the new commit leaves the quoted symbol alone, so its reviewer's vote can still count as approval.
 
 That holds while a decision still moves that symbol's caller to the same successor issue by number (for example "The caller of `Cart::total` moves to #12") and the change adds no caller of it outside tests and docs. When either changes, including a new issue number, the finding counts at the severity the reviewer gave.
 
@@ -3012,6 +3012,14 @@ A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have
 A keepalive that fails, or that takes 10 seconds or more by elapsed time or by the system clock, clears the mark and is logged too, and the later keepalives of that message are refused. Either way the worker goes on handling the message and keeps its other messages alive.
 
 During an update, a worker of this release and a worker of an earlier release that already marks its messages never handle the same message at once: both lock the same file for it.
+
+### Restarts and the queue
+
+`php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Intakt does not run it at startup yet. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
+
+It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
+
+These messages still wait for the 90-minute wait: a reviewer message, a message whose worker was killed before it took its lock or during a keepalive, and a message an earlier-release worker was handling. When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 
