@@ -133,7 +133,8 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         });
 
         self::assertSame([[1, '"first"'], [2, '"second"'], [3, '"third"']], $this->projection->applied);
-        self::assertSame([3, 3], array_map(intval(...), (array) $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE)));
+        // Equal rather than same, because engines return the numbers as text or as integers.
+        self::assertEquals([3, 3], $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE));
     }
 
     public function testRowsAboveTheAppliedOnesAreAppliedWithoutForgettingTheState(): void
