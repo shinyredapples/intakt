@@ -334,7 +334,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         }
     }
 
-    // The append of the open transaction at position 2, committed when it succeeds and rolled back when the projection's position refuses it.
+    // Rolled back on a refusal, because the refused append leaves its transaction open for the caller to end, as the flush that stores a ledger row would.
     private function refusedAppend(): bool
     {
         try {

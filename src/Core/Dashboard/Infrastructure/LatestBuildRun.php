@@ -18,11 +18,14 @@ final readonly class LatestBuildRun
 
         foreach ($rows as $row) {
             [$run] = $row;
-            $starts = null !== $run && !isset($started[$run]);
-            if ($starts) {
-                $started[$run] = true;
+            if (null === $run || isset($started[$run])) {
+                $runs = $runs->continuedBy($row);
+
+                continue;
             }
-            $runs = $runs->placedAs($row, $starts);
+
+            $started[$run] = true;
+            $runs = $runs->startedBy($row);
         }
 
         return $runs->steps;

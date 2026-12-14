@@ -47,24 +47,40 @@ final readonly class BuildTaskRuns
         [$run] = $row;
 
         if (null === $run || isset($this->named[$run])) {
-            return $this->placedAs($row, false);
+            return $this->continuedBy($row);
         }
 
         $named = $this->named;
         $named[$run] = true;
 
-        return clone($this->placedAs($row, true), ['named' => $named]);
+        return clone($this->startedBy($row), ['named' => $named]);
     }
 
-    // For a replay that tells the first row of each run itself, so it keeps one set of the runs seen instead of a copy in every state; a named run starts at its first row, valid or not, because that is where it started in the ledger.
+    // For a replay that tells the first row of each named run itself, so it keeps one set of the runs seen instead of a copy in every state; a named run starts at its first row, valid or not, because that is where it started in the ledger.
     /**
      * @param array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}} $row
      */
-    public function placedAs(array $row, bool $starts): self
+    public function startedBy(array $row): self
     {
         [$run, $step] = $row;
 
-        return null !== $run ? $this->afterNamed($run, $step, $starts) : $this->afterUnnamed($step);
+        if (null === $run) {
+            return $this->afterUnnamed($step);
+        }
+
+        $started = clone($this, ['current' => $run, 'steps' => []]);
+
+        return $started->afterNamed($run, $step);
+    }
+
+    /**
+     * @param array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}} $row
+     */
+    public function continuedBy(array $row): self
+    {
+        [$run, $step] = $row;
+
+        return null !== $run ? $this->afterNamed($run, $step) : $this->afterUnnamed($step);
     }
 
     // The latest run's last step, because a run's steps are added in the order they ended.
@@ -79,16 +95,14 @@ final readonly class BuildTaskRuns
     /**
      * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $step
      */
-    private function afterNamed(string $run, ?array $step, bool $starts): self
+    private function afterNamed(string $run, ?array $step): self
     {
-        $placed = $starts ? clone($this, ['current' => $run, 'steps' => []]) : $this;
-
         // A step of an older run changes nothing shown, and a second row of a step in the same run is left out, because one run ends each step once, so it is not one the build writes.
-        if ($run !== $placed->current || null === $step || in_array($step['step'], array_column($placed->steps, 'step'), true)) {
-            return $placed;
+        if ($run !== $this->current || null === $step || in_array($step['step'], array_column($this->steps, 'step'), true)) {
+            return $this;
         }
 
-        return clone($placed, ['steps' => [...$placed->steps, $step]]);
+        return clone($this, ['steps' => [...$this->steps, $step]]);
     }
 
     /**
