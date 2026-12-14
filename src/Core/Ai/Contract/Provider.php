@@ -54,6 +54,16 @@ enum Provider: string
         return in_array($this, [self::Anthropic, self::ClaudeCode], true);
     }
 
+    // The executable the provider's bridge looks up on PATH, null for a provider that calls an API instead.
+    public function cli(): ?string
+    {
+        return match ($this) {
+            self::ClaudeCode => 'claude',
+            self::Codex => 'codex',
+            default => null,
+        };
+    }
+
     public function disabledMessage(EnvironmentVariables $missing): string
     {
         return 'Provider "'.$this->value.'" is disabled: set '.implode(' and ', [...$missing]).' to enable it.';

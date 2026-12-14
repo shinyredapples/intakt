@@ -17,6 +17,11 @@ final class JobRoute
 
     public static function takes(ResolvedModel $answering, ReviewRequest $request): bool
     {
-        return $request->job instanceof JobReview && in_array($answering->provider, self::PROVIDERS, true);
+        return $request->job instanceof JobReview && self::takesProvider($answering->provider);
+    }
+
+    public static function takesProvider(Provider $provider): bool
+    {
+        return in_array($provider, self::PROVIDERS, true);
     }
 }

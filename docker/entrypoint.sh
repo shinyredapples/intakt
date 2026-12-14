@@ -169,6 +169,12 @@ else
     rebuild_container
 fi
 
+# After the last rebuild, so it reads the projects this start compiled, and before anything else runs, because a tier whose claude or codex CLI cannot run in this container is a setup error that would otherwise show only as failed calls once a round reaches the tier.
+if ! php bin/console intakt:vendor:check-clis --no-interaction; then
+    echo "intakt: a tier calls a CLI that cannot run in this container, so nothing is started; the project and tier are named above" >&2
+    exit 1
+fi
+
 # Before any process starts, because a restart, an update or a host reboot ends workers without their cleanup, and the job containers, egress proxies and networks they left would hold their names until a sweep by hand; what a live job holds keeps its lock and stays. Only for the Docker engine, so an install without one (the demo) starts without a socket.
 if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-interaction; then
     echo "intakt: could not sweep the resources of ended jobs from the Docker Engine, so nothing is started; the reason is above" >&2

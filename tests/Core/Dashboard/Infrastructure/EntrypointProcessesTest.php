@@ -232,6 +232,21 @@ final class EntrypointProcessesTest extends TestCase
         yield 'another engine' => ['podman'];
     }
 
+    public function testAFailedTierCliCheckStopsTheStartWithItsReasonBeforeTheSweepOrAnyConsumer(): void
+    {
+        $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'CLI_CHECK_FAILURE' => 'Project "shop" maps tier "light" to provider "codex"']);
+        $this->entrypoint->setTimeout(self::SECONDS_TO_WAIT);
+
+        $this->entrypoint->wait();
+
+        self::assertSame(1, $this->entrypoint->getExitCode());
+        self::assertStringContainsString('Project "shop" maps tier "light" to provider "codex"', $this->entrypoint->getErrorOutput());
+        self::assertStringContainsString('a tier calls a CLI that cannot run in this container, so nothing is started', $this->entrypoint->getErrorOutput());
+        self::assertFileDoesNotExist($this->directory.'/sweep');
+        self::assertFileDoesNotExist($this->directory.'/recovery');
+        self::assertFileDoesNotExist($this->directory.'/consumer-starts');
+    }
+
     public function testAFailedSweepStopsTheStartWithItsReasonBeforeAnyConsumerStarts(): void
     {
         $this->startEntrypoint(environment: ['INTAKT_CONTAINER_ENGINE' => 'docker', 'SWEEP_FAILURE' => 'The Docker Engine is not reachable']);
@@ -402,6 +417,9 @@ final class EntrypointProcessesTest extends TestCase
             '    exit 0;;',
             '*migrate*|*cache:warmup*)',
             '    exit 0;;',
+            '*intakt:vendor:check-clis*)',
+            '    [[ -z ${CLI_CHECK_FAILURE:-} ]] || { echo "$CLI_CHECK_FAILURE" >&2; exit 1; }',
+            '    exit 0;;',
             '*intakt:job:sweep*)',
             '    echo started >> "$folder/sweep"',
             '    [[ -z ${HOLD_SWEEP:-} ]] || for _ in {1..600}; do [[ -e $folder/release-sweep ]] && break; sleep 0.1; done',
@@ -459,7 +477,7 @@ final class EntrypointProcessesTest extends TestCase
     {
         $programs = $this->directory.'/rejecting-stubs';
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*|*intakt:messenger:recover-async-deliveries*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\ncase \"\$*\" in '-r '*) printf 'APP_ENV=test\\nAPP_CACHE_DIR=%s\\nAPP_BUILD_DIR=\\nINTAKT_CONTAINER_ENGINE=\\n' \"\$APP_CACHE_DIR\"; exit 0;; *migrate*|*cache:warmup*|*intakt:vendor:check-clis*|*intakt:messenger:recover-async-deliveries*) exit 0;; esac\necho \"started: php \$*\" >&2\nexec sleep 300\n");
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) echo '".self::CADDYFILE_REJECTED."' >&2; exit 1;; esac\necho \"started: frankenphp \$*\" >&2\nexec sleep 300\n");
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp'], 0755);
 
