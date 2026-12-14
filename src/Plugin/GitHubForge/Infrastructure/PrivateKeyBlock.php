@@ -14,7 +14,7 @@ final class PrivateKeyBlock
     // Each edge is matched inside a lookahead, because an end line and a begin line can share one run of dashes and neither may use it up.
     private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|(?<end>'.Redaction::PRIVATE_KEY_END.'))/';
 
-    // The words every edge holds, from redaction's own edge shapes.
+    // Counted apart from the edges, because a begin line whose shape an escape broke still holds these words of redaction's edge shapes.
     public const string LABEL = 'PRIVATE KEY';
 
     private bool $open = false;
@@ -23,8 +23,8 @@ final class PrivateKeyBlock
     public function startsInside(string $line, string $visible): bool
     {
         $inside = $this->open;
-        $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
-        if (false === $found || substr_count($line, self::LABEL) > $found) {
+        $edges = $this->edgesIn($line, $visible);
+        if (null === $edges) {
             $this->open = true;
 
             return true;
@@ -49,5 +49,16 @@ final class PrivateKeyBlock
         }
 
         return $inside;
+    }
+
+    // Null when the line may hide a begin line: the scan failed, or the line as the log holds it names a private key more often than its visible text holds edges.
+    /**
+     * @return list<array{begin: array{string|null, int}, end: array{string|null, int}}>|null
+     */
+    private function edgesIn(string $line, string $visible): ?array
+    {
+        $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
+
+        return false === $found || substr_count($line, self::LABEL) > $found ? null : $edges;
     }
 }

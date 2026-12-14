@@ -28,7 +28,7 @@ final class LogCommitIds
         foreach ($lines as $line) {
             $count = preg_match_all(self::FULL_ID, $line, $found);
             $this->unreadable = $this->unreadable || false === $count;
-            $this->ids += array_fill_keys($found[0] ?? [], true);
+            $this->ids += array_fill_keys($found[0], true);
 
             yield $line;
         }

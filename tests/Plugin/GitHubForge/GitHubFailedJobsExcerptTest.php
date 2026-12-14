@@ -284,7 +284,9 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->prepareRun();
-        $named = [$this->head, $this->base, $this->pull['merge_commit_sha'], ...self::unknownCommitIds(GitHubCiExcerpt::MOST_NAMED_COMMITS)];
+        $merge = $this->pull['merge_commit_sha'];
+        self::assertIsString($merge);
+        $named = [$this->head, $this->base, $merge, ...self::unknownCommitIds(GitHubCiExcerpt::MOST_NAMED_COMMITS)];
         $this->log = $this->stepLines([implode(' ', $named), 'Failed asserting that 1 is identical to 2.']);
 
         $excerpt = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci())->excerpt;
@@ -457,7 +459,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
     }
 
-    // In the shape of a pinned action's commit, which the mirror does not hold.
+    // In the shape of a pinned action's commit, because real logs name such commits and the mirror does not hold them.
     /**
      * @return list<string>
      */

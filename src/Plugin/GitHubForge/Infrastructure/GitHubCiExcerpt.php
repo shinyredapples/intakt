@@ -63,32 +63,6 @@ final readonly class GitHubCiExcerpt
         return $excerpt instanceof FailedStepExcerpt && !$this->namesAnotherMerge($mirror, $revisions, $named->ids()) ? $this->redacted($excerpt) : null;
     }
 
-    // The scan cleared one merge of the run's base and head, so a log that names another one may come from workflows the scan never read.
-    /**
-     * @param list<string>|null $ids
-     */
-    private function namesAnotherMerge(string $mirror, CiRunRevisions $run, ?array $ids): bool
-    {
-        $others = null === $ids ? null : array_values(array_diff($ids, [$run->head, $run->base, $run->merge]));
-        if (null === $others || self::MOST_NAMED_COMMITS < count($others)) {
-            return true;
-        }
-        if ([] === $others) {
-            return false;
-        }
-
-        // One call for all of them, so a long log costs one process; an ID the mirror does not hold as a commit is left out.
-        try {
-            $listed = $this->commits->run($this->commits->absolute($mirror), ['rev-list', '--no-walk', '--parents', '--ignore-missing', '--end-of-options', ...$others]);
-        } catch (CommitNotRead|RepositoryAttributesRefused) {
-            return true;
-        }
-
-        $merges = array_map(static fn (string $id): string => sprintf('%s %s %s', $id, $run->base, $run->head), $others);
-
-        return !$listed->isSuccessful() || [] !== array_intersect($merges, explode("\n", trim($listed->getOutput())));
-    }
-
     // The base from the run's own entry for this pull request, so a base that moved since the run gives another merge, whose parents then refuse.
     /**
      * @param array<mixed> $run
@@ -142,6 +116,32 @@ final readonly class GitHubCiExcerpt
         $id = $job['id'] ?? null;
 
         return is_int($id) ? $id : 0;
+    }
+
+    // The scan cleared one merge of the run's base and head, so a log that names another one may come from workflows the scan never read.
+    /**
+     * @param list<string>|null $ids
+     */
+    private function namesAnotherMerge(string $mirror, CiRunRevisions $run, ?array $ids): bool
+    {
+        $others = null === $ids ? null : array_values(array_diff($ids, [$run->head, $run->base, $run->merge]));
+        if (null === $others || self::MOST_NAMED_COMMITS < count($others)) {
+            return true;
+        }
+        if ([] === $others) {
+            return false;
+        }
+
+        // One call for all of them, so a long log costs one process; an ID the mirror does not hold as a commit is left out.
+        try {
+            $listed = $this->commits->run($this->commits->absolute($mirror), ['rev-list', '--no-walk', '--parents', '--ignore-missing', '--end-of-options', ...$others]);
+        } catch (CommitNotRead|RepositoryAttributesRefused) {
+            return true;
+        }
+
+        $merges = array_map(static fn (string $id): string => sprintf('%s %s %s', $id, $run->base, $run->head), $others);
+
+        return !$listed->isSuccessful() || [] !== array_intersect($merges, explode("\n", trim($listed->getOutput())));
     }
 
     // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
