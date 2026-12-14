@@ -198,7 +198,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertFalse($locks->mayKeepAlive($held, $locks->transportAskedAt()));
     }
 
-    // The marker leads its delivered_at by 17 seconds, then the keepalive's own call meets the same canceling steps the other way round: its window checks pass, yet the transport's update lands 5403 seconds after the original delivered_at.
+    // Refused, because the keepalive's own call can meet the same canceling steps the other way round: its window checks pass, yet the transport's update would land 5403 seconds after the original delivered_at, past the 5400-second timeout.
     public function testAKeepaliveIsRefusedWhereCancelingStepsDuringItsOwnUpdateCouldLandItPastTheRowsTimeout(): void
     {
         $monotonicClock = new MockClock('2026-12-12 08:00:00');
