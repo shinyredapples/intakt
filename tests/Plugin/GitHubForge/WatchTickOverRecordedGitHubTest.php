@@ -301,12 +301,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $commands = new RecordingCommandBus();
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $this->publishedRound($fixture, $verdicts, $status);
-        $before = $this->pages()->cardBoard()->countOf($waiting);
+        $before = $this->pages()->cardRead()->board()->countOf($waiting);
         $this->listing = 'pulls_open_without_8.json';
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0, 1], [$before, $cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame([], $this->pages()->board()->cardsIn(BoardColumn::WaitingOnYou));
         self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
@@ -329,7 +329,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
@@ -353,7 +353,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
-        $cards = $this->pages()->cardBoard();
+        $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0], [$cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
         self::assertSame(1, preg_match_all('/ head_reopened \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }

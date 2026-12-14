@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
@@ -106,9 +107,16 @@ assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
 $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
-printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
+printf("placed cards %.0f ms\n", median(static fn (): mixed => $pages->cardReadOf($events)->board()));
+// Every card priced and marked, the card read part 1 measured, so this part compares against its baseline.
+$everyCardPriced = static function () use ($pages, $events): mixed {
+    $read = $pages->cardReadOf($events);
+
+    return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
+};
+printf("card reviews %.0f ms\n", median($everyCardPriced));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
-$board = $pages->cardBoardOf($events);
+$board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
@@ -303,7 +311,7 @@ final class LedgerSeed
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;
-        $this->store($round, ['state' => $judged ? 'judged' : 'collecting', 'change_ref' => $address, 'round_number' => $number]);
+        $this->store($round, ['state' => $judged ? RoundState::Judged->value : RoundState::Collecting->value, 'change_ref' => $address, 'round_number' => $number]);
         $this->append('review_started', ['round' => $id, 'project' => 'widgets', 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/widgets', 'base' => 'main', 'quorum' => 'majority']);
         $this->reviewers($id);
         $this->calls($id);

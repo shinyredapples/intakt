@@ -63,6 +63,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 
 #[Group('persistence')]
 #[CoversClass(AdmitToReviewLane::class)]
@@ -111,6 +112,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     /** @var list<string> */
     private array $asked = [];
     private ?ReviewLaneAdmission $issuer = null;
+    private int $completedCycles = 0;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void
     {
@@ -661,6 +663,81 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         self::assertSame([false, self::REPLACEMENT, ['widgets']], [$this->takeThroughTheContract($admitted), $this->queued('widgets')->head, $this->stillQueued()]);
     }
 
+    public function testACycleUsedAfterTheAdmissionHandsTheHeadOverAtTheStartInsteadOfStartingIt(): void
+    {
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+        $this->publications()->whileHeld('widgets', '7', function (): void {
+            $this->completedCycles = self::CYCLE_LIMIT;
+        });
+        $this->clock->sleep(5);
+
+        $started = $this->startThroughTheContract($admitted);
+
+        self::assertSame([false, '10:00:05', ['widgets']], [$started, $this->queued('widgets')->handedOverAt?->format('H:i:s'), $this->stillQueued()]);
+        self::assertSame([LedgerEventKind::ReviewCyclesHandedOver], $this->ledger->kinds());
+        self::assertSame(['project' => 'widgets', 'change' => '7', 'head' => self::HEAD, 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT], $this->ledger->payloads()[0]);
+    }
+
+    public function testAnAdmittedHeadStillBelowTheLimitStartsWhileItsPublicationsAreHeld(): void
+    {
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+        $heldDuringTheStart = null;
+
+        $started = $this->startThroughTheContract($admitted, function () use (&$heldDuringTheStart): void {
+            $heldDuringTheStart = !$this->publications()->tryToHold('widgets', '7') instanceof LockInterface;
+        });
+
+        self::assertSame([true, true, [], 0], [$started, $heldDuringTheStart, $this->stillQueued(), $this->ledger->count()]);
+        self::assertInstanceOf(LockInterface::class, $this->publications()->tryToHold('widgets', '7'), 'The hold ends with the start.');
+    }
+
+    public function testAnAdmittedHeadWhosePublicationIsUnderWayIsNeitherStartedNorHandedOver(): void
+    {
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+        $this->completedCycles = self::CYCLE_LIMIT;
+        $started = null;
+
+        $this->publications()->whileHeld('widgets', '7', function () use ($admitted, &$started): void {
+            $started = $this->startThroughTheContract($admitted);
+        });
+
+        self::assertSame([false, null, ['widgets'], 0], [$started, $this->queued('widgets')->handedOverAt, $this->projectsOf($this->heads()->due($this->clock->now())), $this->ledger->count()]);
+    }
+
+    public function testARefusedRecordAtTheStartLeavesTheAdmittedHeadQueuedAndNotStarted(): void
+    {
+        $this->recordInMemory(0);
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+        $this->completedCycles = self::CYCLE_LIMIT;
+
+        $started = $this->startThroughTheContract($admitted);
+
+        self::assertSame([false, null, ['widgets']], [$started, $this->queued('widgets')->handedOverAt, $this->projectsOf($this->heads()->due($this->clock->now()))]);
+    }
+
+    public function testAReplacementPushedAfterTheAdmissionIsNotHandedOverAtTheStart(): void
+    {
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+        $this->queueChange('widgets', '7', self::REPLACEMENT);
+        $this->completedCycles = self::CYCLE_LIMIT;
+
+        $started = $this->startThroughTheContract($admitted);
+
+        self::assertSame([false, self::REPLACEMENT, null, 0], [$started, $this->queued('widgets')->head, $this->queued('widgets')->handedOverAt, $this->ledger->count()]);
+    }
+
+    public function testAStartForACopyOfAnAdmittedHeadIsRefused(): void
+    {
+        $admitted = $this->admittedOneCycleBelowTheLimit();
+
+        try {
+            $this->startThroughTheContract(clone $admitted);
+            self::fail('A copy of an admission must be refused.');
+        } catch (AdmittedHeadMustComeFromTheLane) {
+            self::assertSame([null, ['widgets']], [$this->queued('widgets')->handedOverAt, $this->stillQueued()]);
+        }
+    }
+
     public function testATakeOutsideAnOpenTransactionIsRefusedAndLeavesTheAdmittedHeadQueued(): void
     {
         $this->queueChange('widgets', '7', self::HEAD);
@@ -974,5 +1051,34 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $lane = $this->issuer ?? $this->lane($this->recordedPerCommit([]));
 
         return $this->manager()->getConnection()->transactional(static fn (): bool => $lane->takeAdmitted($admitted));
+    }
+
+    // Counted through a stub that reads the field on every call, so a test can publish a request for changes between the admission and the start.
+    private function admittedOneCycleBelowTheLimit(): AdmittedReviewHead
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 1;
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
+        $this->requests = $requests;
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+
+        return $admitted;
+    }
+
+    // Takes the head in a transaction of its own, because the watcher's round start takes it inside its start transaction; true only when the start ran and its take succeeded.
+    /**
+     * @param (Closure(): void)|null $during
+     */
+    private function startThroughTheContract(AdmittedReviewHead $admitted, ?Closure $during = null): bool
+    {
+        self::assertNotNull($this->issuer);
+        $started = false;
+        $this->issuer->startWithCyclesLeft($admitted, function () use ($admitted, $during, &$started): void {
+            $started = $this->takeThroughTheContract($admitted);
+            $during?->__invoke();
+        });
+
+        return $started;
     }
 }

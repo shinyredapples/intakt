@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Platform\Infrastructure;
 
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
@@ -22,7 +21,6 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         #[Autowire(service: self::TRANSPORT)]
         private ListableReceiverInterface&MessageCountAwareInterface $receiver,
         private AsyncDeliveryLocks $locks,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -35,7 +33,9 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         $claim = $this->locks->claimForFetch();
 
         try {
-            return $this->heldDeliveries($this->receiver->get(...func_get_args()));
+            $askedAt = $this->locks->transportAskedAt();
+
+            return $this->heldDeliveries($this->receiver->get(...func_get_args()), $askedAt);
         } finally {
             $claim->release();
         }
@@ -59,14 +59,32 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         }
     }
 
-    // The marker is touched after the transport's keepalive, because that moves delivered_at forward and the marker must not look older than its row; the test environment's in-memory transport has no keepalive.
+    // The marker is emptied before the transport's keepalive and dated after it, because that moves delivered_at forward, possibly into the old date's own second, and the marker must not look older than its row; a consumer killed or a transport failing in between leaves it empty, and a late keepalive empties it. The cutoff is checked on the readings the touch window starts with, so a consumer suspended anywhere between that check and the transport's answer is late. Every refusal leaves the row to its redeliver timeout and is thrown, because Symfony's Worker::keepalive() logs a receiver's failure as a warning and the running handler goes on.
+    /**
+     * @throws DeliveryLockFailed
+     */
     public function keepalive(Envelope $envelope, ?int $seconds = null): void
     {
-        if ($this->receiver instanceof KeepaliveReceiverInterface) {
-            $this->receiver->keepalive($envelope, $seconds);
+        $held = $envelope->last(HeldDelivery::class);
+
+        if (!$held instanceof HeldDelivery) {
+            $this->keepaliveAtTheTransport($envelope, $seconds);
+
+            return;
         }
 
-        $envelope->last(HeldDelivery::class)?->touch($this->clock->now());
+        $askedAt = $this->locks->transportAskedAt();
+
+        if (!$this->locks->mayKeepAlive($held, $askedAt)) {
+            throw DeliveryLockFailed::pastKeepaliveCutoff($this->deliveryIdOf($envelope));
+        }
+
+        $held->clearDate();
+        $this->keepaliveAtTheTransport($envelope, $seconds);
+
+        if (!$this->locks->dateWithinTheWindow($held, $askedAt)) {
+            throw DeliveryLockFailed::outsideTouchWindow($this->deliveryIdOf($envelope));
+        }
     }
 
     public function getMessageCount(): int
@@ -84,19 +102,27 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
         return $this->receiver->find($id);
     }
 
+    // Only when the transport has one, because the test environment's in-memory transport has none.
+    private function keepaliveAtTheTransport(Envelope $envelope, ?int $seconds): void
+    {
+        if ($this->receiver instanceof KeepaliveReceiverInterface) {
+            $this->receiver->keepalive($envelope, $seconds);
+        }
+    }
+
     // Every lock of the fetch is taken before any envelope leaves, and all of them are given back when one fails, so a fetch hands out held deliveries or none.
     /**
      * @param iterable<Envelope> $envelopes
      *
      * @return list<Envelope>
      */
-    private function heldDeliveries(iterable $envelopes): array
+    private function heldDeliveries(iterable $envelopes, TransportCallStart $askedAt): array
     {
         $held = [];
 
         try {
             foreach ($envelopes as $envelope) {
-                $delivery = $this->holdOrSkip($envelope);
+                $delivery = $this->holdOrSkip($envelope, $askedAt);
 
                 if ($delivery instanceof HeldDelivery) {
                     $held[] = $envelope->with($delivery);
@@ -113,12 +139,12 @@ final readonly class TrackedAsyncReceiver implements ListableReceiverInterface, 
     }
 
     // A row another consumer still holds was redelivered after the timeout while its handler lives: it is skipped with that lock untouched, so the worker goes on with the rest of the fetch.
-    private function holdOrSkip(Envelope $envelope): ?HeldDelivery
+    private function holdOrSkip(Envelope $envelope, TransportCallStart $askedAt): ?HeldDelivery
     {
         $deliveryId = $this->deliveryIdOf($envelope);
 
         try {
-            $held = $this->locks->hold($deliveryId);
+            $held = $this->locks->hold($deliveryId, $askedAt);
         } catch (DeliveryLockFailed $failure) {
             return $failure->liveElsewhere ? null : throw $failure;
         }
