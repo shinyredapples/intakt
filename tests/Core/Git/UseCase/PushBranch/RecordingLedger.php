@@ -84,6 +84,12 @@ final class RecordingLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->recorded(array_values(array_filter($this->events, static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true))));
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->recorded(array_values(array_filter($this->events, static fn (LedgerEvent $event): bool => array_any([...$texts], static fn (string $text): bool => str_contains($event->payload, $text)))));

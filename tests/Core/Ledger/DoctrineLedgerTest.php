@@ -186,6 +186,41 @@ final class DoctrineLedgerTest extends KernelTestCase
         self::assertSame(['first', 'second'], $payloads);
     }
 
+    public function testAReadOfSeveralKindsReturnsOnlyTheEventsOfThoseKindsInTheOrderTheyWereAppended(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+
+        foreach ([[LedgerEventKind::HeadForgotten, 'closed'], [LedgerEventKind::VerdictReceived, 'other'], [LedgerEventKind::ReviewStarted, 'started'], [LedgerEventKind::HeadForgotten, 'closed again']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
+        }
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKinds(LedgerEventKind::ReviewStarted, LedgerEventKind::HeadForgotten)));
+
+        self::assertSame(['closed', 'started', 'closed again'], $payloads);
+    }
+
+    public function testAReadOfNoKindReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"r-1"}'))->succeeded());
+
+        self::assertSame([], iterator_to_array($ledger->readOfKinds()));
+    }
+
+    public function testAReadOfOneKindRepeatedBindsTheKindOnce(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"r-1"}'))->succeeded());
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $events = $ledger->readOfKinds(...array_fill(0, 1000, LedgerEventKind::JudgeDone));
+
+        $bound = array_merge(...array_map(static fn (array $query): array => array_values((array) $query['params']), array_merge(...array_values($queries->getData()))));
+        self::assertSame([1, 1], [count(iterator_to_array($events)), count(array_keys($bound, LedgerEventKind::JudgeDone->value, true))]);
+    }
+
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');

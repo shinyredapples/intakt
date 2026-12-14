@@ -54,13 +54,13 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request banners take only the lines they show from it.
+    // The cards come from the rows that place them, and only the cards shown read their reviewers and calls (#4859); the banners still read the whole ledger once, the pull request banners taking only the lines they show from it.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $events = $this->ledger->readInOrder();
-        $read = $this->reviewPages->cardReadOf($events);
+        $read = $this->reviewPages->cardRead();
         $placed = $read->board();
+        $events = $this->ledger->readInOrder();
         $headLines = $this->headBannerLines->of($events);
 
         // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.

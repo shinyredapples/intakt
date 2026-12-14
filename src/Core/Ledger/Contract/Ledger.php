@@ -15,6 +15,9 @@ interface Ledger
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents;
 
+    // Several kinds in one read and in append order, because a reader that compares rows of different kinds by their place (a close after a start) must not read every other line; no kind reads nothing.
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents;
+
     // Matched on the subject the event was appended with, exactly, so an event appended without one is never read here.
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents;
 

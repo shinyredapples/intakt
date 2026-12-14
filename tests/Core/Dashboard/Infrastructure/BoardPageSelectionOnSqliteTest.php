@@ -9,8 +9,11 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -20,6 +23,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
@@ -28,7 +32,9 @@ use Symfony\Component\Uid\Uuid;
 #[Group('persistence')]
 #[CoversClass(Board::class)]
 #[CoversClass(BoardColumnPage::class)]
-#[UsesClass(LedgerReviewPages::class)]
+#[CoversClass(LedgerReviewPages::class)]
+#[CoversClass(BoardCardRead::class)]
+#[CoversClass(LedgerRounds::class)]
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
@@ -44,6 +50,9 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
 
     /** @var array<string, string> */
     private array $rounds = [];
+
+    /** @var array<string, string> */
+    private array $calls = [];
 
     public function testTheFirstPageAcrossEveryProjectHoldsTheTwelveNewestCardsFirst(): void
     {
@@ -186,6 +195,76 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertContains($this->rounds['busy-run-1'], array_map(static fn (WorkingCard $card): ?string => $card->round, $board->workingNow()));
     }
 
+    // Three reviews started in one second, so only the ledger's append order breaks their tie, as on the complete board.
+    public function testTheCardReadPlacesOrdersAndCountsEveryColumnAsTheCompleteBoardDoes(): void
+    {
+        array_map($this->judge(...), $this->startInOneSecond('tied', 3));
+        $board = $this->board();
+        $complete = $this->pages()->board();
+
+        self::assertSame($this->columnsOf($complete), $this->columnsOf($board));
+    }
+
+    public function testTheCardReadNeverReadsTheWholeLedger(): void
+    {
+        $this->seed();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertSame([], array_values(array_filter($this->ledgerReadsIn($queries), static fn (array $query): bool => !str_contains($query[0], ' WHERE '))));
+    }
+
+    // quiet-1 is on no first page and runs no more, so the card read must leave its reviewers and its calls unread.
+    public function testTheShownCardsReadTheirReviewersAndCallsWhileACardOffEveryPageReadsNeither(): void
+    {
+        $this->seed();
+        $read = $this->pages()->cardRead();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $this->shownFirstPages($read);
+
+        $mentioned = array_merge([], ...array_map(static fn (array $query): array => $query[1], $this->ledgerReadsIn($queries)));
+        self::assertSame([true, true, false, false], [
+            in_array('%'.$this->rounds['quiet-4'].'%', $mentioned, true),
+            in_array('%'.$this->calls['quiet-4'].'%', $mentioned, true),
+            in_array('%'.$this->rounds['quiet-1'].'%', $mentioned, true),
+            in_array('%'.$this->calls['quiet-1'].'%', $mentioned, true),
+        ]);
+    }
+
+    public function testACardOffEveryShownPageIsPlacedWithoutItsReviewers(): void
+    {
+        $this->seed();
+        $read = $this->pages()->cardRead();
+
+        $board = $this->shownFirstPages($read);
+
+        self::assertSame([], $this->cardOf($board, 'quiet-1')->latest()->outcomes);
+    }
+
+    public function testACardTheNextPageShowsCarriesItsReviewers(): void
+    {
+        $this->seed();
+        $read = $this->pages()->cardRead();
+
+        $board = $read->shownWith($read->board()->pageOf(BoardColumn::Done, 'quiet', 2)->cards);
+
+        self::assertSame(['quiet-1-reviewer'], array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $this->cardOf($board, 'quiet-1')->latest()->outcomes));
+    }
+
+    public function testARunningReviewOffThePageKeepsItsReviewersOnWorkingNow(): void
+    {
+        $this->seed();
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertNotContains('busy-run-1', $this->changesOf($board->pageOf(BoardColumn::InReview)));
+        self::assertSame(['busy-run-1-reviewer'], array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $this->cardOf($board, 'busy-run-1')->latest()->outcomes));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -202,14 +281,24 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     // The quiet project's reviews are the oldest, so the busy project's newer ones fill the first page across every project.
     private function board(): Board
     {
+        $this->seed();
+
+        return $this->pages()->cardRead()->board();
+    }
+
+    private function seed(): void
+    {
         array_map($this->judge(...), $this->start('quiet', self::QUIET_DONE, 'quiet-%d'));
         array_map($this->judge(...), $this->start('busy', self::BUSY_DONE, 'busy-%d'));
         $this->start('busy', self::BUSY_RUNNING, 'busy-run-%d');
+    }
 
+    private function pages(): LedgerReviewPages
+    {
         $pages = self::getContainer()->get(LedgerReviewPages::class);
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
-        return $pages->cardRead()->board();
+        return $pages;
     }
 
     private function judge(string $round): void
@@ -226,15 +315,81 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $started = [];
 
         for ($number = 1; $number <= $changes; ++$number) {
-            $change = sprintf($name, $number);
-            $round = Uuid::v7()->toRfc4122();
-            $this->rounds[$change] = $round;
-            $started[] = $round;
             $this->clock->sleep(1);
-            $this->append(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1]);
+            $started[] = $this->startOne($project, sprintf($name, $number));
         }
 
         return $started;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function startInOneSecond(string $project, int $changes): array
+    {
+        return array_map(fn (int $number): string => $this->startOne($project, $project.'-'.$number), range(1, $changes));
+    }
+
+    // With one reviewer and one model call each, the call's settled row naming only its call, as the Ai module records it, so a shown card must follow its calls to read them.
+    private function startOne(string $project, string $change): string
+    {
+        $round = Uuid::v7()->toRfc4122();
+        $call = Uuid::v7()->toRfc4122();
+        [$this->rounds[$change], $this->calls[$change]] = [$round, $call];
+        $this->append(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1]);
+        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $change.'-reviewer', 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-a']);
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', 'project' => $project, 'tier' => 'standard', 'round' => $round, 'model' => 'model-a']);
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 40, 'completion' => 6, 'total' => 46]]]);
+
+        return $round;
+    }
+
+    // The first page of every column, as the board page asks for them.
+    private function shownFirstPages(BoardCardRead $read): Board
+    {
+        return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, BoardColumn::cases())));
+    }
+
+    private function cardOf(Board $board, string $change): Review
+    {
+        $card = array_find(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => $card->change === $change);
+        self::assertInstanceOf(Review::class, $card);
+
+        return $card;
+    }
+
+    /**
+     * @return list<array{list<string>, int}>
+     */
+    private function columnsOf(Board $board): array
+    {
+        return array_map(fn (BoardColumn $column): array => [$this->changesOf($board->pageOf($column)), $board->countOf($column)], BoardColumn::cases());
+    }
+
+    private function queries(): DebugDataHolder
+    {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+
+        return $queries;
+    }
+
+    /**
+     * @return list<array{string, list<mixed>}>
+     */
+    private function ledgerReadsIn(DebugDataHolder $queries): array
+    {
+        $reads = [];
+
+        foreach (array_merge([], ...array_values(array_filter($queries->getData(), is_array(...)))) as $query) {
+            $sql = is_array($query) ? $query['sql'] ?? null : null;
+
+            if (is_string($sql) && str_starts_with($sql, 'SELECT') && str_contains($sql, 'ledger_event')) {
+                $reads[] = [$sql, array_values((array) ($query['params'] ?? []))];
+            }
+        }
+
+        return $reads;
     }
 
     /**

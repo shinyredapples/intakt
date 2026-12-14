@@ -75,6 +75,12 @@ final class ReadBackLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->where(static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true));
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->where(fn (LedgerEvent $event): bool => $this->mentions($event, $texts));

@@ -77,6 +77,14 @@ final class ReadCountingLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        ++$this->reads;
+
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         ++$this->reads;

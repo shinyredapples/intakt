@@ -71,6 +71,12 @@ final class RefusingVerdictsFirst implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->inner->readMentioning($texts);

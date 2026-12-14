@@ -75,6 +75,16 @@ final readonly class DoctrineLedger implements Ledger
         return $this->recordedEventsOf(['kind' => $kind->value]);
     }
 
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        if ([] === $kinds) {
+            return new RecordedEvents([]);
+        }
+
+        // Each kind bound once, as in readOfKindsMentioning(), so a caller that repeats a kind cannot push the query past SQLite's parameter limit.
+        return $this->recordedEventsOf(['kind' => array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)))]);
+    }
+
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
     {
@@ -179,7 +189,7 @@ final readonly class DoctrineLedger implements Ledger
     }
 
     /**
-     * @param array<string, string|null> $criteria
+     * @param array<string, string|list<string>|null> $criteria
      */
     private function recordedEventsOf(array $criteria): RecordedEvents
     {
@@ -187,7 +197,7 @@ final readonly class DoctrineLedger implements Ledger
     }
 
     /**
-     * @param array<string, string|null> $criteria
+     * @param array<string, string|list<string>|null> $criteria
      *
      * @return list<EventRecord>
      */

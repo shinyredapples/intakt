@@ -73,6 +73,12 @@ final class AfterTheFirstUnlockedRead implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         $read = $this->inner->readMentioning($texts);

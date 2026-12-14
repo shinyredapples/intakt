@@ -64,6 +64,12 @@ final readonly class AnnouncedLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
     {
         return $this->inner->readOfKindAbout($kind, $subject);

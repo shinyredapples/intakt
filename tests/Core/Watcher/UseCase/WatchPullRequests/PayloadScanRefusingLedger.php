@@ -64,6 +64,12 @@ final readonly class PayloadScanRefusingLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         throw new LogicException('a payload scan');

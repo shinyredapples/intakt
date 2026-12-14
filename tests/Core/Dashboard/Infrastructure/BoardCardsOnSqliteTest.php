@@ -248,6 +248,19 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
+    // Judged and published between the card read's placement and the read of the shown cards' reviewers, so only the later read could see them; the card stays where it was placed.
+    public function testAJudgmentPublishedAfterTheCardsWerePlacedLeavesTheShownCardInItsPlacedColumn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $judgeAndPublish = $this->openedRound($fixture, []);
+        $read = $this->pages()->cardRead();
+
+        $judgeAndPublish(HeadStatus::Pending);
+        $board = $this->everyCardPriced($read);
+
+        self::assertSame([1, 0, null], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::WaitingOnYou), $board->cardsIn(BoardColumn::InReview)[0]->latest()->checkedAt]);
+    }
+
     /**
      * @return iterable<string, array{array<string, Verdict>, list<string>, BoardColumn}>
      */

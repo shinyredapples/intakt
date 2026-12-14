@@ -49,6 +49,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class LedgerRounds
 {
+    // The rows that place and count every card: its rounds, the judge's calls and the pull request's close and reopen, compared by their place among each other (#4859).
+    public const array PLACING = [LedgerEventKind::ReviewStarted, LedgerEventKind::JudgeDone, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened];
+
     private const string UNRECORDED_REASON = 'Reason not recorded: this verdict was written before Intakt kept the reason of a blocked verdict.';
 
     /** @var array<string, ReviewedRound> */
@@ -81,6 +84,10 @@ final class LedgerRounds
 
     /** @var array<string, int> */
     private array $startedAs = [];
+
+    // The history rows added after placement, by id, because the reads of a card's rounds and of its calls both find a call's start, and a board may show the same card twice.
+    /** @var array<string, true> */
+    private array $historyAdded = [];
 
     private readonly LedgerClosedChanges $closed;
 
@@ -143,6 +150,29 @@ final class LedgerRounds
         $this->addReviewerRow($recorded);
     }
 
+    // Only the rows of PLACING, so a card read given the whole ledger places its cards from the same rows as one read by kind.
+    public function place(RecordedEvents $events): void
+    {
+        foreach ($events as $recorded) {
+            if (in_array($recorded->event->kind, self::PLACING, true)) {
+                $this->add($recorded);
+            }
+        }
+    }
+
+    // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed.
+    public function addHistory(RecordedEvents $events): void
+    {
+        foreach ($events as $recorded) {
+            $id = $recorded->id->toRfc4122();
+
+            if (!isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
+                $this->historyAdded[$id] = true;
+                $this->add($recorded);
+            }
+        }
+    }
+
     public function reviewOf(string $round): ?Review
     {
         $rounds = $this->membersOf($round);
@@ -194,13 +224,24 @@ final class LedgerRounds
         return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
     }
 
-    // The same reviews as reviews(), placed and decided the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them and reading them is most of the work; neither priced nor marked, because only the cards a column shows carry a cost and a mark (priced()), while Working now and the counts need every card placed (#4858).
+    // The same reviews as reviews(), grouped, sorted and placed the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them; without reviewers or the panel's decision, because only a card the board shows or Working now lists needs them (withHistory(), #4859); neither priced nor marked, because only the cards a column shows carry a cost and a mark (priced(), #4858).
     /**
      * @return list<Review>
      */
     public function cards(): array
     {
         return array_map($this->cardOn(...), $this->grouped());
+    }
+
+    // Each card's rounds with their reviewers and decided as reviews() decides them, from the history added so far; the card keeps its placement, because the rows read after it must not move it.
+    /**
+     * @param list<Review> $cards
+     *
+     * @return list<Review>
+     */
+    public function withHistory(array $cards): array
+    {
+        return array_map(fn (Review $card): Review => $card->withRounds(array_map($this->decidedForTheCard(...), $card->rounds)), $cards);
     }
 
     // Every round of each shown card priced in one batch and marked, as reviews() prices and marks it, so a card's cost is still the sum of all its rounds.
@@ -408,7 +449,7 @@ final class LedgerRounds
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map($this->decidedForTheCard(...), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
@@ -474,13 +515,21 @@ final class LedgerRounds
         return $this->decided($completed, $verdict->votes);
     }
 
-    // Judged, ended or running and decided by the same rules as decidedAsOnThePage(), from the judge's marks alone, so a card sits in the column and shows the outcome its review page shows.
-    private function decidedForTheCard(ReviewedRound $round): ReviewedRound
+    // Judged, ended or running by the same rules as decidedAsOnThePage(), from the judge's marks alone, so a card sits in the column its review page shows.
+    private function placedForTheCard(ReviewedRound $round): ReviewedRound
     {
-        $completed = $this->withOutcomesOf($round);
         $checked = $this->checked[$round->round] ?? null;
 
-        return null === $checked ? $this->endedOrRunning($completed) : $this->decided($completed->checkedWith([], $checked['row']->recordedAt), $checked['verdict']->votes);
+        return null === $checked ? $this->endedOrRunning($round) : $round->checkedWith([], $checked['row']->recordedAt);
+    }
+
+    // The reviewers and the panel's decision by the same rules as decidedAsOnThePage(), so a shown card shows the outcome its review page shows.
+    private function decidedForTheCard(ReviewedRound $placed): ReviewedRound
+    {
+        $completed = $this->withOutcomesOf($placed);
+        $checked = $this->checked[$placed->round] ?? null;
+
+        return null === $checked ? $completed : $this->decided($completed, $checked['verdict']->votes);
     }
 
     private function withOutcomesOf(ReviewedRound $round): ReviewedRound

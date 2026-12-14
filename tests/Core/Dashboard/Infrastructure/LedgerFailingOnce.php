@@ -82,6 +82,14 @@ final class LedgerFailingOnce implements Ledger
     }
 
     #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        $this->failOnce();
+
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         $this->failOnce();

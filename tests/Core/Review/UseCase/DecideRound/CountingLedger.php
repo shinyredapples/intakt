@@ -64,6 +64,15 @@ final class CountingLedger implements Ledger
         return $this->ledger->readOfKindWithoutSubject($kind);
     }
 
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->readsOfKind[$kind->value] = ($this->readsOfKind[$kind->value] ?? 0) + 1;
+        }
+
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
     #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {

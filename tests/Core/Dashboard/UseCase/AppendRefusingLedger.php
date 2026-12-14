@@ -53,6 +53,11 @@ final readonly class AppendRefusingLedger implements Ledger
         return $this->reads->readOfKindWithoutSubject($kind);
     }
 
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->reads->readOfKinds(...$kinds);
+    }
+
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return $this->reads->readMentioning($texts);
