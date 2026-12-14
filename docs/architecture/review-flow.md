@@ -845,7 +845,9 @@ An `Error` status is still published but carries no verdict, so it is never reco
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment, and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
-<a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists. It is `open` when an entry routed `owner` is a P1 or P2, whatever the verdict, so a split approval that leaves an owner-only P2 open records `success` with `open`. An owner P3 alone, a developer finding and a withdrawal record `none`. An owner ask's `pending` keeps the owner findings of the verdict it replaces.
+<a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists.
+
+It is `open` when an entry routed `owner` is a P1 or P2, whatever the verdict, so a split approval that leaves an owner-only P2 open records `success` with `open`. An owner P3 alone, a developer finding and a withdrawal record `none`. An owner ask's `pending` keeps the owner findings of the verdict it replaces.
 
 A later write for the same round, such as a stale mark's withdrawal, sets all five again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one, and one published before `Version20261213100000` reads its owner findings as unknown (`ReviewRound::publishedOwnerFindings()` is null); nothing rebuilds either.
 
@@ -855,7 +857,9 @@ The five columns are the round's `KeptPublication` embeddable. `KeptPublication:
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
-A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`). Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone.
+A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
+
+Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone.
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -889,7 +893,13 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`. `tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown. In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took.
+
+In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
+
+`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
+
+In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
