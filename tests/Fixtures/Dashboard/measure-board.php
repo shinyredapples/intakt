@@ -228,7 +228,7 @@ if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
     }
 }
 
-// The first read applies every stored step; the later reads find the state caught up and read it alone.
+// The first read timed apart, because it applies every stored step, while the later reads find the state caught up and read it alone.
 function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBuildTasks $current): string
 {
     $started = hrtime(true);

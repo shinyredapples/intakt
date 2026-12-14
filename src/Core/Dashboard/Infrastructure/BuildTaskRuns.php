@@ -71,7 +71,7 @@ final readonly class BuildTaskRuns
             return clone($this, ['current' => null, 'steps' => [$step['step']], 'unnamed' => $last, 'shown' => $step]);
         }
 
-        // The open unnamed run is the latest only while no named run started after it.
+        // Kept open without being shown, because the open unnamed run is the latest only while no named run started after it.
         if (null !== $this->current) {
             return clone($this, ['unnamed' => $last]);
         }

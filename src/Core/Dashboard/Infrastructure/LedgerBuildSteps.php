@@ -40,7 +40,7 @@ final readonly class LedgerBuildSteps
         return LatestBuildRun::of($this->rowsOf($events, $project, $task));
     }
 
-    // Null for a row that names no project or task, which no task's run reads; its run row is null when the run rules leave the row out entirely.
+    // Null for a row that names no project or task, because no task's run reads it; its run row is null when the run rules leave the row out entirely.
     /**
      * @return array{project: string, task: string, row: array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}}|null}|null
      */

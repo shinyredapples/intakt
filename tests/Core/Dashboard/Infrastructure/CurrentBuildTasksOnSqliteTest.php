@@ -187,7 +187,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
     public function testARowStoredBelowTheAppliedOnesBuildsTheStateAgain(): void
     {
         $this->step(['run' => self::NEWER, 'step' => 'task']);
-        // As when a later row's transaction committed first on an engine that numbers rows before they commit.
+        // Moved past the next row, because that is what a later row's transaction committing first leaves on an engine that numbers rows before they commit.
         $this->connection->executeStatement('UPDATE ledger_projection SET position = position + 100');
         $this->step(['run' => self::NEWER, 'step' => 'mirror', 'outcome' => 'failed', 'failure' => 'The mirror is gone.']);
 
@@ -234,7 +234,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    // Straight into the ledger's table, as rows stored before the state existed were.
+    // Straight into the ledger's table, so the rows look like those stored before the state existed.
     /**
      * @param array<string, string|null> $payload
      */

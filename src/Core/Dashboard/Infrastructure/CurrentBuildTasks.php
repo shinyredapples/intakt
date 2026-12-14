@@ -9,7 +9,7 @@ use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 
-// The board's build input read from the state kept beside the ledger, one row per task, instead of from every build step the ledger holds.
+// The board's build input read from the state kept beside the ledger, one row per task, so a request does not read every build step the ledger holds.
 final readonly class CurrentBuildTasks
 {
     public function __construct(
