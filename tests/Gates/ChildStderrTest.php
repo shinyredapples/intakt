@@ -93,6 +93,35 @@ final class ChildStderrTest extends TestCase
         self::assertTrue('[comments] '.str_repeat('y', 12 * 1024 * 1024)."\n" === $child->getOutput(), 'The child wrote other stderr than the one long line, tagged once.');
     }
 
+    public function testQueueingStderrThatTheTemporaryFileCannotHoldFailsInsteadOfKeepingACutRecord(): void
+    {
+        $child = $this->underAFileSizeLimit(' $stderr->queue("cs", str_repeat("x", 2000000));');
+
+        self::assertSame(255, $child->getExitCode());
+        self::assertStringContainsString('Cannot keep the stderr of a gate in the temporary stream.', $child->getErrorOutput());
+        self::assertSame('', $child->getOutput());
+    }
+
+    public function testACutRecordInTheTemporaryFileFailsTheWriteInsteadOfWaitingForBytesThatNeverCome(): void
+    {
+        $child = $this->underAFileSizeLimit(' try { $stderr->queue("cs", str_repeat("x", 2000000)); } catch (RuntimeException) {} $stderr->writeAll();');
+
+        self::assertSame(255, $child->getExitCode());
+        self::assertStringContainsString('The temporary stream of the gates\' stderr is cut.', $child->getErrorOutput());
+    }
+
+    private function underAFileSizeLimit(string $code): Process
+    {
+        $run = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'
+            .' pcntl_signal(SIGXFSZ, SIG_IGN); posix_setrlimit(POSIX_RLIMIT_FSIZE, 1200000, 1200000) || exit(3);'
+            .' $stderr = new ChildStderr(STDOUT);'.$code;
+        $child = new Process([PHP_BINARY, '-d', 'memory_limit=64M', '-d', 'display_errors=stderr', '-r', $run]);
+        $child->setTimeout(10);
+        $child->run();
+
+        return $child;
+    }
+
     private function written(string $gate, string $errors): string
     {
         $written = fopen('php://memory', 'w+');
