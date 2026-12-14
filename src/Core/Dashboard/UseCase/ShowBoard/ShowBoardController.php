@@ -54,7 +54,7 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request banners take only the lines they show from it.
+    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request and main boot banners take only the lines they show from it.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
@@ -83,7 +83,7 @@ final readonly class ShowBoardController
             'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
-            'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
+            'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($this->failingMains->shownLinesOf($events))),
             'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,

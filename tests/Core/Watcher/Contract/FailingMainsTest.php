@@ -143,6 +143,70 @@ final class FailingMainsTest extends TestCase
         self::assertSame([], $this->failing());
     }
 
+    public function testOldMainBootHistoryAddsNoLinesToTheBannerRead(): void
+    {
+        $short = $this->ledgerWithHistoryOf(1);
+        $long = $this->ledgerWithHistoryOf(200);
+
+        $shortLines = [...new FailingMains()->shownLinesOf($short->readInOrder())];
+        $longLines = [...new FailingMains()->shownLinesOf($long->readInOrder())];
+
+        self::assertCount(3, $shortLines);
+        self::assertCount(3, $longLines);
+    }
+
+    public function testTheBannerLinesGiveTheItemsOfTheWholeLedger(): void
+    {
+        $events = $this->ledgerWithHistoryOf(20)->readInOrder();
+
+        $mains = new FailingMains()->in(new FailingMains()->shownLinesOf($events));
+
+        self::assertEquals(new FailingMains()->in($events), $mains);
+        self::assertSame([['alpha', 'a2', 'A still fails.'], ['beta', 'b1', 'B fails.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->main, $main->reason], $mains));
+    }
+
+    public function testAProjectThatRecoversAndFailsAgainTakesThePlaceOfItsNewFailureInTheBannerLines(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $this->ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $this->ledger->bootMain('alpha', 'a2');
+        $this->ledger->failMainBoot('alpha', 'A fails again.', 'a3');
+
+        $mains = $this->failingFromShownLines();
+
+        self::assertSame([['beta', 'B fails.'], ['alpha', 'A fails again.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->reason], $mains));
+    }
+
+    public function testALateComputedSuccessOfASeenPairLeavesTheItemInTheBannerLines(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+
+        $this->ledger->bootMain('alpha', 'a');
+
+        self::assertSame(['B fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failingFromShownLines()));
+    }
+
+    public function testAStoredSuccessOfASeenPairLeavesNoBannerLines(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readMainFromStore('alpha', 'a', 'booted');
+
+        self::assertSame([], [...new FailingMains()->shownLinesOf($this->ledger->readInOrder())]);
+    }
+
+    public function testAFailureReadFromTheStoreIsABannerLineWithItsReason(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readFailedMainFromStore('alpha', 'a', 'A fails.');
+
+        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failingFromShownLines()));
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
@@ -154,5 +218,36 @@ final class FailingMainsTest extends TestCase
     private function failing(): array
     {
         return new FailingMains()->in($this->ledger->readInOrder());
+    }
+
+    /**
+     * @return list<FailingMain>
+     */
+    private function failingFromShownLines(): array
+    {
+        return new FailingMains()->in(new FailingMains()->shownLinesOf($this->ledger->readInOrder()));
+    }
+
+    // Settled cycles of both projects that end booted, each with a computed failure and a crash that raise nothing, then alpha and beta failing now with a late computed success of an old alpha pair between them.
+    private function ledgerWithHistoryOf(int $cycles): DashboardLedger
+    {
+        $ledger = new DashboardLedger();
+
+        for ($cycle = 1; $cycle <= $cycles; ++$cycle) {
+            foreach (['alpha', 'beta'] as $project) {
+                $ledger->failMainBoot($project, 'Old failure.', 'old-'.$cycle);
+                $ledger->computeFailedMain($project, 'old-'.$cycle.'-computed', 'Computed failure.');
+                $ledger->computeMain($project, 'old-'.$cycle.'-crash', 'crashed');
+                $ledger->bootMain($project, 'old-'.$cycle.'-booted');
+                $ledger->readMainFromStore($project, 'old-'.$cycle.'-booted', 'booted');
+            }
+        }
+
+        $ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $ledger->bootMain('alpha', 'old-1-booted');
+        $ledger->failMainBoot('alpha', 'A still fails.', 'a2');
+
+        return $ledger;
     }
 }
