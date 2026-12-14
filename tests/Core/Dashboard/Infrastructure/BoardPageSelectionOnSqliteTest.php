@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PostLoadEventArgs;
 use Doctrine\ORM\Events;
@@ -347,8 +348,10 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
 
         $this->shownFirstPages($read);
 
-        $history = array_find(array_merge([], ...array_values(array_filter($queries->getData(), is_array(...)))), static fn (mixed $query): bool => is_array($query) && is_string($query['sql'] ?? null) && str_contains($query['sql'], 'ledger_event') && in_array(LedgerEventKind::ReviewerFailed->value, self::boundIn([$query['sql'], array_values((array) ($query['params'] ?? []))]), true));
-        self::assertIsArray($history);
+        $found = array_find(array_merge([], ...array_values(array_filter($queries->getData(), is_array(...)))), static fn (mixed $query): bool => is_array($query) && is_string($query['sql'] ?? null) && str_contains($query['sql'], 'ledger_event') && in_array(LedgerEventKind::ReviewerFailed->value, self::boundIn([$query['sql'], array_values((array) ($query['params'] ?? []))]), true));
+        self::assertIsArray($found);
+        /** @var array{sql: string, params: list<mixed>, types: list<ParameterType|string>} $history */
+        $history = $found;
         $connection = self::getContainer()->get('doctrine')->getConnection();
         self::assertInstanceOf(Connection::class, $connection);
         $plan = implode(', ', array_map(static fn (mixed $detail): string => is_string($detail) ? $detail : '', array_column($connection->fetchAllAssociative('EXPLAIN QUERY PLAN '.$history['sql'], $history['params'], $history['types']), 'detail')));
