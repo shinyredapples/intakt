@@ -51,7 +51,7 @@ final class PrivateKeyBlock
         return $inside;
     }
 
-    // Null when the line may hide a begin line: the scan failed, or the line as the log holds it names a private key more often than its visible text holds edges.
+    // Null on a failed scan or on more key labels in the line than edges in its visible text, because either can hide a begin line.
     /**
      * @return list<array{begin: array{string|null, int}, end: array{string|null, int}}>|null
      */
