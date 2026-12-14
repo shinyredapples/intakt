@@ -84,10 +84,10 @@ final readonly class RoundLedger
         ));
     }
 
-    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it; the round is the subject, because the starts of one round are then read through the index without reading every other round's.
+    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it.
     public function reviewerStarted(RoundReviewer $reviewer): void
     {
-        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $reviewer->round()->id()->toRfc4122());
+        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $this->subjectOf($reviewer));
     }
 
     // The mode goes with each verdict, because the mode of its moment is lost once the project is switched; so does a pinned fallback, because no catch-up row names the router provider that answered.
@@ -103,7 +103,7 @@ final readonly class RoundLedger
             fallbackModel: $review->fallbackModel,
             fallbackFor: $review->fallbackFor,
             proof: $verdict->proof(),
-        ));
+        ), $this->subjectOf($reviewer));
     }
 
     // Under the ids of the change's finding ledger, because those are the ids the act list and the judge's merges name, so the dashboard can tell which reviewers reported an act entry.
@@ -124,23 +124,23 @@ final readonly class RoundLedger
             ...$this->identify($reviewer),
             substitute: $substitute,
             model: $model ?? $this->substituteModelOf($reviewer, $substitute),
-        ));
+        ), $this->subjectOf($reviewer));
     }
 
     public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
     {
-        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure));
+        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure), $this->subjectOf($reviewer));
     }
 
     public function reviewerBlocked(RoundReviewer $reviewer, string $reason): void
     {
-        $this->append(LedgerEventKind::ReviewerBlocked, new ReviewerBlocked(...$this->identify($reviewer), reason: $reason));
+        $this->append(LedgerEventKind::ReviewerBlocked, new ReviewerBlocked(...$this->identify($reviewer), reason: $reason), $this->subjectOf($reviewer));
     }
 
     // Answers every stop request of this reviewer recorded before it, because the ledger orders them by place.
     public function reviewerStopped(RoundReviewer $reviewer): void
     {
-        $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)));
+        $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)), $this->subjectOf($reviewer));
     }
 
     // Both rows for each interrupted step, because the outage is told only by the step that met it; the round is the subject, so a round's rows are read through the index.
@@ -296,6 +296,12 @@ final readonly class RoundLedger
     private function identify(RoundReviewer $reviewer): array
     {
         return ['round' => $reviewer->round()->id()->toRfc4122(), 'reviewer' => $reviewer->id()->toRfc4122(), 'role' => $reviewer->roleName(), 'tier' => $reviewer->tier()];
+    }
+
+    // Every row of a reviewer is appended about its round, because the board then reads the rows of the rounds it shows through the subject index without loading any other round's (#4859).
+    private function subjectOf(RoundReviewer $reviewer): string
+    {
+        return $reviewer->round()->id()->toRfc4122();
     }
 
     // A tier that does not resolve still records the start, without a model, because the reviewer's own call then fails on its usual path.

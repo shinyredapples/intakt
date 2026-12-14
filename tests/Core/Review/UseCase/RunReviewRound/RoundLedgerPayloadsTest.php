@@ -182,7 +182,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame(['round', 'reviewer', 'role', 'tier'], array_keys($ledger->payloads()[0]));
     }
 
-    public function testAReviewersStartIsAppendedWithItsRoundAsTheSubjectAndAVerdictWithoutOne(): void
+    public function testEveryRowOfAReviewerIsAppendedWithItsRoundAsTheSubject(): void
     {
         $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
         $ledger = new InMemoryLedger();
@@ -190,8 +190,12 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
         $rounds->reviewerStarted($reviewer);
         $rounds->verdictReceived($reviewer, new VendorReview(Verdict::noTools()));
+        $rounds->catchUpOwed($reviewer, Provider::OpenAi, 'other-model');
+        $rounds->reviewerFailed($reviewer, 'timeout');
+        $rounds->reviewerBlocked($reviewer, 'no tools');
+        $rounds->reviewerStopped($reviewer);
 
-        self::assertSame([$reviewer->round()->id()->toRfc4122(), null], $ledger->subjects());
+        self::assertSame(array_fill(0, 6, $reviewer->round()->id()->toRfc4122()), $ledger->subjects());
     }
 
     public function testOnlyTheStartOfAReviewerCarriesItsModel(): void
