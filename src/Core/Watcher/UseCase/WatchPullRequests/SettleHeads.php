@@ -47,6 +47,17 @@ final readonly class SettleHeads
         $this->starts->recordQueued($project->name);
     }
 
+    // The work a head owes that no CI read decides, each head on its own like settleEach(), because a handed-over head gets no CI read, yet an approval already on the forge must still be withdrawn.
+    /**
+     * @param list<OpenChange> $heads
+     */
+    public function retryOwedOf(WatchedProject $project, array $heads): void
+    {
+        foreach ($heads as $head) {
+            $this->backOff->tryAlone($project->name, $head, fn () => $this->settle->retryOwed($project, $head));
+        }
+    }
+
     // Ordered by the lane's admission, not by the watcher's reads, because a rerun between the two reads can leave a head the watcher read green admitted only by age, and a finished-CI head of the project must still start before it.
     /**
      * @param list<HeadDecision>       $decisions
@@ -60,17 +71,6 @@ final readonly class SettleHeads
         usort($settled, static fn (array $one, array $other): int => (AdmittedBy::Age === $one[1]?->admittedBy()) <=> (AdmittedBy::Age === $other[1]?->admittedBy()));
 
         return $settled;
-    }
-
-    // The work a head owes that no CI read decides, each head on its own like settleEach(), because a handed-over head gets no CI read, yet an approval already on the forge must still be withdrawn.
-    /**
-     * @param list<OpenChange> $heads
-     */
-    public function retryOwedOf(WatchedProject $project, array $heads): void
-    {
-        foreach ($heads as $head) {
-            $this->backOff->tryAlone($project->name, $head, fn () => $this->settle->retryOwed($project, $head));
-        }
     }
 
     // Matched by project, change and commit, so an admission of another head of the change never starts this one; and by what the watcher read, because the lane reads CI after it: finished CI admits only a head read green, age only a head read green or pending, never one read red or cancelled.
