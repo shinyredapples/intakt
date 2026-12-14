@@ -173,20 +173,19 @@ final class PhpLooseScan
         return $this->atTopLevelStart && !$this->codeBefore;
     }
 
-    // The owner's name is the prefix of each constant's name, and the constants are as certain as the owner, because they run only when it does.
+    // The owner's name is the prefix of each constant's name, and the constants are as certain as the owner, because they run only when it does. The scan goes on into the initializers, because a closure there may declare a function or class of its own.
     /**
      * @param array{type: string, name: string, certain: bool} $owner
      */
     private function constants(int $i, array $owner): int
     {
         $this->statementBefore = $this->statementBefore || $this->atTopLevelStart;
-        $end = $this->tokens->statementEnd($i);
 
-        foreach ($this->tokens->constantNamesBetween($i, $end) as $name) {
+        foreach ($this->tokens->constantNamesBetween($i, $this->tokens->statementEnd($i)) as $name) {
             $this->record(['kind' => 'constant', 'name' => $owner['name'].$name, 'certain' => $owner['certain']]);
         }
 
-        return $end - 1;
+        return $i;
     }
 
     /**

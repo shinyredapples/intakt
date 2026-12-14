@@ -72,6 +72,8 @@ final class PhpDeclarationsTest extends TestCase
         yield 'a class in a function body' => ['<?php function boot() { class Cart {} }', 'Cart'];
         yield 'a function in a method body' => ['<?php class Boot { public function run() { function helper() {} } }', 'helper'];
         yield 'a class in a closure' => ['<?php $boot = function () { class Cart {} };', 'Cart'];
+        yield 'a function in a constant closure' => ['<?php const BOOT = static function () { function helper() {} };', 'helper'];
+        yield 'a function in a class constant closure' => ['<?php class Boot { const RUN = static function () { function helper() {} }; }', 'helper'];
     }
 
     public function testEachDeclarationIsRecordedWithItsOwnKindAndQualifiedName(): void
@@ -123,6 +125,14 @@ final class PhpDeclarationsTest extends TestCase
         self::assertSame(
             [['kind' => 'class', 'name' => 'Cart', 'certain' => false], ['kind' => 'interface', 'name' => 'cart', 'certain' => false], ['kind' => 'function', 'name' => 'cart', 'certain' => true]],
             PhpDeclarations::in('<?php class Cart {} interface cart {} function cart() {}')->all(),
+        );
+    }
+
+    public function testAFunctionAlsoDeclaredInAConstantClosureIsUncertain(): void
+    {
+        self::assertSame(
+            [['kind' => 'constant', 'name' => 'BOOT', 'certain' => true], ['kind' => 'function', 'name' => 'helper', 'certain' => false], ['kind' => 'function', 'name' => 'helper', 'certain' => false]],
+            PhpDeclarations::in('<?php const BOOT = static function () { function helper() {} }; function helper() {}')->all(),
         );
     }
 

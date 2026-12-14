@@ -137,6 +137,14 @@ final class PhpLooseScanTest extends TestCase
         );
     }
 
+    public function testAFunctionInAConstantClosureIsSeenAndUncertain(): void
+    {
+        self::assertSame(
+            [['kind' => 'constant', 'name' => 'BOOT', 'certain' => true], ['kind' => 'function', 'name' => 'helper', 'certain' => false], ['kind' => 'class', 'name' => 'Cart', 'certain' => true]],
+            $this->scanOf('<?php const BOOT = static function () { function helper() {} }; class Cart {}')->declarations(),
+        );
+    }
+
     public function testAnImportBelowADeclarationGivesTheFileNoSingleScope(): void
     {
         self::assertFalse($this->scanOf('<?php namespace Shop; class Cart {} use Other\Money;')->hasOneScope());
