@@ -119,7 +119,7 @@ final class OwnerServerSdkClientTest extends KernelTestCase
             $steps[] = [$progress, $total, $message];
         });
 
-        self::assertSame([[0.0, 2.0, '0 of 1 reviewers finished.'], [1.0, 2.0, 'All reviewers finished, the judge is reading their findings.'], [2.0, 2.0, 'The round is judged.']], $steps);
+        self::assertSame([[0.0, 2.0, '0 of 1 Code reviewers finished.'], [1.0, 2.0, 'All Code reviewers finished, their verdict step is reading their findings.'], [2.0, 2.0, 'The verdict step has decided the round.']], $steps);
     }
 
     public function testStartingAReviewWithoutTheTokenIsAnMcpErrorAndNothingRuns(): void

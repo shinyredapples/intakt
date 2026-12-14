@@ -251,7 +251,14 @@ final readonly class CheckCommand
 
         $runningTheChangesCode = array_map(static fn (Gate $gate): string => $gate->name(), array_values(array_filter($toRun, static fn (Gate $gate): bool => $gate instanceof RunsTheChangesCode)));
 
-        $children = new GateChildren($this->home, $root, $slots, $runningTheChangesCode, testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked);
+        $children = new GateChildren(
+            $this->home,
+            $root,
+            $slots,
+            $runningTheChangesCode,
+            afterEachEnd: $this->printLineOf(...),
+            testIds: RawResult::asked() instanceof RawResult ? TestIdsLine::Asked : TestIdsLine::NotAsked,
+        );
         $scratch = $children->scratchOutsideTheTree();
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
@@ -272,6 +279,11 @@ final readonly class CheckCommand
         }
 
         return PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
+    }
+
+    private function printLineOf(GateReport $report): void
+    {
+        fwrite(STDOUT, $report->line."\n");
     }
 
     // Because a run that reused a pass ran only some gates, it records nothing and says so.
@@ -298,7 +310,7 @@ final readonly class CheckCommand
      */
     private function summaryOf(array $reports, ?FullReport $fullReport, ?PassedTree $passed): array
     {
-        $failed = $this->reportOn($reports);
+        $failed = $this->failedGatesOf($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
         $file = $fullReport?->write();
         RawResult::asked()?->write($failed, $reports);
@@ -326,19 +338,9 @@ final readonly class CheckCommand
      *
      * @return list<string>
      */
-    // Because the verdict, the failed list and the exit code come from the gate lines alone, before any report is written.
-    private function reportOn(array $reports): array
+    // Because the verdict, the failed list and the exit code come from the gate lines alone, before any report is written, and name the failed gates in gate order whatever order they ended in.
+    private function failedGatesOf(array $reports): array
     {
-        $failed = [];
-
-        foreach ($reports as $report) {
-            fwrite(STDOUT, $report->line."\n");
-
-            if (!$report->isPassing()) {
-                $failed[] = $report->gate;
-            }
-        }
-
-        return $failed;
+        return array_values(array_map(static fn (GateReport $report): string => $report->gate, array_filter($reports, static fn (GateReport $report): bool => !$report->isPassing())));
     }
 }

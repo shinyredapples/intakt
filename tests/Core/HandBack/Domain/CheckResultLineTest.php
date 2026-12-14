@@ -48,6 +48,83 @@ final class CheckResultLineTest extends TestCase
         self::assertSame(['docs'], $line?->passedGates);
     }
 
+    public function testTaggedChildStderrBetweenTheLastGateLineAndTheResultLineKeepsEveryGate(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '[secrets] PHP Warning:  something on stderr of the secrets child',
+            '[cs] {"diagnostic":"braced stderr of the cs child"}',
+            '[ai-pins] ',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs', 'secrets'], $line?->passedGates);
+    }
+
+    public function testADiagnosticThatNamesAResultOnAChildsStderrKeepsTheFirstGateLine(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '[cs] {"result":"diagnostic"}',
+            '[cs] {"result":"pass","failed":[]}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs', 'secrets'], $line?->passedGates);
+    }
+
+    public function testUntaggedStepOutputBetweenTwoGateLinesLetsOnlyTheSecondGateCount(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
+            'composer install output',
+            'more unrelated step output',
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs'], $line?->passedGates);
+    }
+
+    public function testUntaggedBracedOutputBetweenTwoGateLinesLetsOnlyTheSecondGateCount(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
+            '{"diagnostic":"braced output of the step"}',
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs'], $line?->passedGates);
+    }
+
+    public function testABracketedLineWhoseTagIsNoGateNameBreaksTheRunOfGateLines(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}',
+            '[Composer] installing',
+            '[cs]without the space',
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['cs'], $line?->passedGates);
+    }
+
+    public function testAnUnreadableResultLineWithAFailedListStillEndsTheGateLinesBeforeIt(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true,"findings":[],"omitted":0}',
+            '{"result":"fail","failed":[]}',
+            '{"gate":"secrets","ok":true,"findings":[],"omitted":0}',
+            '{"result":"pass","failed":[]}',
+        ));
+
+        self::assertSame(['secrets'], $line?->passedGates);
+    }
+
     public function testAShellTraceTheStepPrintsAfterTheResultLineKeepsTheResult(): void
     {
         $line = CheckResultLine::in($this->log(
