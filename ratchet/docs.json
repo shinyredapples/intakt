@@ -148,7 +148,6 @@
       "4f813fa4476751de": 112,
       "6a23ce8eb618046a": 145,
       "7797d6b181f30ba2": 109,
-      "8334304f8cf4175b": 175,
       "f3e4860303f126d9": 329
     },
     "docs/architecture/container-image.md": {
@@ -1850,8 +1849,8 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2366,
     "docs/guide/symfony-in-intakt.md": 2640,
-    "docs/guide/the-engine-room.md": 6118,
-    "docs/guide/the-journey-of-a-task.md": 5330,
+    "docs/guide/the-engine-room.md": 6109,
+    "docs/guide/the-journey-of-a-task.md": 5326,
     "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,

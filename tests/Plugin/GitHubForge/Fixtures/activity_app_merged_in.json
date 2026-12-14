@@ -1,0 +1,4 @@
+[
+  {"id":39002,"node_id":"PSH_kwDOAAB5AM4AAJjK","before":"9999999999999999999999999999999999999999","after":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","ref":"refs/heads/feat/20-merged-in","timestamp":"2026-11-25T09:40:00Z","activity_type":"pr_merge","actor":{"login":"acme-builder[bot]","id":207,"node_id":"BOT_kgDOAAAAzw","type":"Bot","site_admin":false}},
+  {"id":39001,"node_id":"PSH_kwDOAAB5AM4AAJjJ","before":"0000000000000000000000000000000000000000","after":"9999999999999999999999999999999999999999","ref":"refs/heads/feat/20-merged-in","timestamp":"2026-11-25T09:30:00Z","activity_type":"branch_creation","actor":{"login":"alice","id":101,"node_id":"U_kgDOAAAAZQ","type":"User","site_admin":false}}
+]

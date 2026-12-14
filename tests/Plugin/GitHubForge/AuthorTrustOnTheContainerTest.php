@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -30,6 +31,7 @@ use Symfony\Component\Clock\ClockInterface;
 #[CoversClass(GitHubAuthorTrust::class)]
 #[UsesClass(AppJwt::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(ExpectedInstallation::class)]
 #[UsesClass(Installation::class)]
@@ -70,6 +72,8 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
         yield 'a non-writer' => [RecordedTrust::PULL_BY_TRIAGE, false];
         yield 'a failing check' => [RecordedTrust::PULL_BY_STRANGER, false];
         yield "Intakt's own identity" => [RecordedTrust::PULL_BY_OWN_IDENTITY, true];
+        yield 'an App that pushed its own head' => [RecordedTrust::PULL_BY_APP_WRITER, true];
+        yield 'an App whose head a writer pushed' => [RecordedTrust::PULL_BY_APP_READER, false];
     }
 
     #[DataProvider('pullRequests')]
@@ -85,7 +89,7 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
         $trust = self::getContainer()->get('intakt.test.author_trust');
         self::assertInstanceOf(GitHubAuthorTrust::class, $trust);
 
-        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest)));
+        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest), RecordedTrust::headOf($pullRequest)));
     }
 
     protected function setUp(): void
