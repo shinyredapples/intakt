@@ -14,7 +14,7 @@ interface ForgeWrites
      */
     public function postReview(string $project, Change $change, ReviewComment $comment): void;
 
-    // False when the forge publishes nothing by its configuration (an install without a GitHub App), so a caller records nothing the pull request does not show.
+    // False when the forge publishes nothing, by its configuration (an install without a GitHub App) or because the pull request was merged or closed meanwhile, so a caller records nothing the pull request does not show.
     /**
      * @throws ReviewTextHoldsSecret
      * @throws ChangeNotFound

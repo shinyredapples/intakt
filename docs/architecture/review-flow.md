@@ -63,7 +63,7 @@ flowchart TD
     verdictStep -->|failed for good| failed[("DispatchOnFailureStamp: RecordFailedVerdictStep, round stays complete")]
     failed --> outFailed["intakt:review ends blocked: the judging failed"]
     wait -->|upper wait passed| outLate["intakt:review ends blocked: no outcome in time"]
-    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App); an approved protected head handed to Intakt is pending and asks the owner"]
+    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved protected head handed to Intakt is pending and asks the owner"]
 ```
 
 A built head reaches this flow only after its hand-back round ([Hand-back checks](hand-back.md#the-round)): `intakt:hand-back:check` checks the bundle and the pull request text, and a refusal goes back to the builder once with its fixed reason (`hand_back_sent_back`) and hands the task over the second time in a row (`hand_back_handed_over`), so no review is spent on it. Today nothing connects the two: the build lane (T56) will run the round, push an accepted head and send the reason to the builder or the hand-over to the maintainer agent. Before a push, `intakt:build:task` updates the project's mirror again, then runs the pre-push [check job](check-job.md) on the head merged into current main whenever main moved since the branch last merged it, with main as the first parent as in CI's merge. Current main is the mirror's `HEAD` when the job clones the mirror: the commit that update fetched, or a newer one when another update of the same mirror ran between that update and the clone. So while main stays at the commit the job cloned, the pre-push check and CI check the same merged tree; main that moves after the clone (while the check runs, or before CI starts) is not in the check, and CI checks the merge with the newer main. A conflict with current main ends the build at that check, and so does a merge that fails without git reporting a conflict, with a reason of its own.
@@ -685,7 +685,7 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 
 It asks `handedOver()` first without locks, then under the round's and the change's locks, and starts the re-review while holding them. The verdict step that writes a hand-over takes the change's lock, so none commits between the second check and the start.
 
-`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
@@ -851,13 +851,37 @@ The refusal itself happens in the watcher, before any round of the head opens: t
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
+## A closed pull request
+
+A pull request merged or closed under its review gets no verdict (#5088, part 1 of #4981). The state is read afresh at two points, because the watcher's listing can be stale by the time either runs.
+
+**Before the diff.** `LocalGitForge`'s `StartReviewAtHeadHandler` asks `Forge/Contract/ClosedPullRequestStop::readOpen()` before `LocalChangeReview::startAt()` fetches the head and reads its diff. That one class reads `Forge/Contract/PullRequestStates::stateOf()` and decides for both entry paths: a state other than `Open` logs `The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.` at info and throws `Forge/Contract/PullRequestClosed`. A local branch (state null) starts as before. `HolderReReviews` catches the stop and starts no re-review.
+
+The watcher's `RoundStarts` calls the same `ClosedPullRequestStop::readOpen()` before `StartedRounds::startOnce()` opens its transaction, for a head the lane admitted and without a round yet, because on SQLite that transaction holds the write lock and a GitHub read inside it would keep every other writer waiting. A state other than `Open` logs the same line, dispatches no start and returns: no round is stored and no head failure is counted.
+
+An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
+
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+
+The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
+
+A state other than `Open` logs `The pull request {change} is {state}, so the verdict on {head} is not published.` at info and returns false, so `PublishVerdictHandler` records no publication and moves no label. The check covers every status the forge writes, also an `error` and a withdrawal. A failed read is a `ForgeWriteFailed`, so the worker tries the publication again.
+
+Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
+
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+
+Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
+
 ## A published verdict
 
 A round records when the forge took its verdict (issue #3899, part 1 of #3879). `PublishVerdictHandler` calls `ReviewRounds::recordPublication()` only after `ForgeWrites::publishVerdict()` returned true for a verdict that is no `HeadStatus::Error`.
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment, and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
+The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
 <a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists.
 
@@ -867,13 +891,27 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 <a id="recovered-owner-findings"></a>`bin/console intakt:review:recover-owner-findings` (issue #5046, part 2 of #5038; `UseCase/RecoverOwnerFindings/OwnerFindingsRecovery`) fills both owner-findings columns of each round published before `Version20261213100000`: a status that counts and both columns null (`ReviewRound::publishedBeforeOwnerFindingsWereKept()`). The value comes from `VerdictForTheLoop::recoveredOwnerFindingsOf()`: the round's `JudgeDone` event and the merged act list `StoredFindings::actListOf()` builds from it, by the same `LoopReviewComment::ownerFindings()` rule. A replay, a round that is not judged and a blocked decision recover `none`.
 
-Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too.
+Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`; a status time in whole seconds, which is all the release before writes, gets one microsecond added to both columns, see below), under the round's row lock, which the publication's record takes too.
 
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
-`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them. That release publishes only after a rollback, so never in the second this release published.
+`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the microsecond. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them.
+
+<a id="status-time-fraction"></a>Its clock may read the very second this release published in (issue #5060). It writes whole seconds, though, and this release never stores a whole second in `published_status_at`: `KeptPublication::taken()` and `withOwnerFindings()` add one microsecond to a moment whose fraction is zero. So even a rewrite in the same second leaves the two columns unequal (tests `OwnerFindingsAfterRollbackTest::testAWithdrawalInTheSameSecondTheReleaseBeforePublishedLeavesTheOwnerFindingsUnknown` and `PublishVerdictTest::testRecoveredOwnerFindingsAnOlderReleasePublishedOverInTheSameSecondStayUnknown`).
+
+`KeptPublication::at()` takes a fraction of exactly one microsecond off again, so `ReviewRound::publishedAt()` reads the clock's moment. A clock that really read one microsecond past a second is read one microsecond early too; no reader tells the two apart.
+
+`published_at` keeps the marker `1970-01-01 00:00:00`, which every release since `Version20261212110000` reads. A row whose two columns hold the same whole second was written by the release before this fix and still reads its owner findings. A same-second rewrite of such a row by the release before `Version20261213100000` cannot be told apart from it, so it reads the owner findings as kept.
+
+Both columns are mapped to the DBAL type `microsecond_datetime_immutable` (`Review/Infrastructure/MicrosecondDateTimeImmutableType`, registered in `config/packages/doctrine.yaml`). It writes a fraction only when there is one, so a whole second is stored as the plain type stores it. Its declaration stays the plain type's, because DBAL reads a stored column back without its fractional digits and `doctrine:schema:validate` compares by declaration.
+
+A schema the ORM's schema tool builds from the mapping (the tests' schema) gets `TIMESTAMP(6) WITHOUT TIME ZONE` on PostgreSQL and `DATETIME(6)` on MySQL and MariaDB as the column definition, which DBAL leaves out of the comparison. The listener `Review/Infrastructure/WidenMicrosecondColumns` sets it on `postGenerateSchema`, by the platform of the entity manager that builds the schema, so a SQLite test manager keeps the plain declaration.
+
+Migration `Version20261214100000` widens the two columns in place on those engines, and does nothing on SQLite, which keeps the text as written. The releases before still write whole seconds into the widened columns, and Doctrine's plain type reads a fraction with its fallback parser, so a rollback keeps working. The way back rounds the fractions away.
+
+Before rounding, the way back sets `published_owner_findings` to null on every row whose `published_owner_findings_at` differs from `published_status_at`, on SQLite too. Rounding could make the two times equal, so stale owner findings would count again. The owner-findings time stays, so the recovery skips the row, which reads as unknown, as after a rollback rewrite (tests in `ReviewRoundPublicationPrecisionMigrationTest`).
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
@@ -923,7 +961,7 @@ Each of these runs twice from one data provider (`publishedRoundKinds`): once on
 
 A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
 
-`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
+`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown, also with a status time in the same second; the marker stays `1970-01-01 00:00:00`; owner findings stored in whole seconds by the release before this fix still read back.
 
 In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
@@ -944,6 +982,8 @@ It leaves an approval approved for a red line before the opening (a second befor
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
 `tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back. `tests/Application/ReviewRoundPublishedStatusMigrationTest.php` checks the same three for `published_status` and `published_status_at`, and that the release before, publishing a kept round again, replaces the marker in `published_at` and leaves `published_status_at`. On the way back the migration first copies `published_status_at` into `published_at` on every row whose `published_at` holds the marker and whose `published_status_at` is set, so the release before reads the real publication time (`testTheWayBackGivesAKeptPublicationItsRealTimeAgain`).
+
+`tests/Application/ReviewRoundPublicationPrecisionMigrationTest.php` checks the statements of `Version20261214100000` on each platform, both ways, and `tests/Core/Review/Infrastructure/MicrosecondDateTimeImmutableTypeTest.php` tests its type without a database. `tests/Core/Review/Infrastructure/WidenMicrosecondColumnsTest.php` checks the column definition per platform of the building manager, a plain time column left alone, and that a widened column equals the plain time column DBAL reads back from PostgreSQL.
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
