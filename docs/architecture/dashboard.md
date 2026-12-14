@@ -189,6 +189,10 @@ The board's cards read the ledger by kind instead (#4859): `readOfKinds()` place
 
   It then prints the lines `HeadBannerLines` keeps and the time to pick them, then times `LedgerFailingHeads::in()` and `LedgerWaitingHeads::notFetchedIn()` over the whole ledger and over the picked lines, says whether both give the same banners, and prints the banners of a board request.
 
+  With `--measure-build-steps` (#5053, part 1 of #4834), after the measurement it runs two workloads, each inside a transaction it rolls back: 25 build tasks still building after their clone and 25 ended ones (failed build jobs and runs through their pull request step), each task first given 1 older finished run, then 40 (627 and 16,227 `build_step_ended` rows). The default fixture seeds no build steps.
+
+  For each workload it prints the sizes, the board's status and median render time, and the median time of `LedgerReviewPages::tasks()` (the board's build input through `LedgerBuildSteps::in()`, by reflection) on one ledger read, and stops unless that read finds 25 active and 25 ended tasks. After each rollback it compares the event, build-step and stored-round counts, every column's card count and the Done page's cards with their state before, and stops if any differ.
+
   With `--measure-main-banners`, it adds 10,004 boot lines in a transaction of its own that it rolls back, so the head banner seed keeps its baseline: 2,000 settled cycles of `widgets` (a `main_boot_failed`, a computed failure, a crash, a computed and a stored `booted` line), then a failing `widgets` main with a late computed `booted` line of an old pair, and a stored failure of `gadgets`.
 
   It times `FailingMains::in()` over the whole ledger and prints the banners of a board request.
@@ -346,7 +350,9 @@ The board's cards read the ledger by kind instead (#4859): `readOfKinds()` place
 
   A build step pushes nothing, so a build that starts on an open page leaves the asleep octopus there until the next review event pushes the board or the page is reloaded (#2732). `LiveBoardHeadline` compares the boards it read, not the rendered streams, because a rendered term carries a random id.
 
-  `base.html.twig` puts the person's own fold of the column (the `collapsed` class and the strip's `aria-expanded`) and the project filter back on a replaced column before Turbo shows it. When the address names that column's later page, it drops `column` and `page` with `history.replaceState`, so the address matches the first pages shown and Turbo opens a pushed Show more link instead of only scrolling to it (#4862, `shell.test.mjs`).
+  `base.html.twig` puts the person's own fold of the column (the `collapsed` class and the strip's `aria-expanded`) and the project filter back on a replaced column before Turbo shows it.
+
+  When the address names that column's later page and the board page is scoped to one project (its `.board[data-scope]` is not empty), it drops `column` and `page` with `history.replaceState`, so a reload shows that project's first pages of the column. An All projects address (no `project`, or an empty `?project=`) stays as it is and a reload keeps All projects, because the startup shows All projects there over the stored project (#4862, #5042; `shell.test.mjs` checks the address and the picker).
 
   Styling (#2106): the line keeps the `.page-head .lead` rules of the mock (`--muted`, `--t15`, `calc(var(--s4) + 2px)` above it, the mock's 6 px, `overflow-wrap: anywhere` from the head's title column, its first child), and below 761 px the page head leaves `--s16` under it instead of `--s24`, as the mock's phone head does (every page's head, since all share `.page-head`).
 

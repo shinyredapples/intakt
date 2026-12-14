@@ -10,7 +10,7 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
-- A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
+- A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
 - `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
@@ -45,7 +45,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -355,7 +355,9 @@ A repeat of an id that was not open, or that the verdict also resolves, stays as
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
-The verdict step goes by the same rule: `DecideRoundHandler` marks `defer` every P3 of the round with the claim key of a finding still out of scope (`DecidedRounds::movedClaimIdsOf()`, `ScopedFindings::movedClaimIdsOf()`), whatever the model or the agreeing reviewers marked. So the claim is a follow-up, never on the act list, and a `changes` vote of only such P3s counts as approval.
+The verdict step goes by the same rule: `DecideRoundHandler` first reads the ids of every P3 of the round with the claim key of a finding still out of scope (`DecidedRounds::movedClaimIdsOf()`, `ScopedFindings::movedClaimIdsOf()`), from all the reported findings.
+
+The quote check skips those ids, because a moved claim often quotes a symbol the new head leaves alone. After the judgement it marks them `defer`, whatever the model or the agreeing reviewers marked. So the claim is a follow-up, never on the act list or among the dropped, and a `changes` vote of only such P3s counts as approval.
 
 A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
 
@@ -369,7 +371,7 @@ A project's `review_size_limit` (characters of diff) is split off in `config/pac
 
 ## Quote check
 
-`DecideRoundHandler` checks each reported finding with `Domain\QuotesInChange::reasonToDrop()` before the `VerdictStepRequest` is built, and passes only the findings it keeps to the verdict step and to `DecidedFindings::of()`. So a dropped finding is neither decided on, nor on the act list, nor among the `findings` of `judge_done`, and `OnePerPlace` never merges a real finding under it.
+`DecideRoundHandler` checks each reported finding but a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)) with `Domain\QuotesInChange::reasonToDrop()` before the `VerdictStepRequest` is built, and passes only the findings it keeps to the verdict step and to `DecidedFindings::of()`. So a dropped finding is neither decided on, nor on the act list, nor among the `findings` of `judge_done`, and `OnePerPlace` never merges a real finding under it.
 
 The change it checks against is `Infrastructure\ChangeText::of()`, reached through `DecidedRounds::changeOf()`: the round's diff and the content of each file `DiffPaths` names in it, read under the round's checkout through `Contract\Checkout`. A file gone from the checkout or a path outside it is skipped, and a checkout that is gone leaves the diff alone.
 
@@ -849,17 +851,25 @@ The record sets the round's `published_status` column to the `HeadStatus` the fo
 
 It is `open` when an entry routed `owner` is a P1 or P2, whatever the verdict, so a split approval that leaves an owner-only P2 open records `success` with `open`. An owner P3 alone, a developer finding and a withdrawal record `none`. An owner ask's `pending` keeps the owner findings of the verdict it replaces.
 
-A later write for the same round, such as a stale mark's withdrawal, sets all five again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one, and one published before `Version20261213100000` reads its owner findings as unknown (`ReviewRound::publishedOwnerFindings()` is null); nothing rebuilds either.
+A later write for the same round, such as a stale mark's withdrawal, sets all five again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one; nothing rebuilds it.
+
+<a id="recovered-owner-findings"></a>`bin/console intakt:review:recover-owner-findings` (issue #5046, part 2 of #5038; `UseCase/RecoverOwnerFindings/OwnerFindingsRecovery`) fills both owner-findings columns of each round published before `Version20261213100000`: a status that counts and both columns null (`ReviewRound::publishedBeforeOwnerFindingsWereKept()`). The value comes from `VerdictForTheLoop::recoveredOwnerFindingsOf()`: the round's `JudgeDone` event and the merged act list `StoredFindings::actListOf()` builds from it, by the same `LoopReviewComment::ownerFindings()` rule. A replay, a round that is not judged and a blocked decision recover `none`.
+
+Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too.
+
+It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
-`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (test `OwnerFindingsAfterRollbackTest`). That release publishes only after a rollback, so never in the second this release published.
+`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them. That release publishes only after a rollback, so never in the second this release published.
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
-A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
+A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testAPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
 
-Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone.
+The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
+
+The status, the label and the board still place a round by its stored status alone; they do not read the owner findings.
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -896,6 +906,10 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took.
 
 In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
+
+Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them, and `OwnerFindingsRecovery::recover()` fills them again. Both read the stored value (`ReviewRound::publishedOwnerFindings()`).
+
+A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
 
 `tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
 

@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
@@ -47,6 +50,10 @@ const QUIET_PROJECT = 'gadgets';
 const QUIET_CHANGES = 14;
 // Five watcher lines each, so the head banners are measured over 10,000 watcher lines on top of the board's own ledger.
 const WATCHED_CHANGES = 2000;
+// Active build tasks, and as many ended ones, some failed and the rest through their pull request step, so the read is checked against both ways a run ends.
+const BUILD_TASKS = 25;
+// Older finished runs of every build task, light and heavy, so the build read is measured over a growing history with the same current state.
+const OLD_BUILD_RUNS = [1, 40];
 // Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
 const BOOT_CYCLES = 2000;
 
@@ -180,6 +187,84 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// Opt-in and after the measurement: the same active and ended build tasks over a light and a heavy history of older finished runs, then the board render and its build read alone, as a baseline part 2 of #4834 repeats. Each workload is rolled back and the default fixture compared with its state before, because the review-card measurements keep their comparison with a fixture that seeds no build steps.
+if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
+    $before = defaultFixture($seed, $pages, $ledger);
+    printf("default fixture: %s\n", $before);
+
+    foreach (OLD_BUILD_RUNS as $oldRuns) {
+        $connection->beginTransaction();
+
+        try {
+            $seed->buildHistory($oldRuns);
+            printf("build history: %d older runs per task, events %d, build steps %d, stored rounds %d\n", $oldRuns, $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'));
+            printf("  board render: %s\n", boardRender($kernel, 'http://localhost:'.$port.'/?board'));
+            printf("  build read: %s\n", buildRead($pages, $ledger->readInOrder()));
+        } finally {
+            $connection->rollBack();
+        }
+
+        $after = defaultFixture($seed, $pages, $ledger);
+
+        if ($after !== $before) {
+            throw new RuntimeException(sprintf('The rollback changed the default fixture: %s', $after));
+        }
+
+        printf("  rolled back, default fixture unchanged: %s\n", $after);
+    }
+}
+
+// The counts and the Done page's cards, because those are what the review-card measurements compare.
+function defaultFixture(LedgerSeed $seed, LedgerReviewPages $pages, Ledger $ledger): string
+{
+    $board = $pages->cardReadOf($ledger->readInOrder())->board();
+    $counts = array_map(static fn (BoardColumn $column): string => $column->name.' '.$board->countOf($column), BoardColumn::cases());
+    $done = array_map(static fn (Review $card): string => $card->latest()->round, $board->pageOf(BoardColumn::Done)->cards);
+
+    return sprintf('events %d, build steps %d, stored rounds %d, cards %s, Done page %d cards %s', $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'), implode(', ', $counts), count($done), hash('xxh128', implode(',', $done)));
+}
+
+// The first request warms the container for the new rows, so it is left out of the times.
+function boardRender(Kernel $kernel, string $address): string
+{
+    $times = [];
+    $statuses = [];
+
+    for ($run = 0; $run <= RUNS; ++$run) {
+        $request = Request::create($address);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $started = hrtime(true);
+        $response = $kernel->handle($request);
+        $elapsed = (hrtime(true) - $started) / 1e6;
+        $kernel->terminate($request, $response);
+
+        if (0 < $run) {
+            $times[] = $elapsed;
+            $statuses[] = $response->getStatusCode();
+        }
+    }
+
+    sort($times);
+
+    return sprintf('status %s, median %.0f ms over %d runs', implode(' ', array_unique($statuses)), $times[intdiv(count($times), 2)], count($times));
+}
+
+// Through the private tasks() by reflection, because it is the board's own build input (LedgerBuildSteps::in()), apart from the card read and the request's other reads.
+function buildRead(LedgerReviewPages $pages, RecordedEvents $events): string
+{
+    $tasks = new ReflectionMethod($pages, 'tasks');
+    $read = $tasks->invoke($pages, $events);
+    assert(is_array($read));
+    $active = count(array_filter($read, static fn (mixed $task): bool => $task instanceof BuildTask && $task->inFlight));
+    $ended = count($read) - $active;
+
+    if (BUILD_TASKS !== $active || BUILD_TASKS !== $ended) {
+        throw new RuntimeException(sprintf('Expected %d active and %d ended build tasks, read %d and %d.', BUILD_TASKS, BUILD_TASKS, $active, $ended));
+    }
+
+    return sprintf('%d active and %d ended tasks, median %.1f ms', $active, $ended, median(static fn (): mixed => $tasks->invoke($pages, $events)));
 }
 
 // Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
@@ -373,6 +458,22 @@ final class LedgerSeed
         $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:05:00+00:00'], WatcherLineSubject::of('widgets', '3'));
     }
 
+    // A day after the busy project's rounds, with every older run written before the current ones, because a task's latest run decides its state.
+    public function buildHistory(int $oldRuns): void
+    {
+        $this->at = new DateTimeImmutable('2026-12-02 08:00:00', new DateTimeZone('UTC'));
+
+        for ($old = 1; $old <= $oldRuns; ++$old) {
+            for ($task = 1; $task <= 2 * BUILD_TASKS; ++$task) {
+                $this->buildRun($task, BuildStep::cases());
+            }
+        }
+
+        for ($task = 1; $task <= 2 * BUILD_TASKS; ++$task) {
+            $this->currentRun($task);
+        }
+    }
+
     // Settled cycles that show no banner, each with a computed failure and a crash that raise nothing, then widgets failing with a late computed success of an old pair inside its run and gadgets failing as the store reads it, so the late success must not clear widgets.
     public function mainHistory(): void
     {
@@ -398,6 +499,46 @@ final class LedgerSeed
     {
         $this->at = $this->at->modify('+1 minute');
         $this->append($kind, $payload, $subject);
+    }
+
+    /**
+     * @param list<BuildStep> $passed
+     */
+    // The rows the build writes for a run, because LedgerBuildSteps leaves out any other shape; a passed push names the pull request step after it, as a run with that step does.
+    private function buildRun(int $task, array $passed, ?BuildStep $failed = null): void
+    {
+        $run = Uuid::v7()->toRfc4122();
+        $row = static fn (BuildStep $step, BuildStepOutcome $outcome, ?string $failure): array => ['project' => 'widgets', 'task' => (string) (5000 + $task), 'run' => $run, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'stop_cause' => null, 'usage' => null];
+
+        foreach ($passed as $step) {
+            $this->at = $this->at->modify('+1 second');
+            $this->append('build_step_ended', $row($step, BuildStepOutcome::Passed, null) + (BuildStep::Push === $step ? ['next' => BuildStep::PullRequest->value] : []));
+        }
+
+        if ($failed instanceof BuildStep) {
+            $this->at = $this->at->modify('+1 second');
+            $this->append('build_step_ended', $row($failed, BuildStepOutcome::Failed, 'The build job stopped.'));
+        }
+    }
+
+    // Still building after the clone, a failed build job or a finished pull request step, because those are the three states the build read tells apart.
+    private function currentRun(int $task): void
+    {
+        $started = array_slice(BuildStep::cases(), 0, 3);
+
+        if ($task <= BUILD_TASKS) {
+            $this->buildRun($task, $started);
+
+            return;
+        }
+
+        if (0 === $task % 2) {
+            $this->buildRun($task, BuildStep::cases());
+
+            return;
+        }
+
+        $this->buildRun($task, $started, BuildStep::BuildJob);
     }
 
     // The last round of every tenth change stays unjudged, so In review holds cards too.
