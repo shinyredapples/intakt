@@ -144,6 +144,41 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $this->removeSnapshot($queued->checkoutRoot);
     }
 
+    public function testAStartWhoseCallerReadThePullRequestOpenDoesNotReadItAgain(): void
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willThrowException(new ForgeReadFailed('The state must not be read again.'));
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturn('round-1');
+
+        $queued = new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews))($this->startAt($this->checked)->afterAnOpenRead());
+
+        self::assertSame('round-1', $queued->roundId);
+        $this->removeSnapshot($queued->checkoutRoot);
+    }
+
+    // At a head that is in no repository, so a start that fetched the head first would fail with the fetch's own message instead.
+    public function testAStartWhosePullRequestCannotBeReadFailsBeforeItFetchesTheHead(): void
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willThrowException(new ForgeReadFailed('GitHub answered 502 to the pull request.'));
+        $started = false;
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturnCallback(static function () use (&$started): string {
+            $started = true;
+
+            return 'round-1';
+        });
+
+        try {
+            new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+            self::fail('A start whose pull request cannot be read must fail.');
+        } catch (ForgeReadFailed $failure) {
+        }
+
+        self::assertSame(['GitHub answered 502 to the pull request.', false], [$failure->getMessage(), $started]);
+    }
+
     public function testTheIdentityAtANewHeadIsReadWithTheMoveSinceTheReviewedHead(): void
     {
         $next = $this->repository->commitFile('src/Feature.php', "<?php\nreturn 1;\n");

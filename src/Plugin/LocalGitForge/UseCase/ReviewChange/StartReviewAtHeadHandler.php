@@ -30,9 +30,13 @@ final readonly class StartReviewAtHeadHandler
         return $this->review->startAt(ReviewChangeInput::startedBy($command->start), $command->head);
     }
 
-    // Before the head is fetched and its diff read, because a pull request merged or closed since it was picked has nothing left to review, and its verdict would stand on a head nobody acts on.
+    // Before the head is fetched and its diff read, because a pull request merged or closed since it was picked has nothing left to review, and its verdict would stand on a head nobody acts on. Not read again after the caller's own read, which the watcher makes before its start transaction.
     private function stopWhenClosed(StartReviewAtHead $command): void
     {
+        if ($command->readOpen) {
+            return;
+        }
+
         $change = new ChangeId($command->start->round->change);
         $state = $this->pullRequests->stateOf($command->start->project, $change);
 

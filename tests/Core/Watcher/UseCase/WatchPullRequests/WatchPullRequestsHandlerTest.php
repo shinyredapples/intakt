@@ -140,6 +140,7 @@ use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -3043,7 +3044,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger));
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), self::createStub(PullRequestStates::class), $logger);
         // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);

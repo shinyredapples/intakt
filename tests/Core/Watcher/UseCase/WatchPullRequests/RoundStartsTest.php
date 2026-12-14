@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
@@ -27,6 +28,7 @@ use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -34,6 +36,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(RoundStarts::class)]
 #[UsesClass(StartedRounds::class)]
@@ -41,6 +44,12 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(WatchedTask::class)]
 final class RoundStartsTest extends KernelTestCase
 {
+    private ?BranchChangeState $state = null;
+    private BufferingLogger $log;
+
+    /** @var list<bool> */
+    private array $readInTransaction = [];
+
     public function testAHeadThatAlreadyHasItsRoundSettlesWithoutReadingTheTitleAgain(): void
     {
         $reads = 0;
@@ -100,6 +109,65 @@ final class RoundStartsTest extends KernelTestCase
         self::assertFalse($rounds->hasStartedAt('alpha', $open));
     }
 
+    public function testAPullRequestMergedBeforeItsStartQueuesNoStartAndLogsWhy(): void
+    {
+        $this->state = BranchChangeState::Merged;
+        $bus = new RecordingCommandBus();
+        $starts = $this->roundStarts($bus);
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = $this->project();
+        $rounds = self::getContainer()->get(StartedRounds::class);
+        self::assertInstanceOf(StartedRounds::class, $rounds);
+
+        $starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertSame([], $bus->started);
+        self::assertFalse($rounds->hasStartedAt('alpha', $open));
+        self::assertSame([['info', 'The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => '7', 'project' => 'alpha', 'state' => 'merged', 'head' => $open->head->hash]]], $this->log->cleanLogs());
+    }
+
+    // On SQLite the start transaction holds the write lock, so a forge read inside it would keep every other writer waiting for as long as GitHub takes.
+    public function testThePullRequestIsReadOpenBeforeTheStartTransactionAndTheStartIsNotAskedToReadItAgain(): void
+    {
+        $this->state = BranchChangeState::Open;
+        $bus = new RecordingCommandBus();
+        $starts = $this->roundStarts($bus);
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = $this->project();
+
+        $starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertSame([false], $this->readInTransaction);
+        self::assertCount(1, $bus->started);
+        self::assertTrue($bus->started[0]->readOpen);
+    }
+
+    public function testAChangeThatNamesNoPullRequestLeavesTheStateReadToTheStart(): void
+    {
+        $bus = new RecordingCommandBus();
+        $starts = $this->roundStarts($bus);
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = $this->project();
+
+        $starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertCount(1, $bus->started);
+        self::assertFalse($bus->started[0]->readOpen);
+    }
+
+    protected function setUp(): void
+    {
+        $this->log = new BufferingLogger();
+    }
+
+    private function project(): WatchedProject
+    {
+        $texts = self::createStub(ChangeTexts::class);
+        $texts->method('publishedOf')->willReturn(new ChangeText('fix: keep the watched title in the task', ''));
+
+        return new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', $texts, new TrustedAuthors());
+    }
+
     private function roundStarts(RecordingCommandBus $bus): RoundStarts
     {
         $container = self::getContainer();
@@ -115,6 +183,15 @@ final class RoundStartsTest extends KernelTestCase
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class));
+        $entities = $container->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willReturnCallback(function () use ($entities): ?BranchChangeState {
+            $this->readInTransaction[] = $entities->getConnection()->isTransactionActive();
+
+            return $this->state;
+        });
+
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), $pullRequests, $this->log);
     }
 }

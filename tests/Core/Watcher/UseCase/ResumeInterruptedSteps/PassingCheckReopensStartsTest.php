@@ -70,6 +70,7 @@ use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\EndsMidStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -188,7 +189,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $lane = new ReviewLaneOverRecordedCi(new LaneReadsOfRecordedChecks($this->checks), $entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $this->listing);
         $admission = $lane->admission();
         $queue = $lane->queue();
-        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard(), $admission, $queue);
+        $starts = new RoundStarts($this->watcherStarts, $rounds, $ledger, $labels, $this->fixture->guard(), $admission, $queue, self::createStub(PullRequestStates::class), $logger);
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(str_repeat('b', 40))), ReviewTerms::of('Review it.', 'bin/check', new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All)));
         $queries = new StandingQueryBus($recorded, $entities);
         $authors = self::createStub(AuthorTrust::class);
