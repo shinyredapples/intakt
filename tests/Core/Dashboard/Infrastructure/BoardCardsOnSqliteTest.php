@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -55,6 +56,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[Group('persistence')]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(BoardCardRows::class)]
 #[CoversClass(LedgerClosedChanges::class)]
 #[UsesClass(ChangeState::class)]
 #[CoversClass(Review::class)]
@@ -246,6 +248,19 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         self::assertSame([0, 1], [$this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), $this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // Judged and published between the card read's placement and the read of the shown cards' reviewers, so only the later read could see them; the card stays where it was placed.
+    public function testAJudgmentPublishedAfterTheCardsWerePlacedLeavesTheShownCardInItsPlacedColumn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $judgeAndPublish = $this->openedRound($fixture, []);
+        $read = $this->pages()->cardRead();
+
+        $judgeAndPublish(HeadStatus::Pending);
+        $board = $this->everyCardPriced($read);
+
+        self::assertSame([1, 0, null], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::WaitingOnYou), $board->cardsIn(BoardColumn::InReview)[0]->latest()->checkedAt]);
     }
 
     /**

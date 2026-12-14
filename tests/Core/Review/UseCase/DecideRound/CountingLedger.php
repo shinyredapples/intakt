@@ -11,7 +11,9 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Counts the reads of each kind, so a test can tell how often a reader scanned the judge_done events.
 final class CountingLedger implements Ledger
@@ -62,6 +64,25 @@ final class CountingLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->ledger->readOfKindWithoutSubject($kind);
+    }
+
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->readsOfKind[$kind->value] = ($this->readsOfKind[$kind->value] ?? 0) + 1;
+        }
+
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->readsOfKind[$kind->value] = ($this->readsOfKind[$kind->value] ?? 0) + 1;
+        }
+
+        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     #[Override]

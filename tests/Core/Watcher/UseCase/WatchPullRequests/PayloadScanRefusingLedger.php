@@ -11,8 +11,10 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use LogicException;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Refuses the reads matched on payload text, because no index serves them and they grow with the ledger's whole history.
 final readonly class PayloadScanRefusingLedger implements Ledger
@@ -61,6 +63,18 @@ final readonly class PayloadScanRefusingLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->ledger->readOfKindWithoutSubject($kind);
+    }
+
+    #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->ledger->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     #[Override]

@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use NoDiscard;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
@@ -61,6 +62,18 @@ final readonly class AnnouncedLedger implements Ledger
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
     {
         return $this->inner->readOfKind($kind);
+    }
+
+    #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     #[Override]

@@ -1327,6 +1327,19 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([0, null], [$this->recovery()->recover(), $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()]);
     }
 
+    // A status time in whole seconds before and after the recovery, because the release before writes it so, and its clock may read the same second again after another rollback.
+    public function testRecoveredOwnerFindingsAnOlderReleasePublishedOverInTheSameSecondStayUnknown(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+        $wholeSecond = ['wholeSecond' => new DateTimeImmutable('2026-10-30 12:00:00')];
+        $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL, r.publication.statusAt = :wholeSecond', $wholeSecond);
+        $recovered = $this->recovery()->recover();
+
+        $this->publicationColumns($roundId, 'r.publication.status = :failure, r.publication.statusAt = :wholeSecond', ['failure' => HeadStatus::Failure, ...$wholeSecond]);
+
+        self::assertSame([1, null], [$recovered, $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()]);
+    }
+
     public function testARoundTheForgeNeverTookHasNoOwnerFindingsToRecover(): void
     {
         $roundId = $this->judgedRound(self::PULL, ['Look at part 1.' => $this->changes($this->forTheOwner(Severity::P1))]);
