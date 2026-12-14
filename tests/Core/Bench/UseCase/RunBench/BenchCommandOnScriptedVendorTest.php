@@ -69,6 +69,9 @@ use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 
 // Only the vendor is scripted, because the figures the command prints must come from stored rounds and ledger rows, as on an install.
+/**
+ * @phpstan-import-type ResultDocument from BenchResultFile
+ */
 #[Group('persistence')]
 #[CoversClass(RunBenchCommand::class)]
 #[CoversClass(BenchReport::class)]
@@ -149,10 +152,9 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
     {
         $this->runTheDocumentedCommand();
 
-        $files = glob($this->results.'/*.json');
-        self::assertIsArray($files);
-        $result = json_decode(new Filesystem()->readFile($files[0]), true, flags: JSON_THROW_ON_ERROR);
-        $run = array_find($result['changes'], static fn (array $change): bool => 'free-shipping' === $change['change'])['runs'][0];
+        $result = $this->writtenResult();
+        $change = array_find($result['changes'], static fn (array $change): bool => 'free-shipping' === $change['change']) ?? self::fail('free-shipping is not in the result file');
+        $run = $change['runs'][0];
         self::assertSame(['reviewer', 'verdict'], array_keys($result['prompts']));
         self::assertSame(['free-shipping-boundary'], $run['reviewers'][0]['caught']);
         self::assertSame(['id', 'severity', 'file', 'line', 'text'], array_keys($run['act_list'][0]));
@@ -186,6 +188,19 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
         $tester->execute(['--project' => 'sample', '--repeat' => '3']);
 
         return $tester;
+    }
+
+    /**
+     * @return ResultDocument
+     */
+    private function writtenResult(): array
+    {
+        $files = glob($this->results.'/*.json');
+        self::assertIsArray($files);
+        /** @var ResultDocument $decoded */
+        $decoded = json_decode(new Filesystem()->readFile($files[0]), true, flags: JSON_THROW_ON_ERROR);
+
+        return $decoded;
     }
 
     private function correctnessFindsTheBoundary(): VerdictPerRole
