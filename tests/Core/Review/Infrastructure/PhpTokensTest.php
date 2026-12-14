@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Intakt\Core\Review\Infrastructure\PhpTokens;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PhpTokens::class)]
@@ -52,6 +53,16 @@ final class PhpTokensTest extends TestCase
 
         self::assertFalse($tokens->parses());
         self::assertSame('Cart', $tokens->at($this->nth($tokens, 3))->text);
+    }
+
+    #[TestWith(['<?php final final class Cart {}'])]
+    #[TestWith(['<?php class Cart { public private $total; }'])]
+    public function testAFileWithADuplicateModifierDoesNotParseButKeepsItsTokens(string $source): void
+    {
+        $tokens = PhpTokens::of($source);
+
+        self::assertFalse($tokens->parses());
+        self::assertContains('Cart', array_map(static fn (int $i): string => $tokens->at($i)->text, range(0, $tokens->last())));
     }
 
     public function testADuplicateMethodStillParsesBecauseOnlyTheCompilerRefusesIt(): void

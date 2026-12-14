@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use ParseError;
+use CompileError;
 use PhpToken;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -30,12 +30,12 @@ final readonly class PhpTokens
     ) {
     }
 
-    // Tokenized through the parser when the file parses, because only then does PHP mark a reserved word used as a name (`foo(class: 1)`, `function list()`) as a plain name.
+    // Tokenized through the parser when the file parses, because only then does PHP mark a reserved word used as a name (`foo(class: 1)`, `function list()`) as a plain name. CompileError, the parent of ParseError, because the parser throws it for some errors too, such as a duplicate modifier (`final final class Cart {}`).
     public static function of(string $source): self
     {
         try {
             return new self(array_values(PhpToken::tokenize($source, TOKEN_PARSE)), true);
-        } catch (ParseError) {
+        } catch (CompileError) {
             return self::loose($source);
         }
     }

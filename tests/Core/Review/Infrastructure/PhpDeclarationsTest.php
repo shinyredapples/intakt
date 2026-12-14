@@ -120,6 +120,14 @@ final class PhpDeclarationsTest extends TestCase
         self::assertNull($declarations->scope()->qualify($this->sought('Cart')));
     }
 
+    public function testADeclarationInAFileWithADuplicateModifierIsUncertain(): void
+    {
+        self::assertSame(
+            [['kind' => 'class', 'name' => 'Shop\Cart', 'certain' => false], ['kind' => 'method', 'name' => 'Shop\Cart::save', 'certain' => false]],
+            PhpDeclarations::in('<?php namespace Shop; final final class Cart { public function save() {} }')->all(),
+        );
+    }
+
     public function testAFileCutOffAfterTheNamespaceKeywordLeavesItsClassUncertain(): void
     {
         self::assertSame([['kind' => 'class', 'name' => 'Cart', 'certain' => false]], PhpDeclarations::in('<?php class Cart {} namespace')->all());
