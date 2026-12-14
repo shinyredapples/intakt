@@ -103,6 +103,9 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision after a four-space indented marker inside the example' => ["## Decisions\n\n```\n    ```\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision after a tab indented marker inside the example' => ["## Decisions\n\n```\n\t```\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision inside a fence that follows an indented marker' => ["## Decisions\n\n    ```\n\n````\n1. The caller of `Cart::total` moves to #12.\n````\n"];
+        yield 'a decision inside a fence under a two-digit item' => ["## Decisions\n\n10. Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence under a nested bullet' => ["## Decisions\n\n- Outer:\n  - Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision after a longer closing fence under an item still inside it' => ["## Decisions\n\n10. Example:\n\n    ```\n        ````\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
         yield 'a decision after a shorter marker inside the example' => ["## Decisions\n\n````\n```\n1. The caller of `Cart::total` moves to #12.\n````\n"];
         yield 'a decision after a marker of the other character' => ["## Decisions\n\n```\n~~~\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision after a marker followed by text' => ["## Decisions\n\n```\n``` text\n1. The caller of `Cart::total` moves to #12.\n```\n"];
