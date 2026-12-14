@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
-use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -1889,9 +1888,10 @@ final class PublishVerdictTest extends KernelTestCase
     private function publishedWithoutALedgerLine(string $change, string $ownerFindings): string
     {
         $roundId = $this->judgedRound($change, []);
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement(
-            "UPDATE review_round SET published_at = '1970-01-01 00:00:00', published_status = 'success', published_status_at = '2026-10-30 12:00:00', published_owner_findings = ?, published_owner_findings_at = '2026-10-30 12:00:00' WHERE id = ?",
-            [$ownerFindings, Uuid::fromString($roundId)->toBinary()],
+        $this->publicationColumns(
+            $roundId,
+            'r.publication.at = :mark, r.publication.status = :status, r.publication.statusAt = :at, r.publication.ownerFindings = :ownerFindings, r.publication.ownerFindingsAt = :at',
+            ['mark' => new DateTimeImmutable('1970-01-01 00:00:00'), 'status' => HeadStatus::Success, 'at' => new DateTimeImmutable('2026-10-30 12:00:00'), 'ownerFindings' => OwnerFindings::from($ownerFindings)],
         );
 
         return $roundId;
