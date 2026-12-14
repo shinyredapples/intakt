@@ -26,7 +26,7 @@ final class Version20261214100000 extends AbstractMigration
         }
     }
 
-    // Back to whole seconds, which rounds each stored fraction away.
+    // Rounded to whole seconds, because the release before declares its columns without a fraction, and it reads the rounded time like one it wrote.
     public function down(Schema $schema): void
     {
         foreach (self::COLUMNS as $column) {
