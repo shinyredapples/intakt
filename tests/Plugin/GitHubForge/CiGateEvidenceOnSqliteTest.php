@@ -358,6 +358,21 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/932'], $this->requests);
     }
 
+    public function testAnOlderPassOnOneEventStaysAPassWhenANewerRunOnAnotherEventFailedItsGateStep(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                [...$this->candidateRun(982, 'failure'), 'event' => 'pull_request_target', 'run_number' => 182, 'created_at' => '2026-12-11T09:30:00Z'],
+                $this->candidateRun(981, 'success'),
+            ]),
+            'jobs/982' => $this->listing('jobs', [$this->job(9982, 982, 'failure')]),
+            'jobs/981' => $this->listing('jobs', [$this->job(9981, 981, 'success')]),
+        ];
+
+        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/982', 'jobs/981'], $this->requests);
+    }
+
     public function testAGateStepStillRunningIsNoPass(): void
     {
         $this->answers = [
