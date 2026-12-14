@@ -54,16 +54,6 @@ final readonly class GitHubCiExcerpt
         return $excerpt instanceof FailedStepExcerpt ? $this->redacted($excerpt) : null;
     }
 
-    // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
-    private function redacted(FailedStepExcerpt $excerpt): ?RedactedCiExcerpt
-    {
-        $step = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $excerpt->step);
-        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', implode("\n", $excerpt->lines));
-
-        // Joined as one text, because redaction finds a private key block from its begin line to its end line or the end of the text.
-        return null === $step || null === $lines ? null : new RedactedCiExcerpt($this->redactor->redact($step), $this->redactor->redact($lines));
-    }
-
     /**
      * @param array<mixed> $run
      *
@@ -135,5 +125,15 @@ final readonly class GitHubCiExcerpt
         $id = $job['id'] ?? null;
 
         return is_int($id) ? $id : 0;
+    }
+
+    // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
+    private function redacted(FailedStepExcerpt $excerpt): ?RedactedCiExcerpt
+    {
+        $step = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $excerpt->step);
+        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', implode("\n", $excerpt->lines));
+
+        // Joined as one text, because redaction finds a private key block from its begin line to its end line or the end of the text.
+        return null === $step || null === $lines ? null : new RedactedCiExcerpt($this->redactor->redact($step), $this->redactor->redact($lines));
     }
 }
