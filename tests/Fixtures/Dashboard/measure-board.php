@@ -137,7 +137,14 @@ $boundedCards = static function () use ($pages): Board {
     return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
 };
 printf("bounded card read %.0f ms\n", median($boundedCards));
-printf("rows: whole ledger %d, placing rows %d, history rows read from the oldest shown or working start %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]), historyRowsOf($ledger, $boundedCards()));
+printf("  of it placing the cards %.0f ms\n", median(static fn (): mixed => $pages->cardRead()->board()));
+$shown = shownRoundsOf($ledger, $boundedCards());
+printf("rows: whole ledger %d, placing rows %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]));
+printf("  reviewer starts by subject: %d rounds, %d rows, %.1f ms\n", count($shown['rounds']), count(array_merge([], ...array_map(static fn (string $round): array => [...$ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round)], $shown['rounds']))), median(static fn (): mixed => array_map(static fn (string $round): array => [...$ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round)], $shown['rounds'])));
+$reviewerRows = array_values(array_filter(RoundPayloads::REVIEWER_ROWS, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewerStarted !== $kind));
+// Usage and the other reviewer rows carry no subject, so they are read by kind from the oldest shown or working start, scanning every row of those kinds from there on.
+printf("  other reviewer rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], ...$reviewerRows)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], ...$reviewerRows)]));
+printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], LedgerEventKind::UsageRecorded)]));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
@@ -195,18 +202,26 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     }
 }
 
-// Counted by repeating BoardCardRows' read from the oldest start among the completed cards' rounds, because the ledger contract reports no row count.
-function historyRowsOf(Ledger $ledger, Board $board): int
+// The completed cards' rounds and the oldest start among them, repeating BoardCardRows' reads apart so each is timed and counted on its own, because the ledger contract reports no row count.
+/**
+ * @return array{rounds: list<string>, first: Uuid}
+ */
+function shownRoundsOf(Ledger $ledger, Board $board): array
 {
     $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
-    $rounds = array_flip(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards)));
-    $first = array_find([...$ledger->readOfKind(LedgerEventKind::ReviewStarted)], static function (RecordedEvent $recorded) use ($rounds): bool {
+    $rounds = array_values(array_unique(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards))));
+    $wanted = array_flip($rounds);
+    $first = array_find([...$ledger->readOfKind(LedgerEventKind::ReviewStarted)], static function (RecordedEvent $recorded) use ($wanted): bool {
         $payload = json_decode($recorded->event->payload, true);
 
-        return is_array($payload) && is_string($payload['round'] ?? null) && isset($rounds[$payload['round']]);
+        return is_array($payload) && is_string($payload['round'] ?? null) && isset($wanted[$payload['round']]);
     });
 
-    return $first instanceof RecordedEvent ? count([...$ledger->readOfKindsFrom($first->id, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS)]) : 0;
+    if (!$first instanceof RecordedEvent) {
+        throw new RuntimeException('No shown card has a readable start.');
+    }
+
+    return ['rounds' => $rounds, 'first' => $first->id];
 }
 
 function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
