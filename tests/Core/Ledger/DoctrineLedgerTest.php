@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
 #[Group('persistence')]
@@ -219,6 +220,38 @@ final class DoctrineLedgerTest extends KernelTestCase
 
         $bound = array_merge(...array_map(static fn (array $query): array => array_values((array) $query['params']), array_merge(...array_values($queries->getData()))));
         self::assertSame([1, 1], [count(iterator_to_array($events)), count(array_keys($bound, LedgerEventKind::JudgeDone->value, true))]);
+    }
+
+    public function testAReadOfKindsFromAnEventReturnsThatEventAndTheLaterOnesOfThoseKindsInOrder(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $ids = [];
+
+        foreach ([[LedgerEventKind::ReviewerStarted, 'before'], [LedgerEventKind::ReviewStarted, 'first'], [LedgerEventKind::JudgeDone, 'other kind'], [LedgerEventKind::ReviewerStarted, 'later'], [LedgerEventKind::ReviewStarted, 'last']] as [$kind, $payload]) {
+            $ids[$payload] = $ledger->append(new LedgerEvent($kind, $payload))->id;
+        }
+        self::assertInstanceOf(Uuid::class, $ids['first']);
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($ids['first'], LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
+
+        self::assertSame(['first', 'later', 'last'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnIdTheLedgerDoesNotHoldReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->succeeded());
+
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), LedgerEventKind::ReviewStarted)));
+    }
+
+    public function testAReadOfNoKindFromAnEventReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first)));
     }
 
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void

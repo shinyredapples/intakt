@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // The fixture's ledger, refusing appends of one kind while a test says so, so a split can be stopped right at one of its records and resumed on the same ledger.
 final class KindRefusingLedger implements Ledger
@@ -68,6 +69,12 @@ final class KindRefusingLedger implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->ledger->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

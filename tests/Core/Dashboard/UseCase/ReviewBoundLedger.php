@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -12,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use LogicException;
+use Symfony\Component\Uid\Uuid;
 
 // Stands for a ledger too large to read whole: only the starts and the rows that name given texts can be read, so a read meant for one review fails loudly when it reads more.
 final readonly class ReviewBoundLedger implements Ledger
@@ -69,6 +71,17 @@ final readonly class ReviewBoundLedger implements Ledger
         }
 
         return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        $refused = array_find($kinds, static fn (LedgerEventKind $kind): bool => !in_array($kind, [LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS], true));
+
+        if ($refused instanceof LedgerEventKind) {
+            throw new LogicException('Every '.$refused->value.' row was read.');
+        }
+
+        return $this->ledger->readOfKindsFrom($first, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

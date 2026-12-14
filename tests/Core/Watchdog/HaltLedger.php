@@ -99,6 +99,26 @@ final class HaltLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->reads[$kind->value] = ($this->reads[$kind->value] ?? 0) + 1;
+        }
+
+        if (in_array($this->unreadable, $kinds, true)) {
+            throw new RuntimeException('the ledger cannot be read');
+        }
+
+        $at = array_find_key($this->recorded, static fn (RecordedEvent $recorded): bool => $recorded->id->equals($first));
+
+        if (null === $at) {
+            return new RecordedEvents([]);
+        }
+
+        return new RecordedEvents(array_values(array_filter(array_slice($this->recorded, $at), static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return new RecordedEvents([]);

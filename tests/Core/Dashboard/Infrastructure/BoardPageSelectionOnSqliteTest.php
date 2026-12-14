@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -24,6 +25,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Pdo\Sqlite;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
@@ -53,8 +55,8 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     /** @var array<string, string> */
     private array $rounds = [];
 
-    /** @var array<string, string> */
-    private array $calls = [];
+    /** @var array<string, Uuid> */
+    private array $startRows = [];
 
     public function testTheFirstPageAcrossEveryProjectHoldsTheTwelveNewestCardsFirst(): void
     {
@@ -218,8 +220,8 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertSame([], array_values(array_filter($this->ledgerReadsIn($queries), static fn (array $query): bool => !str_contains($query[0], ' WHERE '))));
     }
 
-    // quiet-1 is on no first page and runs no more, so the card read must leave its reviewers and its calls unread.
-    public function testTheShownCardsReadTheirReviewersAndCallsWhileACardOffEveryPageReadsNeither(): void
+    // quiet-4 is the oldest card any first page shows, and quiet-1 to quiet-3 before it are on none, so the history read starts at quiet-4's start row.
+    public function testTheShownCardsHistoryIsReadFromTheOldestShownStartOn(): void
     {
         $this->seed();
         $read = $this->pages()->cardRead();
@@ -228,13 +230,35 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
 
         $this->shownFirstPages($read);
 
-        $mentioned = array_merge([], ...array_map(static fn (array $query): array => $query[1], $this->ledgerReadsIn($queries)));
-        self::assertSame([true, true, false, false], [
-            in_array('%'.$this->rounds['quiet-4'].'%', $mentioned, true),
-            in_array('%'.$this->calls['quiet-4'].'%', $mentioned, true),
-            in_array('%'.$this->rounds['quiet-1'].'%', $mentioned, true),
-            in_array('%'.$this->calls['quiet-1'].'%', $mentioned, true),
+        $bound = array_merge([], ...array_map(static fn (array $query): array => $query[1], $this->ledgerReadsIn($queries)));
+        self::assertSame([true, false], [
+            in_array($this->startRows['quiet-4']->toBinary(), $bound, true),
+            in_array($this->startRows['quiet-1']->toBinary(), $bound, true),
         ]);
+    }
+
+    // The older review's rows come before every shown card's start, so the read must not compare their text at all; a read that searched the payloads for the shown rounds compared each of them (#4859).
+    public function testTheShownCardsHistoryReadInspectsNoPayloadOfAReviewOffEveryPage(): void
+    {
+        $older = $this->startOne('widgets', 'older');
+        $this->judge($older);
+        for ($reviewer = 0; $reviewer < 300; ++$reviewer) {
+            $this->append(LedgerEventKind::ReviewerStarted, ['round' => $older, 'reviewer' => 'older-'.$reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-a']);
+        }
+        array_map($this->judge(...), $this->start('widgets', Board::PAGE_LIMIT, 'widgets-%d'));
+        $inspected = 0;
+        $this->sqlite()->createFunction('like', static function (string $pattern, string $payload) use (&$inspected, $older): int {
+            $inspected += (int) str_contains($payload, $older);
+
+            return (int) str_contains($payload, trim($pattern, '%'));
+        }, 3);
+        $read = $this->pages()->cardRead();
+        $page = $read->board()->pageOf(BoardColumn::Done);
+        $inspected = 0;
+
+        $read->shownWith($page->cards);
+
+        self::assertSame([Board::PAGE_LIMIT + 1, false, 0], [$page->count, in_array('older', $this->changesOf($page), true), $inspected]);
     }
 
     public function testACardOffEveryShownPageIsPlacedWithoutItsReviewers(): void
@@ -324,13 +348,13 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         return array_map(fn (int $number): string => $this->startOne($project, $project.'-'.$number), range(1, $changes));
     }
 
-    // With one reviewer and one model call each, the call's settled row naming only its call, as the Ai module records it, so a shown card must follow its calls to read them.
+    // With one reviewer and one model call each, the call's settled row naming only its call, as the Ai module records it, so a shown card's history read must also find a row that names only its call.
     private function startOne(string $project, string $change): string
     {
         $round = Uuid::v7()->toRfc4122();
         $call = Uuid::v7()->toRfc4122();
-        [$this->rounds[$change], $this->calls[$change]] = [$round, $call];
-        $this->append(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1]);
+        $this->rounds[$change] = $round;
+        $this->startRows[$change] = $this->append(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1]);
         $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $change.'-reviewer', 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-a']);
         $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', 'project' => $project, 'tier' => 'standard', 'round' => $round, 'model' => 'model-a']);
         $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 40, 'completion' => 6, 'total' => 46]]]);
@@ -397,9 +421,24 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     /**
      * @param array<string, mixed> $payload
      */
-    private function append(LedgerEventKind $kind, array $payload): void
+    private function append(LedgerEventKind $kind, array $payload): Uuid
     {
-        self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+        $id = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->id;
+        self::assertInstanceOf(Uuid::class, $id);
+
+        return $id;
+    }
+
+    private function sqlite(): Sqlite
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+        $native = $connection->getNativeConnection();
+        self::assertInstanceOf(Sqlite::class, $native);
+
+        return $native;
     }
 
     /**

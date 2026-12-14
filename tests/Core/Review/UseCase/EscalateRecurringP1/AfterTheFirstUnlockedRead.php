@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Runs the other work once, after the first unlocked read of events naming some rounds, because only then can a competing judging commit.
 final class AfterTheFirstUnlockedRead implements Ledger
@@ -76,6 +77,12 @@ final class AfterTheFirstUnlockedRead implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

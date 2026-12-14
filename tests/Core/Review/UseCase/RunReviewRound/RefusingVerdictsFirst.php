@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Refuses the first stores of a verdict, because that is how a ledger answers while another reviewer's commit holds the lock.
 final class RefusingVerdictsFirst implements Ledger
@@ -74,6 +75,12 @@ final class RefusingVerdictsFirst implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

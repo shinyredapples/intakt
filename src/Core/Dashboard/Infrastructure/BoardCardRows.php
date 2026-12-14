@@ -8,7 +8,6 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -19,7 +18,7 @@ final class BoardCardRows
     // The rows that place and count every card: its rounds, the judge's calls and the pull request's close and reopen, read together because a close is compared with a start by place.
     public const array PLACING = [LedgerEventKind::ReviewStarted, LedgerEventKind::JudgeDone, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened];
 
-    // By id, because the reads of a card's rounds and of its calls both find a call's start, and a board may show the same card twice.
+    // By id, because a read that completes its board again, for another page, reads rows its earlier completion already added.
     /** @var array<string, true> */
     private array $historyAdded = [];
 
@@ -37,21 +36,21 @@ final class BoardCardRows
         }
     }
 
-    // From the rows that name the cards' rounds, then those that name their calls, because a settled call's row names only its call, as LedgerReviewPages::reviewOf() reads one review.
+    // In one read by kind from the oldest start among the cards' rounds on, because every reviewer and usage row of a round, a settled call's row naming only its call too, is appended after that start; a search of the payload text for the rounds and calls compared every older row of the ledger as well. The rows of other rounds read with them are kept by round and call, so they change no card and no shown card's cost.
     /**
      * @param list<Review> $cards
      */
     public function readHistoryOf(array $cards): void
     {
         $rounds = array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards));
+        $first = $this->rounds->firstStartRowOf($rounds);
 
         // A board with no card shown and nobody working has no history to read, so it sends no query.
-        if ([] === $rounds) {
+        if (null === $first) {
             return;
         }
 
-        $this->addHistory($this->ledger->readOfKindsMentioning(new Mentions(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS));
-        $this->addHistory($this->ledger->readOfKindsMentioning(new Mentions(...$this->rounds->callsOf($rounds)), LedgerEventKind::UsageRecorded));
+        $this->addHistory($this->ledger->readOfKindsFrom($first, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS));
     }
 
     // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed.

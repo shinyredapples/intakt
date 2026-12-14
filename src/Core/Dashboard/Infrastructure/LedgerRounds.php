@@ -39,6 +39,7 @@ use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
+use Symfony\Component\Uid\Uuid;
 
 // Collected per round and joined at the end, because a reviewer's, the judge's or a call's event says nothing about where its round's start sits in the ledger; excluded from the container because LedgerReviewPages builds one per read.
 #[Exclude]
@@ -78,6 +79,10 @@ final class LedgerRounds
 
     /** @var array<string, int> */
     private array $startedAs = [];
+
+    // The row of each round's first readable start, because a round's reviewer and usage rows are all appended after it, so a board reads its shown cards' history from the oldest of them on (#4859).
+    /** @var array<string, Uuid> */
+    private array $startRows = [];
 
     private readonly LedgerClosedChanges $closed;
 
@@ -173,6 +178,17 @@ final class LedgerRounds
     public function callsOf(array $rounds): array
     {
         return $this->counted()->callsOf($rounds);
+    }
+
+    // The start row added first among the rounds, which is the oldest when the rows were added in append order, as a board's card read adds them; null when none of them was started readably.
+    /**
+     * @param list<string> $rounds
+     */
+    public function firstStartRowOf(array $rounds): ?Uuid
+    {
+        $wanted = array_flip($rounds);
+
+        return array_find($this->startRows, static fn (Uuid $row, string|int $round): bool => isset($wanted[$round]));
     }
 
     // Complete with findings, reporters and tokens, because the review page, the Lanes page, the status and the charts show or count them.
@@ -345,6 +361,7 @@ final class LedgerRounds
         if ($started instanceof ReviewedRound) {
             $this->started += [$started->round => $started];
             $this->startedAs += [$started->round => $this->added];
+            $this->startRows += [$started->round => $recorded->id];
         }
     }
 

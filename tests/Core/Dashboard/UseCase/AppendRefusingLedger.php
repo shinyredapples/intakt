@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class AppendRefusingLedger implements Ledger
 {
@@ -56,6 +57,11 @@ final readonly class AppendRefusingLedger implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->reads->readOfKinds(...$kinds);
+    }
+
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->reads->readOfKindsFrom($first, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

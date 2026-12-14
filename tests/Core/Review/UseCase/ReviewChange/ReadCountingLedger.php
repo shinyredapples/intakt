@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Counts every read, so a test can tell whether a reader scans the ledger once per round or once per reviewer.
 final class ReadCountingLedger implements Ledger
@@ -82,6 +83,14 @@ final class ReadCountingLedger implements Ledger
         ++$this->reads;
 
         return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        ++$this->reads;
+
+        return $this->ledger->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

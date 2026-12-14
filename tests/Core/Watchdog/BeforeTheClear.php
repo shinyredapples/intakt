@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Runs a step once, just before the first clear is appended, so a test forces what happens between a clear's read of the card and its append.
 final class BeforeTheClear implements Ledger
@@ -80,6 +81,12 @@ final class BeforeTheClear implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

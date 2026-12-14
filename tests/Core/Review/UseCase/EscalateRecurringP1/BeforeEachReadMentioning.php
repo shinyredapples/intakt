@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
+use Symfony\Component\Uid\Uuid;
 
 // Runs the other work right before each read of the events naming some rounds, because the reader has chosen its rounds by then and a round opened now makes that choice stale.
 final class BeforeEachReadMentioning implements Ledger
@@ -74,6 +75,12 @@ final class BeforeEachReadMentioning implements Ledger
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->inner->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

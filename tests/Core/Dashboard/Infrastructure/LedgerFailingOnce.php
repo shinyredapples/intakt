@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
 use RuntimeException;
+use Symfony\Component\Uid\Uuid;
 
 // Fails its first read after running a step, so a test can let another worker trigger while the reader still holds its lock; every later read goes to the ledger it wraps.
 final class LedgerFailingOnce implements Ledger
@@ -87,6 +88,14 @@ final class LedgerFailingOnce implements Ledger
         $this->failOnce();
 
         return $this->ledger->readOfKinds(...$kinds);
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        $this->failOnce();
+
+        return $this->ledger->readOfKindsFrom($first, ...$kinds);
     }
 
     #[Override]

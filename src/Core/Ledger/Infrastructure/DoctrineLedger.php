@@ -27,8 +27,10 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use NoDiscard;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
 // The ledger owns the default entity manager: append flushes every pending change in it and a failed append's reset discards them, so a second entity needs its own manager or a flush of only the ledger record.
@@ -83,6 +85,28 @@ final readonly class DoctrineLedger implements Ledger
 
         // Each kind bound once, as in readOfKindsMentioning(), so a caller that repeats a kind cannot push the query past SQLite's parameter limit.
         return $this->recordedEventsOf(['kind' => array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)))]);
+    }
+
+    // Bounded by the place of the row with that id, looked up through its unique index in the same query, so the kind and place index finds the rows without reading older ones; an unknown id compares with null and reads nothing.
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        if ([] === $kinds) {
+            return new RecordedEvents([]);
+        }
+
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        /** @var list<EventRecord> $found */
+        $found = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
+            ->where('event.kind IN (:kinds)')
+            ->andWhere('event.position >= (SELECT bound.position FROM '.EventRecord::class.' bound WHERE bound.id = :first)')
+            ->setParameter('kinds', array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds))))
+            ->setParameter('first', $first, UuidType::NAME)
+            ->orderBy('event.position', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        return $this->eventsOf($found);
     }
 
     // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).

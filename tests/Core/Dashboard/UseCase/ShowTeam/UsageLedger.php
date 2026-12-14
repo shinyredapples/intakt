@@ -98,6 +98,14 @@ final class UsageLedger implements Ledger
     }
 
     #[Override]
+    public function readOfKindsFrom(Uuid $first, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        $at = array_find_key($this->rows, static fn (RecordedEvent $row): bool => $row->id->equals($first));
+
+        return new RecordedEvents(null !== $at && in_array(LedgerEventKind::UsageRecorded, $kinds, true) ? array_slice($this->rows, $at) : []);
+    }
+
+    #[Override]
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return new RecordedEvents([]);
