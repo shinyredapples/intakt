@@ -9,6 +9,7 @@ Worth knowing:
 - A push to main skips the other jobs when its commit already passed as the head of a pull request into main and that run tested exactly the same tree; the `main` job only saves caches. When that cannot be established, everything runs.
 - A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly full run on main, also gets `issues: write`.
 - No job of `ci.yml` runs for a fork's pull request.
+- A failed pull request `check` job uploads its `INTAKT_CHECK_RESULT` report as `check-raw-<head sha>-<attempt>` (1 day). `check-result.yml` (`workflow_run`, `actions: read` and `contents: read` only, no secret) runs the default branch's `bin/check-result` on that attempt ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
 - Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref`, `persistence` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
 
 ### The workflows
@@ -44,8 +45,6 @@ A push whose commit passed as the head of a pull request into main skips the `im
 It runs after a failed smoke test too and is skipped when the build failed; it needs no secret. `tests/Core/Dashboard/Infrastructure/VerifyUpgradeScriptTest.php` runs it with a fake `docker` and `git`. The checkout fetches the full history for the base, and the job's limit is 35 minutes for the second build and the three starts.
 
 `upgrade-needed.sh` counts a renamed file under its old path too. It reads every path unquoted, NUL-separated and as bytes (`LC_ALL=C`), so a name with a tab, a newline or a non-ASCII character counts like any other.
-
-A failed pull request `check` job uploads its `INTAKT_CHECK_RESULT` report as `check-raw-<head sha>-<attempt>` (1 day). `check-result.yml` (`workflow_run`, only `actions: read`, no secret, checkout of the default branch only) then runs `bin/check-result` on that attempt's report and metadata ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
 
 `.github/workflows/install-check.yml` runs `bin/install-check` daily and on manual dispatch, never on a push or a pull request. Its `install-check` job has a read-only token and keeps the logs, screenshots and report as the artifact `install-check`. Its `alarm` job is the only one with `issues: write` and reports that artifact.
 

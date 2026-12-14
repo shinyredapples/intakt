@@ -1,6 +1,6 @@
 name: check-result
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only: no checkout of pull request code, no secrets, actions: read
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's code only: no checkout of pull request code, no secrets, read-only token
     workflows: [ci]
     types: [completed]
 permissions: {}
@@ -11,6 +11,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +30,6 @@ jobs:
           failed=$(gh api "$api/jobs?per_page=100" --jq 'any(.jobs[]; .name == "check" and .conclusion == "failure")')
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
           if [ "$failed" = true ]; then gh api "$api" > "$RUNNER_TEMP/run.json"; fi
-      # Without a report, bin/check-result gives unparsed.
       - name: Download the raw check report
         if: steps.check.outputs.failed == 'true'
         continue-on-error: true
