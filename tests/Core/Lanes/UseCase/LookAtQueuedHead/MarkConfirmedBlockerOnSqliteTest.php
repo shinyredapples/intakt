@@ -215,155 +215,6 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function lookAtTheFix(string $conclusion): HeadLook
-    {
-        $this->queueTheFix($conclusion);
-        $this->recordTheBuildThatOpened();
-
-        return $this->look()($this->queued());
-    }
-
-    private function queueTheFix(string $conclusion): void
-    {
-        $this->record($conclusion);
-        self::bootKernel();
-        $container = self::getContainer();
-        EmptyDatabase::in($container);
-        $manager = $container->get(EntityManagerInterface::class);
-        self::assertInstanceOf(EntityManagerInterface::class, $manager);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
-        $this->scriptGitHub();
-        $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4871), new CommitId(self::FIX_HEAD)), $this->clock()->now());
-    }
-
-    private function record(string $conclusion): void
-    {
-        new Filesystem()->dumpFile($this->recording, json_encode([
-            'pulls' => [['number' => 4871, 'head' => ['sha' => self::FIX_HEAD], 'updated_at' => '2026-12-11T09:00:00+00:00']],
-            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => '2026-12-11T09:00:00+00:00', 'status' => 'completed', 'conclusion' => $conclusion]],
-        ], JSON_THROW_ON_ERROR));
-    }
-
-    // The log reader is rebuilt around a scripted download, because the container gives it a bare client of its own that no test can reach.
-    private function scriptGitHub(): void
-    {
-        $container = self::getContainer();
-        $trust = new RecordedTrust($this->clock());
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->github($trust, $method, $url, $options), 'https://api.github.com');
-        $container->set('http_client', $github);
-        $container->set('github.client', $github);
-        $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
-        $calls = $container->get(GitHubCalls::class);
-        $tokens = $container->get(CheckedInstallationTokens::class);
-        self::assertInstanceOf(GitHubCalls::class, $calls);
-        self::assertInstanceOf(CheckedInstallationTokens::class, $tokens);
-        $container->set(GitHubJobLogs::class, new GitHubJobLogs($calls, $tokens, new MockHttpClient(fn (string $method, string $url): MockResponse => $this->answered('log/'.substr($url, strlen(self::LOGS))))));
-    }
-
-    private function recordTheBuildThatOpened(): void
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        self::assertInstanceOf(Ledger::class, $ledger);
-        $payload = json_encode(['project' => 'widget', 'task' => '4870', 'run' => 'run-1', 'step' => BuildStep::PullRequest->value, 'outcome' => BuildStepOutcome::Passed->value, 'change' => self::PULL_4871], JSON_THROW_ON_ERROR);
-        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload))->succeeded());
-    }
-
-    private function look(): LookAtQueuedHead
-    {
-        $look = self::getContainer()->get('intakt.test.look_at_queued_head');
-        self::assertInstanceOf(LookAtQueuedHead::class, $look);
-
-        return $look;
-    }
-
-    private function queued(): ReviewLaneHead
-    {
-        return $this->heads()->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix is not queued.');
-    }
-
-    private function heads(): ReviewLaneHeads
-    {
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertInstanceOf(EntityManagerInterface::class, $manager);
-
-        return new ReviewLaneHeads($manager);
-    }
-
-    private function clock(): ClockInterface
-    {
-        $clock = self::getContainer()->get(ClockInterface::class);
-        self::assertInstanceOf(ClockInterface::class, $clock);
-
-        return $clock;
-    }
-
-    /**
-     * @param array<mixed> $options
-     */
-    private function github(RecordedTrust $trust, string $method, string $url, array $options): ResponseInterface
-    {
-        $address = new Uri($url);
-        $path = $address->getPath();
-        $repository = '/repos/acme/widget';
-
-        return match (true) {
-            str_starts_with($path, '/app/installations/') && !str_ends_with($path, '/access_tokens') => new MockResponse((string) file_get_contents(__DIR__.'/../../../../Plugin/GitHubForge/Fixtures/installation_issues_write.json')),
-            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method, $path, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
-            1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => $this->requested('logs/'.$job[1], new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]])),
-            1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->requested('jobs/'.$run[1], $this->answered('jobs/'.$run[1])),
-            $repository.'/actions/runs' === $path => $this->runsOf((string) $address->getQuery()),
-            str_starts_with($path, $repository.'/compare/') => $this->requested(substr($path, strlen($repository) + 1), $this->answered(substr($path, strlen($repository) + 1))),
-            $repository.'/branches' === $path => $this->requested('branches', $this->answered('branches')),
-            $repository === $path => $this->requested('repository', $this->answered('repository')),
-            default => $trust->answer($url, $options),
-        };
-    }
-
-    private function runsOf(string $query): MockResponse
-    {
-        parse_str($query, $parameters);
-        $head = is_string($parameters['head_sha'] ?? null) ? $parameters['head_sha'] : '';
-
-        return $this->requested('runs?head_sha='.$head, $this->answered(self::MAIN_HEAD === $head ? 'runs/'.$head : 'runs?head_sha='.$head));
-    }
-
-    private function requested(string $request, MockResponse $answer): MockResponse
-    {
-        $this->requests[] = $request;
-
-        return $answer;
-    }
-
-    private function answered(string $key): MockResponse
-    {
-        return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
-    }
-
-    private function labelsAdded(string $method, string $path, int $number, string $body): MockResponse
-    {
-        $this->writes[] = sprintf('%s %s %s', $method, $path, $body);
-        $current = $this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number);
-        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
-        $this->labels[$number] = array_values(array_unique([...$current, ...$names]));
-
-        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function branches(): array
-    {
-        return [
-            'repository' => json_encode(['default_branch' => 'main'], JSON_THROW_ON_ERROR),
-            'branches' => json_encode([
-                ['name' => 'feat/4870-advisory', 'commit' => ['sha' => self::FIX_HEAD], 'protected' => false],
-                ['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true],
-            ], JSON_THROW_ON_ERROR),
-        ];
-    }
-
     /**
      * @return array<string, string>
      */
@@ -379,6 +230,14 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     private function comparing(string ...$paths): string
     {
         return json_encode(['files' => array_map(static fn (string $path): array => ['filename' => $path, 'status' => 'modified'], $paths)], JSON_THROW_ON_ERROR);
+    }
+
+    private function lookAtTheFix(string $conclusion): HeadLook
+    {
+        $this->queueTheFix($conclusion);
+        $this->recordTheBuildThatOpened();
+
+        return $this->look()($this->queued());
     }
 
     /**
@@ -417,5 +276,146 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
 
         return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function branches(): array
+    {
+        return [
+            'repository' => json_encode(['default_branch' => 'main'], JSON_THROW_ON_ERROR),
+            'branches' => json_encode([
+                ['name' => 'feat/4870-advisory', 'commit' => ['sha' => self::FIX_HEAD], 'protected' => false],
+                ['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true],
+            ], JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    private function queueTheFix(string $conclusion): void
+    {
+        $this->record($conclusion);
+        self::bootKernel();
+        $container = self::getContainer();
+        EmptyDatabase::in($container);
+        $manager = $container->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $this->scriptGitHub();
+        $this->heads()->queue(new PushedHead('widget', new ChangeId(self::PULL_4871), new CommitId(self::FIX_HEAD)), $this->clock()->now());
+    }
+
+    private function recordTheBuildThatOpened(): void
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $payload = json_encode(['project' => 'widget', 'task' => '4870', 'run' => 'run-1', 'step' => BuildStep::PullRequest->value, 'outcome' => BuildStepOutcome::Passed->value, 'change' => self::PULL_4871], JSON_THROW_ON_ERROR);
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload))->succeeded());
+    }
+
+    private function look(): LookAtQueuedHead
+    {
+        $look = self::getContainer()->get('intakt.test.look_at_queued_head');
+        self::assertInstanceOf(LookAtQueuedHead::class, $look);
+
+        return $look;
+    }
+
+    private function queued(): ReviewLaneHead
+    {
+        return $this->heads()->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix is not queued.');
+    }
+
+    private function record(string $conclusion): void
+    {
+        new Filesystem()->dumpFile($this->recording, json_encode([
+            'pulls' => [['number' => 4871, 'head' => ['sha' => self::FIX_HEAD], 'updated_at' => '2026-12-11T09:00:00+00:00']],
+            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => '2026-12-11T09:00:00+00:00', 'status' => 'completed', 'conclusion' => $conclusion]],
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    // The log reader is rebuilt around a scripted download, because the container gives it a bare client of its own that no test can reach.
+    private function scriptGitHub(): void
+    {
+        $container = self::getContainer();
+        $trust = new RecordedTrust($this->clock());
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->github($method, $url, $options) ?? $trust->answer($url, $options), 'https://api.github.com');
+        $container->set('http_client', $github);
+        $container->set('github.client', $github);
+        $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
+        $calls = $container->get(GitHubCalls::class);
+        $tokens = $container->get(CheckedInstallationTokens::class);
+        self::assertInstanceOf(GitHubCalls::class, $calls);
+        self::assertInstanceOf(CheckedInstallationTokens::class, $tokens);
+        $container->set(GitHubJobLogs::class, new GitHubJobLogs($calls, $tokens, new MockHttpClient(fn (string $method, string $url): MockResponse => $this->answered('log/'.substr($url, strlen(self::LOGS))))));
+    }
+
+    private function heads(): ReviewLaneHeads
+    {
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+
+        return new ReviewLaneHeads($manager);
+    }
+
+    private function clock(): ClockInterface
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+
+        return $clock;
+    }
+
+    /**
+     * @param array<mixed> $options
+     */
+    private function github(string $method, string $url, array $options): ?ResponseInterface
+    {
+        $address = new Uri($url);
+        $path = $address->getPath();
+        $repository = '/repos/acme/widget';
+
+        return match (true) {
+            str_starts_with($path, '/app/installations/') && !str_ends_with($path, '/access_tokens') => new MockResponse((string) file_get_contents(__DIR__.'/../../../../Plugin/GitHubForge/Fixtures/installation_issues_write.json')),
+            1 === preg_match('#^/repos/acme/widget/issues/(\d+)/labels$#', $path, $issue) => $this->labelsAdded($method, (int) $issue[1], is_string($options['body'] ?? null) ? $options['body'] : ''),
+            1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => $this->requested('logs/'.$job[1], new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]])),
+            1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->requested('jobs/'.$run[1], $this->answered('jobs/'.$run[1])),
+            $repository.'/actions/runs' === $path => $this->runsOf((string) $address->getQuery()),
+            str_starts_with($path, $repository.'/compare/') => $this->requested(substr($path, strlen($repository) + 1), $this->answered(substr($path, strlen($repository) + 1))),
+            $repository.'/branches' === $path => $this->requested('branches', $this->answered('branches')),
+            $repository === $path => $this->requested('repository', $this->answered('repository')),
+            default => null,
+        };
+    }
+
+    private function labelsAdded(string $method, int $number, string $body): MockResponse
+    {
+        $this->writes[] = sprintf('%s /repos/acme/widget/issues/%d/labels %s', $method, $number, $body);
+        $current = $this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number);
+        $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        $this->labels[$number] = array_values(array_unique([...$current, ...$names]));
+
+        return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
+    }
+
+    private function requested(string $request, MockResponse $answer): MockResponse
+    {
+        $this->requests[] = $request;
+
+        return $answer;
+    }
+
+    private function answered(string $key): MockResponse
+    {
+        return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
+    }
+
+    private function runsOf(string $query): MockResponse
+    {
+        parse_str($query, $parameters);
+        $head = is_string($parameters['head_sha'] ?? null) ? $parameters['head_sha'] : '';
+
+        return $this->requested('runs?head_sha='.$head, $this->answered(self::MAIN_HEAD === $head ? 'runs/'.$head : 'runs?head_sha='.$head));
     }
 }
