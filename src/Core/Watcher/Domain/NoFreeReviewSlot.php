@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Watcher\Domain;
+
+use RuntimeException;
+
+// A wait, not a failure: the admitted head stays queued and due, so a later tick admits it again once a round ends.
+final class NoFreeReviewSlot extends RuntimeException
+{
+    public static function whileFull(int $slots): self
+    {
+        return new self(sprintf('Every one of the %d review slots holds a round, so no round starts now.', $slots));
+    }
+
+    public static function whileAnotherStartCounts(): self
+    {
+        return new self('Another round start is counting the review slots, so this one starts no round now.');
+    }
+}

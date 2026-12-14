@@ -171,7 +171,9 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether a candidate fix's head passed the gate step (issue #5093, part 1 of #5000). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet: its production caller comes with marking blockers from main's CI in part 2 of #5000.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether a candidate fix's head passed the gate step (issue #5093, part 1 of #5000). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
+
+Nothing calls it yet: its production caller comes with marking blockers in part 2 of #5094 (the first green look of a queued head, built in part 1, is recognized in the lane).
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
@@ -207,11 +209,13 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted, because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App for which GitHub reports write access to the repository (Intakt's own and the maintainer's identity included). A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included).
 
-`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the repository permission GitHub reports for its account (issue #4967), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
+A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
-A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
+`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own account pushed the head (issues #4967 and #5102), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
+
+A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission or activity lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
 
 `LocalGitForge` answers `true` for every branch without running git, because a local branch is the owner's own. The two implementations are separate services; the container's `AuthorTrust` is `GitHubAuthorTrust` (`config/services.yaml`), because the watcher lists pull requests through `GitHubWatchReads`, and the test environment binds it to `tests/Core/Watcher/RecordedPullRequests`.
 
@@ -227,7 +231,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App whose installation can write (Intakt's own App and the maintainer's App included, as the steering rule trusts them), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App that pushed the head itself (Intakt's own App and the maintainer's App included), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
 
 Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
@@ -265,9 +269,9 @@ It also covers the ceiling: the title, description and instruction in order, a d
 
 Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
 
-Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose permission read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one GitHub reports with write access gets its title and description before the instruction; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
+Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch activity read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose head the App pushed itself gets its title and description before the instruction, though its recorded collaborator permission is `none`; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
 
-`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
+`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
@@ -387,7 +391,7 @@ A round start on a head the review lane admitted by age is a further case that k
 
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds, with the install's free review slots (`ReviewLaneAdmission::admit()`, [Review slots](lanes.md#review-slots)), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
