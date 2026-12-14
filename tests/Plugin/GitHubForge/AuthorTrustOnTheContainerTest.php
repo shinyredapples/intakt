@@ -70,6 +70,8 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
         yield 'a non-writer' => [RecordedTrust::PULL_BY_TRIAGE, false];
         yield 'a failing check' => [RecordedTrust::PULL_BY_STRANGER, false];
         yield "Intakt's own identity" => [RecordedTrust::PULL_BY_OWN_IDENTITY, true];
+        yield 'an App that pushed its own head' => [RecordedTrust::PULL_BY_APP_WRITER, true];
+        yield 'an App whose head a writer pushed' => [RecordedTrust::PULL_BY_APP_READER, false];
     }
 
     #[DataProvider('pullRequests')]

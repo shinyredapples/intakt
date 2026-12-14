@@ -10,7 +10,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// Apart from RecordedInstallation, because the trust tests also need the App's own answer and a permission answer per account and the author of each pull request.
+// Apart from RecordedInstallation, because the trust tests also need the App's own answer, a permission answer per account, the author of each pull request and the activity of each head branch.
 final class RecordedTrust
 {
     public const string WRITER = 'alice';
@@ -24,18 +24,10 @@ final class RecordedTrust
     public const string READER_SLUG = 'acme-reader';
     public const string READER = 'acme-reader[bot]';
     public const string APP_WRITER = 'acme-builder[bot]';
-    public const string APP_ADMIN = 'acme-deployer[bot]';
-    public const int APP_WRITER_ACCOUNT = 207;
-    public const string APP_OF_ANOTHER_ACCOUNT = 'acme-renamed[bot]';
-    public const string APP_ANSWERED_WITHOUT_ACCOUNT = 'acme-unnumbered[bot]';
-    public const string APP_ANSWERED_WITH_STRING_ACCOUNT = 'acme-stringly[bot]';
 
+    // The App's answer is what GitHub really returns for an App's bot account, `none` whatever its installation may write (#5102).
     private const array PERMISSIONS = [
-        self::APP_OF_ANOTHER_ACCOUNT => 'permission_app_other_account.json',
-        self::APP_ANSWERED_WITHOUT_ACCOUNT => 'permission_app_without_id.json',
-        self::APP_ANSWERED_WITH_STRING_ACCOUNT => 'permission_app_string_id.json',
         self::APP_WRITER => 'permission_app_writer.json',
-        self::APP_ADMIN => 'permission_app_admin.json',
         self::WRITER => 'permission_writer.json',
         self::TRIAGE => 'permission_triage.json',
         self::READ => 'permission_reader.json',
@@ -62,10 +54,12 @@ final class RecordedTrust
     public const string PULL_BY_APP_READER = 'https://github.com/acme/widget/pull/13';
     public const string PULL_BY_APP_FROM_FORK = 'https://github.com/acme/widget/pull/14';
     public const string PULL_BY_ORGANIZATION = 'https://github.com/acme/widget/pull/15';
-    public const string PULL_BY_BOT_TYPED_WRITER = 'https://github.com/acme/widget/pull/16';
-    public const string PULL_BY_APP_ADMIN = 'https://github.com/acme/widget/pull/17';
+    public const string PULL_BY_APP_WITH_MALFORMED_ACTIVITY = 'https://github.com/acme/widget/pull/16';
+    public const string PULL_BY_APP_PUSHED_OVER = 'https://github.com/acme/widget/pull/17';
     public const string PULL_BY_APP_OF_ANOTHER_ACCOUNT = 'https://github.com/acme/widget/pull/18';
     public const string PULL_BY_APP_WITHOUT_ACCOUNT = 'https://github.com/acme/widget/pull/19';
+    public const string PULL_BY_APP_MERGING_ITS_HEAD = 'https://github.com/acme/widget/pull/20';
+    public const string PULL_BY_APP_WHOSE_PUSHER_WAS_DELETED = 'https://github.com/acme/widget/pull/21';
     public const string PULL_UNKNOWN = 'https://github.com/acme/widget/pull/99';
 
     private const array PULLS = [
@@ -84,10 +78,26 @@ final class RecordedTrust
         13 => 'pull_by_app_reader.json',
         14 => 'pull_by_app_from_fork.json',
         15 => 'pull_by_organization.json',
-        16 => 'pull_by_bot_typed_writer.json',
-        17 => 'pull_by_app_admin.json',
+        16 => 'pull_by_app_with_malformed_activity.json',
+        17 => 'pull_by_app_pushed_over.json',
         18 => 'pull_by_app_of_another_account.json',
         19 => 'pull_by_app_without_id.json',
+        20 => 'pull_by_app_merging_its_head.json',
+        21 => 'pull_by_app_whose_pusher_was_deleted.json',
+    ];
+
+    // The activity GitHub lists for each branch, newest first; a branch without an entry answers 404.
+    private const array ACTIVITIES = [
+        'refs/heads/feat/12-part-one' => 'activity_app_pushed.json',
+        'refs/heads/feat/8-part-one' => 'activity_app_pushed_titled.json',
+        'refs/heads/feat/4-task' => 'activity_own_identity_created.json',
+        'refs/heads/maintainer/5' => 'activity_maintainer_force_pushed.json',
+        'refs/heads/feat/13-reader' => 'activity_writer_pushed.json',
+        'refs/heads/feat/16-malformed' => 'activity_malformed_actor.json',
+        'refs/heads/feat/17-pushed-over' => 'activity_pushed_over.json',
+        'refs/heads/feat/18-renamed' => 'activity_other_account_pushed.json',
+        'refs/heads/feat/20-merged-in' => 'activity_app_merged_in.json',
+        'refs/heads/feat/21-deleted-pusher' => 'activity_deleted_actor.json',
     ];
 
     /** @var list<string> */
@@ -114,7 +124,8 @@ final class RecordedTrust
     {
         $this->requested[] = $url;
         $this->credentials[$url] = $this->bearerOf($options);
-        $path = new Uri($url)->getPath();
+        $uri = new Uri($url);
+        $path = $uri->getPath();
 
         return match (true) {
             str_ends_with($path, '/access_tokens') => $this->token(),
@@ -122,6 +133,7 @@ final class RecordedTrust
             str_starts_with($path, '/app/installations/') => $this->fixture('installation.json'),
             str_starts_with($path, '/installation/repositories') => $this->fixture('installation_repositories.json'),
             str_starts_with($path, '/repos/acme/widget/pulls/') => $this->pull($path),
+            '/repos/acme/widget/activity' === $path => $this->activity((string) $uri->getQuery()),
             default => $this->permission($path),
         };
     }
@@ -154,6 +166,15 @@ final class RecordedTrust
     private function pull(string $path): MockResponse
     {
         $fixture = self::PULLS[(int) substr($path, strlen('/repos/acme/widget/pulls/'))] ?? null;
+
+        return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
+    }
+
+    private function activity(string $query): MockResponse
+    {
+        parse_str($query, $parameters);
+        $ref = $parameters['ref'] ?? null;
+        $fixture = is_string($ref) ? (self::ACTIVITIES[$ref] ?? null) : null;
 
         return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
     }

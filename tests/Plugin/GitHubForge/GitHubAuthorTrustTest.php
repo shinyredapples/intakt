@@ -96,65 +96,95 @@ final class GitHubAuthorTrustTest extends TestCase
         self::assertSame([], $this->logger->lines);
     }
 
-    public function testAnAppWhosePermissionReadFailsIsNotTrustedAndTheFailureIsLogged(): void
+    public function testAnAppWhoseBranchActivityReadFailsIsNotTrustedAndTheFailureIsLogged(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_FOREIGN_BOT));
         self::assertCount(1, $this->logger->lines);
         self::assertStringContainsString('could not answer', $this->logger->lines[0]);
     }
 
-    public function testAnAppWithWriteAccessIsTrusted(): void
+    // Evidence of #5102: GitHub answers the collaborator permission of the App's bot account with `none`, and the App is trusted because it pushed its own head into the base repository.
+    public function testAnAppThatPushedItsHeadIntoTheBaseRepositoryIsTrustedThoughGitHubReportsItsCollaboratorPermissionAsNone(): void
     {
         self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
         self::assertSame([], $this->logger->lines);
+        self::assertSame('none', $this->recordedPermissionOf(RecordedTrust::APP_WRITER)['permission'] ?? null);
     }
 
-    public function testAnAppsWriteAccessIsReadFromGitHubWithTheInstallationToken(): void
+    public function testAnAppsPushIsReadFromTheActivityOfItsHeadBranchWithTheInstallationToken(): void
     {
         (void) $this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER);
 
-        self::assertSame('Authorization: Bearer minted-value', $this->github->credentials['https://api.github.com/repos/acme/widget/collaborators/acme-builder%5Bbot%5D/permission'] ?? null);
+        self::assertSame('Authorization: Bearer minted-value', $this->github->credentials['https://api.github.com/repos/acme/widget/activity?ref=refs%2Fheads%2Ffeat%2F12-part-one&direction=desc&per_page=100'] ?? null);
+        $this->assertNoPermissionWasAsked();
     }
 
-    public function testAnAppWithAdminAccessIsTrusted(): void
+    public function testAnAppThatCreatedTheBranchAtItsHeadIsTrusted(): void
     {
-        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_ADMIN));
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_OWN_IDENTITY));
     }
 
-    public function testAnAppWithReadAccessIsNotTrusted(): void
+    public function testAnAppThatForcePushedItsHeadIsTrusted(): void
+    {
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_MAINTAINER));
+    }
+
+    // An App that cannot write may still open a pull request of a branch a writer pushed, so the branch living in the base repository proves nothing about the author.
+    public function testAnAppWithoutWriteAccessWhoseHeadAWriterPushedIsNotTrusted(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_READER));
         self::assertSame([], $this->logger->lines);
     }
 
-    public function testAnAppWithWriteAccessWhosePullRequestComesFromAForkIsNotTrustedAndAsksNoPermission(): void
+    public function testAnAppIsNotTrustedWhenAnotherAccountPushedTheSameHeadAgainAfterIt(): void
     {
-        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_FROM_FORK));
-        $this->assertNoPermissionWasAsked();
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_PUSHED_OVER));
+        self::assertSame([], $this->logger->lines);
     }
 
-    public function testAnAuthorOfAnUnknownTypeIsNotTrustedAndAsksNoPermission(): void
-    {
-        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_ORGANIZATION));
-        $this->assertNoPermissionWasAsked();
-    }
-
-    public function testABotAuthorWhosePermissionAnswerNamesAPersonIsNotTrusted(): void
-    {
-        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_BOT_TYPED_WRITER));
-    }
-
-    // A login can pass from a deleted App to a new one, so only the account id ties the permission answer to the author.
-    public function testAnAppWhoseWritePermissionAnswerBelongsToAnotherAccountOfTheSameLoginIsNotTrusted(): void
+    // A login can pass from a deleted App to a new one, so only the account id ties the push to the author.
+    public function testAnAppIsNotTrustedWhenItsHeadWasPushedByAnotherAccountOfTheSameLogin(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_OF_ANOTHER_ACCOUNT));
     }
 
-    public function testAnAppAuthorWithoutAnAccountIdIsNotTrustedAndAsksNoPermission(): void
+    public function testAnAppIsNotTrustedWhenItsHeadArrivedByAMergeAndNotByItsOwnPush(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_MERGING_ITS_HEAD));
+        self::assertSame([], $this->logger->lines);
+    }
+
+    public function testAnAppIsNotTrustedWhenTheAccountThatPushedItsHeadWasDeleted(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WHOSE_PUSHER_WAS_DELETED));
+        self::assertSame([], $this->logger->lines);
+    }
+
+    public function testAnAppWhoseBranchActivityAnswerIsMalformedIsNotTrustedAndLogged(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WITH_MALFORMED_ACTIVITY));
+        self::assertCount(1, $this->logger->lines);
+    }
+
+    public function testAnAppWhosePullRequestComesFromAForkIsNotTrustedAndAsksNothingMore(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_FROM_FORK));
+        $this->assertNoPermissionWasAsked();
+        $this->assertNoActivityWasAsked();
+    }
+
+    public function testAnAuthorOfAnUnknownTypeIsNotTrustedAndAsksNothingMore(): void
+    {
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_ORGANIZATION));
+        $this->assertNoPermissionWasAsked();
+        $this->assertNoActivityWasAsked();
+    }
+
+    public function testAnAppAuthorWithoutAnAccountIdIsNotTrustedAndAsksNothingMore(): void
     {
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WITHOUT_ACCOUNT));
         self::assertCount(1, $this->logger->lines);
-        $this->assertNoPermissionWasAsked();
+        $this->assertNoActivityWasAsked();
     }
 
     public function testATrustedAppsWatchedPullRequestGetsItsTitleAndDescriptionBeforeTheConfiguredInstruction(): void
@@ -179,16 +209,6 @@ final class GitHubAuthorTrustTest extends TestCase
         $open = new OpenChange(new ChangeId(RecordedTrust::PULL_BY_FOREIGN_BOT), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-11-25T09:00:00Z'));
 
         self::assertSame('Review it.', $project->taskAt($open)->text);
-    }
-
-    public function testIntaktsOwnIdentityIsTrusted(): void
-    {
-        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_OWN_IDENTITY));
-    }
-
-    public function testTheMaintainersIdentityIsTrusted(): void
-    {
-        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_MAINTAINER));
     }
 
     public function testAnAuthorWhoseTrustCheckFailsIsNotTrustedAndTheFailureIsLogged(): void
@@ -282,6 +302,23 @@ final class GitHubAuthorTrustTest extends TestCase
     private function assertNoPermissionWasAsked(): void
     {
         self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/collaborators/')));
+    }
+
+    private function assertNoActivityWasAsked(): void
+    {
+        self::assertSame([], array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/activity')));
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function recordedPermissionOf(string $login): array
+    {
+        $answer = $this->github->client()->request('GET', '/repos/acme/widget/collaborators/'.rawurlencode($login).'/permission')->getContent();
+        $permission = json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($permission);
+
+        return $permission;
     }
 
     private function trust(): GitHubAuthorTrust

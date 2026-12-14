@@ -11,9 +11,12 @@ use NoDiscard;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// A person is trusted exactly when their label or comment would steer, and an App when its installation can write the repository, because an App that can push already has that access; asked on each call, because write access can be taken away between two heads.
+// A person is trusted exactly when their label or comment would steer, and an App when it pushed its own head into the base repository, because only an account that can write the contents can push there; asked on each call, because write access can be taken away between two heads.
 final readonly class GitHubAuthorTrust implements AuthorTrust
 {
+    // Only the App's own push counts, because a merge into the branch may carry another account's commits.
+    private const array PUSHES = ['push', 'force_push', 'branch_creation'];
+
     public function __construct(
         private TrustAnswers $github,
         private CheckedInstallationTokens $tokens,
@@ -44,12 +47,10 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
             return false;
         }
 
-        $repository = $pull->owner.'/'.$pull->repository;
-
         // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
         return match ($type) {
-            'User' => $this->trust->check($repository, $login)->steers(),
-            'Bot' => $this->trust->canAppWrite($repository, $login, $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
+            'User' => $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers(),
+            'Bot' => $this->pushedItsOwnHead($pull, $this->headOf($answer), $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
             default => false,
         };
     }
@@ -88,5 +89,60 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         $name = is_array($head['repo']) ? ($head['repo']['full_name'] ?? null) : null;
 
         return is_string($name) ? 0 === strcasecmp($name, $pull->owner.'/'.$pull->repository) : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return array{ref: string, sha: string}
+     */
+    private function headOf(array $answer): array
+    {
+        $head = is_array($answer['head'] ?? null) ? $answer['head'] : [];
+        $ref = $head['ref'] ?? null;
+        $sha = $head['sha'] ?? null;
+
+        return is_string($ref) && '' !== $ref && is_string($sha) && '' !== $sha ? ['ref' => $ref, 'sha' => $sha] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+    }
+
+    // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity: the newest entry that set the branch to this head names who put it there, and the author's own account id must be that actor (#5102).
+    /**
+     * @param array{ref: string, sha: string} $head
+     */
+    private function pushedItsOwnHead(PullRequestAddress $pull, array $head, int $account): bool
+    {
+        $query = http_build_query(['ref' => 'refs/heads/'.$head['ref'], 'direction' => 'desc', 'per_page' => 100]);
+        $answer = $this->github->ofInstallation($pull->repositoryPath().'/activity?'.$query, $this->tokens->current()->value);
+        $arrival = array_find($this->activitiesIn($answer), static fn (array $activity): bool => $head['sha'] === $activity['after']);
+
+        return null !== $arrival && in_array($arrival['type'], self::PUSHES, true) && $account === $arrival['actor'];
+    }
+
+    /**
+     * @param array<mixed> $answer
+     *
+     * @return list<array{after: string, type: string, actor: ?int}>
+     */
+    private function activitiesIn(array $answer): array
+    {
+        if (!array_is_list($answer)) {
+            throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        }
+
+        return array_map($this->activityOf(...), $answer);
+    }
+
+    /**
+     * @return array{after: string, type: string, actor: ?int}
+     */
+    private function activityOf(mixed $activity): array
+    {
+        $after = is_array($activity) ? ($activity['after'] ?? null) : null;
+        $type = is_array($activity) ? ($activity['activity_type'] ?? null) : null;
+        $actor = is_array($activity) && array_key_exists('actor', $activity) ? $activity['actor'] : false;
+        // A deleted account leaves the actor null, which is nobody this author can be.
+        $account = is_array($actor) ? ($actor['id'] ?? false) : $actor;
+
+        return is_string($after) && is_string($type) && (null === $account || is_int($account)) ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }
 }
