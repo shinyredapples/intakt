@@ -86,7 +86,7 @@ Its verdict on each head it reviewed is a check mark named `intakt/review` on th
 
 The check mark and the comment always agree: an approval that still lists a serious finding (P1) is published as a request for changes, as the loop would read it, and a retry after a half-failed post reuses the comment it already posted.
 
-Intakt also records whether its findings leave you an owner P1 or P2, even under an approval (an owner P3 alone never counts, and a posted withdrawal clears it). Nothing reads this record yet.
+Intakt also records whether its findings leave you an owner P1 or P2, even under an approval (an owner P3 alone never counts, and a posted withdrawal clears it). For a review posted before an upgrade added this record, Intakt works it out from that review's own findings. Nothing reads this record yet.
 
 It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval of a protected head ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
 
