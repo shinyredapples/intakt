@@ -9,12 +9,14 @@ use stdClass;
 // Read from the check's log, which the code under test can write, so a line is read only when every part has the shape bin/check prints.
 final readonly class CheckResultLine
 {
-    private const string GATE_NAME = '/\A[a-z][a-z0-9-]{0,63}\z/D';
+    private const string NAME = '[a-z][a-z0-9-]{0,63}';
+
+    private const string GATE_NAME = '/\A'.self::NAME.'\z/D';
 
     private const string CUT_SHORT = '/\A\{"(?:result|gate)"/';
 
-    // Because json_decode refuses a property name that starts with a NUL byte, no decoded line can carry this key.
-    private const string CUT_SHORT_KEY = "\0cut short";
+    // Because bin/check writes its children's stderr, each line tagged with its gate, between its last gate line and its result line, such a line leaves the run standing.
+    private const string CHILD_STDERR = '/\A\['.self::NAME.'\] /';
 
     /**
      * @param list<string> $passedGates
@@ -25,21 +27,27 @@ final readonly class CheckResultLine
     ) {
     }
 
-    // The last result line with the gate lines since the result line before it, because a run may print more than one, and other output of the step may fall between a run's lines.
+    // The last result line with the unbroken run of gate lines right before it, because bin/check prints its gate lines and then its result line with only its children's tagged stderr between them, and a run may print more than one.
     public static function in(string $stepOutput): ?self
     {
         $gates = [];
         $read = null;
 
         foreach (explode("\n", $stepOutput) as $line) {
+            if (1 === preg_match(self::CHILD_STDERR, $line)) {
+                continue;
+            }
+
             $fields = self::fieldsOf($line);
 
             if (null !== $fields && array_key_exists('gate', $fields)) {
                 $gates[] = $fields;
-            } elseif (null !== $fields && self::isSummary($fields)) {
-                $read = self::read($fields, $gates);
-                $gates = [];
+
+                continue;
             }
+
+            $read = null !== $fields && array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
+            $gates = [];
         }
 
         return $read;
@@ -62,16 +70,7 @@ final readonly class CheckResultLine
         }
 
         // A line cut short that starts as bin/check's lines do may be the last run's result, so it leaves no earlier run's result standing; other braced text is the step's own output.
-        return 1 === preg_match(self::CUT_SHORT, $line) ? [self::CUT_SHORT_KEY => true] : null;
-    }
-
-    // Only a line cut short or one with bin/check's verdict and a list of gate names ends a run, so other braced output that names a result, such as a diagnostic, leaves the gate lines before it standing.
-    /**
-     * @param array<mixed> $fields
-     */
-    private static function isSummary(array $fields): bool
-    {
-        return array_key_exists(self::CUT_SHORT_KEY, $fields) || (in_array($fields['result'] ?? null, ['pass', 'fail'], true) && self::isGateList($fields['failed'] ?? null));
+        return 1 === preg_match(self::CUT_SHORT, $line) ? ['result' => null] : null;
     }
 
     /**
