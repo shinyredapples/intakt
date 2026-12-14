@@ -35,7 +35,7 @@ final readonly class ReviewLaneHeads
     // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
     private const int QUEUE_ATTEMPTS = 3;
     // Only ever raised, like ci_mark_look, because two looks can write in the other order than they read; look numbers start at 1, so 0 means no look found a run.
-    public const string RUN_SEEN ='run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
+    public const string RUN_SEEN = 'run_seen_look = CASE WHEN run_seen_look < ? THEN ? ELSE run_seen_look END';
     // Every pending, finished or red look raises run_seen_look, so a look that found a run since the entry was read always changes it.
     private const string NO_RUN_SEEN_SINCE = 'run_seen_look = ?';
     private const string DUE = 'look_again_at <= ? AND handed_over_at IS NULL';
