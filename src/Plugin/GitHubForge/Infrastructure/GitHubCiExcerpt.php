@@ -25,6 +25,7 @@ final readonly class GitHubCiExcerpt
         private WatchedRepositories $repositories,
         private GitHubFailedJobs $failedJobs,
         private GitHubCiJobs $listing,
+        private GitHubRunBases $bases,
         private GitHubJobLogs $logs,
         private BuildCheckout $checkouts,
         private LoggedRunMerge $merges,
@@ -60,7 +61,7 @@ final readonly class GitHubCiExcerpt
         }
 
         $head = $ci->head;
-        $base = new CommitId($this->listing->baseOfRun($repository, $change, $candidate['run']));
+        $base = new CommitId($this->bases->baseOf($repository, $change, $candidate['run']));
         $lines = iterator_to_array($this->logs->linesOf($repository, $this->listing->idOf($candidate['job'])), false);
         $mirror = $this->checkouts->mirrorOf($project);
         $merge = $this->merges->of($mirror, $this->merges->idsIn($lines)->outside($head->hash, $base->hash), $head);

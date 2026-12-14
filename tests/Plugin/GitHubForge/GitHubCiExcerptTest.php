@@ -55,6 +55,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubRunBases;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
@@ -87,7 +88,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(EligibleJobLog::class)]
 #[CoversClass(MirrorCommits::class)]
 #[CoversClass(GitHubFailedJobs::class)]
-#[CoversClass(GitHubCiJobs::class)]
+#[CoversClass(GitHubRunBases::class)]
+#[UsesClass(GitHubCiJobs::class)]
 #[UsesClass(LogCommitIds::class)]
 #[UsesClass(LogStamps::class)]
 #[UsesClass(LogMoment::class)]
@@ -218,7 +220,7 @@ final class GitHubCiExcerptTest extends TestCase
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->log = $this->checkoutLog($this->forgeMerge($head), $head);
-        $checkouts = $this->createStub(BuildCheckout::class);
+        $checkouts = self::createStub(BuildCheckout::class);
         $checkouts->method('mirrorOf')->willThrowException(BuildCheckoutFailed::because(new LogicException('no such project')));
 
         self::assertNull($this->excerpt($checkouts)->eligibleLogOf('widget', new ChangeId(self::PULL), $this->ciOf($head)));
@@ -228,8 +230,16 @@ final class GitHubCiExcerptTest extends TestCase
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
         $merge = $this->forgeMerge($head);
-        $missing = $this->absentAbbreviation();
+        $missing = $this->absentAbbreviation(range(10, 15));
         $this->log = $this->checkoutLog($merge, $head)."\n".$this->stamped(sprintf('HEAD is now at %s Merge %s into %s', $missing, $head, $this->base));
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
+    public function testALongDecimalNumberNoObjectOfTheMirrorStartsWithWithholdsEligibility(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head)."\n".$this->stamped('Version: '.$this->absentAbbreviation(range(0, 9)).'.1');
 
         self::assertNull($this->eligibleLogOf($head));
     }
@@ -390,7 +400,7 @@ final class GitHubCiExcerptTest extends TestCase
         return $merge;
     }
 
-    // In the shape actions/checkout prints for a pull request's merge.
+    // In the shape actions/checkout prints, because the check takes the merge from that output.
     private function checkoutLog(string $merge, string $head): string
     {
         return implode("\n", [
@@ -406,10 +416,13 @@ final class GitHubCiExcerptTest extends TestCase
         return '2026-11-02T09:00:01.1234567Z '.$text;
     }
 
-    private function absentAbbreviation(): string
+    /**
+     * @param list<int> $digits
+     */
+    private function absentAbbreviation(array $digits): string
     {
-        foreach (range(0, 15) as $digit) {
-            $candidate = str_repeat(dechex($digit), 7);
+        foreach ($digits as $digit) {
+            $candidate = str_repeat(dechex($digit), 8);
             if ('' === trim(new MirrorCommits(new HardenedGit())->run($this->mirror, ['rev-parse', '--disambiguate='.$candidate])->getOutput())) {
                 return $candidate;
             }
@@ -442,7 +455,7 @@ final class GitHubCiExcerptTest extends TestCase
      */
     private function abbreviationsBesides(string $merge, int $count): array
     {
-        $commits = array_filter(explode("\n", $this->repository->log('--format=%H', $this->base.'^')));
+        $commits = array_filter(explode("\n", $this->repository->log('--format=%H', $this->base.'^')), static fn (string $commit): bool => '' !== $commit);
         $ids = [];
         foreach ([$merge, ...$commits] as $commit) {
             foreach (range(8, 40) as $length) {
@@ -455,7 +468,7 @@ final class GitHubCiExcerptTest extends TestCase
 
     private function eligibleLogOf(string $head): ?EligibleJobLog
     {
-        $checkouts = $this->createStub(BuildCheckout::class);
+        $checkouts = self::createStub(BuildCheckout::class);
         $checkouts->method('mirrorOf')->willReturn($this->mirror);
 
         return $this->excerpt($checkouts)->eligibleLogOf('widget', new ChangeId(self::PULL), $this->ciOf($head));
@@ -483,6 +496,7 @@ final class GitHubCiExcerptTest extends TestCase
             $repositories,
             new GitHubFailedJobs($listing, $repositories, $moments, new GitHubCiRuns($moments, $clock)),
             $listing,
+            new GitHubRunBases(),
             new GitHubJobLogs($calls, $checkedTokens, new MockHttpClient(fn (): MockResponse => new MockResponse($this->log))),
             $checkouts,
             new LoggedRunMerge(new LogStamps($moments), $commits),

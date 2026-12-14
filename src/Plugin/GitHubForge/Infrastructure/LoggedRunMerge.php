@@ -44,30 +44,17 @@ final readonly class LoggedRunMerge
             return null;
         }
 
-        $resolved = $this->resolved($mirror, $named);
-        $merges = array_values(array_filter(array_unique(array_filter($resolved)), fn (string $commit): bool => $this->isAMergeOf($mirror, $commit, $head)));
+        $resolved = array_map(fn (string $id): ?string => $this->commits->onlyCommitNamed($mirror, $id), $named->ids);
+        $commits = array_unique(array_filter($resolved, static fn (?string $commit): bool => null !== $commit));
+        $merges = array_values(array_filter($commits, fn (string $commit): bool => $this->isAMergeOf($mirror, $commit, $head)));
         if (1 !== count($merges)) {
             return null;
         }
 
         // An ID git cannot resolve passes only as an abbreviation of that merge, since anything else may name a commit the mirror does not hold.
-        return array_all(array_keys(array_filter($resolved, static fn (?string $commit): bool => null === $commit)), static fn (int|string $id): bool => str_starts_with($merges[0], (string) $id)) ? $merges[0] : null;
-    }
+        $unresolved = array_keys(array_filter($resolved, static fn (?string $commit): bool => null === $commit));
 
-    /**
-     * @return array<string, ?string>
-     *
-     * @throws CommitNotRead
-     * @throws RepositoryAttributesRefused
-     */
-    private function resolved(string $mirror, LogCommitIds $named): array
-    {
-        $resolved = [];
-        foreach ($named->ids as $id) {
-            $resolved[$id] = $this->commits->onlyCommitNamed($mirror, $id);
-        }
-
-        return $resolved;
+        return array_all($unresolved, static fn (int $index): bool => str_starts_with($merges[0], $named->ids[$index])) ? $merges[0] : null;
     }
 
     /**
