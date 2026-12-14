@@ -38,15 +38,15 @@ final readonly class CheckResultLine
                 continue;
             }
 
-            $fields = self::fieldsOf($line);
+            $fields = self::fieldsOf($line) ?? [];
 
-            if (null !== $fields && array_key_exists('gate', $fields)) {
+            if (array_key_exists('gate', $fields)) {
                 $gates[] = $fields;
 
                 continue;
             }
 
-            $read = null !== $fields && array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
+            $read = array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
             $gates = [];
         }
 
