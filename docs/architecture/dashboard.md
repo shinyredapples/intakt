@@ -15,7 +15,7 @@ The rest of this page is the detailed reference.
 
 Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-dashboard.md)). `src/Core/Dashboard/` is a server-rendered Twig dashboard (`symfony/twig-bundle`, `templates/dashboard/`, `config/packages/twig.yaml`) that reads the ledger, through `Ledger::readInOrder()` of the Ledger contract (`readOfKind()` and `readMentioning()` where one review or one kind is enough, and `readOfKindAbout()` with `readOfKindWithoutSubject()` for a round's reviewer starts) and reads its payloads with the contract's `LedgerPayloads`, and, for the forge budget on `/reviews`, `Plugin/Forge/Contract/ForgeBudgets` (below); other modules it uses only through their `Contract/`: Review (`StartReview`, `ChangeSource` for the start button, `ChangeDecision` and `FailureInWords` for a round's outcome and a failed reviewer's words, and the round ledger's payload classes with their `Ai` and `ReviewerForLoop` enums), the vendor plugin's usage payload classes and, for the setup wizard (below), Ai (`TierResolver`, `EnabledAccounts`, `KeptProviderKeys`, `AiServices::DISABLED_PROVIDERS`), Review (`Panels`, and `SampleChange` with `StartReview` for the first-review step), Watcher (`FailingMains`, for the check step) and it reads no repository.
 
-The board's cards read the ledger by kind instead (#4859): `readOfKinds()` places them, and `readOfKindAbout()` with `readOfKindsFrom()` reads the history of the cards shown (see the card read below).
+The board's cards read the ledger by kind instead (#4859): `readOfKinds()` places them, and `readOfKindsFrom()` reads the history of the cards shown (see the card read below).
 
 - `Infrastructure/RoundPayloads` reads the round ledger's rows into the Review module's payload classes in its `Contract/` (`ReviewStarted`, `ReviewerStarted`, `VerdictReceived`, `ReviewerFailed`, `ReviewerBlocked`, `ReviewerStopped`, `CatchUpOwed`, `VerdictStepDone` with its `VerdictStepDoneFinding` list, `ReviewerFindingsRecorded`). It reads the `usage_recorded` rows into the vendor plugin's `Contract/` classes (`UsageStarted`, and `UsageSettled` or `UsageUnsettled` as the row's `phase` says). Both go through `Ledger\Contract\LedgerPayloads::of()` and the `stored` serializer.
 
@@ -147,13 +147,13 @@ The board's cards read the ledger by kind instead (#4859): `readOfKinds()` place
 
   A placed card has no reviewers and no panel decision, so columns, counts, order and page membership come from the placing rows alone and match `boardOf()` (test `BoardPageSelectionOnSqliteTest`, 45 reviews with three tied in one second).
 
-  `BoardCardRead::shownWith(cards)` then completes the cards given and every review in progress (`Board::runningReviews()`, for Working now). It reads each of those rounds' `reviewer_started` rows by the round as subject (`Ledger::readOfKindAbout()`, the subject index), as `RoundLedger` appends them. It adds the starts stored before the ledger had a subject (`readOfKindWithoutSubject()`, a set that stopped growing at that upgrade), so no other round's start is read.
+  `BoardCardRead::shownWith(cards)` then completes the cards given and every review in progress (`Board::runningReviews()`, for Working now). It reads their reviewer rows (`RoundPayloads::REVIEWER_ROWS`) and usage rows in one `Ledger::readOfKindsFrom(first, rounds, kinds)` from the oldest start row among those cards' rounds on (`LedgerRounds::firstStartRowOf()`), because every such row of a round, a settled call's row naming only its call too, is appended after the round's start.
 
-  The other reviewer rows (`RoundPayloads::REVIEWER_ROWS` but the start) and the usage rows carry no subject. They are read in one `Ledger::readOfKindsFrom()` from the oldest start row among those cards' rounds on (`LedgerRounds::firstStartRowOf()`), because every such row of a round, a settled call's row naming only its call too, is appended after the round's start.
+  That query keeps only the rows whose subject is one of those rounds or that have none. `RoundLedger` appends every reviewer row with its round as the subject, so another round's reviewer rows are never loaded (test `BoardPageSelectionOnSqliteTest`, an off-page round's later failure is not loaded).
 
-  That query uses the kind and position index and compares no payload text, so rows before that start are not touched. It still scans every row of those kinds appended since, also other rounds', so a review in progress that started long ago makes it read most of the usage rows.
+  Usage rows carry no subject, and neither do reviewer rows other than starts stored before #4859, so those are still loaded from that start on, also other rounds', and dropped after (below). A review in progress that started long ago therefore makes the query load most of the usage rows.
 
-  `BoardCardRows` puts the starts back among those rows by their time and time-ordered id, so a reviewer started again after a failure ends running, as in the ledger's order.
+  One query reads every kind, so the rows come in the ledger's order (by `position`, not by time) and from one state of the ledger: a reviewer started again after a failure ends running even when the failure carries a later time, and a reviewer that starts and fails while the board reads is either read whole or not at all (tests in `BoardPageSelectionOnSqliteTest`).
 
   `BoardCardRows` keeps only the rows that name one of the cards' rounds, or a call a kept row tied to one of them, deciding from the payload's `round` and `call` keys (plain `json_decode()`, cheaper than the payload classes), so pricing goes through the cards' own usage rows (test `BoardPageSelectionOnSqliteTest`, a shown card priced from a settled row that names only its call).
 
@@ -161,7 +161,7 @@ The board's cards read the ledger by kind instead (#4859): `readOfKinds()` place
 
   A card off every shown page that runs no more keeps no reviewer, and one older than every shown card and every review in progress has none of its rows read (`BoardCardsOnSqliteTest`: 13 open reviews and a 12-card page read 12 replay marks and list 13 on Working now; `ShowBoardControllerTest`: 40 open reviews ask 12 marks).
 
-  `BoardPageSelectionOnSqliteTest` also checks that no ledger query of the card read lacks a condition, that the read starts at the oldest shown start row and inspects no payload of an older review, and that the starts are read by the shown rounds only, leaving an off-page review's later starts unread. A start without a subject still counts, and a reviewer started again after its failure is running.
+  `BoardPageSelectionOnSqliteTest` also checks that no ledger query of the card read lacks a condition, that the read starts at the oldest shown start row and inspects no payload of an older review, and that the reviewer rows are read by the shown rounds only, leaving an off-page review's later starts unread. A start without a subject still counts, and a reviewer started again after its failure is running.
 
   A card's rounds hold no findings, dropped findings, reporters or tokens, which no card shows. Opening a card, on any page, reads its whole review with `reviewOf()` (test `BoardCardsOnSqliteTest`).
 
@@ -179,7 +179,7 @@ The board's cards read the ledger by kind instead (#4859): `readOfKinds()` place
 
   It then times the placed card read (`cardReadOf()->board()`), the card read with every card priced (`shownWith()` of every card) and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services).
 
-  Then it times the board page's own card path apart from the banners (`cardRead()` and `shownWith()` of every shown column's first page) and its placing alone, and counts the ledger's rows and the placing rows. It times each history read of that path on its own: the reviewer starts by subject (rounds, rows, time), and the other reviewer rows and the usage rows from the oldest shown start (rows, time each).
+  Then it times the board page's own card path apart from the banners (`cardRead()` and `shownWith()` of every shown column's first page) and its placing alone, and counts the ledger's rows and the placing rows. It times the history read of that path by kind: the reviewer rows of the shown rounds by subject (rounds, rows, time), and the usage rows from the oldest shown start (rows, time).
 
   Last it prints the size of Done's `pageOf()` and the time of every column's `pageOf()` on that card board.
 

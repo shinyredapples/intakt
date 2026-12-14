@@ -138,7 +138,7 @@ On a new install, before any review has run, a **Set up Intakt** button beside *
 
 A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards of the next page, at most 12), which opens the board on that column's next page. A later page also has **Show the newest 12**, back to the first page.
 
-The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows. Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now, but finding them still goes through every such record since the oldest of those cards started. The banners and the project filter still read the whole history.
+The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows. Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version. The banners and the project filter still read the whole history.
 
 Opening any card, also an older one, shows its whole review.
 
