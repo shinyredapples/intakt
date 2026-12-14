@@ -227,6 +227,26 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         self::assertSame([['info', self::SKIPPED, ['change' => self::PULL, 'state' => $state, 'head' => self::HEAD]]], $this->log->cleanLogs());
     }
 
+    // The merge lands while the comments are read, after the lock is taken, so only a state read after the comments sees it.
+    public function testAPullRequestMergedWhileItsCommentsAreReadGetsNoVerdictCommentOrStatus(): void
+    {
+        $forge = $this->forge(function (string $url): ResponseInterface {
+            if (str_contains($url, self::LISTING)) {
+                $this->pull = '{"number":7,"state":"closed","merged":true}';
+
+                return new MockResponse('[]');
+            }
+
+            return new MockResponse('{}', ['http_code' => 201]);
+        });
+
+        $published = $forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict());
+
+        self::assertFalse($published);
+        self::assertSame([], $this->posts);
+        self::assertSame([['info', self::SKIPPED, ['change' => self::PULL, 'state' => 'merged', 'head' => self::HEAD]]], $this->log->cleanLogs());
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

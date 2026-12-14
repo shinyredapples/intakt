@@ -150,18 +150,29 @@ final readonly class GitHubForge implements Forge, ForgeWrites
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
-        // Held from the read of the pull request and its comments to the last post, because those reads decide whether anything is posted.
-        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $comments)));
+        // Held from the read of the comments and the pull request to the last post, because those reads decide whether anything is posted.
+        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $address, $verdict, $comments));
     }
 
+    // The comments are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
     /**
      * @param list<string> $comments
      */
-    private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $comments): void
+    private function publishWhileOpen(ChangeId $change, PullRequestAddress $address, PublishedVerdict $verdict, array $comments): bool
     {
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
         $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
-        foreach ($this->comments->bodiesNotYetPosted($address, $marked) as $body) {
+        $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
+
+        return $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $bodies));
+    }
+
+    /**
+     * @param list<string> $bodies
+     */
+    private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
+    {
+        foreach ($bodies as $body) {
             $this->post($address->issuePath().'/comments', ['body' => $body]);
         }
 
