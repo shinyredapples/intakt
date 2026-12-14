@@ -47,15 +47,33 @@ final class KeptPublicationTest extends TestCase
 
     public function testOwnerFindingsReadBackBesideTheirStatusTimeCount(): void
     {
-        self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+        self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00.250000'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00.250000'))->ownerFindings());
     }
 
-    // Because the release before writes its marker, the status and a status time in the second this release wrote, and leaves the owner findings columns as they were.
-    public function testOwnerFindingsAnOlderReleaseWithdrewOverInTheSameSecondDoNotCount(): void
+    // Whole seconds on both, because that is how the release before this fix wrote them, and an upgrade must not hide them, since recovery fills only empty columns.
+    public function testOwnerFindingsTheReleaseBeforeThisFixWroteStillCount(): void
     {
         $at = new DateTimeImmutable('2026-12-12 10:00:00');
+        $publication = new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, $at, OwnerFindings::Open, $at);
 
-        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, $at, OwnerFindings::Open, $at)->ownerFindings());
+        self::assertSame([OwnerFindings::Open, false], [$publication->ownerFindings(), $publication->predatesOwnerFindings()]);
+    }
+
+    // The status time of the same second without its fraction, because the release before writes whole seconds and leaves the owner-findings columns as they were.
+    public function testOwnerFindingsAnOlderReleaseWithdrewOverInTheSameSecondDoNotCount(): void
+    {
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00.000001'))->ownerFindings());
+    }
+
+    public function testAStatusTakenWithAFractionKeepsItsTime(): void
+    {
+        self::assertSame('2026-12-12 10:00:00.250000', KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00.25'), HeadStatus::Success, OwnerFindings::Open)->at()?->format('Y-m-d H:i:s.u'));
+    }
+
+    // Read without the microsecond a whole second is stored with, so the time reads as the clock gave it.
+    public function testAStatusTimeAMicrosecondPastASecondReadsAsThatSecond(): void
+    {
+        self::assertSame('2026-12-12 10:00:00.000000', new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00.000001'))->at()?->format('Y-m-d H:i:s.u'));
     }
 
     public function testAPublicationWrittenBeforeTheOwnerFindingsColumnPredatesThem(): void
