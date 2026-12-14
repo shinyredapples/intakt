@@ -292,7 +292,6 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ReviewLaneAdmission $admission = null;
     // Read on every count, so a test can publish a request for changes between the admission and the round start.
     private int $completedCycles = 0;
-    private ?HeadChecks $laneChecks = null;
     // Only the watcher's own CI read, so a test can force a listing's close right after it.
     private ?HeadChecks $watcherChecks = null;
     private ?ClosedChangeCleanup $closedHeads = null;
@@ -2918,7 +2917,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class));
+        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class));
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
@@ -3075,7 +3074,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return static fn () => throw new RuntimeException('the bus is down');
     }
 
-    // The watcher reads one recording and the lane, right after it, another of the same commit, as when a CI rerun lands between the two reads.
+    // Two recordings of the same commit, one for the watcher and one for the lane right after it, because a CI rerun can land between the two reads.
     private function rerunBetweenTheWatcherAndTheLane(string $watcherReads, string $laneReads): void
     {
         $checks = self::createStub(HeadChecks::class);

@@ -254,13 +254,13 @@ final readonly class StartedRounds
     }
 
     // Decided from the same read as the start, because another tick records the owed line without the change lock: a second read could find the line taken and forget the head whose start was just suppressed. The head then stays due, so a later tick starts its fresh round.
-    // A head started by age keeps its row with its read-again time instead, in the same transaction, because its CI may still turn red and must then withdraw the round's approvals.
     private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored): void
     {
         if ($stored instanceof StartedRound && $this->awaitsReplacement($stored)) {
             return;
         }
 
+        // Kept in the same transaction instead, because the CI of a head started by age may still turn red and must then withdraw the round's approvals.
         if ($this->readAgainAt instanceof DateTimeImmutable) {
             $this->pending->waitUntil($project, $change, $this->readAgainAt);
 

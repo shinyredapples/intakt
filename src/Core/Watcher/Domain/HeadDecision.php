@@ -6,7 +6,9 @@ namespace Intakt\Core\Watcher\Domain;
 
 use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class HeadDecision
 {
     public function __construct(
