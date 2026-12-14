@@ -67,6 +67,27 @@ final class ChildStderrTest extends TestCase
         self::assertTrue($expected === $child->getOutput(), 'The child wrote other stderr than every queued line, tagged and in order.');
     }
 
+    public function testLeadingAndInnerEmptyLinesAreTaggedAndALineLongerThanOneReadStaysOneLine(): void
+    {
+        $long = str_repeat('x', 200_000);
+
+        self::assertSame("[cs] \n[cs] \n[cs] ".$long."\n[cs] \n[cs] \n[cs] end\n", $this->written('cs', "\n\n".$long."\n\n\nend\n\n"));
+    }
+
+    public function testOneLineOfManyMegabytesUnderALowMemoryLimitComesOutWholeAndTaggedOnce(): void
+    {
+        $queue = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'
+            .' $stderr = new ChildStderr(STDOUT);'
+            .' $stderr->queue("comments", str_repeat("y", 12 * 1024 * 1024)."\n");'
+            .' $stderr->writeAll();';
+        $child = new Process([PHP_BINARY, '-d', 'memory_limit=32M', '-r', $queue]);
+        $child->run();
+
+        self::assertSame('', $child->getErrorOutput());
+        self::assertSame(0, $child->getExitCode());
+        self::assertTrue('[comments] '.str_repeat('y', 12 * 1024 * 1024)."\n" === $child->getOutput(), 'The child wrote other stderr than the one long line, tagged once.');
+    }
+
     private function written(string $gate, string $errors): string
     {
         $written = fopen('php://memory', 'w+');

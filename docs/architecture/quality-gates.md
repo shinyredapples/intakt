@@ -51,7 +51,7 @@ The parent passes each ended child's stderr on to its own stderr with every line
 
 It holds those lines until every child has ended and writes them, in the order the children ended, just before the result line (`ChildStderr::writeAll()`). In a log that merges stdout and stderr into one pipe, such as the check job's, a large stderr therefore cannot fill the pipe while gates still run and hold back their lines. A run cancelled before every child has ended shows no child's stderr.
 
-The held lines go to one `php://temp` stream that keeps at most 1 MiB in memory and the rest in a temporary file (`ChildStderr::MEMORY_BYTES`), so a large stderr does not grow the parent's heap; `writeAll()` rewinds it and copies it to stderr.
+While gates run, `ChildStderr::queue()` only appends the child's raw stderr, behind the byte lengths of its gate name and of itself, to one `php://temp` stream that keeps at most 1 MiB in memory and the rest in a temporary file (`ChildStderr::MEMORY_BYTES`). So queueing is two writes however many lines the stderr holds, and a large stderr does not grow the parent's heap. `writeAll()` rewinds the stream and tags the lines while it copies them to stderr, reading at most 64 KiB at a time (`ChildStderr::CHUNK_BYTES`), so one very long line is never copied whole. Trailing newlines add no empty tagged line.
 
 The children run at the same time, at most N at once (`GateSlots`). N is the number of processors `bin/check` may use (`Processors`: the affinity list, capped by the cgroup v2 CPU quota `cpu.max` of its own cgroup, the same count the `tests` gate starts from).
 
@@ -143,7 +143,7 @@ Tests:
   - with two slots, the line of a gate that ended is on stdout while `cs` still runs, and a `bin/check` stopped at that point keeps that line and prints no result line;
   - a `bin/check` stopped while it writes a large stderr into a pipe the test does not read keeps that gate's line; with two slots and stdout and stderr in one pipe, the first gate's large stderr does not come before the line of the gate still running;
   - in a log that merges stdout and stderr, a child's unterminated stderr that forges another gate's line stays one tagged line, and `CheckResultLine` counts only the gate that ran.
-- `tests/Gates/ChildStderrTest.php` (each line tagged and ended by a newline, nothing for an empty stderr, nothing written before every child has ended, two gates' lines in the order their children ended).
+- `tests/Gates/ChildStderrTest.php` (each line tagged and ended by a newline, nothing for an empty stderr, nothing written before every child has ended, two gates' lines in the order their children ended, leading and inner empty lines tagged and a line longer than one read kept as one line, over 8 MB of short lines and one 12 MiB line written whole, tagged and in order by a child under a low `memory_limit`).
 - `tests/Gates/GateReportTest.php` (lines that count and lines that fail the gate), `tests/Gates/GateReportExactLineTest.php` (NUL bytes, a space, a vertical tab, a repeated key, a `findings` object, no newline or two fail the gate; the line `GateResult::toJson()` writes, plus one newline, passes), `tests/Gates/GateReportLongOutputTest.php` (a long output keeps its end, a short one stays whole).
 - `tests/Gates/GateChildFullResultTest.php`:
   - the parent collects the whole result a real `dashes` child keeps, twelve findings past the line's ten; a child writes its whole result where the hand-off names, none without it, and leaves a file already in place alone;

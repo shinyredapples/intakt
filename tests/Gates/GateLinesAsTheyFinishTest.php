@@ -47,8 +47,6 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
 
     private const int SAFETY_LIMIT_NANOSECONDS = 90_000_000_000;
 
-    private const int STDERR_WAIT_NANOSECONDS = 1_000_000_000;
-
     public function testTheLineOfAGateIsWrittenWhileAnEarlierGateIsStillRunning(): void
     {
         $home = $this->fakeGatesHome();
@@ -124,8 +122,7 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
 
         try {
             $log = $this->outputOnceItHolds(1, $merged[0], '');
-            // Because a stderr line written while cs runs shows up within a few polls, a second of reading shows it before cs is released.
-            $log = $this->outputAfterAStderrWait($merged[0], $log);
+            // Because the cs line can only follow its release, any stderr written while cs ran would come before it in the first two lines.
             $home->write('cs-release', '');
             $log = $this->outputOnceItHoldsAGateLineOfCs($merged[0], $log);
         } finally {
@@ -171,21 +168,6 @@ final class GateLinesAsTheyFinishTest extends SandboxTestCase
         $until = hrtime(true) + self::LINE_LIMIT_NANOSECONDS;
 
         while (substr_count($output, "\n") < $lines && hrtime(true) < $until) {
-            $output .= (string) stream_get_contents($stdout);
-            usleep(10000);
-        }
-
-        return $output;
-    }
-
-    /**
-     * @param resource $stdout
-     */
-    private function outputAfterAStderrWait(mixed $stdout, string $output): string
-    {
-        $until = hrtime(true) + self::STDERR_WAIT_NANOSECONDS;
-
-        while (hrtime(true) < $until) {
             $output .= (string) stream_get_contents($stdout);
             usleep(10000);
         }
