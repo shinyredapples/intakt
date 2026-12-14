@@ -888,7 +888,9 @@ Crashed means the boot step itself could not run, for example because the commit
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that pushed the head to the repository itself, as GitHub's activity list for the head's branch shows, and only when the head is a branch of the project's own repository. GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
+The watcher boots a pull request head whose CI is green before its review starts, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that pushed the head to the repository itself, as GitHub's activity list for the head's branch shows, and only when the head is a branch of the project's own repository.
+
+GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
 
 A head from a fork is never booted, also when a trusted author opened it and also when the fork was deleted, because the fork's owner can push new heads to it. Any other author's head (also when the trust check fails or cannot answer) is never booted either: its review still starts, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author` ([Boot step](../architecture/boot-step.md#in-the-watcher)).
 
