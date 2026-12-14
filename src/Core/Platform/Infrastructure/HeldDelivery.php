@@ -45,8 +45,14 @@ final readonly class HeldDelivery implements NonSendableStampInterface
     {
         $text = rewind($this->dating) ? @stream_get_contents($this->dating, self::DATE_READ) : false;
 
+        return is_string($text) ? self::dateIn($text) : null;
+    }
+
+    // Shared with the recovery's read of delivered_at, so the marker and the column are parsed by one rule, at whole seconds in UTC.
+    public static function dateIn(string $text): ?DateTimeImmutable
+    {
         // The shape first, because createFromFormat() throws on a NUL byte instead of failing.
-        if (!is_string($text) || 1 !== preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/', $text)) {
+        if (1 !== preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/', $text)) {
             return null;
         }
 
