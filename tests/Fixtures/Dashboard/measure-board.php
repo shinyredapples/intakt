@@ -266,8 +266,8 @@ function storedByTheAppend(LedgerSeed $seed, string $task): string
     $newest = $seed->number("SELECT MAX(position) FROM ledger_event WHERE kind = 'build_step_ended'");
     $rows = $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'");
     // Written into the query, because LedgerSeed::number() takes no parameters, the class name holds no quote, and a backslash is no escape in an SQL string.
-    $applied = $seed->number(sprintf("SELECT position FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
-    $appliedRows = $seed->number(sprintf("SELECT applied_rows FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
+    $applied = $seed->number('SELECT position FROM ledger_projection WHERE name = ?', [CurrentBuildState::class]);
+    $appliedRows = $seed->number('SELECT applied_rows FROM ledger_projection WHERE name = ?', [CurrentBuildState::class]);
     $shown = $seed->number(sprintf("SELECT shown_last FROM dashboard_build_task WHERE project = 'widgets' AND task = '%s' AND in_flight = TRUE", $task));
 
     if ($applied !== $newest || $appliedRows !== $rows || $shown !== $newest) {
@@ -448,9 +448,12 @@ final class LedgerSeed
         $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
     }
 
-    public function number(string $sql): int
+    /**
+     * @param list<string> $parameters
+     */
+    public function number(string $sql, array $parameters = []): int
     {
-        $number = $this->connection->fetchOne($sql);
+        $number = $this->connection->fetchOne($sql, $parameters);
 
         return is_numeric($number) ? (int) $number : 0;
     }
