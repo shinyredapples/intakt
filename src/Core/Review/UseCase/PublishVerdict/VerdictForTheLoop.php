@@ -58,13 +58,9 @@ final readonly class VerdictForTheLoop
         return $this->reviewOf($round);
     }
 
-    // Recovered from the round's own act list when the forge took it before migration Version20261213100000, because that round's pull request still shows the findings, so reading it as none would end the owner's wait early (issue #5046). Whatever the stale mark says, because the wait ends only when the forge takes the withdrawal, which records none.
-    public function publishedOwnerFindingsOf(ReviewRound $round): ?OwnerFindings
+    // From the round's own act list by the rule publicationOf() publishes with, for a round the forge took before migration Version20261213100000 (issue #5046). Whatever the stale mark says, because the pull request still shows the review until the forge takes the withdrawal, which records none.
+    public function recoveredOwnerFindingsOf(ReviewRound $round): OwnerFindings
     {
-        if (!$round->publishedBeforeOwnerFindingsWereKept()) {
-            return $round->publishedOwnerFindings();
-        }
-
         return ReplayMark::Replay === $round->replayMark() ? OwnerFindings::None : $this->reviewOf($round)->ownerFindings;
     }
 
