@@ -318,6 +318,47 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testAGateStepThatPassedOnThePullRequestsHeadIsNamedByItsStartRoundedDownAndAnotherPullRequestsRunIsNotRead(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                [...$this->workflowRun(891, self::SHARED_HEAD, 'success'), ...$this->ofPullRequest(4871)],
+                [...$this->workflowRun(892, self::SHARED_HEAD, 'success'), ...$this->ofPullRequest(4872)],
+            ]),
+            'jobs/891' => $this->listing('jobs', [$this->passedJobStartingAt(9891, 891, '2026-12-11T09:30:00.75Z')]),
+        ];
+
+        self::assertEquals([new DateTimeImmutable('2026-12-11T09:30:00Z')], $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertNotContains('jobs/892', $this->requests);
+    }
+
+    public function testAGreenRunWhoseJobsNeverRanTheGatesIsNoPass(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(893, self::SHARED_HEAD, 'success'), ...$this->ofPullRequest(4871)]]),
+            'jobs/893' => $this->listing('jobs', [[...$this->job(9893, 893, 'success'), 'steps' => [
+                ['name' => 'Lint the docs', 'number' => 9, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => '2026-12-11T09:30:00Z'],
+                ['name' => 'Run the gates', 'number' => 10, 'status' => 'completed', 'conclusion' => 'skipped', 'started_at' => '2026-12-11T09:31:00Z'],
+            ]]]),
+        ];
+
+        self::assertSame([], $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    public function testAPassedGateStepListedWithoutItsStartFailsTheRead(): void
+    {
+        $job = $this->passedJobStartingAt(9894, 894, '2026-12-11T09:30:00Z');
+        unset($job['steps'][0]['started_at']);
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(894, self::SHARED_HEAD, 'success'), ...$this->ofPullRequest(4871)]]),
+            'jobs/894' => $this->listing('jobs', [$job]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the passed gate step of job 9894 without its start.'));
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = [];
@@ -389,6 +430,16 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => $completedAt];
 
         return [...$this->job($id, $run, 'failure'), 'steps' => [$step]];
+    }
+
+    /**
+     * @return array{id: int, run_id: int, run_attempt: int, name: string, status: string, conclusion: string, steps: list<array<string, int|string>>}
+     */
+    private function passedJobStartingAt(int $id, int $run, string $startedAt): array
+    {
+        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => $startedAt, 'completed_at' => '2026-12-11T09:40:00Z'];
+
+        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'success', 'steps' => [$step]];
     }
 
     private function fixture(string $name): string

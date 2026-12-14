@@ -43,6 +43,12 @@ final readonly class LogMoment
         return $this->second < $other->second;
     }
 
+    // Rounded down for a start, because a start read earlier than it was can only drop a pass, never add one.
+    public function secondDown(): DateTimeImmutable
+    {
+        return DateTimeImmutable::createFromTimestamp($this->second);
+    }
+
     // Rounded up to the next whole second, so nothing compared with it reads as later than this moment when it was not.
     public function secondUp(): DateTimeImmutable
     {

@@ -101,7 +101,7 @@ final readonly class LookAtQueuedHead
         match ($this->lookOf($ci)) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
             // Only the look whose write first finds the head green asks main's CI, so a green head waiting for a review slot costs no forge reads on every turn, and a green look that a newer red look outran marks nothing.
-            HeadLook::Finished => $ci instanceof CiState && $this->heads->recordFinished($queued, $now, $number) ? ($this->blockers)($queued, $ci) : null,
+            HeadLook::Finished => $this->heads->recordFinished($queued, $now, $number) ? ($this->blockers)($queued) : null,
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
             HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),

@@ -54,6 +54,11 @@ final readonly class NoBlockerDetection
             {
                 throw new LogicException('No look about the lane reads a head\'s gate evidence.');
             }
+
+            public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head): array
+            {
+                throw new LogicException('No look about the lane reads a head\'s gate passes.');
+            }
         };
     }
 

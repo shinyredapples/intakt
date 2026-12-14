@@ -76,13 +76,27 @@ final readonly class GitHubCiJobs
      */
     public function failedJobsOf(RepositoryAddress $repository, array $run): array
     {
-        $id = $this->idOf($run);
-        // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed.
-        $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
+        $jobs = $this->latestJobsOf($repository, $run);
         // A failed run has at least one job, so an empty latest listing means a rerun has begun and its jobs are not listed yet.
         if ([] === $jobs) {
-            throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $this->idOf($run)));
         }
+
+        return array_values(array_filter($jobs, $this->failed(...)));
+    }
+
+    // Only the latest attempt, because a rerun that passed must not count the jobs its earlier attempt failed, nor an earlier pass the jobs of a rerun.
+    /**
+     * @param array<mixed> $run
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws ForgeReadFailed
+     */
+    public function latestJobsOf(RepositoryAddress $repository, array $run): array
+    {
+        $id = $this->idOf($run);
+        $jobs = $this->listed($repository->path().'/actions/runs/'.$id.'/jobs', ['filter' => 'latest', 'per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs');
         $attempt = $this->positive($run, 'run_attempt');
         foreach ($jobs as $job) {
             if ($id !== $this->positive($job, 'run_id')) {
@@ -94,7 +108,7 @@ final readonly class GitHubCiJobs
             }
         }
 
-        return array_values(array_filter($jobs, $this->failed(...)));
+        return $jobs;
     }
 
     /**

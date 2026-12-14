@@ -65,6 +65,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string LOGS = 'https://logs.example.test/job/';
     private const string MAIN_RUNS = 'runs?head_sha='.self::MAIN_HEAD;
+    private const string FIX_RUNS = 'runs?head_sha='.self::FIX_HEAD;
     private const string COMPARISON = 'compare/'.self::MAIN_HEAD.'...'.self::FIX_HEAD;
 
     /** @var array<string, string> */
@@ -89,7 +90,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainGetsTheBlockerLabelOnItsIssueAndPullRequest(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', 'composer.json'), ...$this->lockFile('aaaa', 'bbbb')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock', 'composer.json'), ...$this->lockFile('aaaa', 'bbbb')];
 
         $look = $this->lookAtTheFix('success');
 
@@ -115,7 +116,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testAGreenHeadThatLeavesTheLockFilesAsMainHasThemIsNotMarkedWhileMainFailsTheAudit(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('src/Widget.php', 'docs/user/README.md')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('src/Widget.php', 'docs/user/README.md')];
 
         $this->lookAtTheFix('success');
 
@@ -137,7 +138,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     public function testAComparisonOfThreeHundredFilesMarksNothingBecauseALockFileMayBeCutOff(): void
     {
         $files = array_map(static fn (int $number): string => sprintf('src/File%d.php', $number), range(1, 299));
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', ...$files)];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock', ...$files)];
 
         $this->lookAtTheFix('success');
 
@@ -147,7 +148,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
     public function testAComparisonOfTwoHundredNinetyNineFilesStillCounts(): void
     {
         $files = array_map(static fn (int $number): string => sprintf('src/File%d.php', $number), range(1, 298));
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock', ...$files), ...$this->lockFile('aaaa', 'bbbb')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock', ...$files), ...$this->lockFile('aaaa', 'bbbb')];
 
         $this->lookAtTheFix('success');
 
@@ -156,7 +157,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testALockFileRenamedAwayCountsAsChanged(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => json_encode(['files' => [['filename' => 'old/composer.lock', 'previous_filename' => 'composer.lock', 'status' => 'renamed']]], JSON_THROW_ON_ERROR), ...$this->lockFile('aaaa', null)];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => json_encode(['files' => [['filename' => 'old/composer.lock', 'previous_filename' => 'composer.lock', 'status' => 'renamed']]], JSON_THROW_ON_ERROR), ...$this->lockFile('aaaa', null)];
 
         $this->lookAtTheFix('success');
 
@@ -165,7 +166,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testALockFileMainAndThePullRequestChangedAlikeSinceTheyPartedIsNotMarked(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'aaaa')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'aaaa')];
 
         $this->lookAtTheFix('success');
 
@@ -173,29 +174,41 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->writes);
     }
 
-    public function testAPassThatStartedBeforeMainFailedTheAuditIsNotMarkedAndNotCompared(): void
+    public function testAGateStepThatStartedBeforeMainFailedTheAuditIsNotMarkedAndNotCompared(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+        $this->answers = [...$this->advisoryCase('2026-12-11T09:08:59Z'), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
 
-        $this->lookAtTheFix('success', '2026-12-11T09:08:59+00:00');
+        $this->lookAtTheFix('success');
 
-        self::assertContains(self::MAIN_RUNS, $this->requests);
+        self::assertContains(self::FIX_RUNS, $this->requests);
         self::assertNotContains(self::COMPARISON, $this->requests);
         self::assertSame([], $this->writes);
     }
 
-    public function testAPassThatStartedTheSecondMainFailedTheAuditCounts(): void
+    public function testAGateStepThatStartedTheSecondMainFailedTheAuditCounts(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+        $this->answers = [...$this->advisoryCase('2026-12-11T09:09:00Z'), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
 
-        $this->lookAtTheFix('success', '2026-12-11T09:09:00+00:00');
+        $this->lookAtTheFix('success');
 
         self::assertCount(2, $this->writes);
     }
 
+    public function testAGreenWorkflowOnTheFixThatNeverRanTheAuditIsNotMarkedAndNotCompared(): void
+    {
+        $neverRanTheGates = [...$this->job(9871, 871, 'success'), 'steps' => [['name' => 'Lint the docs', 'number' => 9, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => '2026-12-11T09:30:00Z']]];
+        $this->answers = [...$this->advisoryCase(), 'jobs/871' => $this->listing('jobs', [$neverRanTheGates]), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+
+        $this->lookAtTheFix('success');
+
+        self::assertContains('jobs/871', $this->requests);
+        self::assertNotContains(self::COMPARISON, $this->requests);
+        self::assertSame([], $this->writes);
+    }
+
     public function testAPullRequestNoBuildOpenedReadsNothingFromGitHub(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock')];
 
         $this->queueTheFix('success');
 
@@ -206,7 +219,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
 
     public function testASecondLookAtTheSameGreenHeadAsksMainNothing(): void
     {
-        $this->answers = [...$this->mainFailingTheAudit(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
+        $this->answers = [...$this->advisoryCase(), self::COMPARISON => $this->comparing('composer.lock'), ...$this->lockFile('aaaa', 'bbbb')];
         $this->lookAtTheFix('success');
         $this->requests = [];
 
@@ -245,15 +258,20 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         parent::tearDown();
     }
 
+    // Main's audit fails in a gate step that completed at 09:09:00, and the fix's own gate step passed after it started at the given moment.
     /**
      * @return array<string, string>
      */
-    private function mainFailingTheAudit(): array
+    private function advisoryCase(string $fixGatesStarted = '2026-12-11T09:30:00Z'): array
     {
+        $fixPassed = [...$this->job(9871, 871, 'success'), 'steps' => [['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'success', 'started_at' => $fixGatesStarted, 'completed_at' => '2026-12-11T09:40:00Z']]];
+
         return $this->branches() + [
             'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(802, self::MAIN_HEAD, 'failure')]),
             'jobs/802' => $this->listing('jobs', [$this->job(9802, 802, 'failure')]),
             'log/9802' => (string) file_get_contents(__DIR__.'/../../../../Plugin/GitHubForge/Fixtures/gate_evidence/audit_failed.log'),
+            'runs?head_sha='.self::FIX_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(871, self::FIX_HEAD, 'success'), 'event' => 'pull_request', 'head_branch' => 'feat/4870-advisory', 'pull_requests' => [['number' => 4871]]]]),
+            'jobs/871' => $this->listing('jobs', [$fixPassed]),
         ];
     }
 
@@ -274,9 +292,9 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         ], is_string(...));
     }
 
-    private function lookAtTheFix(string $conclusion, string $passStarted = '2026-12-11T09:30:00+00:00'): HeadLook
+    private function lookAtTheFix(string $conclusion): HeadLook
     {
-        $this->queueTheFix($conclusion, $passStarted);
+        $this->queueTheFix($conclusion);
         $this->recordTheBuildThatOpened();
 
         return $this->look()($this->queued());
@@ -334,9 +352,9 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         ];
     }
 
-    private function queueTheFix(string $conclusion, string $passStarted = '2026-12-11T09:30:00+00:00'): void
+    private function queueTheFix(string $conclusion): void
     {
-        $this->record($conclusion, $passStarted);
+        $this->record($conclusion);
         self::bootKernel();
         $container = self::getContainer();
         EmptyDatabase::in($container);
@@ -368,11 +386,11 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return $this->heads()->queued('widget', new ChangeId(self::PULL_4871)) ?? throw new LogicException('The fix is not queued.');
     }
 
-    private function record(string $conclusion, string $passStarted): void
+    private function record(string $conclusion): void
     {
         new Filesystem()->dumpFile($this->recording, json_encode([
             'pulls' => [['number' => 4871, 'head' => ['sha' => self::FIX_HEAD], 'updated_at' => '2026-12-11T09:00:00+00:00']],
-            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => $passStarted, 'status' => 'completed', 'conclusion' => $conclusion]],
+            'workflow_runs' => [['name' => 'CI', 'event' => 'pull_request', 'head_sha' => self::FIX_HEAD, 'created_at' => '2026-12-11T09:30:00+00:00', 'status' => 'completed', 'conclusion' => $conclusion]],
         ], JSON_THROW_ON_ERROR));
     }
 
