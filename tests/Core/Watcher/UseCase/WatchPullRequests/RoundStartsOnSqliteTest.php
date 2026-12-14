@@ -17,9 +17,6 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
-use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
@@ -31,6 +28,7 @@ use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -41,6 +39,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // A second connection on the same database file, as another worker of an install, because only a real SQLite writer lock shows whether the title read waits inside the start transaction. On another database the test skips: only a file-backed SQLite has that lock.
 #[Group('persistence')]
