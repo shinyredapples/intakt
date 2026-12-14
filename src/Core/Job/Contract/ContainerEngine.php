@@ -35,6 +35,12 @@ final readonly class ContainerEngine
         };
     }
 
+    // Never throws, so a reader that only reports the install can name a value isConfigured() refuses.
+    public function isRefused(): bool
+    {
+        return !$this->isLeftEmpty() && self::DOCKER !== $this->configured;
+    }
+
     // Never throws, so a reader that only reports the install (the review output) does not fail on a value the review already refused.
     public function isLeftEmpty(): bool
     {

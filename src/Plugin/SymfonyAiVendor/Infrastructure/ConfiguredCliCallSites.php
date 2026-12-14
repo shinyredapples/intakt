@@ -7,7 +7,6 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 use Intakt\Core\Ai\Contract\CliCallLocation;
 use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
-use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
@@ -44,13 +43,7 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
                 return true;
             }
 
-            foreach ($this->tiers->substitutes($project, $tier) as $substitute) {
-                if (Provider::ClaudeCode === $substitute->provider) {
-                    return true;
-                }
-            }
-
-            return false;
+            return array_any($this->tiers->substitutes($project, $tier), fn ($substitute) => Provider::ClaudeCode === $substitute->provider);
         } catch (TierResolutionFailure) {
             return false;
         }
@@ -81,11 +74,11 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
 
     private function reviewLocation(): CliCallLocation
     {
-        try {
-            return $this->engine->isConfigured() ? CliCallLocation::ReviewJob : CliCallLocation::InProcess;
-        } catch (InvalidArgumentException) {
+        if ($this->engine->isRefused()) {
             return CliCallLocation::Refused;
         }
+
+        return $this->engine->isLeftEmpty() ? CliCallLocation::InProcess : CliCallLocation::ReviewJob;
     }
 
     /**
