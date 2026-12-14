@@ -3139,7 +3139,7 @@ During an update, a worker of this release and a worker of an earlier release th
 
 `php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
 
-Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. A reviewer the killed worker was running starts again at once too, as after any stopped worker: once in a new conversation, and a second stop blocks it. When it fails, the start prints its reason and starts nothing.
+Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. A reviewer the killed worker was running starts again at once too, as after any stopped worker: once in a new conversation, and a second stop blocks it. A reviewer a worker of an earlier release was running still waits out its one-hour hold, because that worker did not record which message it took. When it fails, the start prints its reason and starts nothing.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 

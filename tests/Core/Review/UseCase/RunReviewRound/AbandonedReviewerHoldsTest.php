@@ -72,24 +72,13 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
-    public function testAHoldTakenBeforeDeliveriesWereKeptEndsWhenItsDeliveryIsGivenBack(): void
+    public function testAHoldThatNamesNoDeliveryKeepsItsCeilingWhenADeliveryOfTheSameReviewerIsGivenBack(): void
     {
         $this->fixture->start(1);
         $message = $this->message();
         $this->fixture->takeAndStop($message);
-        $vendor = new VerdictPerRole();
 
         $this->endHoldsOf($message, '7');
-        $this->fixture->deliver($message, $vendor);
-
-        self::assertSame(1, $vendor->calls);
-    }
-
-    public function testAHoldTakenBeforeDeliveriesWereKeptStaysWhileNoDeliveryIsGivenBack(): void
-    {
-        $this->fixture->start(1);
-        $message = $this->message();
-        $this->fixture->takeAndStop($message);
 
         $this->expectException(ReviewerStillHeld::class);
         $this->fixture->deliver($message, new VerdictPerRole());
