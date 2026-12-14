@@ -673,7 +673,7 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 
 It asks `handedOver()` first without locks, then under the round's and the change's locks, and starts the re-review while holding them. The verdict step that writes a hand-over takes the change's lock, so none commits between the second check and the start.
 
-`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
