@@ -12,7 +12,7 @@ final readonly class BuildTaskRuns
      * @param list<string>                                                                                                                        $steps
      * @param ?array{step: string, outcome: string}                                                                                               $unnamed
      * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $shown
-     * @param array<string, int>                                                                                                                  $firsts the first position of each step without a run, keyed by the step's JSON
+     * @param array<string, int>                                                                                                                  $firsts  the first position of each step without a run, keyed by the step's JSON
      */
     public function __construct(
         public array $named = [],
