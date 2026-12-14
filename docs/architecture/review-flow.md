@@ -867,7 +867,7 @@ The five columns are the round's `KeptPublication` embeddable. `KeptPublication:
 
 `KeptPublication::at()` takes a fraction of exactly one microsecond off again, so `ReviewRound::publishedAt()` reads the clock's moment. A clock that really read one microsecond past a second is read one microsecond early too; no reader tells the two apart.
 
-`published_at` keeps the marker `1970-01-01 00:00:00`, which every release since `Version20261212110000` reads. A row whose two columns hold the same whole second was written by the release before this fix and still reads its owner findings. Two cases stay open: a same-second rewrite of such a row by the release before `Version20261213100000`, and a row taken back through the way down of `Version20261214100000` and rewritten there in the same second. Both read the owner findings as kept.
+`published_at` keeps the marker `1970-01-01 00:00:00`, which every release since `Version20261212110000` reads. A row whose two columns hold the same whole second was written by the release before this fix and still reads its owner findings. A same-second rewrite of such a row by the release before `Version20261213100000` cannot be told apart from it, so it reads the owner findings as kept.
 
 Both columns are mapped to the DBAL type `microsecond_datetime_immutable` (`Review/Infrastructure/MicrosecondDateTimeImmutableType`, registered in `config/packages/doctrine.yaml`). It writes a fraction only when there is one, so a whole second is stored as the plain type stores it. Its declaration stays the plain type's, because DBAL reads a stored column back without its fractional digits and `doctrine:schema:validate` compares by declaration.
 
