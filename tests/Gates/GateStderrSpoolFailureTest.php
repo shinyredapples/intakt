@@ -114,7 +114,7 @@ final class GateStderrSpoolFailureTest extends SandboxTestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     private function failedCollectionIn(Sandbox $home): array
     {

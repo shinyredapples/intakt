@@ -149,7 +149,7 @@ final class ChildStderrTest extends TestCase
         $entries = json_decode($child->getOutput(), true);
         self::assertIsArray($entries);
 
-        return array_values(array_map(strval(...), $entries));
+        return array_values(array_filter($entries, is_string(...)));
     }
 
     private function underAFileSizeLimit(string $code): Process
