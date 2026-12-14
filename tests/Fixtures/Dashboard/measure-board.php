@@ -17,7 +17,6 @@ use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Domain\RoundState;
@@ -196,25 +195,18 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     }
 }
 
-// Counted by repeating BoardCardRows' two reads, because the ledger contract reports no row count, and once each, because both reads find a call's start.
+// Counted by repeating BoardCardRows' read from the oldest start among the completed cards' rounds, because the ledger contract reports no row count.
 function historyRowsOf(Ledger $ledger, Board $board): int
 {
     $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
-    $rounds = array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards));
-
-    if ([] === $rounds) {
-        return 0;
-    }
-
-    $rows = [...$ledger->readOfKindsMentioning(new Mentions(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS)];
-    $calls = array_filter(array_map(static function (RecordedEvent $recorded): ?string {
+    $rounds = array_flip(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards)));
+    $first = array_find([...$ledger->readOfKind(LedgerEventKind::ReviewStarted)], static function (RecordedEvent $recorded) use ($rounds): bool {
         $payload = json_decode($recorded->event->payload, true);
 
-        return is_array($payload) && is_string($payload['call'] ?? null) ? $payload['call'] : null;
-    }, $rows), static fn (?string $call): bool => null !== $call);
-    $ids = array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$rows, ...$ledger->readOfKindsMentioning(new Mentions(...array_values($calls)), LedgerEventKind::UsageRecorded)]);
+        return is_array($payload) && is_string($payload['round'] ?? null) && isset($rounds[$payload['round']]);
+    });
 
-    return count(array_unique($ids));
+    return $first instanceof RecordedEvent ? count([...$ledger->readOfKindsFrom($first->id, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS)]) : 0;
 }
 
 function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
