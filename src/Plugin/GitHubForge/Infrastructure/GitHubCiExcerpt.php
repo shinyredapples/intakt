@@ -51,7 +51,7 @@ final readonly class GitHubCiExcerpt
             return null;
         }
 
-        return null === $excerpt ? null : $this->redacted($excerpt);
+        return $excerpt instanceof FailedStepExcerpt ? $this->redacted($excerpt) : null;
     }
 
     /**
