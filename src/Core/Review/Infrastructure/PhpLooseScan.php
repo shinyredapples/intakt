@@ -24,6 +24,8 @@ final class PhpLooseScan
     private bool $lateImport = false;
     // The closer of the top-level attribute being read, because its arguments may hold a closure that declares something, and the declaration after it still starts at the top level.
     private ?int $attributeEnd = null;
+    // The terminator of the last constant statement, because it ends a statement the scan already read even where a closing brace in the initializer made it look like a new one.
+    private ?int $constantEnd = null;
     private int $namespaces = 0;
     private string $namespace = '';
     private PhpImports $imports;
@@ -83,9 +85,7 @@ final class PhpLooseScan
         $this->atStart = false;
 
         if ($this->tokens->isStatementEnd($i)) {
-            $this->blocks->forgetExpectedBody();
-
-            return $this->startStatement($i);
+            return $this->statementEnd($i);
         }
 
         if ($this->tokens->is($i, ['}'])) {
@@ -95,6 +95,18 @@ final class PhpLooseScan
         }
 
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
+    }
+
+    // A `;` at the start of a top-level statement is an empty statement, which is code and no declaration; the terminator of a constant gets there too when its initializer ends in a brace.
+    private function statementEnd(int $i): int
+    {
+        $this->blocks->forgetExpectedBody();
+
+        if ($this->atTopLevelStart && $this->tokens->is($i, [';']) && $i !== $this->constantEnd) {
+            $this->markCode();
+        }
+
+        return $this->startStatement($i);
     }
 
     private function startStatement(int $i): int
@@ -194,8 +206,9 @@ final class PhpLooseScan
     private function constants(int $i, array $owner): int
     {
         $this->statementBefore = $this->statementBefore || $this->atTopLevelStart;
+        $this->constantEnd = $this->tokens->statementEnd($i);
 
-        foreach ($this->tokens->constantNamesBetween($i, $this->tokens->statementEnd($i)) as $name) {
+        foreach ($this->tokens->constantNamesBetween($i, $this->constantEnd) as $name) {
             $this->record(['kind' => 'constant', 'name' => $owner['name'].$name, 'certain' => $owner['certain']]);
         }
 
