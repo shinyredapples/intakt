@@ -138,23 +138,13 @@ final readonly class AbandonedAsyncDeliveries
                 return false;
             }
 
-            // Read again under the free lock: a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
+            // Read again under the free lock, because a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
             $deliveredAt = $this->currentDeliveredAt($queue, $deliveryId);
 
             return null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt);
         } finally {
             $held->release();
         }
-    }
-
-    private function currentDeliveredAt(AsyncQueue $queue, string $deliveryId): ?string
-    {
-        $value = $queue->connection->fetchOne(
-            sprintf('SELECT delivered_at FROM %s WHERE id = ? AND queue_name = ?', $queue->connection->quoteSingleIdentifier($queue->table)),
-            [$deliveryId, $queue->name],
-        );
-
-        return is_string($value) ? $value : null;
     }
 
     // A body that cannot be decoded is left alone too, because it might be the very message that must wait.
@@ -170,6 +160,16 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         return $message instanceof $this->messageLeftToItsTimeout;
+    }
+
+    private function currentDeliveredAt(AsyncQueue $queue, string $deliveryId): ?string
+    {
+        $value = $queue->connection->fetchOne(
+            sprintf('SELECT delivered_at FROM %s WHERE id = ? AND queue_name = ?', $queue->connection->quoteSingleIdentifier($queue->table)),
+            [$deliveryId, $queue->name],
+        );
+
+        return is_string($value) ? $value : null;
     }
 
     private function abandoned(HeldDelivery $held, string $deliveredAtColumn): bool
