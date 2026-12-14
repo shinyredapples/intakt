@@ -596,7 +596,9 @@ The cycle count reads the same rows ([Review flow](review-flow.md#a-published-ve
 
 ### Marking a blocker from main's CI
 
-Built in issue #5000 (part 2 of #4892). `ReviewLaneHeads::recordFinished()` returns true only for the look whose write first sets `ci_finished_at` (empty before, and no newer look wrote since). Only that look hands the head and its CI to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A later look at the same green head, the second of two overlapping green looks, and an older green look that a newer red look outran read nothing more. The step decides only the advisory case, the `audit` gate, because its inputs are known: the lock files of the Gate plugin's `dependencyStep()` (`composer.json` and `composer.lock` for PHP).
+Built in issue #5000 (part 2 of #4892). `ReviewLaneHeads::recordFinished()` returns true only for the look whose write first sets `ci_finished_at` (empty before, and no newer look wrote since). Only that look hands the head and its CI to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A later look at the same green head, the second of two overlapping green looks, and an older green look that a newer red look outran read nothing more.
+
+The step decides only the advisory case, the `audit` gate, because its inputs are known: the lock files of the Gate plugin's `dependencyStep()` (`composer.json` and `composer.lock` for PHP).
 
 It marks the pair only when every check holds, in this order, and stops at the first that fails:
 
