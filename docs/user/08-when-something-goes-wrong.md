@@ -58,12 +58,6 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
-## A check fails on main
-
-- **What you see:** main's CI is red on one check, say the audit, and every other change fails it too.
-- **Why:** the fault is on main, not in those changes. Intakt can read which check failed on main, and whether a fix's pull request passed the checks in `.github/workflows/ci.yml`. It does not mark the fix as a blocker on its own yet.
-- **What to do:** review and merge the fix first, then rerun CI on the other changes.
-
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
