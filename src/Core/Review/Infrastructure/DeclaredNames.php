@@ -146,6 +146,23 @@ final readonly class DeclaredNames
         return $sought->isStandalone() ? $declaration['kind'] === $sought->kind : in_array($declaration['kind'], PhpLooseScan::CLASS_LIKES, true);
     }
 
+    // Class-likes, functions and methods compare without letter case, as PHP does; a constant keeps the case of its own name, but not of its namespace.
+    /**
+     * @param array{kind: string, name: string, certain: bool} $declaration
+     */
+    private static function isNamed(array $declaration, string $qualified): bool
+    {
+        return self::CONSTANT_KIND === $declaration['kind'] ? self::sameConstant($declaration['name'], $qualified) : 0 === strcasecmp($declaration['name'], $qualified);
+    }
+
+    private static function sameConstant(string $left, string $right): bool
+    {
+        $cut = max((int) strrpos($left, '\\'), (int) strrpos($left, ':'));
+        $otherCut = max((int) strrpos($right, '\\'), (int) strrpos($right, ':'));
+
+        return strtolower(substr($left, 0, $cut)) === strtolower(substr($right, 0, $otherCut)) && substr($left, $cut) === substr($right, $otherCut);
+    }
+
     /**
      * @param array{kind: string, name: string, certain: bool} $declaration
      */
@@ -177,23 +194,6 @@ final readonly class DeclaredNames
             1 => DeclarationSearch::Declared,
             default => DeclarationSearch::Uncertain,
         };
-    }
-
-    // Class-likes, functions and methods compare without letter case, as PHP does; a constant keeps the case of its own name, but not of its namespace.
-    /**
-     * @param array{kind: string, name: string, certain: bool} $declaration
-     */
-    private static function isNamed(array $declaration, string $qualified): bool
-    {
-        return self::CONSTANT_KIND === $declaration['kind'] ? self::sameConstant($declaration['name'], $qualified) : 0 === strcasecmp($declaration['name'], $qualified);
-    }
-
-    private static function sameConstant(string $left, string $right): bool
-    {
-        $cut = max((int) strrpos($left, '\\'), (int) strrpos($left, ':'));
-        $otherCut = max((int) strrpos($right, '\\'), (int) strrpos($right, ':'));
-
-        return strtolower(substr($left, 0, $cut)) === strtolower(substr($right, 0, $otherCut)) && substr($left, $cut) === substr($right, $otherCut);
     }
 
     private static function lastPartOf(string $name): string
