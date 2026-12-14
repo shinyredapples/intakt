@@ -92,6 +92,21 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         self::assertSame([['intakt', 'priority:high', 'blocker'], ['intakt', 'blocker'], ['intakt']], [$this->labels[4870], $this->labels[4871], $this->labels[4872]]);
     }
 
+    public function testAFailedIssueWriteLeavesThePullRequestUnwritten(): void
+    {
+        $this->failures = [4870 => 403];
+
+        try {
+            $this->marks()->markBlocker('widget', 4870, new ChangeId(self::PULL_4871));
+            self::fail('The issue write was scripted to fail.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertSame('GitHub answered 403 to a write.', $failed->getMessage());
+        }
+
+        self::assertSame(['POST /repos/acme/widget/issues/4870/labels {"labels":["blocker"]}'], $this->writes);
+        self::assertSame([['intakt', 'priority:high'], ['intakt']], [$this->labels[4870], $this->labels[4871]]);
+    }
+
     public function testAPullRequestOfAnotherRepositoryIsNotFoundBeforeEitherWrite(): void
     {
         $this->expectExceptionObject(ChangeNotFound::named(new ChangeId('https://github.com/acme/gadget/pull/4871')));
