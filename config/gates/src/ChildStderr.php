@@ -15,6 +15,8 @@ final class ChildStderr
     // Because the lines are tagged only while they are written out, a single huge line or millions of short ones cost one read of this size at a time.
     private const int CHUNK_BYTES = 65536;
 
+    private const int HEADER_BYTES = 12;
+
     /** @var ?resource */
     private mixed $pending = null;
 
@@ -40,68 +42,90 @@ final class ChildStderr
     // Because the change's own code writes to a gate's stderr, each line names its gate and ends in a newline, so it can never pass for a gate line or run into the next one.
     public function writeAll(): void
     {
-        if (null === $this->pending) {
+        $pending = $this->pending;
+
+        if (null === $pending) {
             return;
         }
 
-        rewind($this->pending);
+        rewind($pending);
 
-        while (($header = $this->read(12)) !== '') {
-            /** @var array{gate: int, errors: int} $lengths */
-            $lengths = unpack('Ngate/Jerrors', $header);
-            $this->writeTagged('['.$this->read($lengths['gate']).'] ', $lengths['errors']);
+        while ('' !== ($header = $this->read($pending, self::HEADER_BYTES))) {
+            [$gate, $errors] = $this->lengths($header);
+            $this->writeTagged($pending, '['.$this->read($pending, $gate).'] ', $errors);
         }
 
-        fclose($this->pending);
+        fclose($pending);
         $this->pending = null;
     }
 
-    // A run of newlines is held until more text follows, so trailing newlines add no empty tagged line.
-    private function writeTagged(string $prefix, int $length): void
+    /**
+     * @param resource $pending
+     */
+    private function read(mixed $pending, int $bytes): string
+    {
+        $read = '';
+
+        while (strlen($read) < $bytes && !feof($pending)) {
+            $read .= (string) fread($pending, max(1, $bytes - strlen($read)));
+        }
+
+        return $read;
+    }
+
+    /**
+     * @return array{int, int}
+     */
+    private function lengths(string $header): array
+    {
+        $lengths = self::HEADER_BYTES === strlen($header) ? unpack('Ngate/Jerrors', $header) : false;
+
+        if (!is_array($lengths) || !is_int($lengths['gate'] ?? null) || !is_int($lengths['errors'] ?? null)) {
+            throw new RuntimeException('The temporary stream of the gates\' stderr is cut.');
+        }
+
+        return [$lengths['gate'], $lengths['errors']];
+    }
+
+    /**
+     * Newlines at the end of a chunk are held until more text follows, so trailing newlines add no empty tagged line.
+     *
+     * @param resource $pending
+     */
+    private function writeTagged(mixed $pending, string $prefix, int $length): void
     {
         $started = false;
         $newlines = 0;
 
         while ($length > 0) {
-            $chunk = $this->read(min($length, self::CHUNK_BYTES));
+            $chunk = $this->read($pending, min($length, self::CHUNK_BYTES));
             $length -= strlen($chunk);
-            $out = '';
+            $text = rtrim($chunk, "\n");
 
-            foreach (preg_split('~(\n+)~', $chunk, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
-                if ("\n" === $part[0]) {
-                    $newlines += strlen($part);
+            if ('' === $text) {
+                $newlines += strlen($chunk);
 
-                    continue;
-                }
-
-                if (!$started) {
-                    $out .= str_repeat($prefix."\n", $newlines).$prefix;
-                } elseif ($newlines > 0) {
-                    $out .= "\n".str_repeat($prefix."\n", $newlines - 1).$prefix;
-                }
-
-                $out .= $part;
-                $started = true;
-                $newlines = 0;
+                continue;
             }
 
-            fwrite($this->stream, $out);
+            fwrite($this->stream, $started ? '' : $prefix);
+            $this->writeLineBreaks($prefix, $newlines);
+            fwrite($this->stream, str_replace("\n", "\n".$prefix, $text));
+            $started = true;
+            $newlines = strlen($chunk) - strlen($text);
         }
 
-        if ($started) {
-            fwrite($this->stream, "\n");
-        }
+        fwrite($this->stream, $started ? "\n" : '');
     }
 
-    private function read(int $bytes): string
+    // Because the newlines held across chunks have no bound, their tagged empty lines go out in pieces of one chunk's lines.
+    private function writeLineBreaks(string $prefix, int $count): void
     {
-        $read = '';
-
-        while (strlen($read) < $bytes && !feof($this->pending())) {
-            $read .= (string) fread($this->pending(), $bytes - strlen($read));
+        while ($count > 0) {
+            $lines = min($count, self::CHUNK_BYTES);
+            fwrite($this->stream, str_repeat("\n".$prefix, $lines));
+            $count -= $lines;
         }
-
-        return $read;
     }
 
     /**

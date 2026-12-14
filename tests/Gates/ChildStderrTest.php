@@ -74,6 +74,11 @@ final class ChildStderrTest extends TestCase
         self::assertSame("[cs] \n[cs] \n[cs] ".$long."\n[cs] \n[cs] \n[cs] end\n", $this->written('cs', "\n\n".$long."\n\n\nend\n\n"));
     }
 
+    public function testEmptyLinesThatSpanMoreThanOneReadAreEachTagged(): void
+    {
+        self::assertSame('[cs] a'.str_repeat("\n[cs] ", 140_000)."b\n", $this->written('cs', 'a'.str_repeat("\n", 140_000)."b\n"));
+    }
+
     public function testOneLineOfManyMegabytesUnderALowMemoryLimitComesOutWholeAndTaggedOnce(): void
     {
         $queue = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'
