@@ -175,6 +175,27 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertSame('', file_get_contents($this->markerOf('7')));
     }
 
+    // The wall clock steps back 8 seconds after the start reading and forward 8 before the date is read, in a 9-second call: both window checks pass, yet the date lands 17 seconds after the delivered_at the transport wrote.
+    public function testAKeepaliveIsRefusedWhereCancelingWallClockStepsCouldPushItPastTheRowsTimeout(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $held = $locks->hold('7', $locks->transportAskedAt());
+        $askedAt = $locks->transportAskedAt();
+        $this->clock->modify('-8 seconds');
+        $deliveredAt = $this->clock->now();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $locks->dateWithinTheWindow($held, $askedAt);
+        $date = $held->writtenDate();
+        self::assertSame(17, $date->getTimestamp() - $deliveredAt->getTimestamp());
+
+        $this->clock->sleep(5379);
+
+        self::assertFalse($locks->mayKeepAlive($held, $locks->transportAskedAt()));
+    }
+
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
     {
         $askedAt = new TransportCallStart($this->clock->now()->modify('+1 second'), $this->clock->now());
