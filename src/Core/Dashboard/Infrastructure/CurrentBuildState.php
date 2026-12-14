@@ -37,7 +37,7 @@ final readonly class CurrentBuildState implements LedgerProjection
         $after = ($before ?? new BuildTaskRuns())->after($row['row'], $this->buildSteps->stepOf($recorded), $position);
         $task = new CurrentBuildTask($key, $row['project'], $row['task'], $this->encoded($after), $this->inFlightOf($after), $after->first, $after->last);
 
-        if (null === $before) {
+        if (!$before instanceof BuildTaskRuns) {
             $this->connection->insert(CurrentBuildTask::TABLE, $task->row(), CurrentBuildTask::rowTypes());
 
             return;
