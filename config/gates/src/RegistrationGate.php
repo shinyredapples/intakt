@@ -364,6 +364,62 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
+     * @param list<array<mixed>> $listings
+     *
+     * @return list<string>
+     */
+    private function servicesIn(array $listings, string ...$marks): array
+    {
+        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
+        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
+        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && array_any($marks, static fn (string $mark): bool => false !== ($definition[$mark] ?? false)));
+        // Because the compiled container points every alias straight at a definition, an alias is marked where its definition is.
+        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
+
+        return array_map(strval(...), array_keys($built + $aliased));
+    }
+
+    /**
+     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, unobserved: list<string>}|string
+     */
+    private function loadedRoutes(?string $kernel, BootedConsole $console): array|string
+    {
+        if (null === $kernel) {
+            return 'the service list names no kernel class';
+        }
+
+        // Because --help describes the command instead of running it, the console loads no routes before the hook does.
+        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
+
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        $routes = is_string($answer->routes ?? null) ? $console->listedRoutesIn($answer->routes) : 'the answer holds no route list';
+
+        if (is_string($routes)) {
+            return $routes;
+        }
+
+        $classes = $this->stringsIn($answer->classes ?? null);
+        $unnamed = $this->stringsIn($answer->unnamed ?? null);
+        $replaced = $this->stringsIn($answer->replaced ?? null);
+        $unobserved = $this->stringsIn($answer->unobserved ?? null);
+
+        return in_array(null, [$classes, $unnamed, $replaced, $unobserved], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace an attribute route or of attribute loads the gate did not watch' : ['routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'unobserved' => $unobserved];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function stringsIn(mixed $answered): ?array
+    {
+        $strings = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
+
+        return $strings === $answered ? $strings : null;
+    }
+
+    /**
      * @param array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, unobserved: list<string>} $loaded
      * @param list<array<mixed>>                                                                                                             $listings
      *
@@ -408,62 +464,6 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $unobserved = array_map(static fn (string $class): string => sprintf('Routes of %s were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.', $class), $loaded['unobserved']);
 
         return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes), ...$unobserved];
-    }
-
-    /**
-     * @param list<array<mixed>> $listings
-     *
-     * @return list<string>
-     */
-    private function servicesIn(array $listings, string ...$marks): array
-    {
-        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
-        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
-        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && array_any($marks, static fn (string $mark): bool => false !== ($definition[$mark] ?? false)));
-        // Because the compiled container points every alias straight at a definition, an alias is marked where its definition is.
-        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
-
-        return array_map(strval(...), array_keys($built + $aliased));
-    }
-
-    /**
-     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, unobserved: list<string>}|string
-     */
-    private function loadedRoutes(?string $kernel, BootedConsole $console): array|string
-    {
-        if (null === $kernel) {
-            return 'the service list names no kernel class';
-        }
-
-        // Because --help describes the command instead of running it, the console loads no routes before the hook does.
-        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
-
-        if (is_string($answer)) {
-            return $answer;
-        }
-
-        $routes = $console->listedRoutesIn($answer);
-
-        if (is_string($routes)) {
-            return $routes;
-        }
-
-        $classes = $this->stringsIn($answer->classes ?? null);
-        $unnamed = $this->stringsIn($answer->unnamed ?? null);
-        $replaced = $this->stringsIn($answer->replaced ?? null);
-        $unobserved = $this->stringsIn($answer->unobserved ?? null);
-
-        return in_array(null, [$classes, $unnamed, $replaced, $unobserved], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace an attribute route or of attribute loads the gate did not watch' : ['routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'unobserved' => $unobserved];
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function stringsIn(mixed $answered): ?array
-    {
-        $strings = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
-
-        return $strings === $answered ? $strings : null;
     }
 
     /**

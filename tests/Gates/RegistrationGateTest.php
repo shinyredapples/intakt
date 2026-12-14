@@ -92,7 +92,7 @@ final class RegistrationGateTest extends RegistrationGateTestCase
         $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "file_put_contents(dirname(__DIR__).'/console-runs.log', implode(' ', \$argv).\"\\n\", FILE_APPEND);\n\$input = new ArgvInput();");
 
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
-        self::assertCount(1, preg_grep('/ debug:router /', (array) file($sandbox->root.'/console-runs.log')));
+        self::assertSame(1, substr_count((string) file_get_contents($sandbox->root.'/console-runs.log'), ' debug:router '));
     }
 
     public function testAConfigRouteNamingAServiceTheListingHidesWhoseFactoryThrowsFailsTheGate(): void

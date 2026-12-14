@@ -11,7 +11,6 @@ use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use stdClass;
 use Symfony\Component\Routing\RouteCollection;
 
 #[CoversClass(BootedConsole::class)]
@@ -86,7 +85,7 @@ final class BootedConsoleTest extends SandboxTestCase
 
     public function testARouteListingAHookAnsweredIsReadLikeTheListingOfTheRouteCommand(): void
     {
-        $routes = $this->listedRoutesOf((object) ['routes' => '{"0":{"path":"/redirect","host":"ANY","defaults":{"_controller":null}}}']);
+        $routes = $this->listedRoutesOf('{"0":{"path":"/redirect","host":"ANY","defaults":{"_controller":null}}}');
 
         self::assertInstanceOf(RouteCollection::class, $routes);
         self::assertSame(['0'], array_map(strval(...), array_keys($routes->all())));
@@ -94,25 +93,24 @@ final class BootedConsoleTest extends SandboxTestCase
     }
 
     /**
-     * @return iterable<string, array{stdClass}>
+     * @return iterable<string, array{string}>
      */
-    public static function answersWithoutARouteListing(): iterable
+    public static function listingsThatAreNoRouteList(): iterable
     {
-        yield 'no listing' => [new stdClass()];
-        yield 'a listing that is no JSON text' => [(object) ['routes' => ['probe' => ['path' => '/probe', 'defaults' => []]]]];
-        yield 'a listing that is no valid JSON' => [(object) ['routes' => '{"probe":']];
-        yield 'a listing whose route has no path' => [(object) ['routes' => '{"probe":{"defaults":{}}}']];
+        yield 'no valid JSON' => ['{"probe":'];
+        yield 'JSON that is no array' => ['"probe"'];
+        yield 'a route without a path' => ['{"probe":{"defaults":{}}}'];
     }
 
-    #[DataProvider('answersWithoutARouteListing')]
-    public function testAHookAnswerWithoutAValidRouteListingIsNoRouteList(stdClass $answer): void
+    #[DataProvider('listingsThatAreNoRouteList')]
+    public function testARouteListingAHookAnsweredInTheWrongShapeIsNoRouteList(string $listing): void
     {
-        self::assertSame('the booted console answered no route list in JSON, so the routes cannot be read', $this->listedRoutesOf($answer));
+        self::assertSame('the booted console answered no route list in JSON, so the routes cannot be read', $this->listedRoutesOf($listing));
     }
 
-    private function listedRoutesOf(stdClass $answer): RouteCollection|string
+    private function listedRoutesOf(string $listing): RouteCollection|string
     {
-        return $this->consoleOf("<?php\n", static fn (BootedConsole $booted): RouteCollection|string => $booted->listedRoutesIn($answer));
+        return $this->consoleOf("<?php\n", static fn (BootedConsole $booted): RouteCollection|string => $booted->listedRoutesIn($listing));
     }
 
     /**
