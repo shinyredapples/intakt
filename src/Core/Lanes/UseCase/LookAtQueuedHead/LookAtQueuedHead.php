@@ -105,7 +105,7 @@ final readonly class LookAtQueuedHead
         $look = $this->lookOf($ci);
 
         if (HeadLook::Finished === $look) {
-            return $this->heads->recordFinished($queued, $now, $number);
+            return $this->firstGreen($queued, $now, $number);
         }
 
         match ($look) {
@@ -117,6 +117,11 @@ final readonly class LookAtQueuedHead
         };
 
         return null;
+    }
+
+    private function firstGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number): ?DateTimeImmutable
+    {
+        return $this->heads->recordFinished($queued, $now, $number) ? $now : null;
     }
 
     private function lookOf(?CiState $ci): HeadLook

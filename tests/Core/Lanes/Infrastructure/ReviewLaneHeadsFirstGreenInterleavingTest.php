@@ -33,15 +33,16 @@ final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
 
     private DateTimeImmutable $firstGreen;
 
-    public function testAnOlderRedWriteLandingInsideANewerGreenWriteLeavesTheResultAndTheMomentInAgreement(): void
+    public function testAnOlderRedWriteLandingInsideANewerGreenWriteNeitherClearsNorMovesTheFirstGreen(): void
     {
         $red = (int) $this->store->startLook($this->head);
         $green = (int) $this->store->startLook($this->head);
         $this->clock->sleep(60);
 
-        $result = $this->storeWritingRedAfterTheFirstStatement($red)->recordFinished($this->head, $this->clock->now(), $green);
+        $first = $this->storeWritingRedAfterTheFirstStatement($red)->recordFinished($this->head, $this->clock->now(), $green);
 
-        self::assertEquals($this->finishedAt(), $result ?? $this->firstGreen);
+        self::assertFalse($first);
+        self::assertEquals($this->firstGreen, $this->finishedAt());
     }
 
     public function testAGreenLookAfterARedLookReportsANewFirstGreen(): void
@@ -50,7 +51,8 @@ final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
         $green = (int) $this->store->startLook($this->head);
         $this->clock->sleep(60);
 
-        self::assertEquals($this->clock->now(), $this->store->recordFinished($this->head, $this->clock->now(), $green));
+        self::assertTrue($this->store->recordFinished($this->head, $this->clock->now(), $green));
+        self::assertEquals($this->clock->now(), $this->finishedAt());
     }
 
     protected function setUp(): void
@@ -67,21 +69,26 @@ final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
         $this->store->recordFinished($this->head, $this->firstGreen, (int) $this->store->startLook($this->head));
     }
 
-    // Lands the older red look's write right after the green write's first statement, the moment a READ COMMITTED database lets it commit when that statement took no row lock.
+    // SQLite takes no row locks, so the older red write is forced in right after the green write's first statement, where READ COMMITTED let it commit while that statement locked nothing.
     private function storeWritingRedAfterTheFirstStatement(int $red): ReviewLaneHeads
     {
         $database = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $statements = 0;
-        $connection = self::createStub(Connection::class);
-        $connection->method('transactional')->willReturnCallback(static fn (Closure $work): mixed => $database->transactional(static fn (): mixed => $work($connection)));
-        $connection->method('executeStatement')->willReturnCallback(function (string $sql, array $params, array $types) use ($database, $red, &$statements): int|string {
+        /**
+         * @param list<mixed>  $params
+         * @param list<string> $types
+         */
+        $write = function (string $sql, array $params, array $types) use ($database, $red, &$statements): int|string {
             $count = $database->executeStatement($sql, $params, $types);
             if (1 === ++$statements) {
                 $this->store->recordFailed($this->head, $red);
             }
 
             return $count;
-        });
+        };
+        $connection = self::createStub(Connection::class);
+        $connection->method('transactional')->willReturnCallback(static fn (Closure $work): mixed => $database->transactional(static fn (): mixed => $work($connection)));
+        $connection->method('executeStatement')->willReturnCallback($write);
         $manager = self::createStub(EntityManagerInterface::class);
         $manager->method('getConnection')->willReturn($connection);
 

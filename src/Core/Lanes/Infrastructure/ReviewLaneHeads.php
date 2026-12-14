@@ -157,25 +157,21 @@ final readonly class ReviewLaneHeads
         });
     }
 
-    // Keyed by the entry's id, so a replaced head is never marked; returns the moment only when this write set it (the first green). The mark advances first, so its row lock holds off every other look's write before the finished moment is tested, and no older red can clear it in between.
-    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): ?DateTimeImmutable
+    // Keyed by the entry's id, so a replaced head is never marked; true only when this write set the moment (the first green). The mark advances first, so its row lock holds off every other look's write before the finished moment is tested, and the second statement writes only while this look still holds the mark.
+    public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): bool
     {
-        return $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): ?DateTimeImmutable {
-            if (0 === $connection->executeStatement(
+        return 1 === $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): int|string {
+            $connection->executeStatement(
                 'UPDATE review_lane_head SET ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
                 [$look, $look, $look, $queued->id, $look],
                 [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-            )) {
-                return null;
-            }
-
-            $first = $connection->executeStatement(
-                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_finished_at IS NULL',
-                [$at, $queued->id],
-                [self::UTC_INSTANT, UuidType::NAME],
             );
 
-            return 1 === $first ? $at : null;
+            return $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_mark_look = ? AND ci_finished_at IS NULL',
+                [$at, $queued->id, $look],
+                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+            );
         });
     }
 
