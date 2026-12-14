@@ -94,21 +94,7 @@ final class PhpLooseScan
             return $this->startStatement($i);
         }
 
-        if ($i === $this->attributeEnd) {
-            $this->attributeEnd = null;
-            $this->code($i);
-
-            return $this->startStatement($i);
-        }
-
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
-    }
-
-    private function attribute(int $i): int
-    {
-        $this->attributeEnd = $this->tokens->matching($i);
-
-        return $this->code($i);
     }
 
     private function startStatement(int $i): int
@@ -132,6 +118,13 @@ final class PhpLooseScan
             $token->is(T_HALT_COMPILER) => $this->tokens->last(),
             default => $this->declaration($i) ?? $this->otherCode($i),
         };
+    }
+
+    private function attribute(int $i): int
+    {
+        $this->attributeEnd = $this->tokens->matching($i);
+
+        return $this->code($i);
     }
 
     private function namespaceStatement(int $i): int
@@ -270,6 +263,12 @@ final class PhpLooseScan
         }
 
         $this->blocks->nest($this->tokens->depthChange($i));
+
+        if ($i === $this->attributeEnd) {
+            $this->attributeEnd = null;
+
+            return $this->startStatement($i);
+        }
 
         return $this->blocks->isInClassBody() ? $this->member($i) : $this->nested($i);
     }
