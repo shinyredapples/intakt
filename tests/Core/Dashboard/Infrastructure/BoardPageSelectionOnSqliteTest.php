@@ -209,7 +209,7 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $pages = self::getContainer()->get(LedgerReviewPages::class);
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
-        return $pages->cardBoard();
+        return $pages->cardRead()->board();
     }
 
     private function judge(string $round): void

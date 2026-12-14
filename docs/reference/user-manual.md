@@ -69,6 +69,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look.
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
+- The count is taken again when the picked head's review starts, so a review that asked for changes in between and used the last cycle hands the head over instead of starting it.
 - `php bin/console intakt:lanes:handed-over` lists such heads, whichever step handed them over; `php bin/console intakt:ledger:events` shows why; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue, unless its change has used its review cycles: then it fails and the head stays handed over. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
 - Looking at projects, reviews, the page of one review and the steps of one task in the browser (see [below](#the-dashboard)); the button that starts the next round of a change is described [below](#the-dashboard)
 - Connecting an agent through MCP: the owner's server answers `list_projects`, `review_status`, `review_verdicts` and `review_act_list`, serves a round's findings, and starts a review of a branch with `start_review` when the owner's token is sent and writes are allowed (see [Connecting an agent through MCP](mcp.md)); starting a review of a pull request is planned
@@ -136,6 +137,8 @@ Every column on the board without a card, on a new install and after, says in on
 On a new install, before any review has run, a **Set up Intakt** button beside **Open the review list** opens the setup wizard at its first step (`/setup`, below). Once a review has run, the button is on the Projects page instead, and `/setup` still answers at its address. The project filter hides the cards of other projects; the counts stay the totals.
 
 A column with more than 12 cards shows its newest 12 and a **Show 12 more** link under them (the number is the cards of the next page, at most 12), which opens the board on that column's next page. A later page also has **Show the newest 12**, back to the first page.
+
+The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows.
 
 With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
 
@@ -815,7 +818,7 @@ php bin/console messenger:consume async
 
 The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
 
-Each worker marks the messages it is handling with a lock file in `var/data/locks/async-deliveries`, beside the database; the lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks to hand a stopped worker's message out at once after a restart, so that message still waits for the ninety minutes below.
+Each worker marks each message it handles with a lock file in `var/data/locks/async-deliveries`, beside the database, and a second file holding when it took the message or last kept it alive. That file is empty when taking the message or a keepalive took 10 seconds or more. The lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks after a restart, so a stopped worker's message waits the ninety minutes below.
 
 A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
 
@@ -1421,7 +1424,15 @@ accounts:
     anthropic: [default, team]
 ```
 
-Before each model call Intakt ranks the provider's accounts by measured room: an account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out, the others rank by the window that resets soonest, an account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie. When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day): for each account that is the reset of its ceiling or the end of its cooldown, the later of the two when both apply (and for an account at both its five-hour and weekly ceilings, the later of the two resets; a five-hour window below its configured ceiling and held only by the weekly pace is free at the earliest of its own reset, the weekly reset and the moment the pace, which rises as the week goes on, lifts its ceiling above its use), and the wait is the earliest of those across the accounts. A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
+Before each model call Intakt ranks the provider's accounts by measured room. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
+
+The others rank by the window that resets soonest. An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie.
+
+When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day). For each account that is the reset of its ceiling or the end of its cooldown; when both apply, it is the first moment at or after the cooldown's end at which the ceiling lets the call start, and for an account at both its five-hour and weekly ceilings the later of the two resets.
+
+A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
+
+A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
 
 With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
 
@@ -1637,6 +1648,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
 
+  Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
+
   The `id` is kept on one line, has secrets redacted and has `<!--` written as `&lt;!--`, as the finding lines do.
 - for an approval on a split vote (see [Reading a verdict](#reading-a-verdict)), a section of the pull request text, before the status: the heading `**Open P2 findings** (head <first 12 characters>)`, one sentence, and one line `- [P2] file:line: text` per open P2, written like the comment's finding lines, between the hidden markers `<!-- intakt-open-findings -->` and `<!-- /intakt-open-findings -->`.
 
@@ -1826,7 +1839,7 @@ The test environment appends `_test` to the database name, so tests against `int
 
 When that check fails, the CI run fails rather than skipping them, and a full push run on main runs them. A push whose commit already passed as the head of a pull request into main skips them, and the nightly full run on main (or the next direct push or release commit) catches what the filter misses. SQLite runs on every change.
 
-Each engine's log in the `persistence` job ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
+Each engine's log, in its own `persistence (<engine>)` job, ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
 
 Stored events cannot be changed or removed. Intakt refuses to update or delete one with a `LedgerEventsAreAppendOnly` error, and on SQLite the same migration adds database triggers that abort any `UPDATE` or `DELETE` on the table, and any insert that would replace a stored event (for example `INSERT OR REPLACE` with the position or id of an existing event), even from another tool. On other database engines only the refusal inside Intakt applies.
 
@@ -2100,12 +2113,15 @@ From these readings Intakt can decide whether one more call may start on an acco
 - The release is the first whole second the start decision admits a call with none running: a window's reset (that same inferred reset for a reading without one), the expiry of an override that lowered a ceiling, or the moment the rising pace lifts the short ceiling. One second before it the account is still held, and a reset or expiry within a second counts from the next whole second.
 - An account is left out only on a reading of the last 30 minutes, but once one holds it, every reading still short of its reset counts for the release, older ones included, because the start decision refuses on them too.
 - A reset in the same second as a raised override's expiry is no release while the configured ceiling of the other window still holds the account.
-- A window held only by the weekly pace is released at the earliest of that reset, the weekly reset and the moment the rising pace lifts its ceiling.
-- The weekly window is paced: the pace is the weekly ceiling times the share of the week that has passed, counting the current five hours as passed. While the weekly use is ahead of the pace, the five-hour ceiling shrinks in the same proportion (for example, a weekly use of twice the pace halves it).
+- A window held only by the weekly pace is released at the first second the start decision admits: its own reset, its weekly reset, another account's weekly reset, a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling, whichever first lets the call start.
+- The weekly window is paced: an account's pace is its weekly ceiling times the share of its own week that has passed, counting the current five hours as passed.
+- The pace is read over all your enabled accounts, of every provider, with a weekly reading from the last 30 minutes, the decided account's own included. While their summed weekly use is ahead of their summed pace at all, the five-hour ceiling shrinks in the same proportion (for example, a use of twice the pace halves it).
+- An account behind its pace offsets one ahead only by the size of its gap, so the accounts together can still be ahead. The five-hour ceiling stays unchanged only when the accounts behind fully offset those ahead.
+- With no weekly reading from the last 30 minutes on any account, the decided account is paced alone on its own last reading until it resets, since an old reading can show it ahead but never behind.
 - With no call running, one call starts below the ceilings, even with no reading or an old one.
 - A second call at the same time needs a reading of both windows taken within the last 5 minutes, and both windows more than 10 points below their ceilings (at a ceiling of 90%, a use of 80% is not enough). Without a reading of both windows from the last 30 minutes, only one call runs at a time.
 - A reading's 30 and 5 minutes count in whole seconds from when it was taken, so one exactly 30 minutes old still counts.
-- Only the account's own readings count. Intakt's estimate of what a call will cost plays no part.
+- Only the account's own readings hold it at a ceiling; other accounts' weekly readings count only towards the pace. Intakt's estimate of what a call will cost plays no part.
 
 Set the ceilings, in percent from 1 to 100, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names) and run `php bin/console cache:clear`:
 
@@ -2988,6 +3004,12 @@ When a task's build cannot start for a reason of its own, `php bin/console intak
 A queue worker that is killed loses no queued build: the slots and tasks are read again from the database, so the message it was handling finishes the job when it is handed out again: the message becomes eligible for redelivery 90 minutes after its latest delivery time (the queue's redelivery wait, `redeliver_timeout`).
 
 That time is when a worker last took the message, and it can move later: a worker started with Messenger's `--keepalive` option moves it forward while it handles the message, and so does a worker that fetched the message but skipped it, which happens only while the worker that took it is still running. So a killed worker's message can come back later than 90 minutes after that worker took it.
+
+A keepalive is refused, and logged as a warning, once 89 minutes 40 seconds have passed since the worker last dated its mark (when it took the message, or at a keepalive that finished in under 10 seconds).
+
+A keepalive that fails, or that takes 10 seconds or more by elapsed time or by the system clock, clears the mark and is logged too, and the later keepalives of that message are refused. Either way the worker goes on handling the message and keeps its other messages alive.
+
+During an update, a worker of this release and a worker of an earlier release that already marks its messages never handle the same message at once: both lock the same file for it.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

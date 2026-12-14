@@ -49,7 +49,7 @@ Trends stays current: **Up next** as rounds open and reviewers start, **Passes**
 
 Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
 
-Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint.
+Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column. A secret never shows, only its fingerprint.
 
 Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
 
@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump to it. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. A live update sends Waiting on you, In review and Done back to the first page of the chosen project or all projects, keeping **Show more** where another page exists.
+A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -73,11 +73,10 @@ A map above a wide board names the columns; click one to jump to it. A phone sho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch. Nothing failed. These banners read only each pull request's latest lines.
-
+"Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused
 
-When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Other folders inside the mirrors folder are not measured.
+When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.
 
 To clear it:
 

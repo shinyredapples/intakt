@@ -18,7 +18,7 @@ An admission step chooses heads under one lane lock (finished CI first, a head p
 
 Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it, and starts a round for finished CI only on a head it admits ([The review lane's queue](#the-review-lanes-queue)).
 
-A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen.
+A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again.
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -526,7 +526,7 @@ A busy lock leaves a chosen head's due time unchanged; a free one moves it one s
 
 It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and whether the head was admitted on finished CI (`admittedOnFinishedCi()`, false for one admitted by age), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
 
-`takeAdmitted(AdmittedReviewHead)` hands the head to `ReviewLaneHeads::takeAdmitted()` on the install's connection, so the transaction check and the guard above decide: a take outside an open transaction throws, and one whose entry a push replaced returns false. An object this chooser did not return from `admit()`, a copy included, is refused with `Domain\AdmittedHeadMustComeFromTheLane`. The watcher's tick is the caller (below).
+`takeAdmitted(AdmittedReviewHead)` hands the head to `ReviewLaneHeads::takeAdmitted()` on the install's connection, so the transaction check and the guard above decide: a take outside an open transaction throws, and one whose entry a push replaced returns false. An object this chooser did not return from `admit()`, a copy included, is refused with `Domain\AdmittedHeadMustComeFromTheLane`, by `takeAdmitted()` and by `startWithCyclesLeft(AdmittedReviewHead, start)`, which runs the round start only while the change still has review cycles left ([below](#the-review-cycle-limit)). The watcher's tick is the caller (below).
 
 ### Admission in the watcher's tick
 
@@ -544,7 +544,7 @@ So a CI rerun that turns a red head green, or a stale round's head, is admitted 
 
 A failed admission is logged as an error and counts as none: red, pending and failed heads are still settled, and every green head stays due for the next tick.
 
-`SettleHeads` matches each decision to an admission of the same project, change and commit given on finished CI (`AdmittedReviewHead::admittedOnFinishedCi()`). A head the watcher found green, and the boot gate let through, starts its round only with that admission: `RoundStarts` hands it to `StartedRounds::takingAfterStart()`, whose take calls `takeAdmitted()` inside the round start's transaction.
+`SettleHeads` matches each decision to an admission of the same project, change and commit given on finished CI (`AdmittedReviewHead::admittedOnFinishedCi()`). A head the watcher found green, and the boot gate let through, starts its round only with that admission: `RoundStarts` hands it to `StartedRounds::takingAfterStart()`, whose take calls `takeAdmitted()` inside the round start's transaction, and runs that start through `startWithCyclesLeft()`, which counts the change's review cycles again first.
 
 Without a matching admission the start throws `StaleReviewAdmission` before it queues a round, so the head stays due; a head whose round is already stored is still found by the start, which starts nothing, as before. A head with pending CI starts no round, also when the lane admits it by age, and so does a head the watcher read green that the lane admitted by age on its own pending read.
 
@@ -569,6 +569,12 @@ The hand-over (`ReviewLaneHeads::handOverInsteadOfChoosing()`) sets `handed_over
 A head out of cycles leaves the choice whether or not its hand-over happened, so no turn starts a cycle past the limit: `ReviewLaneChoice::without()` keeps the number of slots, so the next backup fills the slot, and the head is not postponed as a pending one. A replaced head fails the guard and records nothing; a record the ledger refuses is logged and rolls the hand-over back, so the next turn tries again.
 
 With no free slot nothing is chosen, so no head is handed over. Pending CI, red CI and a missed CI start keep their paths: a head reaches the limit check only once admission would take it. A red head is sent back at its look, so its counted send-back hands over the change's next head that admission would take.
+
+**Counted again at the round start.** Built in issue #4650. The round starts later, when the watcher takes the admitted head, and a request for changes published after the choice committed could have used the last cycle. So `RoundStarts` runs the whole start transaction through `ReviewLaneAdmission::startWithCyclesLeft()`, and `ReviewCycles::startWithCyclesLeft()` tries the change's publication lock without waiting and counts `completedCycles()` again.
+
+Below the limit, the start runs (its transaction calls `takeAdmitted()`) and the lock is released only after it commits or rolls back, so no verdict lands between this count and the round. At or past the limit, no round starts: `ReviewLaneHeads::handOverInsteadOfTaking()` sets `handed_over_at` under the take's guard (the due time the choice wrote), and the same `atomically()` transaction appends `review_cycles_handed_over` with `cause` `review_cycles`, as admission does.
+
+A busy lock starts nothing and hands nothing over: the head stays queued and due, and a later tick admits and counts it again. A replaced, changed or rechosen entry fails the guard and records nothing; a refused record rolls the hand-over back and leaves the head queued.
 
 ### Sending red CI back
 
@@ -671,6 +677,9 @@ Tests, on SQLite:
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
+- Also there, through `startWithCyclesLeft()` (issue #4650): a request for changes published after the admission that uses the last cycle hands the head over at the start with cause `review_cycles` and runs no start; one cycle below the limit the start runs and takes the head while the publication lock is held; a busy lock runs nothing and hands nothing over.
+- Also there: a refused record or a replacement pushed after the admission leaves the queued head as it is at the start; a copy of the admission is refused.
+- In the watcher's tick, `WatchPullRequestsHandlerTest::testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle` forces that order: no round is queued or stored; `testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound` and `testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick` cover the other two sides.
 - Also in `AdmitToReviewLaneTest.php`, through the watcher's `StartedRounds::startOnce()`: a start the gate defers (`testADeferredRoundStartLeavesTheSameHeadDueAndARetryTakesItWithOneStoredRound`) or a round record forced to fail after the take (`testARoundStartThatFailsAfterTheTakeBeforeItCommitsPutsTheSameHeadBackForARetry`, a SQLite trigger) leaves the same entry due and no round; the retry takes it and stores one round. An admission whose CI a newer look found red, whose entry a push replaced, or that a later turn overtook takes nothing.
 - Also in `AdmitToReviewLaneTest.php`, through `Contract\ReviewLaneAdmission` (recorded GitHub runs, a `MockClock`): a project's admission reads only its own heads' CI and leaves another project's due head unlooked; an admission of some changes leaves another change's due head unread and unchosen; a project without a due head reads no CI; a finished head comes before an aged pending one in the same call.
 - Also there, through the contract: an admitted head stays queued until a take in a transaction removes it; a push that replaces the entry makes the take return false and the replacement stays queued; a take outside a transaction, or of an object `admit()` did not return (a copy too), is refused and leaves the head queued.
@@ -678,7 +687,7 @@ Tests, on SQLite:
 
   The take is also refused when the driver cannot confirm a transaction (`testTheTakeIsRefusedWhenTheDriverCannotConfirmATransaction`, a native connection that is neither PDO nor `pgsql`), and outside any transaction. The two PDO cases skip on a driver that is not PDO.
 - Also there, on every driver without a skip: `testARollbackBehindDbalLeavesTheHeadQueuedUntilTheRoundRetryCommits` rolls the transaction back behind DBAL through the driver's own connection (`PDO::rollBack()` on PDO, `pg_query($native, 'ROLLBACK')` on native `pgsql`; any other native connection fails the test with the driver's name), so the take is refused and the head stays queued with no round, then a retry through `StartedRounds::takingAfterStart()` takes it and stores one round.
-- That case runs on SQLite in `bin/check` and on every engine of CI's persistence job. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
+- That case runs on SQLite in `bin/check` and in every one of CI's `persistence-engine` jobs, one per engine. CI's PostgreSQL job uses `pdo_pgsql`, so the `pg_transaction_status()` arm is proven only by a local run with a `DATABASE_URL` ending in `?driver=pgsql`.
 - `ReviewLaneHeadsTest.php`: `due()` gives only the heads whose time has come, earliest first; `dueIn()` reads 501 held changes in two batches and keeps the earliest first across them, and no held change gives no head.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/QueuePushedHeadTest.php`: a pushed head is queued due at the clock's now, a later push replaces it due at its own time, a red head a failed boot parked is due at the clock's now while a due red head keeps its time, and a head the store cannot write is logged as an error and fails the caller, and `WatchPullRequestsHandlerTest::testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` shows the next tick queuing it again.
 - Also there, the conditional re-queue: it fills an empty queue, keeps a due entry of the same commit as it is, makes a parked one due and keeps a hand-over, leaves a newer head, and inserts for the same change number in another project without touching the first project's entry. A re-queue that meets a newer head's open insert on a second connection fails and is logged, and its retry leaves the newer head.

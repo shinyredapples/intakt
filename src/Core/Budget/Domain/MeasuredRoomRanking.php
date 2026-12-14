@@ -32,8 +32,9 @@ final readonly class MeasuredRoomRanking implements AccountRanking
     #[Override]
     public function rank(array $accounts): RankedAccounts
     {
-        $rooms = array_map($this->ceilings->roomOf(...), $accounts);
-        $verdicts = array_map($this->leftOutOf(...), $accounts, $rooms);
+        $cooling = array_map($this->holds->coolingDownUntil(...), $accounts);
+        $rooms = array_map($this->ceilings->roomOf(...), $accounts, $cooling);
+        $verdicts = array_map($this->leftOutOf(...), $accounts, $rooms, $cooling);
         $open = array_keys(array_filter($verdicts, static fn (?LeftOutAccount $left): bool => !$left instanceof LeftOutAccount));
         usort($open, static fn (int $one, int $other): int => self::sortKey($accounts[$one], $rooms[$one], $one) <=> self::sortKey($accounts[$other], $rooms[$other], $other));
 
@@ -52,9 +53,8 @@ final readonly class MeasuredRoomRanking implements AccountRanking
         $this->picks->record(new AccountPick($provider, array_first($ranked->inOrder), $ranked->leftOut, $this->clock->now()));
     }
 
-    private function leftOutOf(Account $account, AccountRoom $room): ?LeftOutAccount
+    private function leftOutOf(Account $account, AccountRoom $room, ?DateTimeImmutable $coolingUntil): ?LeftOutAccount
     {
-        $coolingUntil = $this->holds->coolingDownUntil($account);
         $ceiling = match ($room->atCeiling) {
             UsageWindow::Weekly => LeftOutCause::AtWeeklyCeiling,
             UsageWindow::FiveHour => LeftOutCause::AtShortWindowCeiling,
@@ -68,7 +68,7 @@ final readonly class MeasuredRoomRanking implements AccountRanking
         return $ceiling instanceof LeftOutCause ? new LeftOutAccount($account, $ceiling, $room->resetsAt) : null;
     }
 
-    // The hold or a fresh ceiling, whichever ends last, names the cause and the reset, because the account starts again only once both have ended; a ceiling with no named reset counts as last, since the hold's end alone would promise a start the ceiling still refuses.
+    // The hold or a fresh ceiling, whichever ends last, names the cause and the reset, because the account starts again only once both have ended; the ceiling's release was searched from the hold's end on, so a ceiling free at that end names the hold; a ceiling with no named reset counts as last, since the hold's end alone would promise a start the ceiling still refuses.
     private function holdEndsLast(DateTimeImmutable $coolingUntil, ?LeftOutCause $ceiling, AccountRoom $room): bool
     {
         return !$ceiling instanceof LeftOutCause || ($room->resetsAt instanceof DateTimeImmutable && $room->resetsAt <= $coolingUntil);
