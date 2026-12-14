@@ -30,6 +30,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
+use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -124,7 +125,7 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()), new PullRequestOpenFindings($calls, $checked), $this->log);
+        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()), new PullRequestOpenFindings($calls, $checked), new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->log));
     }
 
     // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.

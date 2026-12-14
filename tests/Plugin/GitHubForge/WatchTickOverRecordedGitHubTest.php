@@ -460,12 +460,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $this->handler($commands)(new WatchPullRequests('alpha'));
             $this->github->pullState = 'closed';
             $this->github->pullMerged = true;
-            $stopped = null;
-            try {
-                $this->startRoundOf($commands->started, str_repeat('a', 40));
-            } catch (PullRequestClosed $closed) {
-                $stopped = $closed->getMessage();
-            }
+            $stopped = $this->stopOfTheStart($commands->started, str_repeat('a', 40));
         } finally {
             $checkout->remove();
         }
@@ -475,7 +470,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([[], 0], [$this->github->writes, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round')]);
     }
 
-    // Evidence E1 of #5088 in a forced order: #8 is open when its start reads it, its round is judged, and it is merged before the publication, which then posts neither the verdict comment nor the intakt/review status.
+    // Evidence E1 of #5088 in a forced order, because repeated runs prove no interleaving: #8 is open when its start reads it, its round is judged, and it is merged before the publication, which then posts neither the verdict comment nor the intakt/review status.
     public function testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus(): void
     {
         // Built first, because the fixture empties the database.
@@ -871,6 +866,21 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $panels->method('panelForChange')->willReturn($this->panel());
 
         return new StartReviewAtHeadHandler($this->github->pullRequestStates(), $this->startLog, new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head)));
+    }
+
+    // Null when the start went on, so the test asserts the stop's message instead of only its type.
+    /**
+     * @param list<StartReviewAtHead> $started
+     */
+    private function stopOfTheStart(array $started, string $head): ?string
+    {
+        try {
+            $this->startRoundOf($started, $head);
+        } catch (PullRequestClosed $closed) {
+            return $closed->getMessage();
+        }
+
+        return null;
     }
 
     private function fixture(string $name): string

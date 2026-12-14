@@ -168,6 +168,15 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $this->repository->remove();
     }
 
+    // Null by default, because the local branch "7" of these tests names no pull request.
+    private function pullRequests(): PullRequestStates
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willReturn($this->state);
+
+        return $pullRequests;
+    }
+
     private function review(ChangeReviews $reviews): LocalChangeReview
     {
         $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
@@ -175,15 +184,6 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $panels->method('panelForChange')->willReturn(new Panel([$reviewer], QuorumPolicy::All));
 
         return new LocalChangeReview($panels, $reviews);
-    }
-
-    // Null by default, as for the local branch "7" of these tests, which names no pull request.
-    private function pullRequests(): PullRequestStates
-    {
-        $pullRequests = self::createStub(PullRequestStates::class);
-        $pullRequests->method('stateOf')->willReturn($this->state);
-
-        return $pullRequests;
     }
 
     private function startAt(string $head): StartReviewAtHead

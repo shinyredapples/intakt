@@ -397,6 +397,14 @@ final class PullRequestHeadFetchTest extends TestCase
         return $this->push('refs/pull/7/head');
     }
 
+    private function openPullRequests(): PullRequestStates
+    {
+        $pullRequests = self::createStub(PullRequestStates::class);
+        $pullRequests->method('stateOf')->willReturn(BranchChangeState::Open);
+
+        return $pullRequests;
+    }
+
     private function review(ChangeReviews $reviews, ?ClockInterface $clock = null): LocalChangeReview
     {
         $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
@@ -405,14 +413,6 @@ final class PullRequestHeadFetchTest extends TestCase
 
         // A mock clock, so the retries of a failing fetch do not sleep.
         return new LocalChangeReview($panels, $reviews, fetch: new PullRequestHeadFetch(new NetworkGit($clock ?? new MockClock(), new NullLogger())));
-    }
-
-    private function openPullRequests(): PullRequestStates
-    {
-        $pullRequests = self::createStub(PullRequestStates::class);
-        $pullRequests->method('stateOf')->willReturn(BranchChangeState::Open);
-
-        return $pullRequests;
     }
 
     private function startAt(string $head): StartReviewAtHead
