@@ -13,8 +13,8 @@ use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\TypeRegistry;
-use Doctrine\ORM\Mapping\ClassMetadata;
-use Doctrine\ORM\Tools\Event\GenerateSchemaTableEventArgs;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\Event\GenerateSchemaEventArgs;
 use Intakt\Core\Review\Infrastructure\MicrosecondDateTimeImmutableType;
 use Intakt\Core\Review\Infrastructure\WidenMicrosecondColumns;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -34,6 +34,7 @@ final class WidenMicrosecondColumnsTest extends TestCase
         self::assertSame('DATETIME(6)', $this->widened(new MySQLPlatform())->getColumn('published_status_at')->getColumnDefinition());
     }
 
+    // The CI failure this guards against: a test builds a SQLite schema with the listeners of a manager whose default connection is a server, so the platform comes from the manager that builds the schema.
     public function testAMicrosecondColumnOnSqliteKeepsThePlainDeclaration(): void
     {
         self::assertNull($this->widened(new SQLitePlatform())->getColumn('published_status_at')->getColumnDefinition());
@@ -73,14 +74,16 @@ final class WidenMicrosecondColumnsTest extends TestCase
         $platform->setTypeProvider(self::types());
         $connection = self::createStub(Connection::class);
         $connection->method('getDatabasePlatform')->willReturn($platform);
+        $manager = self::createStub(EntityManagerInterface::class);
+        $manager->method('getConnection')->willReturn($connection);
         $table = Table::editor()->setUnquotedName('review_round')->setTypeProvider(self::types())->setColumns(
             Column::editor()->setUnquotedName('published_at')->setTypeName('datetime_immutable')->setNotNull(false)->create(),
             Column::editor()->setUnquotedName('published_status_at')->setTypeName(MicrosecondDateTimeImmutableType::NAME)->setNotNull(false)->create(),
         )->create();
-        $args = new GenerateSchemaTableEventArgs(self::createStub(ClassMetadata::class), new Schema(), $table);
+        $args = new GenerateSchemaEventArgs($manager, new Schema([$table]));
 
-        new WidenMicrosecondColumns($connection)->postGenerateSchemaTable($args);
+        new WidenMicrosecondColumns()->postGenerateSchema($args);
 
-        return $args->getClassTable();
+        return $args->getSchema()->getTable('review_round');
     }
 }
