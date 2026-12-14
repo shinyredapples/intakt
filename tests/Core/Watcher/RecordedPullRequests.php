@@ -72,7 +72,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
 
     // Untrusted unless the recording says so, because the real check answers false when it cannot answer, and a recording without the key must boot nothing.
     #[NoDiscard('an author nobody looks at may run code on the host')]
-    public function isAuthorTrusted(ChangeId $change): bool
+    public function isAuthorTrusted(ChangeId $change, CommitId $head): bool
     {
         return true === ($this->pullOf($change)['author_trusted'] ?? null);
     }

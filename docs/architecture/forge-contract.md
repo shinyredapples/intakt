@@ -202,7 +202,7 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted, because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included). A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included). A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
 `GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own account pushed the head (issues #4967 and #5102), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
 
@@ -222,7 +222,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App that pushed the head itself (Intakt's own App and the maintainer's App included), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App that pushed the head itself (Intakt's own App and the maintainer's App included), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
 
 Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 

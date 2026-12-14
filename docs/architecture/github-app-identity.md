@@ -52,7 +52,7 @@ An answer about another login, a level outside those four, a missing field, any 
 
 `Infrastructure\GitHubChangeReads` asks it once per read about each author of a review or line comment on a sent-back head (an author it cannot answer for is left out of that read), so only a steering account's text reaches a rework's builder input ([Rework](build-rework.md#the-builder-input)). Tests: `tests/Plugin/GitHubForge/SteeringTrustCheckTest.php`, `CheckTrustCommandTest.php` and `TrustOnTheContainerTest.php` (the command as the container wires it, over the recorded answers).
 
-**Pull request author trust** (issue #1974, part 1 of #1828, decision 1). `Infrastructure\GitHubAuthorTrust` implements `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId)` ([Forge contract](forge-contract.md#pull-request-author-trust)). It parses the `ChangeId` with `PullRequestAddress`, reads `GET /repos/{owner}/{repo}/pulls/{n}` through `TrustAnswers::ofInstallation()` with the token of `CheckedInstallationTokens::current()`, and takes the author's `user.login`, `user.type` and `user.id` and the `head.repo.full_name`, `head.ref` and `head.sha` from the same answer.
+**Pull request author trust** (issue #1974, part 1 of #1828, decision 1). `Infrastructure\GitHubAuthorTrust` implements `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` ([Forge contract](forge-contract.md#pull-request-author-trust)), the `CommitId` being the head the caller admits. It parses the `ChangeId` with `PullRequestAddress`, reads `GET /repos/{owner}/{repo}/pulls/{n}` through `TrustAnswers::ofInstallation()` with the token of `CheckedInstallationTokens::current()`, and takes the author's `user.login`, `user.type` and `user.id` and the `head.repo.full_name`, `head.ref` and `head.sha` from the same answer.
 
 A head whose repository is not the base repository (a fork, the author's own too, because the fork's owner can push under the author's name; a deleted fork has `head.repo` null) is untrusted with no permission or activity lookup. So is an author whose type is neither `User` nor `Bot`. Otherwise it asks on each call, never cached, by the author's type.
 
@@ -60,7 +60,7 @@ A `User` author is asked through `SteeringTrustCheck::check()`, and the answer i
 
 A `Bot` author (a GitHub App, issues #4967 and #5102) is not asked through the collaborator permission, because GitHub answers `GET /repos/{owner}/{repo}/collaborators/{login}/permission` for an App's bot account with `"permission": "none"` even when its installation can write. Instead `GitHubAuthorTrust` reads [List repository activities](https://docs.github.com/rest/repos/repos#list-repository-activities), `GET /repos/{owner}/{repo}/activity?ref=refs/heads/<head.ref>&direction=desc&per_page=100`, with the installation token.
 
-It takes the newest entry whose `after` is the pull request's `head.sha`. The App is trusted only when that entry's `activity_type` is `push`, `force_push` or `branch_creation` and its `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over).
+When the answer's `head.sha` is not the admitted head (the branch moved after the caller read it), the App is untrusted without an activity read, so its push of a newer head never vouches for an older one another account pushed (#5102). Otherwise it takes the newest entry whose `after` is that head. The App is trusted only when that entry's `activity_type` is `push`, `force_push` or `branch_creation` and its `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over).
 
 GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so the author's own push shows the author's write access, not only another writer's.
 
@@ -70,7 +70,7 @@ The proof shows the access at the moment of the push; a revoked installation can
 
 Any failure is untrusted: an address that is no GitHub pull request (`ChangeNotFound`, before any request), a refused or unreachable read of the pull request, the permission or the activity (a `404` too), an answer without the author's login or type or without a `head.repo` key, a permission answer about another login, a malformed activity answer, a failed token mint, a refused installation check, a read the rate-limit pause refuses (`ForgeRateLimited`) and anything else thrown. Each logs one warning.
 
-A malformed activity answer is one that is not a list, or that holds an entry without a string `after` or `activity_type`, without an `actor` key, or with an `actor.id` that is not an integer.
+A malformed activity answer is one that is not a list, or that holds an entry without a string `after` or `activity_type`, without an `actor` key, or with an `actor` that is neither null nor an object with an integer `id` (a bare number such as `207` too).
 
 The author trust's activity read goes through `TrustAnswers::ofInstallation()` and `GitHubCalls::asInstallation()` like its pull request read, so the rate-limit pause holds it, and it is an essential call the reserve never holds (see **Rate limits** and **Reserve for essential calls** below).
 

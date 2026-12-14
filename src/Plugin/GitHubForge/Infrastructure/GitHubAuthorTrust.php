@@ -6,6 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use NoDiscard;
 use Psr\Log\LoggerInterface;
@@ -26,10 +27,10 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     }
 
     #[NoDiscard('an author nobody looks at may run code on the host')]
-    public function isAuthorTrusted(ChangeId $change): bool
+    public function isAuthorTrusted(ChangeId $change, CommitId $head): bool
     {
         try {
-            return $this->trustOfAuthor(PullRequestAddress::of($change));
+            return $this->trustOfAuthor(PullRequestAddress::of($change), $head);
             // Boundary: logs any failure and counts the author as untrusted, because a check that cannot answer must never let a head run.
         } catch (Throwable $unanswered) {
             $this->logger->warning('The pull request author counts as untrusted, because the trust check could not answer.', ['change' => $change->value, 'exception' => $unanswered]);
@@ -38,7 +39,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         }
     }
 
-    private function trustOfAuthor(PullRequestAddress $pull): bool
+    private function trustOfAuthor(PullRequestAddress $pull, CommitId $admitted): bool
     {
         $answer = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value);
         [$login, $type, $account] = $this->authorOf($answer);
@@ -50,9 +51,18 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
         return match ($type) {
             'User' => $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers(),
-            'Bot' => $this->pushedItsOwnHead($pull, $this->headOf($answer), $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
+            'Bot' => $this->pushedTheAdmittedHead($pull, $this->headOf($answer), $admitted, $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
             default => false,
         };
+    }
+
+    // A branch that moved since the caller admitted its head proves nothing about that head, because the App's push of the newer head would vouch for a head another account pushed; the next head is asked about on its own.
+    /**
+     * @param array{ref: string, sha: string} $head
+     */
+    private function pushedTheAdmittedHead(PullRequestAddress $pull, array $head, CommitId $admitted, int $account): bool
+    {
+        return $head['sha'] === $admitted->hash && $this->pushedItsOwnHead($pull, $head, $account);
     }
 
     /**
@@ -140,8 +150,8 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         $after = is_array($activity) ? ($activity['after'] ?? null) : null;
         $type = is_array($activity) ? ($activity['activity_type'] ?? null) : null;
         $actor = is_array($activity) && array_key_exists('actor', $activity) ? $activity['actor'] : false;
-        // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null.
-        $account = is_array($actor) ? ($actor['id'] ?? false) : $actor;
+        // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null; any other actor must be an object with an id, because a bare number is no account GitHub names.
+        $account = null === $actor ? null : (is_array($actor) ? ($actor['id'] ?? false) : false);
 
         return is_string($after) && is_string($type) && (null === $account || is_int($account)) ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }

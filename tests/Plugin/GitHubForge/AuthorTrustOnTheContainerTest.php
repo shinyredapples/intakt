@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -30,6 +31,7 @@ use Symfony\Component\Clock\ClockInterface;
 #[CoversClass(GitHubAuthorTrust::class)]
 #[UsesClass(AppJwt::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(ExpectedInstallation::class)]
 #[UsesClass(Installation::class)]
@@ -87,7 +89,7 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
         $trust = self::getContainer()->get('intakt.test.author_trust');
         self::assertInstanceOf(GitHubAuthorTrust::class, $trust);
 
-        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest)));
+        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest), RecordedTrust::headOf($pullRequest)));
     }
 
     protected function setUp(): void

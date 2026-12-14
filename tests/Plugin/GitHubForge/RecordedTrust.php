@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -60,6 +61,12 @@ final class RecordedTrust
     public const string PULL_BY_APP_WITHOUT_ACCOUNT = 'https://github.com/acme/widget/pull/19';
     public const string PULL_BY_APP_MERGING_ITS_HEAD = 'https://github.com/acme/widget/pull/20';
     public const string PULL_BY_APP_WHOSE_PUSHER_WAS_DELETED = 'https://github.com/acme/widget/pull/21';
+    public const string PULL_BY_APP_AFTER_ITS_HEAD_MOVED = 'https://github.com/acme/widget/pull/22';
+    // The head the watcher admitted before the App pushed over it: alice pushed it, the pull request answer already reports the App's newer head.
+    public const string HEAD_BEFORE_THE_MOVE = '3434343434343434343434343434343434343434';
+    public const string PULL_BY_APP_WITH_SCALAR_ACTOR = 'https://github.com/acme/widget/pull/23';
+    public const string PULL_BY_APP_WITHOUT_HEAD_BRANCH = 'https://github.com/acme/widget/pull/24';
+    public const string PULL_BY_APP_WITH_ACTIVITY_OBJECT = 'https://github.com/acme/widget/pull/25';
     public const string PULL_UNKNOWN = 'https://github.com/acme/widget/pull/99';
 
     private const array PULLS = [
@@ -84,6 +91,10 @@ final class RecordedTrust
         19 => 'pull_by_app_without_id.json',
         20 => 'pull_by_app_merging_its_head.json',
         21 => 'pull_by_app_whose_pusher_was_deleted.json',
+        22 => 'pull_by_app_after_its_head_moved.json',
+        23 => 'pull_by_app_with_scalar_actor.json',
+        24 => 'pull_by_app_without_head_branch.json',
+        25 => 'pull_by_app_with_activity_object.json',
     ];
 
     // Keyed by the full ref and listed newest first, because the author trust asks for `refs/heads/<branch>` in GitHub's default order.
@@ -98,6 +109,9 @@ final class RecordedTrust
         'refs/heads/feat/18-renamed' => 'activity_other_account_pushed.json',
         'refs/heads/feat/20-merged-in' => 'activity_app_merged_in.json',
         'refs/heads/feat/21-deleted-pusher' => 'activity_deleted_actor.json',
+        'refs/heads/feat/22-moved' => 'activity_app_pushed_after_a_writer.json',
+        'refs/heads/feat/23-scalar-actor' => 'activity_scalar_actor.json',
+        'refs/heads/feat/25-object' => 'activity_object.json',
     ];
 
     /** @var list<string> */
@@ -110,6 +124,17 @@ final class RecordedTrust
         private readonly ClockInterface $readerClock,
         private readonly int $tokenStatus = 201,
     ) {
+    }
+
+    // Read from the recorded answer, so a test admits the head GitHub reports unless it moves the branch on purpose; a pull request without a recorded head gets any well-formed one, because its trust fails before the head counts.
+    public static function headOf(string $pullRequest): CommitId
+    {
+        $fixture = self::PULLS[(int) substr((string) strrchr($pullRequest, '/'), 1)] ?? null;
+        $answer = null === $fixture ? null : json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$fixture), true, flags: JSON_THROW_ON_ERROR);
+        $head = is_array($answer) ? ($answer['head'] ?? null) : null;
+        $sha = is_array($head) ? ($head['sha'] ?? null) : null;
+
+        return new CommitId(is_string($sha) ? $sha : str_repeat('0', 40));
     }
 
     public function client(): MockHttpClient
