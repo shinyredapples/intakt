@@ -139,7 +139,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->ci->idOf($job)));
         }
 
-        /** @var list<array<mixed>> $steps */
+        /* @var list<array<mixed>> $steps */
         return $steps;
     }
 
