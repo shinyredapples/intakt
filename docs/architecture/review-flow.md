@@ -855,7 +855,9 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 <a id="recovered-owner-findings"></a>`bin/console intakt:review:recover-owner-findings` (issue #5046, part 2 of #5038; `UseCase/RecoverOwnerFindings/OwnerFindingsRecovery`) fills both owner-findings columns of each round published before `Version20261213100000`: a status that counts and both columns null (`ReviewRound::publishedBeforeOwnerFindingsWereKept()`). The value comes from `VerdictForTheLoop::recoveredOwnerFindingsOf()`: the round's `JudgeDone` event and the merged act list `StoredFindings::actListOf()` builds from it, by the same `LoopReviewComment::ownerFindings()` rule. A replay, a round that is not judged and a blocked decision recover `none`.
 
-Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too, and only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
+Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too.
+
+It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
@@ -905,7 +907,9 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 
 In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
 
-Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them, and `OwnerFindingsRecovery::recover()` fills them again. Both read the stored value (`ReviewRound::publishedOwnerFindings()`). A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
+Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them, and `OwnerFindingsRecovery::recover()` fills them again. Both read the stored value (`ReviewRound::publishedOwnerFindings()`).
+
+A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
 
 `tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
 

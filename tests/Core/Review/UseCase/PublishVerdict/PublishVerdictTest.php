@@ -1804,7 +1804,7 @@ final class PublishVerdictTest extends KernelTestCase
         return [$this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null, $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()];
     }
 
-    // Emptied as the release before left the row, then recovered as the upgrade does.
+    // Emptied first, because that is how the release before leaves the row, and recovered by the service the upgrade's command runs, so the row reads what an upgraded install reads.
     private function upgrade(string $roundId): void
     {
         $this->forgetOwnerFindings($roundId);
