@@ -72,7 +72,7 @@ final readonly class CheckHandBackCommand
     private function routeInWords(HandBackRoute $route): string
     {
         return match ($route) {
-            HandBackRoute::SentBack => 'sent back to the builder',
+            HandBackRoute::SentBack => 'sent back to the Developer',
             HandBackRoute::HandedOver => 'handed over',
         };
     }

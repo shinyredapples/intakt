@@ -86,7 +86,6 @@
       "a1cb007e92e225ce": 331,
       "ba726c5e328d53e4": 770,
       "bc37d9d331bb959d": 132,
-      "edc78170c7f0c48d": 1845,
       "f50a23e85fe6fc8c": 233
     },
     "docs/architecture/build-usage.md": {
@@ -111,7 +110,6 @@
     },
     "docs/architecture/check-job.md": {
       "051febec714f46fa": 111,
-      "06fb1df9a635c1da": 160,
       "16c65db868827089": 116,
       "2aa857fbb51b4e1a": 102,
       "443fa08c5a914fd7": 104,
@@ -332,7 +330,6 @@
       "e557ce73776696f6": 148
     },
     "docs/architecture/hand-back.md": {
-      "1d3e4e25538e6256": 218,
       "4da830a2a829b399": 329,
       "6b5b50d864d485ed": 97,
       "6d7cc0e602222484": 256,
@@ -548,7 +545,6 @@
       "544ba2ee697c32e6": 619,
       "86afe449a3522629": 89,
       "ae2eb33388932dd1": 81,
-      "f19f256df5e9a85b": 4497,
       "f88df966d6366513": 193
     },
     "docs/architecture/quorum-policies.md": {
@@ -1615,7 +1611,6 @@
       "24f1a2a7dbd50224": 271,
       "2579d221e5383dba": 188,
       "258e62203a0588f4": 574,
-      "26506d0ab363c38b": 248,
       "26aac8d114908a7d": 232,
       "27ebcfed1c860e91": 89,
       "27f198b069ea3153": 303,
@@ -1712,7 +1707,6 @@
       "858ff72cb1d5c59f": 170,
       "860cc15db4afd341": 103,
       "863f1a4c70091506": 206,
-      "86d95de375a58bb2": 278,
       "8936b1db5801377e": 118,
       "8968e6c0145e7002": 278,
       "8d82a8e81ccba9ed": 85,
@@ -1722,7 +1716,6 @@
       "916b67640b3ffeeb": 96,
       "923f9e5c5a73bbae": 155,
       "92db7f4577439397": 385,
-      "9388cad401dd6513": 241,
       "9746cd85bf06931c": 336,
       "978b1db5016a48e6": 123,
       "9947b1b5cb4b0743": 121,
@@ -1843,7 +1836,6 @@
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
       "8ae36fcb811fb757": 122,
-      "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
       "ec450ea5f08af426": 86
     },
@@ -1869,6 +1861,6 @@
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1631,
     "docs/user/08-when-something-goes-wrong.md": 2654,
-    "docs/user/README.md": 2454
+    "docs/user/README.md": 2453
   }
 }
