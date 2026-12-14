@@ -129,6 +129,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return 0 === $position || $position > $stored || $this->rowsUpTo($projection, $position) !== $rows;
     }
 
+    // Counted on every append, because only the count tells a late row below the applied position; the ledger's index on kind and position answers it from the index alone.
     private function rowsUpTo(LedgerProjection $projection, int $position): int
     {
         return $this->numberOf($this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [$projection->kind()->value, $position]));

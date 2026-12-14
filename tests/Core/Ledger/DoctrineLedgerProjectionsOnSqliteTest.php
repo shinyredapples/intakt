@@ -165,7 +165,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame([[1, '"first"'], [2, '"second"']], $this->projection->applied);
     }
 
-    // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction holds a view without the other writer's row, which the other writer then commits with its position before this one appends.
+    // Forced order on two connections: this one's transaction reads first, so an engine that keeps one snapshot per transaction (InnoDB's repeatable read) holds a view without the other writer's row, which the other writer then commits with its position before this one appends. One recorded state serves both, as the kept table does, so a rebuild from the stale view would show as a lost row.
     public function testAnAppendWhoseSnapshotPredatesAnotherWritersCommitDropsNoneOfItsRows(): void
     {
         if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
@@ -181,7 +181,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
             $other->transactional(function (Connection $other): void {
                 $this->storeWithoutTheListener(2, 'second', $other);
-                new DoctrineLedgerProjections($other)->catchUpWith(new RecordingProjection(), 2);
+                new DoctrineLedgerProjections($other)->catchUpWith($this->projection, 2);
             });
             $this->storeWithoutTheListener(3, 'third');
             $this->projections->catchUpWith($this->projection, 3);
@@ -190,9 +190,14 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             $other->close();
         }
 
-        self::assertSame(1, $this->projection->forgotten);
-        self::assertSame([[1, '"first"']], array_slice($this->projection->applied, 0, 1));
+        // Only the rows both engines agree on, because on a statement snapshot (PostgreSQL's read committed) the append already sees the second row and applies the third.
+        self::assertSame([1, [[1, '"first"'], [2, '"second"']]], [$this->projection->forgotten, array_slice($this->projection->applied, 0, 2)]);
         self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
+
+        $this->projections->catchUp($this->projection);
+
+        self::assertSame([1, [[1, '"first"'], [2, '"second"'], [3, '"third"']]], [$this->projection->forgotten, $this->projection->applied]);
+        self::assertSame([3, 3], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
     public function testALedgerThatLostRowsAppliesTheRemainingRowsAgain(): void
