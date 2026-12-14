@@ -15,6 +15,8 @@ use Psr\Log\NullLogger;
 #[CoversNothing]
 final class ReviewRoundPublicationPrecisionMigrationTest extends TestCase
 {
+    private const string CLEAR_STALE_OWNER_FINDINGS = 'UPDATE review_round SET published_owner_findings = NULL WHERE published_owner_findings_at <> published_status_at';
+
     public function testPostgreSqlKeepsTheMicrosecondsOfBothPublicationTimes(): void
     {
         self::assertSame([
@@ -80,8 +82,6 @@ final class ReviewRoundPublicationPrecisionMigrationTest extends TestCase
         self::assertSame([null, null], $row);
     }
 
-    private const string CLEAR_STALE_OWNER_FINDINGS = 'UPDATE review_round SET published_owner_findings = NULL WHERE published_owner_findings_at <> published_status_at';
-
     /**
      * @param array{driver: 'pdo_pgsql'|'pdo_mysql'|'pdo_sqlite', serverVersion?: string, memory?: bool} $parameters
      *
@@ -118,6 +118,6 @@ final class ReviewRoundPublicationPrecisionMigrationTest extends TestCase
 
     private static function text(mixed $value): ?string
     {
-        return \is_string($value) ? $value : null;
+        return is_string($value) ? $value : null;
     }
 }
