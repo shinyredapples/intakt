@@ -19,31 +19,26 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      # Only a check job that failed in this attempt counts, and only a report uploaded after it started: a run ID spans
-      # attempts, and an earlier attempt's report must not pass as this one's.
+      # A run ID spans attempts, so the job, the metadata and the report are all of this attempt only.
       - name: Look up the failed check job of this attempt
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
-          started=$(gh api "$api/attempts/$ATTEMPT/jobs?per_page=100" | jq -r '[.jobs[] | select(.name == "check" and .conclusion == "failure")][0].started_at // ""')
-          if [ -z "$started" ]; then echo "failed=false" >> "$GITHUB_OUTPUT"; echo "no failed check job in this attempt"; exit 0; fi
-          fresh=$(gh api "$api/artifacts?name=check-raw-$HEAD_SHA" | jq -r --arg started "$started" 'any(.artifacts[]; .created_at >= $started)')
-          gh api "$api/attempts/$ATTEMPT" > "$RUNNER_TEMP/run.json"
-          echo "failed=true" >> "$GITHUB_OUTPUT"
-          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          failed=$(gh api "$api/jobs?per_page=100" --jq 'any(.jobs[]; .name == "check" and .conclusion == "failure")')
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          if [ "$failed" = true ]; then gh api "$api" > "$RUNNER_TEMP/run.json"; fi
       # A missing report leaves raw.json absent, which bin/check-result reports as unparsed.
       - name: Download the raw check report
-        if: steps.check.outputs.fresh == 'true'
+        if: steps.check.outputs.failed == 'true'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: check-raw-${{ github.event.workflow_run.head_sha }}
+          name: check-raw-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/raw
