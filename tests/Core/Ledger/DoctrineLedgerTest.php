@@ -225,14 +225,15 @@ final class DoctrineLedgerTest extends KernelTestCase
     public function testAReadOfKindsFromAnEventReturnsThatEventAndTheLaterOnesOfThoseKindsInOrder(): void
     {
         $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
-        $ids = [];
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'before'))->succeeded());
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, 'first'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
 
-        foreach ([[LedgerEventKind::ReviewerStarted, 'before'], [LedgerEventKind::ReviewStarted, 'first'], [LedgerEventKind::JudgeDone, 'other kind'], [LedgerEventKind::ReviewerStarted, 'later'], [LedgerEventKind::ReviewStarted, 'last']] as [$kind, $payload]) {
-            $ids[$payload] = $ledger->append(new LedgerEvent($kind, $payload))->id;
+        foreach ([[LedgerEventKind::JudgeDone, 'other kind'], [LedgerEventKind::ReviewerStarted, 'later'], [LedgerEventKind::ReviewStarted, 'last']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
         }
-        self::assertInstanceOf(Uuid::class, $ids['first']);
 
-        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($ids['first'], LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
 
         self::assertSame(['first', 'later', 'last'], $payloads);
     }

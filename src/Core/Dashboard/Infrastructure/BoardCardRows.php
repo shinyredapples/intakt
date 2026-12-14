@@ -24,6 +24,10 @@ final class BoardCardRows
     /** @var array<string, true> */
     private array $historyAdded = [];
 
+    // The calls a kept row tied to one of the completed cards' rounds, because the call's settled row, appended later, names only the call.
+    /** @var array<string, true> */
+    private array $cardCalls = [];
+
     public function __construct(private readonly LedgerRounds $rounds, private readonly Ledger $ledger)
     {
     }
@@ -61,21 +65,38 @@ final class BoardCardRows
      */
     private function addHistory(RecordedEvents $events, array $rounds): void
     {
-        $calls = [];
-
         foreach ($events as $recorded) {
-            $id = $recorded->id->toRfc4122();
-            [$round, $call] = $this->namesOf($recorded);
-            $ofTheCards = null !== $round && isset($rounds[$round]);
-
-            if ($ofTheCards && null !== $call) {
-                $calls[$call] = true;
+            if ($this->isOfTheCards($recorded, $rounds)) {
+                $this->addOnce($recorded);
             }
+        }
+    }
 
-            if (($ofTheCards || (null !== $call && isset($calls[$call]))) && !isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
-                $this->historyAdded[$id] = true;
-                $this->rounds->add($recorded);
-            }
+    /**
+     * @param array<string, true> $rounds
+     */
+    private function isOfTheCards(RecordedEvent $recorded, array $rounds): bool
+    {
+        [$round, $call] = $this->namesOf($recorded);
+
+        if (null === $round || !isset($rounds[$round])) {
+            return null !== $call && isset($this->cardCalls[$call]);
+        }
+
+        if (null !== $call) {
+            $this->cardCalls[$call] = true;
+        }
+
+        return true;
+    }
+
+    private function addOnce(RecordedEvent $recorded): void
+    {
+        $id = $recorded->id->toRfc4122();
+
+        if (!isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
+            $this->historyAdded[$id] = true;
+            $this->rounds->add($recorded);
         }
     }
 

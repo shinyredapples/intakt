@@ -180,7 +180,7 @@ final class LedgerRounds
         return $this->counted()->callsOf($rounds);
     }
 
-    // The start row added first among the rounds, which is the oldest when the rows were added in append order, as a board's card read adds them; null when none of them was started readably.
+    // The one added first, because a board's card read adds its rows in append order, so it is the oldest start, after which every row of these rounds was appended; null when none of them was started readably.
     /**
      * @param list<string> $rounds
      */

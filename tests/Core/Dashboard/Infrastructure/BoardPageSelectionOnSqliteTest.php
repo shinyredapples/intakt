@@ -251,7 +251,7 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     // The older review's rows come before every shown card's start, so the read must not compare their text at all; a read that searched the payloads for the shown rounds compared each of them (#4859).
     public function testTheShownCardsHistoryReadInspectsNoPayloadOfAReviewOffEveryPage(): void
     {
-        $older = $this->startOne('widgets', 'older');
+        [$older] = $this->start('widgets', 1, 'older');
         $this->judge($older);
         for ($reviewer = 0; $reviewer < 300; ++$reviewer) {
             $this->append(LedgerEventKind::ReviewerStarted, ['round' => $older, 'reviewer' => 'older-'.$reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-a']);
