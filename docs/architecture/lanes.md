@@ -607,7 +607,7 @@ It marks the pair only when every check holds, in this order, and stops at the f
 1. The Build contract `IssueOfChange::issueOf()` names the issue: the newest passed `pull_request` build step that opened the change ([Build rework](build-rework.md)). A pull request no build opened reads nothing from the forge.
 2. The project's default branch, pinned to its head, comes from `ProjectForgeBranches`.
 3. `CiGateEvidence::failedGatesOnBranch()` names `audit` failing on exactly that head; the earliest such `failedAt` counts.
-4. `CiGateEvidence::gatePassesOfChange()` names a gate step that passed on the fix's own head, for this pull request, and started at or after that `failedAt`. A passed gate step means the whole `bin/check`, the audit with it, ran and passed; a green workflow that never ran the gates proves nothing. A pass from before main's failure may predate the advisory.
+4. `CiGateEvidence::gatePassesOfChange()` names a gate step of `.github/workflows/ci.yml` that passed on the fix's own head, for this pull request, and started at or after that `failedAt`. A passed gate step means the whole `bin/check`, the audit with it, ran and passed; a green workflow that never ran the gates proves nothing. A pass from before main's failure may predate the advisory.
 5. `ComparedPaths::changedSince(main head, fix head)` lists a lock file. A head that leaves them as main has them passed its audit for another reason.
 6. `ComparedPaths::differingBetween(main head, fix head, those lock files)` finds at least one whose content differs on the two heads. A lock file main and the pull request changed alike since they parted is no change of the pull request's own.
 
