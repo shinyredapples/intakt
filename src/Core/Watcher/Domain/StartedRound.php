@@ -106,9 +106,4 @@ final class StartedRound
     {
         return $this->withdrawalRequested;
     }
-
-    public function hasEnded(): bool
-    {
-        return $this->ended;
-    }
 }

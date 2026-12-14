@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\Infrastructure;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\QueryBuilder;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Review\Contract\RoundStalls;
 use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
@@ -36,9 +37,7 @@ final readonly class ReviewSlots implements ReviewRoundEnds
 
     public function free(): int
     {
-        $this->endStalled();
-
-        return max(0, $this->slots - $this->held());
+        return max(0, $this->slots - $this->heldAfterStalls());
     }
 
     // Counted again under one install-wide lock held until the start has committed or rolled back, because two projects' ticks may each have been admitted into the last free slot. Tried without waiting, because a tick has a time budget and the head stays due for the next one.
@@ -105,45 +104,21 @@ final readonly class ReviewSlots implements ReviewRoundEnds
     }
 
     // A round past its wait ceiling is abandoned, as every door that waits for it gives up then; its end is committed before the count, each in its own transaction, so a round whose end fails keeps its slot and is asked again at the next count.
-    private function endStalled(): void
-    {
-        foreach ($this->heldRounds() as $round) {
-            if ($this->stalls->pastItsWaitCeiling($round)) {
-                $this->entities->getConnection()->transactional(fn () => $this->ended($round));
-            }
-        }
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function heldRounds(): array
+    private function heldAfterStalls(): int
     {
         /** @var list<string> $rounds */
-        $rounds = $this->entities->createQueryBuilder()
-            ->select('r.roundId')
-            ->from(StartedRound::class, 'r')
-            ->where('r.stale = :fresh AND r.ended = :open')
-            ->setParameter('fresh', false)
-            ->setParameter('open', false)
-            ->getQuery()
-            ->getSingleColumnResult();
+        $rounds = $this->holders()->select('r.roundId')->getQuery()->getSingleColumnResult();
+        $held = 0;
 
-        return $rounds;
-    }
+        foreach ($rounds as $round) {
+            if ($this->stalls->pastItsWaitCeiling($round)) {
+                $this->entities->getConnection()->transactional(fn () => $this->ended($round));
+            } else {
+                ++$held;
+            }
+        }
 
-    private function held(): int
-    {
-        $held = $this->entities->createQueryBuilder()
-            ->select('COUNT(r.roundId)')
-            ->from(StartedRound::class, 'r')
-            ->where('r.stale = :fresh AND r.ended = :open')
-            ->setParameter('fresh', false)
-            ->setParameter('open', false)
-            ->getQuery()
-            ->getSingleScalarResult();
-
-        return (int) $held;
+        return $held;
     }
 
     // Read as values and not as entities, because a loaded round would stay in the worker's entity manager and hide a later change of its row.
@@ -153,16 +128,23 @@ final readonly class ReviewSlots implements ReviewRoundEnds
     private function holding(string $project): array
     {
         /** @var list<array{roundId: string, change: string, head: string}> $rounds */
-        $rounds = $this->entities->createQueryBuilder()
+        $rounds = $this->holders()
             ->select('r.roundId', 'r.change', 'r.head')
-            ->from(StartedRound::class, 'r')
-            ->where('r.project = :project AND r.stale = :fresh AND r.ended = :open')
+            ->andWhere('r.project = :project')
             ->setParameter('project', $project)
-            ->setParameter('fresh', false)
-            ->setParameter('open', false)
             ->getQuery()
             ->getArrayResult();
 
         return $rounds;
+    }
+
+    // The one rule for which rounds hold a slot, so the count and the ends it records look at the same rounds.
+    private function holders(): QueryBuilder
+    {
+        return $this->entities->createQueryBuilder()
+            ->from(StartedRound::class, 'r')
+            ->where('r.stale = :fresh AND r.ended = :open')
+            ->setParameter('fresh', false)
+            ->setParameter('open', false);
     }
 }

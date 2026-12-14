@@ -83,9 +83,8 @@ final class ReviewSlotsTest extends KernelTestCase
         $this->stalls->stall('round-stalled');
 
         $free = $this->slots(2)->free();
-        $stalled = $this->entities->getRepository(StartedRound::class)->findOneBy(['roundId' => 'round-stalled']);
 
-        self::assertSame([1, ['round-in-time'], true], [$free, $this->holding(), $stalled?->hasEnded()]);
+        self::assertSame([1, ['round-in-time'], ['round-stalled']], [$free, $this->holding(), $this->endedRounds()]);
     }
 
     public function testAStallWhoseEndCannotBeWrittenKeepsItsSlotAndTheCountFails(): void
@@ -236,6 +235,17 @@ final class ReviewSlotsTest extends KernelTestCase
     {
         /** @var list<string> $rounds */
         $rounds = $this->entities->getConnection()->fetchFirstColumn('SELECT round_id FROM watcher_started_round WHERE round_ended = ? ORDER BY round_id', [false], ['boolean']);
+
+        return $rounds;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function endedRounds(): array
+    {
+        /** @var list<string> $rounds */
+        $rounds = $this->entities->getConnection()->fetchFirstColumn('SELECT round_id FROM watcher_started_round WHERE round_ended = ? ORDER BY round_id', [true], ['boolean']);
 
         return $rounds;
     }
