@@ -915,7 +915,7 @@ Each of these runs twice from one data provider (`publishedRoundKinds`): once on
 
 A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
 
-`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
+`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown, also with a status time in the same second; the marker stays `1970-01-01 00:00:00`; owner findings stored in whole seconds by the release before this fix still read back.
 
 In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
