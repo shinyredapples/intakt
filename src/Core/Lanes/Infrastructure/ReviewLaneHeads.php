@@ -160,20 +160,23 @@ final readonly class ReviewLaneHeads
     // Keyed by the entry's id, which every replacement renews, so a look at a replaced head never marks the newer head's CI finished; the first finished moment stays, while the mark's look moves on; true only for the write that first found the head green, decided by the row and not by the look's snapshot, so of two overlapping looks only one is first and an older green look a newer red look outran is not.
     public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): bool
     {
-        $first = 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_finished_at = ?, ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND ci_finished_at IS NULL AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$at, $look, $look, $look, $queued->id, $look],
-            [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-        );
+        return $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): bool {
+            // The mark's look moves first and takes the row's lock, so an older look's red write after it changes nothing, and a newer look's red write waits for this transaction.
+            if (0 === $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+                [$look, $look, $look, $queued->id, $look],
+                [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+            )) {
+                return false;
+            }
 
-        // Matches nothing after the first write, because that write already moved the mark's look to this one.
-        $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-            [$look, $look, $look, $queued->id, $look],
-            [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-        );
-
-        return $first;
+            // Only while this look still holds the mark, so a newer look's red write that landed in between is never covered by this green one.
+            return 1 === $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_mark_look = ? AND ci_finished_at IS NULL',
+                [$at, $queued->id, $look],
+                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+            );
+        });
     }
 
     // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.
