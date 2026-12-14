@@ -12,7 +12,7 @@ final class PhpLooseScan
 {
     // Public, because PhpDeclarations counts these kinds in one symbol table, as PHP keeps them, and SoughtName accepts exactly these kind words.
     public const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
-    private const array MODIFIERS = [T_ATTRIBUTE, T_ABSTRACT, T_FINAL, T_READONLY];
+    private const array MODIFIERS = [T_ABSTRACT, T_FINAL, T_READONLY];
 
     private readonly PhpBlocks $blocks;
     private bool $atStart = true;
@@ -22,6 +22,8 @@ final class PhpLooseScan
     // Any top-level statement other than a namespace, declare or import, because an import below one does not reach the code above it.
     private bool $statementBefore = false;
     private bool $lateImport = false;
+    // The closer of the top-level attribute being read, because its arguments may hold a closure that declares something, and the declaration after it still starts at the top level.
+    private ?int $attributeEnd = null;
     private int $namespaces = 0;
     private string $namespace = '';
     private PhpImports $imports;
@@ -92,7 +94,21 @@ final class PhpLooseScan
             return $this->startStatement($i);
         }
 
+        if ($i === $this->attributeEnd) {
+            $this->attributeEnd = null;
+            $this->code($i);
+
+            return $this->startStatement($i);
+        }
+
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
+    }
+
+    private function attribute(int $i): int
+    {
+        $this->attributeEnd = $this->tokens->matching($i);
+
+        return $this->code($i);
     }
 
     private function startStatement(int $i): int
@@ -107,7 +123,8 @@ final class PhpLooseScan
         $token = $this->tokens->at($i);
 
         return match (true) {
-            $token->is(self::MODIFIERS) => $this->startStatement($token->is(T_ATTRIBUTE) ? $this->tokens->matching($i) : $i),
+            $token->is(T_ATTRIBUTE) => $this->attribute($i),
+            $token->is(self::MODIFIERS) => $this->startStatement($i),
             $token->is(T_NAMESPACE) => $this->namespaceStatement($i),
             $token->is(T_DECLARE) => $this->declareStatement($i),
             $token->is(T_USE) => $this->import($i),

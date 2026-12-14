@@ -149,6 +149,14 @@ final class PhpDeclarationsTest extends TestCase
         );
     }
 
+    public function testAFunctionAlsoDeclaredInAnAttributeClosureIsUncertain(): void
+    {
+        self::assertSame(
+            [['kind' => 'function', 'name' => 'helper', 'certain' => false], ['kind' => 'class', 'name' => 'Cart', 'certain' => true], ['kind' => 'function', 'name' => 'helper', 'certain' => false]],
+            PhpDeclarations::in('<?php #[Hook(static function () { function helper() {} })] class Cart {} function helper() {}')->all(),
+        );
+    }
+
     public function testTheMembersOfAClassLikeDeclaredTwiceAreUncertainToo(): void
     {
         self::assertSame(
