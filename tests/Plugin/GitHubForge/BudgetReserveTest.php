@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
@@ -40,16 +41,16 @@ final class BudgetReserveTest extends TestCase
     private LockFactory $locks;
     private RateLimitReadings $readings;
 
+    #[DoesNotPerformAssertions]
     public function testWithoutAReadingEveryListingIsAdmitted(): void
     {
         $reserve = $this->reserve();
 
         $reserve->admitListing('alpha');
         $reserve->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
+    #[DoesNotPerformAssertions]
     public function testAtTheReserveEveryListingIsAdmitted(): void
     {
         $this->read(remaining: 1000);
@@ -57,8 +58,6 @@ final class BudgetReserveTest extends TestCase
 
         $reserve->admitListing('alpha');
         $reserve->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testBelowTheReserveTheSecondListingOfATickWaitsForTheReset(): void
@@ -72,6 +71,7 @@ final class BudgetReserveTest extends TestCase
         self::assertEquals(new MockClock('2026-11-25 10:30:00 UTC')->now(), $limited->resetsAt);
     }
 
+    #[DoesNotPerformAssertions]
     public function testBelowTheReserveAListingIsAdmittedAgainOneTickLater(): void
     {
         $this->read(remaining: 999);
@@ -79,8 +79,6 @@ final class BudgetReserveTest extends TestCase
         $this->clock->modify('+60 seconds');
 
         $this->reserve()->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testBelowTheReserveAListingHalfATickAfterTheLastWaitsForTheReset(): void
@@ -112,6 +110,7 @@ final class BudgetReserveTest extends TestCase
         self::assertSame(2, $admitted);
     }
 
+    #[DoesNotPerformAssertions]
     public function testBelowTheReserveATickThatRanEarlyKeepsItsListingButAddsNoneBeforeTheNextTick(): void
     {
         $this->read(remaining: 999);
@@ -124,8 +123,6 @@ final class BudgetReserveTest extends TestCase
         $this->refusal($reserve, 'alpha');
         $this->clock->modify('2026-11-25 10:02:00 UTC');
         $reserve->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testBelowTheReserveAnEarlyListingsDebtOutlivesTheTickItsSlotWasSavedIn(): void
@@ -158,6 +155,7 @@ final class BudgetReserveTest extends TestCase
         self::assertSame(new MockClock('2026-11-25 10:02:00 UTC')->now()->getTimestamp(), $slot->get());
     }
 
+    #[DoesNotPerformAssertions]
     public function testBelowTheReserveTheNextTicksListingIsAdmittedWhenTheEarlierTickRanAFewSecondsLate(): void
     {
         $this->clock->modify('2026-11-25 10:00:03.200 UTC');
@@ -167,10 +165,9 @@ final class BudgetReserveTest extends TestCase
         $this->clock->modify('2026-11-25 10:01:00.500 UTC');
 
         $reserve->admitListing('beta');
-
-        $this->expectNotToPerformAssertions();
     }
 
+    #[DoesNotPerformAssertions]
     public function testBelowTheReserveEachProjectKeepsTheListingOfItsTick(): void
     {
         $this->read(remaining: 999);
@@ -178,8 +175,6 @@ final class BudgetReserveTest extends TestCase
 
         $reserve->admitListing('alpha');
         $reserve->admitListing('beta');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testBelowTheReserveEveryWatchedProjectIsListedOnEveryTick(): void
@@ -204,6 +199,7 @@ final class BudgetReserveTest extends TestCase
         self::assertNotSame(BudgetReserve::slotKey('678', '1:a'), BudgetReserve::slotKey('6781:', 'a'));
     }
 
+    #[DoesNotPerformAssertions]
     public function testOnceTheResetHasPassedListingsAreAdmittedAgain(): void
     {
         $this->read(remaining: 10);
@@ -213,8 +209,6 @@ final class BudgetReserveTest extends TestCase
         $reserve = $this->reserve();
         $reserve->admitListing('alpha');
         $reserve->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testAListingWhileAnotherProcessTakesTheTicksListingWaitsForTheReset(): void
@@ -229,6 +223,7 @@ final class BudgetReserveTest extends TestCase
         self::assertEquals(new MockClock('2026-11-25 10:30:00 UTC')->now(), $limited->resetsAt);
     }
 
+    #[DoesNotPerformAssertions]
     public function testAnotherInstallationKeepsItsListings(): void
     {
         $this->read(remaining: 1);
@@ -236,10 +231,9 @@ final class BudgetReserveTest extends TestCase
 
         $other->admitListing('alpha');
         $other->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
+    #[DoesNotPerformAssertions]
     public function testAReserveOfNothingHoldsNoListingBack(): void
     {
         $this->read(remaining: 1);
@@ -247,8 +241,6 @@ final class BudgetReserveTest extends TestCase
 
         $reserve->admitListing('alpha');
         $reserve->admitListing('alpha');
-
-        $this->expectNotToPerformAssertions();
     }
 
     public function testAReserveOfTheWholeHourHoldsBackOnceOneCallIsSpent(): void
