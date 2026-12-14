@@ -99,14 +99,6 @@ final readonly class GitHubFailedJobs implements FailedJobs
         return array_values(array_filter($ci->runs, static fn (CiRun $held): bool => $held->origin->isSameAs($origin)));
     }
 
-    /**
-     * @param array<mixed> $run
-     */
-    private function refuse(array $run): never
-    {
-        throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
-    }
-
     // Without the pull request, so the order GitHub lists them in does not matter.
     /**
      * @param array<mixed> $run
@@ -198,6 +190,14 @@ final readonly class GitHubFailedJobs implements FailedJobs
         $value = $entry[$key] ?? null;
 
         return is_int($value) && $value > 0 ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without a positive "%s".', $key));
+    }
+
+    /**
+     * @param array<mixed> $run
+     */
+    private function refuse(array $run): never
+    {
+        throw new ForgeReadFailed(sprintf('GitHub lists run %d in another state than the lane read.', $this->positive($run, 'id')));
     }
 
     /**
