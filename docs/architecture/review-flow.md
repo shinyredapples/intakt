@@ -871,6 +871,22 @@ Not in the migration, because the rule needs the ledger and the act list service
 
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
+<a id="owner-findings-published"></a>Both writes also append an `owner_findings_published` ledger line (issue #5040; `RoundLedger::ownerFindingsPublished()`, payload `OwnerFindingsPublished`: round, project, change as stored, head and `findings` `open` or `none`) in the same transaction, under the round's row lock, but only when the stored owner findings change. So a publication taken again with the same value (a Messenger retry, an owner ask's `pending` over its approval) writes no line, and a round whose head cannot be read writes none.
+
+The line is the boundary the watcher counts the owner's approval from ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has no line, so no approval is recorded for it until its next publication changes them.
+
+<a id="owner-approvals"></a>**Owner approvals** (issue #5040, part 3 of #4920). `Watcher/Contract/WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose open owner findings still wait on the owner at that head, or null. It reads the change's `owner_findings_published` and `owner_approved_head` lines in append order (every spelling, compared canonically, only that head).
+
+The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
+
+`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits, it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)). On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, reads `ownerFindingsOpenAt()` again under it.
+
+It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits.
+
+So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The status, the label and the board do not read these lines yet.
+
+Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock, a publication taken again, a withdrawal, another head and project, and a recovered round.
+
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
 `KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them. That release publishes only after a rollback, so never in the second this release published.

@@ -50,6 +50,8 @@ Today Intakt reviews branches of a local git repository, from the dashboard, the
 
 It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. `status:waiting-on-you` and the Waiting on you column mean you have to decide something on it now; a pull request waiting for its builder (also because its CI is red), for CI or for the merge stays `status:in-review`. A changed label is put back by the next watcher pass that writes it successfully.
 
+When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
+
 Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.
 
 The reviewers of a watched pull request read its title and description first, when its author has write access and its branch is in the project's own repository, then the instruction you set in the project's `watch` section.

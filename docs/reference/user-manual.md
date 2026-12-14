@@ -1666,6 +1666,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
 
+  While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
+
+  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board do not read the approval yet. A review whose record the recovery command filled before this release is not asked about until it is published again.
+
   A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.
 
   The `id` is kept on one line, has secrets redacted and has `<!--` written as `&lt;!--`, as the finding lines do.

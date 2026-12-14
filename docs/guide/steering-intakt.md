@@ -81,11 +81,12 @@ When a Developer needs a decision the task doesn't cover, it doesn't guess: it e
 
 ## Approving
 
-When something needs you, the dashboard's "Waiting on you" column says exactly what to do. You are asked only about a version that has passed review and CI; one that reviewers sent back reaches you again once its fix has passed, as a new version to approve. (Planned:) A decision only you can make, such as a new package from an outside company, is asked as soon as it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
+When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked only about a version that passed review and CI; one sent back reaches you again as a new version once its fix passed. (Planned:) A decision only you can make, such as a new outside package, is asked once it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
 
 | What | How |
 |---|---|
 | merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
+| a finding only you settle | `approve <sha>` after its review's comment |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 

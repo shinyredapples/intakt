@@ -1329,7 +1329,6 @@
     },
     "docs/guide/steering-intakt.md": {
       "0e13fd132b0f67e9": 127,
-      "13fb0e8e10e4be6a": 87,
       "291c0eb100dbc8a2": 112,
       "60c1b9f6f6b77f37": 266,
       "cc7066cd3e879ede": 92,
@@ -1851,7 +1850,7 @@
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2235,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2368,
+    "docs/guide/steering-intakt.md": 2367,
     "docs/guide/symfony-in-intakt.md": 2642,
     "docs/guide/the-engine-room.md": 6119,
     "docs/guide/the-journey-of-a-task.md": 5330,
