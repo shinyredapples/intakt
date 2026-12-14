@@ -135,15 +135,15 @@ final readonly class FailingMains
         return null !== $reason && (LedgerEventKind::MainBootFailed === $recorded->event->kind || $failedFromStore) ? $reason : null;
     }
 
+    private function computedStateOf(RecordedEvent $recorded, PayloadFields $payload): ?string
+    {
+        return LedgerEventKind::BootResultComputed === $recorded->event->kind ? $payload->text('state') : null;
+    }
+
     // A result read from the store is main's current state, because only a worker that answers the gate from the stored row writes it, and only when it differs from what this reading shows.
     private function readFromStore(PayloadFields $payload): bool
     {
         return 'store' === $payload->text('read_from');
-    }
-
-    private function computedStateOf(RecordedEvent $recorded, PayloadFields $payload): ?string
-    {
-        return LedgerEventKind::BootResultComputed === $recorded->event->kind ? $payload->text('state') : null;
     }
 
     /**

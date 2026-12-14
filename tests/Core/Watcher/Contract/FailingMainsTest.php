@@ -228,7 +228,7 @@ final class FailingMainsTest extends TestCase
         return new FailingMains()->in(new FailingMains()->shownLinesOf($this->ledger->readInOrder()));
     }
 
-    // Settled cycles of both projects that end booted, each with a computed failure and a crash that raise nothing, then alpha and beta failing now with a late computed success of an old alpha pair between them.
+    // Settled cycles that end booted, with a computed failure and a crash in each, then two projects failing now around a late computed success of an old pair, because every kind of old boot line must add nothing to the banner lines.
     private function ledgerWithHistoryOf(int $cycles): DashboardLedger
     {
         $ledger = new DashboardLedger();
