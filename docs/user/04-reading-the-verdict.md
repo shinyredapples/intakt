@@ -12,7 +12,7 @@ Under an approval, a line says how Intakt knows the reviewer read the change: "r
 
 A review from before Intakt recorded the model labels each meerkat with the reviewer's tier instead, such as "Strong tier". Pointing at the label says "strong tier, model not recorded", and the **Full record** keeps the same words.
 
-A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you.
+A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. This chapter reads the verdict with you.
 
 ## The verdict step's call
 
@@ -30,7 +30,7 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 ## No verdict on a merged pull request
 
-A verdict is only worth posting while someone can still act on it. Intakt checks on GitHub whether the pull request is still open twice: before it reads the change, and again just before it posts the verdict. If the pull request was merged or closed in the meantime, the review stops: no comment, no `intakt/review` status, and a line in the log says the pull request was merged or closed ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -55,7 +55,7 @@ Reviewers sometimes report a problem in code that does not exist. Before the owl
 
 A dropped finding still shows on the page, apart from the others, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
 
-When a finding says something is missing or not implemented, the reviewer also records what it searched for: a name, a file or a test, written exactly. Intakt keeps it with the finding. Nothing shows it or checks it yet.
+A finding that says something is missing keeps what the reviewer searched for (a name, a file or a test); nothing shows or checks it yet.
 
 ## What the owl may drop, and what it may not
 
