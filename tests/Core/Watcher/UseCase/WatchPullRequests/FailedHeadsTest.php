@@ -29,6 +29,7 @@ use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Intakt\Core\Watcher\Domain\PendingHead;
@@ -550,6 +551,6 @@ final class FailedHeadsTest extends KernelTestCase
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
 
-        return new FailedHeads($this->pending, new WatcherLedger($ledger), $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10));
+        return new FailedHeads($this->pending, new WatcherLedger($ledger), $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()));
     }
 }

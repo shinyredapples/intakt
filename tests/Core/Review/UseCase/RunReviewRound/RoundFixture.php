@@ -101,6 +101,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -460,7 +461,7 @@ final readonly class RoundFixture
     // The watcher's own end of a round, so a judging frees the review slot of the started round that names it.
     public function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1);
+        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds());
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler

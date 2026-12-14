@@ -83,6 +83,7 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Core\Watcher\Domain\BootKey;
 use Intakt\Core\Watcher\Domain\BootRecord;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -301,6 +302,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ClosedChangeCleanup $closedHeads = null;
     // Enough for every round a test starts, unless the test is about a full lane.
     private int $reviewSlots = 10;
+    // The rounds a test lets stall at their wait ceiling, because the recorded starts carry ids without a start time.
+    private StalledRounds $stalledRounds;
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -2360,6 +2363,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([2, true, null], [count($this->commands->started), $this->hasStartedRound('8'), $this->reviewLaneHeads()->queued('alpha', new ChangeId('8'))]);
     }
 
+    public function testAfterTheRoundInTheOnlyReviewSlotStallsAtItsWaitCeilingTheNextTickAdmitsTheQueuedHead(): void
+    {
+        $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
+        $this->stalledRounds->stall('round-1');
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertSame([2, true, null], [count($this->commands->started), $this->hasStartedRound('8'), $this->reviewLaneHeads()->queued('alpha', new ChangeId('8'))]);
+    }
+
     public function testAVerdictWhoseTransactionRollsBackKeepsTheOnlyReviewSlotHeld(): void
     {
         $this->fillTheOnlyReviewSlotAndQueueAnotherGreenHead();
@@ -2922,6 +2936,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
+        $this->stalledRounds = new StalledRounds();
         $this->listing = new RecordedForge();
         $this->checks = new RecordedChecks([str_repeat(self::PENDING, 40) => 'pending', str_repeat(self::GREEN, 40) => 'green', str_repeat(self::RED, 40) => 'red', str_repeat(self::NEXT_GREEN, 40) => 'rerun']);
         $this->laneReads = new LaneReadsOfRecordedChecks($this->checks);
@@ -3180,7 +3195,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // On the container's lock factory, so a test can hold the start lock the way another project's tick does.
     private function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, self::getContainer()->get(LockFactory::class), $this->reviewSlots);
+        return new ReviewSlots($this->entities, self::getContainer()->get(LockFactory::class), $this->reviewSlots, $this->stalledRounds);
     }
 
     private function reviewLaneHeads(): ReviewLaneHeads

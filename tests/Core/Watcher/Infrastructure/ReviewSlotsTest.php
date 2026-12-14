@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\Infrastructure;
 
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
@@ -32,6 +34,8 @@ final class ReviewSlotsTest extends KernelTestCase
 
     private LockFactory $locks;
 
+    private StalledRounds $stalls;
+
     public function testTheReviewSlotsFollowTheBuildSlotsWhenTheInstallLeavesThemOut(): void
     {
         $container = self::getContainer();
@@ -45,7 +49,7 @@ final class ReviewSlotsTest extends KernelTestCase
         $this->expectException(ReviewSlotsMustBePositive::class);
         $this->expectExceptionMessage('must be a whole number of 1 or more');
 
-        new ReviewSlots($this->entities, $this->locks, $slots);
+        new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls);
     }
 
     /**
@@ -71,6 +75,37 @@ final class ReviewSlotsTest extends KernelTestCase
         $this->slots(3)->ended('round-judged');
 
         self::assertSame(2, $this->slots(3)->free());
+    }
+
+    public function testARoundPastItsWaitCeilingIsEndedAtTheCountAndARoundInTimeKeepsItsSlot(): void
+    {
+        $this->started('7', 'a', 'round-stalled');
+        $this->started('8', 'b', 'round-in-time');
+        $this->stalls->stall('round-stalled');
+
+        self::assertSame([1, ['round-in-time']], [$this->slots(2)->free(), $this->holding()]);
+    }
+
+    public function testAStallWhoseEndCannotBeWrittenKeepsItsSlotAndTheCountFails(): void
+    {
+        $this->started('7', 'a', 'round-stalled');
+        $this->stalls->stall('round-stalled');
+        $connection = $this->entities->getConnection();
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that refuses the end is written in SQLite.');
+        }
+        $connection->executeStatement("CREATE TRIGGER refuse_end BEFORE UPDATE ON watcher_started_round BEGIN SELECT RAISE(ABORT, 'end refused'); END");
+        $refused = null;
+
+        try {
+            $this->slots(1)->free();
+        } catch (DriverException $failure) {
+            $refused = $failure;
+        } finally {
+            $connection->executeStatement('DROP TRIGGER refuse_end');
+        }
+
+        self::assertSame([true, ['round-stalled']], [$refused instanceof DriverException, $this->holding()]);
     }
 
     public function testTheEndOfAnEarlierRoundOfTheSameHeadLeavesTheNewerRoundHoldingItsSlot(): void
@@ -167,11 +202,12 @@ final class ReviewSlotsTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->stalls = new StalledRounds();
     }
 
     private function slots(int $slots): ReviewSlots
     {
-        return new ReviewSlots($this->entities, $this->locks, $slots);
+        return new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls);
     }
 
     private function started(string $change, string $head, string $roundId): void

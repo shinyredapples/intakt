@@ -22,6 +22,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -144,7 +145,7 @@ final class OfflineStartOrderTest extends KernelTestCase
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10));
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()));
     }
 
     private function watcherLooks(): void

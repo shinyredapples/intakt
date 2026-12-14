@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
@@ -95,7 +96,7 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
 
-        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10))
+        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()))
             ->admittedAs(self::createStub(AdmittedReviewHead::class))
             ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 

@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\Infrastructure;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Review\Contract\RoundStalls;
 use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
 use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
 use Intakt\Core\Watcher\Domain\ReviewSlotsMustBePositive;
@@ -16,7 +17,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\LockFactory;
 
-// A round holds a slot from the commit of its start until the commit of its end: a stale round (its head moved or was refused) has ended, and so has one marked ended by its verdict, its failed judging, its pull request's close or its head's hand-over. Install-wide, because the reviewers review every project's heads.
+// A round holds a slot from the commit of its start until the commit of its end: a stale round (its head moved or was refused) has ended, and so has one marked ended by its verdict, its failed judging, its pull request's close, its head's hand-over or its stall at its wait ceiling. Install-wide, because the reviewers review every project's heads.
 final readonly class ReviewSlots implements ReviewRoundEnds
 {
     public const string START_LOCK = 'watcher-review-slots';
@@ -26,6 +27,7 @@ final readonly class ReviewSlots implements ReviewRoundEnds
         private LockFactory $locks,
         #[Autowire(param: LanesServices::REVIEW_SLOTS)]
         private int $slots,
+        private RoundStalls $stalls,
     ) {
         if ($slots < 1) {
             throw ReviewSlotsMustBePositive::given($slots);
@@ -34,6 +36,8 @@ final readonly class ReviewSlots implements ReviewRoundEnds
 
     public function free(): int
     {
+        $this->endStalled();
+
         return max(0, $this->slots - $this->held());
     }
 
@@ -98,6 +102,34 @@ final readonly class ReviewSlots implements ReviewRoundEnds
                 $this->ended($round['roundId']);
             }
         }
+    }
+
+    // A round past its wait ceiling is abandoned, as every door that waits for it gives up then; its end is committed before the count, each in its own transaction, so a round whose end fails keeps its slot and is asked again at the next count.
+    private function endStalled(): void
+    {
+        foreach ($this->heldRounds() as $round) {
+            if ($this->stalls->pastItsWaitCeiling($round)) {
+                $this->entities->getConnection()->transactional(fn () => $this->ended($round));
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function heldRounds(): array
+    {
+        /** @var list<string> $rounds */
+        $rounds = $this->entities->createQueryBuilder()
+            ->select('r.roundId')
+            ->from(StartedRound::class, 'r')
+            ->where('r.stale = :fresh AND r.ended = :open')
+            ->setParameter('fresh', false)
+            ->setParameter('open', false)
+            ->getQuery()
+            ->getSingleColumnResult();
+
+        return $rounds;
     }
 
     private function held(): int
