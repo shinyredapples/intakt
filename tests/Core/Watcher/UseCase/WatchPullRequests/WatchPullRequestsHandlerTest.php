@@ -286,9 +286,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?Ledger $openings = null;
     private ?ChangeAuthorship $authorship = null;
     private RecordedStatusLabels $statusLabels;
-
-    /** @var Closure(ChangeId): bool */
-    private Closure $ownerApproval;
+    private RecordedOwnerApprovals $ownerApprovals;
     private LatestRoundStatus $latest;
     private ReviewStatus $roundStatus = ReviewStatus::InReview;
     /** @var list<string> */
@@ -953,7 +951,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
-        $this->ownerApproval = static fn (): bool => true;
+        $this->ownerApprovals->approved = ['7' => true];
 
         $this->tick();
 
@@ -965,7 +963,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
         $this->ownerFindingsWaitAt('8', 'round-of-pull-request-8');
-        $this->ownerApproval = static fn (ChangeId $change): bool => '7' === $change->value ? throw new ForgeReadFailed('The comments of 7 could not be read.') : true;
+        $this->ownerApprovals->unreadable = ['7'];
+        $this->ownerApprovals->approved = ['8' => true];
 
         $this->tickFailingWith('The comments of 7 could not be read.');
 
@@ -979,7 +978,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
         $this->ownerFindingsWaitAt('8', 'round-of-pull-request-8');
         $this->statusLabels->readsToFail = 1;
-        $this->ownerApproval = static fn (ChangeId $change): bool => '8' === $change->value ? throw new ForgeReadFailed('The comments of 8 could not be read.') : true;
+        $this->ownerApprovals->unreadable = ['8'];
+        $this->ownerApprovals->approved = ['7' => true];
 
         $this->tickFailingWith('The labels of 7 could not be read.');
 
@@ -2745,7 +2745,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->logger = new RecordingLogger();
         $this->steering = new Labels();
         $this->statusLabels = new RecordedStatusLabels();
-        $this->ownerApproval = static fn (): bool => false;
+        $this->ownerApprovals = new RecordedOwnerApprovals();
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         $this->latest = $latest;
@@ -2831,15 +2831,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
      */
     private function approvedRounds(): array
     {
-        $rounds = [];
+        $payloads = $this->ledger->payloads();
 
-        foreach ($this->ledger->kinds() as $index => $kind) {
-            if (LedgerEventKind::OwnerApprovedHead === $kind) {
-                $rounds[] = $this->ledger->payloads()[$index]['round'] ?? null;
-            }
-        }
-
-        return $rounds;
+        return array_map(static fn (int $index): mixed => $payloads[$index]['round'] ?? null, array_keys($this->ledger->kinds(), LedgerEventKind::OwnerApprovedHead, true));
     }
 
     private function useLedger(InMemoryLedger $ledger): void
@@ -3122,9 +3116,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $approvals = self::createStub(OwnerApprovals::class);
-        $approvals->method('approvesHead')->willReturnCallback(fn (string $project, ChangeId $change): bool => ($this->ownerApproval)($change));
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $approvals, self::getContainer()->get(PublicationHolds::class), $ledger), $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger)), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger), $statuses, $this->connectivity);
     }
