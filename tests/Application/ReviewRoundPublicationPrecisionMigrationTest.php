@@ -62,6 +62,6 @@ final class ReviewRoundPublicationPrecisionMigrationTest extends TestCase
         $migration = new Version20261214100000(DriverManager::getConnection($parameters), new NullLogger());
         'up' === $direction ? $migration->up(new Schema()) : $migration->down(new Schema());
 
-        return array_map(static fn ($query): string => $query->getStatement(), $migration->getSql());
+        return array_values(array_map(static fn ($query): string => $query->getStatement(), $migration->getSql()));
     }
 }

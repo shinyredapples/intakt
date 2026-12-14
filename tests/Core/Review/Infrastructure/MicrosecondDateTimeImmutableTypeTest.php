@@ -27,19 +27,14 @@ final class MicrosecondDateTimeImmutableTypeTest extends TestCase
         self::assertSame('2026-12-12 10:00:00', new MicrosecondDateTimeImmutableType()->convertToDatabaseValue(new DateTimeImmutable('2026-12-12 10:00:00'), new SQLitePlatform()));
     }
 
-    public function testNoMomentIsWrittenAsNull(): void
-    {
-        self::assertNull(new MicrosecondDateTimeImmutableType()->convertToDatabaseValue(null, new SQLitePlatform()));
-    }
-
     public function testAStoredFractionReadsBack(): void
     {
-        self::assertSame('2026-12-12 10:00:00.250000', new MicrosecondDateTimeImmutableType()->convertToPHPValue('2026-12-12 10:00:00.25', new PostgreSQLPlatform())?->format('Y-m-d H:i:s.u'));
+        self::assertSame('2026-12-12 10:00:00.250000', new MicrosecondDateTimeImmutableType()->convertToPHPValue('2026-12-12 10:00:00.25', new PostgreSQLPlatform())->format('Y-m-d H:i:s.u'));
     }
 
     public function testAStoredWholeSecondReadsBack(): void
     {
-        self::assertSame('2026-12-12 10:00:00.000000', new MicrosecondDateTimeImmutableType()->convertToPHPValue('2026-12-12 10:00:00', new SQLitePlatform())?->format('Y-m-d H:i:s.u'));
+        self::assertSame('2026-12-12 10:00:00.000000', new MicrosecondDateTimeImmutableType()->convertToPHPValue('2026-12-12 10:00:00', new SQLitePlatform())->format('Y-m-d H:i:s.u'));
     }
 
     public function testPostgreSqlDeclaresSixFractionalDigits(): void

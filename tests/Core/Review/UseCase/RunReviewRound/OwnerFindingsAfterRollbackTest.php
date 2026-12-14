@@ -44,11 +44,12 @@ final class OwnerFindingsAfterRollbackTest extends KernelTestCase
         $round = $fixture->start(2);
         $fixture->transactions()->recordPublication($round, HeadStatus::Success, OwnerFindings::Open);
 
-        $sameSecond = substr((string) $fixture->entities->getConnection()->fetchOne('SELECT published_status_at FROM review_round'), 0, 19);
+        $statusAt = $fixture->entities->getConnection()->fetchOne('SELECT published_status_at FROM review_round');
+        self::assertIsString($statusAt);
 
         $fixture->entities->getConnection()->executeStatement(
             'UPDATE review_round SET published_at = ?, published_status = ?, published_status_at = ? WHERE published_owner_findings = ?',
-            ['1970-01-01 00:00:00', 'failure', $sameSecond, 'open'],
+            ['1970-01-01 00:00:00', 'failure', substr($statusAt, 0, 19), 'open'],
         );
 
         self::assertNull($fixture->anotherWorkersRounds()->stored($round->id()->toRfc4122())->publishedOwnerFindings());

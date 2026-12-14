@@ -79,15 +79,15 @@ final class KeptPublication
         return '000000' === $at->format('u') ? $at->modify('+1 microsecond') : $at;
     }
 
-    // The time as taken, because the microsecond withFraction() adds is no part of it; a time taken a microsecond past a second reads a microsecond early, which no reader tells apart.
-    private static function withoutFraction(DateTimeImmutable $at): DateTimeImmutable
-    {
-        return '000001' === $at->format('u') ? $at->modify('-1 microsecond') : $at;
-    }
-
     // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).
     private function isKept(): bool
     {
         return self::MARK === $this->at?->format('Y-m-d H:i:s') && $this->statusAt instanceof DateTimeImmutable;
+    }
+
+    // The time as taken, because the microsecond withFraction() adds is no part of it; a time taken a microsecond past a second reads a microsecond early, which no reader tells apart.
+    private static function withoutFraction(DateTimeImmutable $at): DateTimeImmutable
+    {
+        return '000001' === $at->format('u') ? $at->modify('-1 microsecond') : $at;
     }
 }
