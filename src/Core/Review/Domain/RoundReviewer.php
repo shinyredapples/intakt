@@ -69,6 +69,14 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(length: 32, nullable: true, enumType: Provider::class)]
     private ?Provider $substitute = null;
 
+    // The async queue row whose consumer took the current attempt, so a startup recovery that proves that very delivery abandoned ends this hold and no other; null for a direct call and for holds taken before it was kept, which keep the ceiling.
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $deliveryId = null;
+
+    // When a startup recovery ended the hold, so the next delivery counts the worker as stopped at once instead of waiting out the ceiling.
+    #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $holdEndedAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -103,6 +111,13 @@ final class RoundReviewer implements HasPlace
         ++$this->restarts;
         $this->agentSessionId = null;
         $this->agentSessionAccount = null;
+    }
+
+    // Every attempt names its own delivery, also none, so a recovery of the delivery behind an earlier attempt cannot end this one's hold.
+    public function recordHolder(?string $deliveryId): void
+    {
+        $this->deliveryId = $deliveryId;
+        $this->holdEndedAt = null;
     }
 
     public function recordInterruption(): void
@@ -174,10 +189,16 @@ final class RoundReviewer implements HasPlace
         return $this->state->isFinished();
     }
 
-    // Null unless running, because only a reviewer a worker is reviewing is held by one.
+    // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on.
     public function heldUntil(): ?DateTimeImmutable
     {
-        return ReviewerState::Running === $this->state ? $this->startedAt?->add(new DateInterval(self::REVIEW_CEILING)) : null;
+        if (ReviewerState::Running !== $this->state) {
+            return null;
+        }
+
+        $ceiling = $this->startedAt?->add(new DateInterval(self::REVIEW_CEILING));
+
+        return null === $ceiling || null === $this->holdEndedAt ? $ceiling : min($ceiling, $this->holdEndedAt);
     }
 
     public function agentSessionId(): ?string

@@ -9,7 +9,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:messenger:recover-async-deliveries', description: 'Give back to the async queue every delivery whose consumer was killed, proved by its free and dated delivery lock, so it runs again before the redeliver timeout; reviewer messages still wait for the timeout')]
+#[AsCommand(name: 'intakt:messenger:recover-async-deliveries', description: 'Give back to the async queue every delivery whose consumer was killed, proved by its free and dated delivery lock, so it runs again before the redeliver timeout, and end the reviewer hold that delivery took')]
 final readonly class RecoverAsyncDeliveriesCommand
 {
     public function __construct(

@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Platform\Contract\AbandonedDeliveryHolds;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
@@ -744,22 +745,69 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame([$deliveredAt, true], $afterTheSecond);
     }
 
-    public function testRecoveryLeavesAReviewerDeliveryAloneThoughItsLockProvesItAbandoned(): void
+    public function testRecoveryEndsTheHoldsOfAReviewerDeliveryItGivesBackInsideTheSameTransaction(): void
     {
-        $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
-        $id = $sent->last(TransportMessageIdStamp::class)?->getId();
-        self::assertIsNumeric($id);
-        $id = (string) $id;
+        $id = $this->queuedReviewer();
+        $this->killedConsumer();
+        $holds = new RecordedDeliveryHolds();
+
+        $givenBack = $this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack();
+
+        self::assertSame(1, $givenBack);
+        self::assertNull($this->deliveredAt($id));
+        self::assertSame([[ReviewWithReviewer::class, $id, true]], $holds->ended);
+    }
+
+    public function testAHoldThatCannotBeEndedKeepsItsDeliveryAndTheProofForTheNextRun(): void
+    {
+        $id = $this->queuedReviewer();
         $this->killedConsumer();
         $deliveredAt = $this->deliveredAt($id);
 
-        $givenBack = [$this->recovery()->giveBack(), $this->recovery()->giveBack()];
+        try {
+            $this->recoveryIn($this->folder.'/locks', holds: RecordedDeliveryHolds::failing())->giveBack();
+            self::fail('The recovery was expected to fail.');
+        } catch (RuntimeException) {
+        }
 
-        self::assertSame([0, 0], $givenBack);
+        $kept = [$this->deliveredAt($id), is_file(DeliveryLockProbe::lockIn($this->folder.'/locks', $id)), is_file($this->markerOf($id))];
+        $afterTheFailure = $this->recovery()->giveBack();
+
         self::assertNotNull($deliveredAt);
+        self::assertSame([$deliveredAt, true, true], $kept);
+        self::assertSame(1, $afterTheFailure);
+        self::assertNull($this->deliveredAt($id));
+    }
+
+    public function testTwoRecoveriesEndNoHoldOfALiveReviewerDelivery(): void
+    {
+        $id = $this->queuedReviewer();
+        [$envelope] = $this->receiverOnTheSystemClock()->get();
+        $deliveredAt = $this->deliveredAt($id);
+        $holds = new RecordedDeliveryHolds();
+
+        $givenBack = [$this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack(), $this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack()];
+
+        self::assertInstanceOf(HeldDelivery::class, $envelope->last(HeldDelivery::class));
+        self::assertSame([0, 0], $givenBack);
+        self::assertSame([], $holds->ended);
+        self::assertSame($deliveredAt, $this->deliveredAt($id));
+    }
+
+    public function testRecoveryLeavesARowWhoseBodyDoesNotDecodeAloneWithItsFiles(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->connection()->executeStatement('UPDATE messenger_messages SET body = ? WHERE id = ?', ['not a serialized message', $id]);
+        $deliveredAt = $this->deliveredAt($id);
+        $holds = new RecordedDeliveryHolds();
+
+        $givenBack = $this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack();
+
+        self::assertSame(0, $givenBack);
+        self::assertSame([], $holds->ended);
         self::assertSame($deliveredAt, $this->deliveredAt($id));
         self::assertFileExists(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
-        self::assertFileExists($this->markerOf($id));
     }
 
     /**
@@ -911,7 +959,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     }
 
     // On a clock of its own, because only the recovery's pauses while it waits for the claim read it, and a test must not wait for them.
-    private function recoveryIn(string $directory, SerializerInterface $serializer = new PhpSerializer()): AbandonedAsyncDeliveries
+    private function recoveryIn(string $directory, SerializerInterface $serializer = new PhpSerializer(), AbandonedDeliveryHolds $holds = new RecordedDeliveryHolds()): AbandonedAsyncDeliveries
     {
         $doctrine = self::createStub(ManagerRegistry::class);
         $doctrine->method('getConnection')->willReturn($this->connection());
@@ -922,7 +970,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
             'doctrine://default',
             $serializer,
             new AsyncDeliveryLocks($directory, $clock, self::REDELIVER_TIMEOUT, $clock),
-            ReviewWithReviewer::class,
+            $holds,
         );
     }
 
@@ -968,6 +1016,16 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private function queued(): string
     {
         $sent = $this->transport(new PhpSerializer())->send(new Envelope(new stdClass()));
+
+        $id = $sent->last(TransportMessageIdStamp::class)?->getId();
+        self::assertIsNumeric($id);
+
+        return (string) $id;
+    }
+
+    private function queuedReviewer(): string
+    {
+        $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
 
         $id = $sent->last(TransportMessageIdStamp::class)?->getId();
         self::assertIsNumeric($id);
