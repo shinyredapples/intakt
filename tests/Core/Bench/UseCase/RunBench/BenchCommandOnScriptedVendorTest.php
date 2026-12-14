@@ -145,6 +145,20 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
         self::assertCount(24, $this->fixture->storedRounds());
     }
 
+    public function testTheScriptedBenchCommandRecordsThePlantedFindingInThePublishedResultFormat(): void
+    {
+        $this->runTheDocumentedCommand();
+
+        $files = glob($this->results.'/*.json');
+        self::assertIsArray($files);
+        $result = json_decode(new Filesystem()->readFile($files[0]), true, flags: JSON_THROW_ON_ERROR);
+        $run = array_find($result['changes'], static fn (array $change): bool => 'free-shipping' === $change['change'])['runs'][0];
+        self::assertSame(['reviewer', 'verdict'], array_keys($result['prompts']));
+        self::assertSame(['free-shipping-boundary'], $run['reviewers'][0]['caught']);
+        self::assertSame(['id', 'severity', 'file', 'line', 'text'], array_keys($run['act_list'][0]));
+        self::assertSame('Off by one.', $run['act_list'][0]['text']);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -178,7 +192,7 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
     {
         $planted = Expectations::fromJson(new Filesystem()->readFile(self::FIXTURES.'/bench/free-shipping/expectations.json'))->defects[0];
 
-        return new VerdictPerRole([self::CORRECTNESS => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, $planted->file, $planted->from, null, 'Off by one.', FixableBy::Builder, false, null, null)], [], [])]);
+        return new VerdictPerRole([self::CORRECTNESS => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, $planted->file, $planted->from, null, 'Off by one.', FixableBy::Developer, false, null, null)], [], [])]);
     }
 
     // The demo project's roles and tiers, so the reviewers are named here as in the README's table.
@@ -190,7 +204,7 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
         ], QuorumPolicy::All);
     }
 
-    // The reviews and the judge run when the review waits, because no worker process runs beside a test.
+    // The reviews and the verdict step run when the review waits, because no worker process runs beside a test.
     private function reviewChange(Vendor $vendor): ReviewChange
     {
         $delivered = 0;
@@ -200,8 +214,8 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
                 ++$delivered;
             }
 
-            foreach ($this->fixture->judgings() as $judging) {
-                $this->fixture->judge($vendor)($judging);
+            foreach ($this->fixture->judgings() as $verdictStep) {
+                $this->fixture->judge($vendor)($verdictStep);
             }
         };
         $serializer = self::getContainer()->get('serializer.stored');
