@@ -11,8 +11,10 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
@@ -39,6 +41,8 @@ const QUIET_PROJECT = 'gadgets';
 const QUIET_CHANGES = 14;
 // Five watcher lines each, so the head banners are measured over 10,000 watcher lines on top of the board's own ledger.
 const WATCHED_CHANGES = 2000;
+// Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
+const BOOT_CYCLES = 2000;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -143,6 +147,37 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger, as before #5021, and over the lines FailingMains::shownLinesOf() keeps, as the board reads it now. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
+if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) {
+    $connection->beginTransaction();
+
+    try {
+        $seed->mainHistory();
+        // Cleared, because SQLite gives these rows the positions of the head banner rows rolled back above, and the entity manager would hand those back instead.
+        $container->get('doctrine')->getManager()->clear();
+        measureMainBanners($controller, $ledger->readInOrder());
+        $request = Request::create('http://localhost:'.$port.'/?board');
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
+        printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
+    } finally {
+        $connection->rollBack();
+    }
+}
+
+function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
+{
+    $mains = new ReflectionProperty($controller, 'failingMains')->getValue($controller);
+    assert($mains instanceof FailingMains);
+    $boots = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed], true)));
+    // The whole-ledger read first, so the same script measures the reader of an older checkout, which stops at the pick it does not have.
+    printf("events %d, main boot lines %d; failing mains over the whole ledger %.1f ms, %d banners\n", count([...$events]), $boots, median(static fn (): mixed => $mains->in($events)), count($mains->in($events)));
+    $kept = $mains->shownLinesOf($events);
+    printf("lines the boot banner reads now %d (%.1f ms to pick them); failing mains over them %.2f ms, %d banners, same: %s\n", count([...$kept]), median(static fn (): mixed => $mains->shownLinesOf($events)), median(static fn (): mixed => $mains->in($kept)), count($mains->in($kept)), serialize($mains->in($events)) === serialize($mains->in($kept)) ? 'yes' : 'no');
 }
 
 function measureHeadBanners(ShowBoardController $controller, RecordedEvents $events): void
@@ -284,6 +319,24 @@ final class LedgerSeed
         $this->watcherLine('head_failed', ['project' => 'widgets', 'change' => '2', 'head' => 'a'] + self::FAILURE, WatcherLineSubject::of('widgets', '2'));
         $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:00:00+00:00'], WatcherLineSubject::of('widgets', '3'));
         $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:05:00+00:00'], WatcherLineSubject::of('widgets', '3'));
+    }
+
+    // Settled cycles that show no banner, each with a computed failure and a crash that raise nothing, then widgets failing with a late computed success of an old pair inside its run and gadgets failing as the store reads it, so the late success must not clear widgets.
+    public function mainHistory(): void
+    {
+        for ($cycle = 1; $cycle <= BOOT_CYCLES; ++$cycle) {
+            $about = ['project' => 'widgets', 'tool_fingerprint' => 'tools-1'];
+            $this->watcherLine('main_boot_failed', $about + ['main' => 'old-'.$cycle, 'reason' => 'Old failure.'], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-computed', 'state' => 'failed', 'reason' => 'Computed failure.'], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-crash', 'state' => 'crashed', 'reason' => ''], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-booted', 'state' => 'booted', 'reason' => ''], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-booted', 'state' => 'booted', 'reason' => '', 'read_from' => 'store'], null);
+        }
+
+        $this->watcherLine('main_boot_failed', ['project' => 'widgets', 'main' => 'now-1', 'tool_fingerprint' => 'tools-1', 'reason' => 'The health check timed out.'], null);
+        $this->watcherLine('boot_result_computed', ['project' => 'gadgets', 'main' => 'now-1', 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => 'Port 8080 is taken.', 'read_from' => 'store'], null);
+        $this->watcherLine('boot_result_computed', ['project' => 'widgets', 'main' => 'old-1-booted', 'tool_fingerprint' => 'tools-1', 'state' => 'booted', 'reason' => ''], null);
+        $this->watcherLine('main_boot_failed', ['project' => 'widgets', 'main' => 'now-2', 'tool_fingerprint' => 'tools-1', 'reason' => 'The health check still times out.'], null);
     }
 
     /**
