@@ -42,6 +42,10 @@ final readonly class ExampleFences
             return [$columns, $this->closes($line, $fence) ? null : $fence, false];
         }
 
+        if ('' === trim($line)) {
+            return [$this->withoutEmptyItem($columns), null, true];
+        }
+
         [$columns, $opened] = $this->readOutside($line, $columns);
 
         return [$columns, $opened, null === $opened];
@@ -64,6 +68,21 @@ final readonly class ExampleFences
         return $indent - $fence['base'] <= self::MOST_INDENT && $run >= $fence['run'] && '' === rtrim(substr($rest, $run), ' ');
     }
 
+    // Markdown ends an item that starts with a blank line, so a later fence is no longer measured from its column.
+    /**
+     * @param list<array{column: int, empty: bool}> $columns
+     *
+     * @return list<array{column: int, empty: bool}>
+     */
+    private function withoutEmptyItem(array $columns): array
+    {
+        if ([] !== $columns && array_last($columns)['empty']) {
+            array_pop($columns);
+        }
+
+        return $columns;
+    }
+
     /**
      * @param list<array{column: int, empty: bool}> $columns
      *
@@ -73,15 +92,6 @@ final readonly class ExampleFences
     {
         $indent = strspn($line, ' ');
         $text = substr($line, $indent);
-
-        // Markdown ends an item that starts with a blank line, so a later fence is no longer measured from its column.
-        if ('' === trim($text)) {
-            if ([] !== $columns && array_last($columns)['empty']) {
-                array_pop($columns);
-            }
-
-            return [$columns, null];
-        }
 
         while ([] !== $columns && array_last($columns)['column'] > $indent) {
             array_pop($columns);
