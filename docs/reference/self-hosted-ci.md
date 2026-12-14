@@ -81,6 +81,8 @@ Intakt names the gates that failed on a commit from the log of the `check` job's
 
 A later step that fails after that second does not hide the gates; one that fails within it names no gate, because a kill after a printed header looks the same.
 
+Whether a pull request's head passed the gates is read from the step alone, not its log: a `Run the gates` step that completed with conclusion `success` in a run of `.github/workflows/ci.yml`. Keep that workflow's path and the step's name, because a step of that name in another workflow counts as no pass.
+
 A runner or wrapper that renames the step, changes or drops that line or prints its own output after it leaves the failed job without a named gate, and a vouched summary in another shape fails the read.
 
 ## When it goes wrong
