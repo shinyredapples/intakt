@@ -264,7 +264,6 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         return (int) $position;
     }
 
-    // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
     private function refusedCommit(Connection $connection): bool
     {
         try {
@@ -272,13 +271,14 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
 
             return false;
         } catch (LockWaitTimeoutException) {
-            // Closing ends the refused transaction and its lock: DBAL already counts it as ended.
+            // Closed, because DBAL already counts the refused transaction as ended while SQLite still holds its lock (upstream/dbal-failed-commit-leaves-transaction-open).
             $connection->close();
 
             return true;
         }
     }
 
+    // Straight into the ledger's table at a given position, because that is how a writer without the listener leaves a row its transaction numbered before a later one committed.
     private function storeWithoutTheListener(int $position, string $payload, ?Connection $connection = null): void
     {
         ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
