@@ -37,16 +37,20 @@ final readonly class ProductionCallers
     private function callsIn(string $file, ?string $path, string $quoted): bool
     {
         $hunks = preg_split('~^(?=@@)~m', $file);
-        $callsInHunk = null !== $path && 1 === preg_match(self::PHP, $path) ? $this->phpCallsIn(...) : $this->textCallsIn(...);
+        $hunks = array_slice(false === $hunks ? [] : $hunks, 1);
 
-        return array_any(array_slice(false === $hunks ? [] : $hunks, 1), static fn (string $hunk): bool => $callsInHunk($hunk, $quoted));
+        if (null === $path || 1 !== preg_match(self::PHP, $path)) {
+            return array_any($hunks, fn (string $hunk): bool => $this->textCallsIn($hunk, $quoted));
+        }
+
+        return array_any($hunks, fn (string $hunk): bool => $this->phpCallsIn($hunk, $quoted)) || $this->uncommentsMention($hunks, $quoted);
     }
 
     private function phpCallsIn(string $hunk, string $quoted): bool
     {
         [$code, $addsCode] = $this->phpCodeOf($this->sideOf($hunk, self::ADDED));
 
-        return ($addsCode && $this->mentions($code, $quoted)) || $this->uncommentsMention($hunk, $code, $quoted) || $this->dropsOpeningOfLongComment($hunk);
+        return $addsCode && $this->mentions($code, $quoted);
     }
 
     // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
@@ -83,7 +87,7 @@ final readonly class ProductionCallers
      *
      * @return array{string, bool}
      */
-    private function phpCodeOf(array $side): array
+    private function phpCodeOf(array $side, bool $openCommentIsComment = false): array
     {
         [$source, $changed] = $side;
         $code = '';
@@ -92,7 +96,7 @@ final readonly class ProductionCallers
 
         foreach (token_get_all("<?php\n".implode("\n", $source)) as $token) {
             [$text, $at] = is_array($token) ? [$token[1], $token[2]] : [$token, $at];
-            $comment = $this->isClosedComment($token);
+            $comment = $openCommentIsComment ? $this->isComment($token) : $this->isClosedComment($token);
             $code .= $comment ? $this->blanked($text) : $text;
             $changesCode = $changesCode || (!$comment && '' !== trim($text) && $this->spansChangedLine($changed, $at, $at + substr_count($text, "\n")));
             $at += substr_count($text, "\n");
@@ -106,34 +110,52 @@ final readonly class ProductionCallers
         return 1 === preg_match(sprintf(self::WORD, $quoted), $this->withoutDeclaration($code, $quoted));
     }
 
-    // A context line holds the same bytes on both sides, so a mention that is code on its new side where its old side held a comment was uncovered by the hunk's deletions; a mention that was code before is no new caller.
-    private function uncommentsMention(string $hunk, string $newCode, string $quoted): bool
+    // A context line holds the same bytes on both sides, so a mention that is code on its new side where its old side held a comment was uncovered by the deletions; a mention that was code before is no new caller. Git splits a long comment's deleted delimiters into two hunks, so a side that ends inside a block comment starts the file's next hunk inside it too; the lines between the hunks are not in the diff, so a mention there cannot be seen.
+    /**
+     * @param list<string> $hunks
+     */
+    private function uncommentsMention(array $hunks, string $quoted): bool
     {
-        $pairs = $this->contextLinesOf($hunk);
-        if ([] === $pairs || 1 !== preg_match('~^-~m', $hunk)) {
-            return false;
+        $oldOpen = false;
+        $newOpen = false;
+
+        foreach ($hunks as $hunk) {
+            [$oldLines, $oldEndsOpen] = $this->commentFreeLinesOf($this->sideOf($hunk, self::DELETED)[0], $oldOpen, $quoted);
+            [$newLines, $newEndsOpen] = $this->commentFreeLinesOf($this->sideOf($hunk, self::ADDED)[0], $newOpen, $quoted);
+            $deletes = 1 === preg_match('~^-~m', $hunk);
+
+            if ($deletes && array_any($this->contextLinesOf($hunk), fn (int $old, int $new): bool => $this->uncovered($newLines[$new - 1] ?? '', $oldLines[$old - 1] ?? '', $quoted))) {
+                return true;
+            }
+
+            [$oldOpen, $newOpen] = [$oldEndsOpen, $newEndsOpen];
         }
 
-        $newLines = explode("\n", $this->withoutDeclaration($newCode, $quoted));
-        $oldLines = explode("\n", $this->phpCodeOf($this->sideOf($hunk, self::DELETED))[0]);
-
-        return array_any($pairs, fn (int $old, int $new): bool => $this->uncovered($newLines[$new - 1] ?? '', $oldLines[$old - 1] ?? '', $quoted));
+        return false;
     }
 
-    // Git splits a long comment's deleted delimiters into two hunks and shows neither the lines between them, so a hunk whose old side ends inside a comment its new side does not is taken to uncover a caller.
-    private function dropsOpeningOfLongComment(string $hunk): bool
+    // Every comment blanked, an open one too, on both sides alike, so a mention the old side hid in a comment that runs past the hunk is told apart from one the new side still hides; a carried comment is reopened on a line of its own that is dropped again, so the lines keep their numbers.
+    /**
+     * @param list<string> $source
+     *
+     * @return array{list<string>, bool}
+     */
+    private function commentFreeLinesOf(array $source, bool $startsInComment, string $quoted): array
     {
-        return $this->endsInOpenComment($this->sideOf($hunk, self::DELETED)[0]) && !$this->endsInOpenComment($this->sideOf($hunk, self::ADDED)[0]);
+        $carried = $startsInComment ? ['/*', ...$source] : $source;
+        $lines = explode("\n", $this->withoutDeclaration($this->phpCodeOf([$carried, []], true)[0], $quoted));
+        $last = array_last(token_get_all("<?php\n".implode("\n", $carried)));
+        $endsOpen = is_array($last) && $this->isComment($last) && !$this->isClosedComment($last);
+
+        return [$startsInComment ? [$lines[0], ...array_slice($lines, 2)] : $lines, $endsOpen];
     }
 
     /**
-     * @param list<string> $source
+     * @param array{int, string, int}|string $token
      */
-    private function endsInOpenComment(array $source): bool
+    private function isComment(array|string $token): bool
     {
-        $last = array_last(token_get_all("<?php\n".implode("\n", $source)));
-
-        return is_array($last) && in_array($last[0], [T_COMMENT, T_DOC_COMMENT], true) && str_starts_with($last[1], '/*') && !str_ends_with($last[1], '*/');
+        return is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true);
     }
 
     // A block comment the hunk leaves open counts as code, because the hunk may end before the comment does and a caller after it must not be hidden.
@@ -142,11 +164,11 @@ final readonly class ProductionCallers
      */
     private function isClosedComment(array|string $token): bool
     {
-        if (!is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+        if (!$this->isComment($token)) {
             return false;
         }
 
-        return !str_starts_with($token[1], '/*') || str_ends_with($token[1], '*/');
+        return !is_array($token) || !str_starts_with($token[1], '/*') || str_ends_with($token[1], '*/');
     }
 
     private function blanked(string $text): string

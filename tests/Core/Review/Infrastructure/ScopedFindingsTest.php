@@ -23,6 +23,7 @@ use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ProductionCallers;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\Infrastructure\SuccessorDecisions;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -168,7 +169,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a method call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
         yield 'a call in a new file' => ["diff --git a/src/Pay.php b/src/Pay.php\nnew file mode 100644\n--- /dev/null\n+++ b/src/Pay.php\n@@ -0,0 +1 @@\n+\$sum = \$cart->total();\n"];
         yield 'a callable reference' => ["diff --git a/config/services.php b/config/services.php\n--- a/config/services.php\n+++ b/config/services.php\n@@ -1 +1,2 @@\n x\n+    'total' => [Cart::class, 'total'],\n"];
-        yield 'delimiters of a long comment split into two hunks' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -3,7 +3,6 @@ final class Pay\n {\n     public function pay(): int\n     {\n-        /*\n         \$a = 1;\n         \$b = 2;\n         \$c = 3;\n@@ -11,7 +10,6 @@ final class Pay\n         \$e = 5;\n         \$f = 6;\n         \$g = 7;\n-        */\n         return 0;\n     }\n }\n"];
+        yield 'a call in the second hunk of a long comment whose delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -3,7 +3,6 @@ final class Pay\n {\n     public function pay(): int\n     {\n-        /*\n         \$a = 1;\n         \$b = 2;\n         \$c = 3;\n@@ -11,7 +10,6 @@ final class Pay\n         \$e = \$cart->total();\n         \$f = 6;\n         \$g = 7;\n-        */\n         return 0;\n     }\n }\n"];
+        yield 'a call in the first hunk of a long comment whose delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -3,7 +3,6 @@ final class Pay\n {\n     public function pay(): int\n     {\n-        /*\n         \$a = \$cart->total();\n         \$b = 2;\n         \$c = 3;\n@@ -11,7 +10,6 @@ final class Pay\n         \$e = 5;\n         \$f = 6;\n         \$g = 7;\n-        */\n         return 0;\n     }\n }\n"];
         yield 'a call in a diff without file headers' => ["@@ -1 +1,2 @@\n x\n+\$cart->total();\n"];
         yield 'a same-name method that forwards to it' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return \$this->cart->total(); }\n"];
         yield 'a call after a closed block comment' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        /* the sum */ return \$cart->total();\n"];
@@ -214,12 +216,44 @@ final class ScopedFindingsTest extends TestCase
         yield 'a line comment left once the block delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-        /*\n         // total() is wired in #12.\n-        */\n"];
         yield 'a test whose block comment delimiters go' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1,3 +1 @@\n-        /*\n         \$cart->total();\n-        */\n"];
         yield 'a declaration whose block comment delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-    /*\n     public function total(): int { return 0; }\n-    */\n"];
+        yield 'a call open docblocks hold on both sides across two hunks' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,3 @@\n     /**\n-     * the old sum\n      * a\n      * b\n@@ -10,4 +9,3 @@\n      * d\n-     * e\n      * \$cart->total() is wired in #12.\n      */\n"];
+        yield 'a call open block comments hold on both sides of one hunk' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1,2 @@\n-        \$sum = 0;\n         /*\n         return \$cart->total();\n"];
     }
 
     #[DataProvider('linesThatCallNothing')]
     public function testALineThatIsNoProductionCallerKeepsTheException(string $lines): void
     {
         self::assertCount(1, $this->outOfScope(self::TASK, self::DECLARED.$lines, $this->claim('Cart::total')));
+    }
+
+    public function testUncommentingALongCommentThatMentionsNoCallerKeepsTheException(): void
+    {
+        $code = "<?php\nfunction checkout(): int {\n%s".str_repeat("    \$sum = 1;\n", 7)."%s    return 0;\n}\n";
+
+        $diff = $this->gitDiff(sprintf($code, "    /*\n", "    */\n"), sprintf($code, '', ''));
+
+        self::assertCount(1, $this->outOfScope(self::TASK, self::DECLARED.$diff, $this->claim('Cart::total')));
+    }
+
+    public function testACallerUncoveredAboveABlockCommentTheHeadKeepsEndsTheException(): void
+    {
+        $code = "<?php\nfunction checkout(\$cart): void {\n%s    \$cart->total();\n    /*\n".str_repeat("    \$sum = 1;\n", 7)."%s    // */\n}\n";
+
+        $diff = $this->gitDiff(sprintf($code, "    /*\n", "    */\n"), sprintf($code, '', ''));
+
+        self::assertSame([], $this->outOfScope(self::TASK, self::DECLARED.$diff, $this->claim('Cart::total')));
+    }
+
+    // From git itself, so a long comment's deleted delimiters land in the two hunks git really writes.
+    private function gitDiff(string $base, string $head): string
+    {
+        $repository = new TemporaryRepository();
+
+        try {
+            return $repository->diff($repository->commitFile('src/Checkout.php', $base), $repository->commitFile('src/Checkout.php', $head));
+        } finally {
+            $repository->remove();
+        }
     }
 
     /**

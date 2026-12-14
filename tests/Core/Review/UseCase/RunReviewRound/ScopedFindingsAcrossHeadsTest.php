@@ -236,7 +236,8 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.$uncommenting), $this->changes([], [$this->claim('x9', 14)]));
 
         $lines = explode("\n", $uncommenting);
-        self::assertSame([['-        /*', '-        */'], ['         $sum = $cart->total();']], [array_values(array_filter($lines, static fn (string $line): bool => 1 === preg_match('~^[-+](?![-+]{2} )~', $line))), array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, 'total')))]);
+        self::assertSame(['-        /*', '-        */'], array_values(array_filter($lines, static fn (string $line): bool => 1 === preg_match('~^[-+](?![-+]{2} )~', $line))), 'The delimiters are the only changed lines.');
+        self::assertSame(['         $sum = $cart->total();'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, 'total'))), 'The call is a context line.');
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
