@@ -746,6 +746,11 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         };
     }
 
+    private function closedStop(): ClosedPullRequestStop
+    {
+        return new ClosedPullRequestStop($this->github->pullRequestStates(), $this->startLog);
+    }
+
     private function panel(): Panel
     {
         return new Panel([new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All);
@@ -866,11 +871,6 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         // Only the head is replaced, so the start reads the pull request again exactly when the watcher's command asks it to.
         return new StartReviewAtHeadHandler($this->closedStop(), new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head), $started[0]->readOpen));
-    }
-
-    private function closedStop(): ClosedPullRequestStop
-    {
-        return new ClosedPullRequestStop($this->github->pullRequestStates(), $this->startLog);
     }
 
     private function fixture(string $name): string
