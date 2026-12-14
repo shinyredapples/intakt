@@ -235,6 +235,7 @@ jobs:
           if { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; } || [ "$MAIN" = true ]; then cache_mode= read_only=0; fi
           chmod -R a+rX "$cache"
           if [ "$read_only" = 0 ]; then chmod -R a+w "$cache"; fi
+          [ "$read_only" = 1 ] || echo save=true >> "$GITHUB_OUTPUT"
           gates_cache="$RUNNER_TEMP/gates-cache"
           mkdir -p "$gates_cache"
           chmod -R a+rwX "$gates_cache"
@@ -253,7 +254,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
       - name: Save Composer's cache
-        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') && steps.composer-cache.outputs.cache-hit != 'true'
+        if: steps.gates.outputs.save == 'true' && steps.composer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/composer-cache

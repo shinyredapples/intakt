@@ -49,7 +49,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         $save = $this->step("Save Composer's cache");
 
         self::assertSame('actions/cache/save', strstr($save['uses'] ?? '', '@', true));
-        self::assertSame("((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
+        self::assertSame("steps.gates.outputs.save == 'true' && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
         self::assertSame('${{ steps.composer-cache.outputs.cache-primary-key }}', $save['with']['key'] ?? null);
         self::assertSame([], array_values(array_filter($this->steps(), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@'))), 'The check job must not use actions/cache, which saves on every event.');
     }
@@ -101,8 +101,8 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
         self::assertContains($sandbox->root.'/temp/composer-cache:/composer-cache', $arguments);
-        self::assertContains('COMPOSER_CACHE_READ_ONLY=0', $arguments);
         self::assertSame(0o777, $this->mode($sandbox));
+        self::assertStringEqualsFile($sandbox->root.'/out', "save=true\n");
     }
 
     private function runGates(Sandbox $sandbox, string $event, string $ref): ProcessResult
@@ -110,8 +110,8 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
         $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
-        // A push or a pull request skips the ref job, so MAIN is empty.
         $environment['MAIN'] = 'schedule' === $event ? 'true' : '';
+        $environment['GITHUB_OUTPUT'] = $sandbox->root.'/out';
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);
     }
