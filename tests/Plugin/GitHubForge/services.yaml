@@ -15,7 +15,7 @@ services:
     intakt.test.ci_gate_evidence:
         alias: Intakt\Plugin\Forge\Contract\CiGateEvidence
         public: true
-    # Public, so the marking test reaches the blocker marks as the container wires them while no service marks blockers yet (part 2 of #4892).
+    # Public, so the marking test reaches the blocker marks as the container wires them, without the lane's look that decides when to call them.
     intakt.test.blocker_marks:
         alias: Intakt\Plugin\Forge\Contract\BlockerMarks
         public: true

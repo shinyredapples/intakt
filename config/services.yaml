@@ -235,6 +235,8 @@ when@test:
         - { resource: '../tests/Plugin/GitHubForge/services.yaml', ignore_errors: not_found }
         # Recorded pull requests and CI runs in place of the GitHub forge, so a tick in the test environment runs without reaching GitHub.
         - { resource: '../tests/Core/Watcher/services.yaml', ignore_errors: not_found }
+        # The lane's look under a public test name, so the blocker test drives it with the detection and the forge plugins the container wires.
+        - { resource: '../tests/Core/Lanes/services.yaml', ignore_errors: not_found }
         # Recorded issues in place of the GitHub forge's issue reads, so intakt:build:task in the test environment runs without reaching GitHub.
         - { resource: '../tests/Core/Build/services.yaml', ignore_errors: not_found }
         # The start guard under a public test name, so its test proves the alias this file wires and the ceilings config/packages/ai.php binds.

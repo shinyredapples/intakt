@@ -1,0 +1,5 @@
+services:
+    # Public, so the blocker test drives the lane's look as the container wires it, detection and forge plugins included.
+    intakt.test.look_at_queued_head:
+        alias: Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead
+        public: true
