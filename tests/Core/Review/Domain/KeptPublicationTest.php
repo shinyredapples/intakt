@@ -50,6 +50,39 @@ final class KeptPublicationTest extends TestCase
         self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
     }
 
+    public function testAPublicationWrittenBeforeTheOwnerFindingsColumnPredatesThem(): void
+    {
+        self::assertTrue(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->predatesOwnerFindings());
+    }
+
+    // A real time in published_at and no status, because that is how the release before migration Version20261212110000 kept a publication; with no kept status, recovered owner findings would never read back.
+    public function testAPublicationWrittenBeforeTheStatusColumnHasNoOwnerFindingsToRecover(): void
+    {
+        self::assertFalse(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:00'))->predatesOwnerFindings());
+    }
+
+    public function testRecoveredOwnerFindingsReadBackBesideTheKeptStatus(): void
+    {
+        $recovered = new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->withOwnerFindings(OwnerFindings::Open);
+
+        self::assertSame([HeadStatus::Success, OwnerFindings::Open, false], [$recovered->status(), $recovered->ownerFindings(), $recovered->predatesOwnerFindings()]);
+    }
+
+    public function testAnUnpublishedRoundDoesNotPredateOwnerFindings(): void
+    {
+        self::assertFalse(new KeptPublication()->predatesOwnerFindings());
+    }
+
+    public function testATakenPublicationDoesNotPredateOwnerFindings(): void
+    {
+        self::assertFalse(KeptPublication::taken(new DateTimeImmutable('2026-12-12 10:00:00'), HeadStatus::Success, OwnerFindings::None)->predatesOwnerFindings());
+    }
+
+    public function testOwnerFindingsAnOlderReleaseWithdrewOverDoNotPredateTheColumn(): void
+    {
+        self::assertFalse(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:01'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->predatesOwnerFindings());
+    }
+
     public function testAStatusReadBackFromTheColumnsCounts(): void
     {
         self::assertSame(HeadStatus::Success, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'))->status());

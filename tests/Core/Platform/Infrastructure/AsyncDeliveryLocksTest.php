@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
@@ -173,6 +174,63 @@ final class AsyncDeliveryLocksTest extends TestCase
         new AsyncDeliveryLocks($this->folder.'/locks', $wallClock, 5400, $monotonicClock)->hold('7', $askedAt);
 
         self::assertSame('', file_get_contents($this->markerOf('7')));
+    }
+
+    // Both window checks pass because the two steps cancel, yet the date lands 17 seconds after the delivered_at the transport wrote, so the cutoff itself must leave room for it.
+    public function testAKeepaliveIsRefusedWhereCancelingWallClockStepsCouldPushItPastTheRowsTimeout(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $held = $locks->hold('7', $locks->transportAskedAt());
+        $askedAt = $locks->transportAskedAt();
+        $this->clock->modify('-8 seconds');
+        $deliveredAt = $this->clock->now();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $locks->dateWithinTheWindow($held, $askedAt);
+        $date = $held->writtenDate();
+        self::assertInstanceOf(DateTimeImmutable::class, $date);
+        self::assertSame(17, $date->getTimestamp() - $deliveredAt->getTimestamp());
+
+        $this->clock->sleep(5379);
+
+        self::assertFalse($locks->mayKeepAlive($held, $locks->transportAskedAt()));
+    }
+
+    // Refused, because the keepalive's own call can meet the same canceling steps the other way round: its window checks pass, yet the transport's update would land 5403 seconds after the original delivered_at, past the 5400-second timeout.
+    public function testAKeepaliveIsRefusedWhereCancelingStepsDuringItsOwnUpdateCouldLandItPastTheRowsTimeout(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $held = $locks->hold('7', $locks->transportAskedAt());
+        $askedAt = $locks->transportAskedAt();
+        $this->clock->modify('-8 seconds');
+        $deliveredAt = $this->clock->now();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $locks->dateWithinTheWindow($held, $askedAt);
+        $this->clock->sleep(5369);
+        $keepaliveAskedAt = $locks->transportAskedAt();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $updatedAt = $this->clock->now();
+        $this->clock->modify('-8 seconds');
+        $locks->hold('8', $keepaliveAskedAt);
+        self::assertNotSame('', file_get_contents($this->markerOf('8')));
+        self::assertSame(5403, $updatedAt->getTimestamp() - $deliveredAt->getTimestamp());
+
+        self::assertFalse($locks->mayKeepAlive($held, $keepaliveAskedAt));
+    }
+
+    public function testAKeepaliveStartedJustBeforeTheCutoffIsAllowed(): void
+    {
+        $held = $this->hold('7');
+        $this->clock->sleep(5359.999);
+
+        self::assertTrue($this->locks()->mayKeepAlive($held, $this->locks()->transportAskedAt()));
     }
 
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
