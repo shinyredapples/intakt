@@ -33,23 +33,28 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
             return;
         }
 
-        $rebuilds = $this->readsEveryCommitOnceLocked();
+        if (!$this->readsEveryCommitOnceLocked()) {
+            $this->catchUpWith($projection, $this->storedOf($projection)[0]);
 
-        $this->connection->transactional(function () use ($projection, $rebuilds): void {
-            $this->applyAfter($projection, $this->lockedAppliedOf($projection), $this->storedOf($projection)[0], $rebuilds);
+            return;
+        }
+
+        $this->connection->transactional(function () use ($projection): void {
+            $applied = $this->lockedAppliedOf($projection);
+            $this->applyAfter($projection, $this->needsAllRows($projection, $applied, $this->storedOf($projection)[0]) ? $this->forgotten($projection) : $applied);
         });
     }
 
-    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It never builds the state again, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its plain reads would miss that writer's rows; catchUp() does it in a transaction of its own.
+    // Inside the transaction that stored the row at the given position, so the projection's state commits or rolls back with it. It builds the state again only at position 0, because that transaction may have read before another writer committed, and on an engine that keeps one snapshot per transaction its count cannot tell a late row from rows its snapshot misses; the state and its position are left for catchUp() in a transaction of its own. A state never applied is safe to build, because a writer that keeps it would have left a position.
     public function catchUpWith(LedgerProjection $projection, int $stored): void
     {
-        $this->applyAfter($projection, $this->lockedAppliedOf($projection), $stored, rebuilds: false);
-    }
+        $applied = $this->lockedAppliedOf($projection);
 
-    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
-    private function readsEveryCommitOnceLocked(): bool
-    {
-        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
+        if (0 !== $applied[0] && $this->needsAllRows($projection, $applied, $stored)) {
+            return;
+        }
+
+        $this->applyAfter($projection, 0 === $applied[0] ? $this->forgotten($projection) : $applied);
     }
 
     /**
@@ -70,6 +75,12 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $applied = $this->connection->fetchNumeric('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [$projection::class]);
 
         return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
+    }
+
+    // True where no transaction is open, because the one catchUp() opens reads the ledger first after it holds the lock, so its snapshot holds every row committed before; and on SQLite, whose write lock waits for every reader, so a transaction that holds it reads every commit.
+    private function readsEveryCommitOnceLocked(): bool
+    {
+        return !$this->connection->isTransactionActive() || $this->connection->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     // Under the lock of the projection's position, so two writers never apply the same rows, and every row of the kind committed before the lock is read.
@@ -107,25 +118,38 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         }
     }
 
-    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind. Where the transaction's reads may predate the lock, the state and its position are left as they are: the count cannot tell a late row from rows its snapshot misses, and the next catch-up in its own transaction builds the state again.
+    // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind.
     /**
      * @param array{int, int} $applied
      */
-    private function applyAfter(LedgerProjection $projection, array $applied, int $stored, bool $rebuilds): void
+    private function needsAllRows(LedgerProjection $projection, array $applied, int $stored): bool
     {
         [$position, $rows] = $applied;
 
-        // A state never applied is built in any transaction, because a writer that keeps it would have left a position, so no row its snapshot misses was applied by one.
-        $rebuilds = $rebuilds || 0 === $position;
+        return 0 === $position || $position > $stored || $this->rowsUpTo($projection, $position) !== $rows;
+    }
 
-        if (0 === $position || $position > $stored || $this->rowsUpTo($projection, $position) !== $rows) {
-            if (!$rebuilds) {
-                return;
-            }
+    private function rowsUpTo(LedgerProjection $projection, int $position): int
+    {
+        return $this->numberOf($this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [$projection->kind()->value, $position]));
+    }
 
-            $projection->forget();
-            [$position, $rows] = [0, 0];
-        }
+    /**
+     * @return array{int, int}
+     */
+    private function forgotten(LedgerProjection $projection): array
+    {
+        $projection->forget();
+
+        return [0, 0];
+    }
+
+    /**
+     * @param array{int, int} $applied
+     */
+    private function applyAfter(LedgerProjection $projection, array $applied): void
+    {
+        [$position, $rows] = $applied;
 
         foreach ($this->rowsAfter($projection, $position) as [$at, $recorded]) {
             $projection->apply($recorded, $at);
@@ -133,11 +157,6 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         }
 
         $this->connection->update(ProjectionPosition::TABLE, ['position' => $position, 'applied_rows' => $rows], ['name' => $projection::class]);
-    }
-
-    private function rowsUpTo(LedgerProjection $projection, int $position): int
-    {
-        return $this->numberOf($this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [$projection->kind()->value, $position]));
     }
 
     /**

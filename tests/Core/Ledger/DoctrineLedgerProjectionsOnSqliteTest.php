@@ -278,17 +278,17 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         ($connection ?? $this->connection)->insert('ledger_event', ['position' => $position, 'id' => Uuid::v7(), 'kind' => LedgerEventKind::ReviewStarted->value, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR), 'recorded_at' => new DateTimeImmutable('2026-12-14 08:00:00'), 'subject' => null], ['id' => 'uuid', 'recorded_at' => 'utc_datetime_immutable']);
     }
 
-    private function appliedRows(): int
+    private function rowsUpToTheAppliedPosition(): int
     {
-        $rows = $this->connection->fetchOne('SELECT applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [RecordingProjection::class]);
+        $rows = $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [LedgerEventKind::ReviewStarted->value, $this->appliedPosition()]);
         self::assertIsNumeric($rows);
 
         return (int) $rows;
     }
 
-    private function rowsUpToTheAppliedPosition(): int
+    private function appliedRows(): int
     {
-        $rows = $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event WHERE kind = ? AND position <= ?', [LedgerEventKind::ReviewStarted->value, $this->appliedPosition()]);
+        $rows = $this->connection->fetchOne('SELECT applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?', [RecordingProjection::class]);
         self::assertIsNumeric($rows);
 
         return (int) $rows;

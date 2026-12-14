@@ -226,7 +226,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->connection->rollBack();
         $after = $this->keptRows();
 
-        self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => (int) $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
+        self::assertEquals([['in_flight' => 1, 'shown_last' => $this->newestPosition()]], array_map(static fn (array $task): array => ['in_flight' => $task['in_flight'], 'shown_last' => $task['shown_last']], $before['tasks']));
         self::assertEquals([[$this->newestPosition() + 1, 2]], $inside['position']);
         self::assertEquals(0, $inside['tasks'][0]['in_flight']);
         self::assertEquals($before, $after);
