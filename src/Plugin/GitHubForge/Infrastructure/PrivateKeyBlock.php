@@ -14,12 +14,12 @@ final class PrivateKeyBlock
     // Each edge is matched inside a lookahead, because an end line and a begin line can share one run of dashes and neither may use it up.
     private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|(?<end>'.Redaction::PRIVATE_KEY_END.'))/';
 
-    // Counted apart from the edges, because a begin line whose shape an escape broke still holds these words of redaction's edge shapes.
+    // Counted apart from the edges, because a begin line whose shape a control sequence broke still holds these words of redaction's edge shapes.
     public const string LABEL = 'PRIVATE KEY';
 
     private bool $open = false;
 
-    // Tells whether the line starts inside a block. A line the scan fails on, or one that names a private key more often than it holds edges, opens one, because an escape or a stray control byte can break an edge's shape and the excerpt is withheld then.
+    // Tells whether the line starts inside a block. A line the scan fails on, or one that names a private key more often than it holds edges, opens one, because a control sequence can eat part of an edge's shape and the excerpt is withheld then.
     public function startsInside(string $line, string $visible): bool
     {
         $inside = $this->open;
@@ -51,7 +51,7 @@ final class PrivateKeyBlock
         return $inside;
     }
 
-    // Null on a failed scan or on more key labels in the line than edges in its visible text, because either can hide a begin line.
+    // Null on a failed scan or on more key labels in the line, as the log holds it or without its terminal controls, than edges in its visible text, because either can hide a begin line.
     /**
      * @return list<array{begin: array{string|null, int}, end: array{string|null, int}}>|null
      */
@@ -59,6 +59,6 @@ final class PrivateKeyBlock
     {
         $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
 
-        return false === $found || substr_count($line, self::LABEL) > $found ? null : $edges;
+        return false === $found || max(substr_count($line, self::LABEL), substr_count($visible, self::LABEL)) > $found ? null : $edges;
     }
 }

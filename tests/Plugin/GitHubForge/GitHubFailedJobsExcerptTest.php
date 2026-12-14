@@ -234,10 +234,48 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     }
 
     #[DataProvider('terminalControls')]
-    public function testAPrivateKeyBlockWithATerminalControlInItsBeginLineInTheSelectedLinesReturnsTheCountAlone(string $control): void
+    public function testAPrivateKeyBlockWithATerminalControlInItsBeginLineInTheSelectedLinesLeavesNoneOfItsBodyLinesInTheResult(string $control): void
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
         $this->log = $this->stepLines(['Error: the key did not load', self::keyEdgeWith($control), self::keyBody(), self::keyEdge('END'), 'after the key']);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame(1, $result->count);
+        self::assertStringNotContainsString(self::keyBody(), $result->excerpt->lines ?? '');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function controlsInsideTheLabel(): iterable
+    {
+        yield 'a character set switch' => ["\e(B"];
+        yield 'a colour code' => ["\e[0m"];
+        yield 'a hyperlink ended by a string terminator' => ["\e]8;;x\e\\"];
+        yield 'a hyperlink ended by a bell' => ["\e]8;;about:blank\x07"];
+        yield 'a C0 control byte' => ["\x0F"];
+        yield 'a delete byte' => ["\x7F"];
+        yield 'an 8-bit control sequence introducer' => ["\u{9B}0m"];
+        yield 'a lone C1 control' => ["\u{85}"];
+    }
+
+    #[DataProvider('controlsInsideTheLabel')]
+    public function testAPrivateKeyBlockWithATerminalControlInsideTheLabelOfBothEdgesLeavesNoneOfItsBodyLinesInTheExcerpt(string $control): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->stepLines(['Error: the key did not load', self::keyEdgeSplitBy('BEGIN', $control), self::keyBody(), self::keyEdgeSplitBy('END', $control), 'after the key']);
+
+        $excerpt = $this->resultOfPullRequestSeven()->excerpt;
+
+        self::assertSame("Error: the key did not load\n".Redaction::MARKER."\nafter the key", $excerpt?->lines);
+    }
+
+    #[DataProvider('controlsInsideTheLabel')]
+    public function testAPrivateKeyBlockWithATerminalControlInsideTheLabelOfItsBeginLineBeforeTheSelectedLinesReturnsTheCountAlone(string $control): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = ['2026-12-01T10:00:03.5000000Z '.self::keyEdgeSplitBy('BEGIN', $control), ...$this->stepLines(['Error: '.self::keyBody(), self::keyBody(), self::keyEdgeSplitBy('END', $control)])];
 
         $result = $this->resultOfPullRequestSeven();
 
@@ -471,6 +509,11 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     private static function keyEdgeWith(string $control): string
     {
         return str_repeat('-', 5).'BEGIN RSA'.$control.' PRIVATE KEY'.str_repeat('-', 5);
+    }
+
+    private static function keyEdgeSplitBy(string $edge, string $control): string
+    {
+        return str_repeat('-', 5).$edge.' RSA PRIV'.$control.'ATE KEY'.str_repeat('-', 5);
     }
 
     // Plain filler, because the secret gate refuses key-shaped body lines in a committed file.

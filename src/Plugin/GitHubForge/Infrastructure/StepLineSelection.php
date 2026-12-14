@@ -20,8 +20,9 @@ final class StepLineSelection
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
-    // Taken out before a line is classified, because a colour code hides a word or a marker; ECMA-48 byte ranges end it at its own final byte (`~` too) and never span an `ESC`, so the scan stays linear.
-    public const string ANSI_ESCAPE = '/\e\[[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]/';
+    // Taken out before a line is classified, tracked for key blocks or redacted, because any escape or control byte can hide a word, a marker or a private key's label from those.
+    // In order: a string sequence (OSC, DCS, SOS, PM, APC) up to its bell, string terminator or the end of the line; a control sequence, 7-bit or UTF-8 encoded 8-bit, up to its own final byte (`~` too); any other escape with its final byte; a lone C1 control; each C0 byte but tab and line feed, and DEL. No part spans an `ESC`, so the scan stays linear.
+    public const string TERMINAL_CONTROL = '/\e[\]PX^_][^\e\x07]*+(?:\x07|\e\\\\)?|(?:\e\[|\xC2\x9B)[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]|\e[\x20-\x2F]*+[\x30-\x7E]|\xC2[\x80-\x9F]|[\x00-\x08\x0B-\x1F\x7F]/';
 
     // Each line is kept with whether a private key block was open before it, because only the first kept line decides whether the selection goes out.
     /** @var list<array{string, bool}> */
@@ -97,7 +98,7 @@ final class StepLineSelection
      */
     private function visible(string $text): string
     {
-        return preg_replace(self::ANSI_ESCAPE, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its colour codes from.');
+        return preg_replace(self::TERMINAL_CONTROL, '', $text) ?? throw new ForgeReadFailed('GitHub answered a log line this forge cannot read its terminal controls from.');
     }
 
     /**

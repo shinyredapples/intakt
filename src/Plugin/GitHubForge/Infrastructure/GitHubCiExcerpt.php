@@ -144,12 +144,12 @@ final readonly class GitHubCiExcerpt
         return !$listed->isSuccessful() || [] !== array_intersect($merges, explode("\n", trim($listed->getOutput())));
     }
 
-    // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
+    // Terminal controls taken out first, because an escape or a control byte inside a private key's begin or end line hides it from redaction, which then lets the key's body through.
     private function redacted(FailedStepExcerpt $excerpt): ?RedactedCiExcerpt
     {
         $raw = implode("\n", $excerpt->lines);
-        $step = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $excerpt->step);
-        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $raw);
+        $step = preg_replace(StepLineSelection::TERMINAL_CONTROL, '', $excerpt->step);
+        $lines = preg_replace(StepLineSelection::TERMINAL_CONTROL, '', $raw);
         if (null === $step || null === $lines) {
             return null;
         }
@@ -157,7 +157,7 @@ final readonly class GitHubCiExcerpt
         // Joined as one text, because redaction finds a private key block from its begin line to its end line or the end of the text.
         $redacted = $this->redactor->redact($lines);
 
-        // Withheld while a key's label is left, or was lost with a colour code, because redaction then missed a block: another escape or byte broke its begin line, or an end line took the dashes the next begin line shares.
+        // Withheld while a key's label is left, or was lost inside a string sequence, because redaction then missed a block: a control sequence ate part of its begin line, or an end line took the dashes the next begin line shares.
         return str_contains($redacted, PrivateKeyBlock::LABEL) || substr_count($raw, PrivateKeyBlock::LABEL) > substr_count($lines, PrivateKeyBlock::LABEL)
             ? null
             : new RedactedCiExcerpt($this->redactor->redact($step), $redacted);
