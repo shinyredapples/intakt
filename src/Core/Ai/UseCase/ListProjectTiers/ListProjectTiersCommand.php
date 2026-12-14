@@ -55,13 +55,6 @@ final readonly class ListProjectTiersCommand
         return $rows;
     }
 
-    private function calls(string $project, Tier $tier): string
-    {
-        $sites = $this->callSites->of($project, $tier);
-
-        return [] === $sites ? '-' : implode("\n", array_map(static fn (CliCallSite $site): string => $site->label(), $sites));
-    }
-
     /**
      * @return array{string, string}
      */
@@ -74,5 +67,12 @@ final readonly class ListProjectTiersCommand
         }
 
         return [$resolved->provider->value, $resolved->model];
+    }
+
+    private function calls(string $project, Tier $tier): string
+    {
+        $sites = $this->callSites->of($project, $tier);
+
+        return [] === $sites ? '-' : implode("\n", array_map(static fn (CliCallSite $site): string => $site->label(), $sites));
     }
 }

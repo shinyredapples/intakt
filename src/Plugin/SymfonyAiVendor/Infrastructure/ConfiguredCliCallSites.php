@@ -17,7 +17,7 @@ use Intakt\Core\Review\Contract\Panels;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 
-// Reviewers follow JobReviews (a review job when the install names an engine) for the provider their tier maps to, as JobRoute does; the callers that build the platform in Intakt's own process never leave it.
+// Reviewers follow JobReviews, because it sends a review to a job whenever the install names an engine, and the other callers build their platform in Intakt's own process, because they have no job to go to.
 final readonly class ConfiguredCliCallSites implements CliCallSites
 {
     public function __construct(

@@ -12,7 +12,7 @@ interface Panels
      */
     public function panelForChange(string $project, ChangeDescription $change): Panel;
 
-    // Every reviewer a change could reach, each with every tier it can run on (its own, or a change label's), for a reader that reports the configuration and has no change.
+    // Every reviewer a change could reach, on every tier it can run on, because a reader that reports the configuration has no change to ask about.
     /**
      * @return list<PanelReviewer>
      *

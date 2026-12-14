@@ -13,19 +13,19 @@ use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeDescription;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\PathGlob;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\ReviewLane;
-use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\ChangeDecision;
-use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\TechnicalWriterTrigger;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -119,11 +119,10 @@ final class ConfiguredCliCallSitesTest extends TestCase
     private function sites(?string $engine, array $override): ConfiguredCliCallSites
     {
         $tiers = self::tiers($override + ['strong' => 'claude_code', 'standard' => 'claude_code', 'light' => 'claude_code']);
-        $reviewer = static fn (string $role, string $tier): array => ['role' => $role, 'tier' => $tier, 'provider' => 'claude_code', 'prompt' => 'Look.', 'budget' => 5];
         $panels = new ConfiguredPanels(['alpha' => [
             'quorum' => 'majority',
-            'reviewers' => [$reviewer('docs', 'standard'), $reviewer('lint', 'light')],
-            'rules' => [['min_lines' => 10, 'reviewers' => [$reviewer('security', 'strong')]]],
+            'reviewers' => [self::reviewer('docs', 'standard'), self::reviewer('lint', 'light')],
+            'rules' => [['min_lines' => 10, 'reviewers' => [self::reviewer('security', 'strong')]]],
             'technical_writer' => ['tier' => 'light', 'provider' => 'claude_code', 'prompt' => 'Docs.', 'budget' => 5, 'paths' => ['docs/**']],
         ]], ['alpha' => ['tiers' => $tiers]]);
 
@@ -151,5 +150,15 @@ final class ConfiguredCliCallSitesTest extends TestCase
             : throw new TierNotMapped($project, $tier));
 
         return $resolver;
+    }
+
+    /**
+     * @param non-empty-string $role
+     *
+     * @return array{role: non-empty-string, tier: string, provider: string, prompt: non-empty-string, budget: positive-int}
+     */
+    private static function reviewer(string $role, string $tier): array
+    {
+        return ['role' => $role, 'tier' => $tier, 'provider' => 'claude_code', 'prompt' => 'Look.', 'budget' => 5];
     }
 }
