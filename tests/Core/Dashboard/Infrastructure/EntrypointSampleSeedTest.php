@@ -44,6 +44,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console intakt:sample:seed /data/sample <directory>/intakt.yaml',
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:ai:tiers',
+            'bin/console intakt:messenger:recover-async-deliveries --no-interaction',
         ], $this->runTheDefaultDemo()['consoleCalls']);
     }
 
@@ -247,6 +248,7 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertSame([
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
+            'bin/console intakt:messenger:recover-async-deliveries --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container compiled with the removed project file survived');
     }
@@ -445,6 +447,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:job:sweep --no-interaction',
+            'bin/console intakt:messenger:recover-async-deliveries --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
     }
 
@@ -511,6 +514,7 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertSame([
             'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration',
             'bin/console cache:warmup --no-interaction',
+            'bin/console intakt:messenger:recover-async-deliveries --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
         self::assertDirectoryDoesNotExist($this->directory.'/var/cache/test', 'the container the image compiled without the project file survived');
     }
@@ -549,6 +553,7 @@ final class EntrypointSampleSeedTest extends TestCase
             'bin/console cache:warmup --no-interaction',
             'bin/console intakt:demo:create',
             'bin/console intakt:ai:tiers',
+            'bin/console intakt:messenger:recover-async-deliveries --no-interaction',
         ], $this->consoleCallsBeforeTheConsumers());
     }
 
@@ -685,31 +690,21 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheGapBetweenProbeAttemptsGrowsUntilItsCap(): void
     {
-        $this->startEntrypoint(['PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH'), 'INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '5', 'INTAKT_PROBE_MAX_GAP' => '4']);
+        $this->startTracedEntrypoint(['HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '5', 'INTAKT_PROBE_MAX_GAP' => '4']);
         $this->waitForErrorOutputOf('did not report healthy after 5 checks');
 
-        // Counts the poll's passes from the end of an attempt to the start of the next one, not clock times and not the time an attempt itself runs, so neither a slow machine nor a slow attempt moves a gap. An end and the pause of its pass are noted by two processes in either order, which moves each count by at most one.
-        $gaps = [];
-        $passes = 0;
-        $ended = false;
-        foreach (explode("\n", $this->calls()) as $line) {
-            if ('the poll sleeps' === $line) {
-                ++$passes;
-            } elseif ('the health check failed' === $line) {
-                $ended = true;
-                $passes = 0;
-            } elseif ($ended && str_starts_with($line, 'php bin/console intakt:server:health')) {
-                $gaps[] = $passes;
-                $ended = false;
-            }
-        }
+        // The gap doubles from 1 to the cap of 4: a constant gap would stay at 1, an uncapped one would reach 8.
+        self::assertSame([1, 2, 4, 4], $this->passesFromEachCollectionToTheNextAttempt(), $this->calls());
+    }
 
-        self::assertCount(4, $gaps, $this->calls());
-        // Starts follow an end 2, 3, 5 and 5 passes later: the gap doubles from 1 to the cap of 4, plus the pass that collects the attempt. A constant gap would keep them at 2, an uncapped one would reach 9.
-        self::assertGreaterThan($gaps[0], $gaps[2], $this->calls());
-        self::assertGreaterThanOrEqual(2, $gaps[1], $this->calls());
-        self::assertGreaterThanOrEqual(4, $gaps[2], $this->calls());
-        self::assertThat($gaps[3], self::logicalAnd(self::greaterThanOrEqual(4), self::lessThanOrEqual(6)), $this->calls());
+    public function testAnAttemptThatEndsLateAfterItsFailureStillWaitsOnlyTheCappedGap(): void
+    {
+        $this->startTracedEntrypoint(['HEALTH_FAILURES' => '1000', 'HEALTH_LATE_EXIT' => '4', 'INTAKT_PROBE_ATTEMPTS' => '5', 'INTAKT_PROBE_MAX_GAP' => '4']);
+        $this->waitForErrorOutputOf('did not report healthy after 5 checks');
+
+        // Keyed by attempt number, since an early attempt can exit before it writes a failure line. Asserted first because the old count from the failure line passes its bound of 6 only when the forced late end happened, so the second assertion is known to see it.
+        self::assertGreaterThan(6, $this->pollsFromEachFailureLineToTheNextAttempt()[4] ?? 0, $this->calls());
+        self::assertSame([1, 2, 4, 4], $this->passesFromEachCollectionToTheNextAttempt(), $this->calls());
     }
 
     /**
@@ -1009,6 +1004,27 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->entrypoint->start();
     }
 
+    // A DEBUG trap in the entrypoint's own shell notes the pass on which the poll collects an attempt (it clears probe_pid after the wait) and the pass on which it starts the next one, because a gap read from the entrypoint's passes moves neither on a slow machine nor with an attempt that ends late; the clearing before the first pass is skipped.
+    /**
+     * @param array<string, string> $environment
+     */
+    private function startTracedEntrypoint(array $environment): void
+    {
+        $traced = <<<'BASH_WRAP'
+        set -T
+        trap 'if (( BASHPID == $$ && ${pass:-0} > 0 )); then case $BASH_COMMAND in "probe_pid=") echo "the probe was collected on pass $pass" >> "$CALLS";; "probe_pid=\$!") echo "the probe started on pass $pass" >> "$CALLS";; esac; fi' DEBUG
+        source "$ENTRYPOINT"
+        BASH_WRAP;
+        $this->entrypoint = $this->entrypointWith([
+            'PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH'),
+            'ENTRYPOINT' => $this->entrypointFile(),
+            'INTAKT_SAMPLE_REPOSITORY' => '/data/sample',
+            'INTAKT_CONFIG' => $this->directory.'/intakt.yaml',
+            ...$environment,
+        ], ['bash', '-c', $traced]);
+        $this->entrypoint->start();
+    }
+
     // A stand-in od holds each start after the token check until the test lets it go, so the test forces both starts past the check before either writes.
     /**
      * @param array<string, string> $environment
@@ -1059,6 +1075,53 @@ final class EntrypointSampleSeedTest extends TestCase
         return $folder;
     }
 
+    /**
+     * @return list<int>
+     */
+    private function passesFromEachCollectionToTheNextAttempt(): array
+    {
+        $gaps = [];
+        $collected = null;
+        foreach (explode("\n", $this->calls()) as $line) {
+            if (1 === preg_match('/^the probe was collected on pass (\d+)$/', $line, $match)) {
+                $collected = (int) $match[1];
+            } elseif (null !== $collected && 1 === preg_match('/^the probe started on pass (\d+)$/', $line, $match)) {
+                $gaps[] = (int) $match[1] - $collected;
+                $collected = null;
+            }
+        }
+
+        return $gaps;
+    }
+
+    // The measurement the gap test made before it read the entrypoint's passes, keyed by the attempt whose failure line started the count: polls counted from the stand-in's failure line, so an attempt that ends after that line widens it.
+    /**
+     * @return array<int, int>
+     */
+    private function pollsFromEachFailureLineToTheNextAttempt(): array
+    {
+        $gaps = [];
+        $polls = 0;
+        $attempt = 0;
+        $failed = null;
+        foreach (explode("\n", $this->calls()) as $line) {
+            if ('the poll sleeps' === $line) {
+                ++$polls;
+            } elseif ('the health check failed' === $line) {
+                $failed = $attempt;
+                $polls = 0;
+            } elseif (str_starts_with($line, 'php bin/console intakt:server:health')) {
+                ++$attempt;
+                if (null !== $failed) {
+                    $gaps[$failed] = $polls;
+                    $failed = null;
+                }
+            }
+        }
+
+        return $gaps;
+    }
+
     private function awaitFile(string $file): void
     {
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
@@ -1072,11 +1135,12 @@ final class EntrypointSampleSeedTest extends TestCase
 
     /**
      * @param array<string, false|string> $environment
+     * @param list<string>|null           $command
      */
-    private function entrypointWith(array $environment): Process
+    private function entrypointWith(array $environment, ?array $command = null): Process
     {
         // In the test's directory, so removing the cache never touches this checkout.
-        $process = new Process([dirname(__DIR__, 4).'/docker/entrypoint.sh'], $this->directory, [
+        $process = new Process($command ?? [$this->entrypointFile()], $this->directory, [
             'APP_ENV' => 'test',
             // Cleared, because the start removes the folders they name and a test worker's own cache would be among them.
             'APP_CACHE_DIR' => false,
@@ -1105,6 +1169,11 @@ final class EntrypointSampleSeedTest extends TestCase
         $process->setTimeout(self::SECONDS_TO_WAIT * 2);
 
         return $process;
+    }
+
+    private function entrypointFile(): string
+    {
+        return dirname(__DIR__, 4).'/docker/entrypoint.sh';
     }
 
     /**
@@ -1137,8 +1206,8 @@ final class EntrypointSampleSeedTest extends TestCase
     {
         $programs = $this->directory.'/stubs';
         $filesystem = new Filesystem();
-        // A consumer started without --quiet prints Symfony's banner (the success line to standard output, the comments to standard error) only once the review block is out (bounded), so the test forces the order a slow consumer start takes; with CONSUMERS_IGNORE_SIGTERM a consumer ignores the stop like one whose worker does not exist yet (upstream/messenger-consume-ignores-early-sigterm), so the stop runs its whole grace period; with SHOW_SECONDS the review block takes that long and notes its end, so the test forces a stop that arrives while it runs; the health command notes the time of each call so a test reads the spacing of the attempts, answers late or never so a test forces a server that is not ready yet, and can ignore the stop signal so a test forces a probe that has to be killed.
-        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\n[[ \$1 == -r ]] && exec ".escapeshellarg(PHP_BINARY)." \"\$@\"\necho \"php \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *messenger:consume*) [[ \" \$* \" == *' --quiet '* ]] || { for _ in {1..600}; do grep -q intakt:sample:show \"\$CALLS\" && break; sleep 0.1; done; sleep 0.3; echo ' [OK] Consuming messages from transport.'; echo ' // Quit the worker with CONTROL-C.' >&2; }; [[ -n \${CONSUMERS_IGNORE_SIGTERM:-} ]] && { trap '' TERM; echo 'a consumer ignores the stop' >> \"\$CALLS\"; }; exec sleep 60 </dev/null >/dev/null 2>&1;; *intakt:server:health*) if [[ -n \${HEALTH_IGNORE_TERM:-} ]]; then trap '' TERM; else trap 'exit 143' TERM; fi; echo \"health url \$FRANKENPHP_ADMIN_URL\" >> \"\$CALLS\"; [[ -n \${HEALTH_SECONDS:-} ]] && { sleep \"\$HEALTH_SECONDS\" </dev/null >/dev/null 2>&1 & wait \$!; echo 'the slow health ended' >> \"\$CALLS\"; }; grep -q '^frankenphp run' \"\$CALLS\" || exit 1; (( \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") > \${HEALTH_FAILURES:-0} )) || { echo 'the health check failed' >> \"\$CALLS\"; exit 1; }; exit 0;; *intakt:sample:seed*) [[ -e var/cache/test/image-container ]] && { echo 'the image container survived until the seed' >&2; exit 3; }; echo \"\$MCP_OWNER_TOKEN \$MCP_OWNER_ACCESS\" > \"\$CALLS.seen\"; echo \"\${OPENAI_COMPATIBLE_BASE_URL:-} \${OPENAI_COMPATIBLE_API_KEY:-}\" > \"\$CALLS.compatible\"; [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; mkdir -p var/cache/test; touch var/cache/test/seeded-container; exit \"\${SEED_STATUS:-0}\";; *cache:warmup*) exit \"\${WARMUP_STATUS:-0}\";; *intakt:demo:create*) exit \"\${CREATE_STATUS:-0}\";; *intakt:ai:tiers*) exit \"\${TIERS_STATUS:-0}\";; *intakt:sample:show*) [[ -n \${SHOW_SECONDS:-} ]] && { sleep \"\$SHOW_SECONDS\" </dev/null >/dev/null 2>&1; echo 'the slow show ended' >> \"\$CALLS\"; }; echo 'the review block'; exit \"\${SHOW_STATUS:-0}\";; esac\nexit 0\n");
+        // A consumer started without --quiet prints Symfony's banner (the success line to standard output, the comments to standard error) only once the review block is out (bounded), so the test forces the order a slow consumer start takes; with CONSUMERS_IGNORE_SIGTERM a consumer ignores the stop like one whose worker does not exist yet (upstream/messenger-consume-ignores-early-sigterm), so the stop runs its whole grace period; with SHOW_SECONDS the review block takes that long and notes its end, so the test forces a stop that arrives while it runs; the health command notes the time of each call so a test reads the spacing of the attempts, answers late or never so a test forces a server that is not ready yet, waits for the server to have started on the call numbered HEALTH_LATE_EXIT, so that call always fails after its failure line, and keeps it alive until three more polls began so a test forces an attempt the poll collects late, and can ignore the stop signal so a test forces a probe that has to be killed.
+        $filesystem->dumpFile($programs.'/php', "#!/bin/bash\n[[ \$1 == -r ]] && exec ".escapeshellarg(PHP_BINARY)." \"\$@\"\necho \"php \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *messenger:consume*) [[ \" \$* \" == *' --quiet '* ]] || { for _ in {1..600}; do grep -q intakt:sample:show \"\$CALLS\" && break; sleep 0.1; done; sleep 0.3; echo ' [OK] Consuming messages from transport.'; echo ' // Quit the worker with CONTROL-C.' >&2; }; [[ -n \${CONSUMERS_IGNORE_SIGTERM:-} ]] && { trap '' TERM; echo 'a consumer ignores the stop' >> \"\$CALLS\"; }; exec sleep 60 </dev/null >/dev/null 2>&1;; *intakt:server:health*) if [[ -n \${HEALTH_IGNORE_TERM:-} ]]; then trap '' TERM; else trap 'exit 143' TERM; fi; echo \"health url \$FRANKENPHP_ADMIN_URL\" >> \"\$CALLS\"; [[ -n \${HEALTH_SECONDS:-} ]] && { sleep \"\$HEALTH_SECONDS\" </dev/null >/dev/null 2>&1 & wait \$!; echo 'the slow health ended' >> \"\$CALLS\"; }; [[ \${HEALTH_LATE_EXIT:-} == \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") ]] && { for _ in {1..600}; do grep -q '^frankenphp run' \"\$CALLS\" && break; sleep 0.1; done; }; grep -q '^frankenphp run' \"\$CALLS\" || exit 1; (( \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") > \${HEALTH_FAILURES:-0} )) || { echo 'the health check failed' >> \"\$CALLS\"; [[ \${HEALTH_LATE_EXIT:-} == \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") ]] && { polls=\$(grep -c '^the poll sleeps\$' \"\$CALLS\"); for _ in {1..600}; do (( \$(grep -c '^the poll sleeps\$' \"\$CALLS\") >= polls + 3 )) && break; sleep 0.1; done; }; exit 1; }; exit 0;; *intakt:sample:seed*) [[ -e var/cache/test/image-container ]] && { echo 'the image container survived until the seed' >&2; exit 3; }; echo \"\$MCP_OWNER_TOKEN \$MCP_OWNER_ACCESS\" > \"\$CALLS.seen\"; echo \"\${OPENAI_COMPATIBLE_BASE_URL:-} \${OPENAI_COMPATIBLE_API_KEY:-}\" > \"\$CALLS.compatible\"; [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; mkdir -p var/cache/test; touch var/cache/test/seeded-container; exit \"\${SEED_STATUS:-0}\";; *cache:warmup*) exit \"\${WARMUP_STATUS:-0}\";; *intakt:demo:create*) exit \"\${CREATE_STATUS:-0}\";; *intakt:ai:tiers*) exit \"\${TIERS_STATUS:-0}\";; *intakt:sample:show*) [[ -n \${SHOW_SECONDS:-} ]] && { sleep \"\$SHOW_SECONDS\" </dev/null >/dev/null 2>&1; echo 'the slow show ended' >> \"\$CALLS\"; }; echo 'the review block'; exit \"\${SHOW_STATUS:-0}\";; esac\nexit 0\n");
         // The server notes its run only after the scheduler watcher (bounded): the entrypoint starts them in parallel, so the test forces the order it must survive.
         $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) ;; *) for _ in {1..600}; do grep -q scheduler_watcher \"\$CALLS\" && break; sleep 0.1; done;; esac\necho \"frankenphp \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *validate*) [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; exit 0;; esac\necho 'the server started'\nexec sleep 60 </dev/null >/dev/null 2>&1\n");
         // The health check answers only once the server runs and after CURL_FAILURES refused calls, so the test forces a start where the server is not up yet; with CURL_SECONDS every call takes that long and notes its end, so the test forces a stop that arrives while one runs; the TERM trap is its first statement and kills the pause only once one started ($! stays empty until then), so a stop in any order ends the call and no pause outlives the test.

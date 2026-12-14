@@ -75,7 +75,7 @@ final readonly class LiveBoardHeadline
                 $lock->release();
             }
 
-            if ($this->signatureOf($this->pages->cardBoard()) === $published) {
+            if ($this->signatureOf($this->pushedBoard()) === $published) {
                 return;
             }
         }
@@ -85,7 +85,7 @@ final readonly class LiveBoardHeadline
     private function publishedOnce(): string
     {
         $lastPushed = $this->recalled();
-        $board = $this->pages->cardBoard();
+        $board = $this->pushedBoard();
         $signature = $this->signatureOf($board);
 
         if ($signature === $lastPushed) {
@@ -115,6 +115,14 @@ final readonly class LiveBoardHeadline
 
             return null;
         }
+    }
+
+    // Only the cards the pushed columns carry are priced and marked, because Working now and the counts show neither a cost nor a mark (#4858).
+    private function pushedBoard(): Board
+    {
+        $read = $this->pages->cardRead();
+
+        return $read->shownWith($read->board()->pushedCards());
     }
 
     private function forgotten(): void

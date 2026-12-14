@@ -121,14 +121,29 @@ final class ReviewRound implements HasPlace
         return $this->verdictsStale;
     }
 
-    public function recordPublication(DateTimeImmutable $at, HeadStatus $status): void
+    public function recordPublication(DateTimeImmutable $at, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->publication = KeptPublication::taken($at, $status);
+        $this->publication = KeptPublication::taken($at, $status, $ownerFindings);
     }
 
     public function publishedAt(): ?DateTimeImmutable
     {
         return $this->publication->at();
+    }
+
+    public function publishedOwnerFindings(): ?OwnerFindings
+    {
+        return $this->publication->ownerFindings();
+    }
+
+    public function publishedBeforeOwnerFindingsWereKept(): bool
+    {
+        return $this->publication->predatesOwnerFindings();
+    }
+
+    public function recoverOwnerFindings(OwnerFindings $ownerFindings): void
+    {
+        $this->publication = $this->publication->withOwnerFindings($ownerFindings);
     }
 
     public function markAsReplay(): void

@@ -26,6 +26,9 @@ final class SoughtNameTest extends TestCase
         yield 'a member call' => ['Cart::total()', 'method', ['Cart', 'total', true]];
         yield 'a member call of a qualified class' => ['\Shop\Cart\Cart::total()', '', ['\Shop\Cart\Cart', 'total', true]];
         yield 'a constant' => ['Cart::CURRENCY', 'constant', ['Cart', 'CURRENCY', false]];
+        yield 'a standalone function' => ['Shop\helper', 'function', ['Shop\helper', null, false]];
+        yield 'a standalone function call' => ['helper()', 'function', ['helper', null, true]];
+        yield 'a standalone constant' => ['DEBUG', 'constant', ['DEBUG', null, false]];
         yield 'surrounding spaces' => [' Cart::total ', 'function', ['Cart', 'total', false]];
     }
 
@@ -47,6 +50,8 @@ final class SoughtNameTest extends TestCase
         yield 'a constant called like a method' => ['Cart::CURRENCY()', 'constant'];
         yield 'a bare name with no kind word' => ['Cart', ''];
         yield 'an enum case word, which no claim carries' => ['Status::Closed', 'case'];
+        yield 'a standalone constant called like a function' => ['DEBUG()', 'constant'];
+        yield 'a standalone call marked as a method' => ['helper()', 'method'];
         yield 'a kind no declaration proves' => ['Cart::items', 'property'];
         yield 'a member of the parent class' => ['parent::__construct()', ''];
         yield 'a member of the class itself' => ['self::total()', 'method'];
@@ -66,6 +71,16 @@ final class SoughtNameTest extends TestCase
 
         self::assertNotNull($sought);
         self::assertSame([...$shape, $kind], [$sought->classLike, $sought->member, $sought->call, $sought->kind]);
+    }
+
+    public function testOnlyAFunctionOrConstantWithoutAClassIsStandalone(): void
+    {
+        $standalone = static fn (string $name, string $kind): bool => SoughtName::of(new MissingNameClaim($name, $kind))?->isStandalone() ?? false;
+
+        self::assertSame(
+            [true, true, false, false],
+            [$standalone('helper()', 'function'), $standalone('DEBUG', 'constant'), $standalone('Cart::total', 'function'), $standalone('Cart', 'class')],
+        );
     }
 
     #[DataProvider('targetsThatNameNoDeclaration')]

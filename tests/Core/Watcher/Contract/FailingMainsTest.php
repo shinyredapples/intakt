@@ -143,6 +143,66 @@ final class FailingMainsTest extends TestCase
         self::assertSame([], $this->failing());
     }
 
+    public function testOldMainBootHistoryLeavesTheCurrentBannersOfAShortAndALongLedgerTheSame(): void
+    {
+        $short = new FailingMains()->in($this->ledgerWithHistoryOf(1)->readInOrder());
+        $long = new FailingMains()->in($this->ledgerWithHistoryOf(200)->readInOrder());
+
+        self::assertEquals($short, $long);
+        self::assertSame([['alpha', 'a2', 'A still fails.'], ['beta', 'b1', 'B fails.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->main, $main->reason], $long));
+    }
+
+    public function testManyProjectsFailingOneAfterAnotherAllKeepTheirBanners(): void
+    {
+        foreach (range(1, 300) as $number) {
+            $this->ledger->failMainBoot('project-'.$number, 'Fails '.$number.'.', 'm');
+        }
+
+        self::assertCount(300, $this->failing());
+    }
+
+    public function testAProjectThatRecoversAndFailsAgainTakesThePlaceOfItsNewFailure(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $this->ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $this->ledger->bootMain('alpha', 'a2');
+        $this->ledger->failMainBoot('alpha', 'A fails again.', 'a3');
+
+        $mains = $this->failing();
+
+        self::assertSame([['beta', 'B fails.'], ['alpha', 'A fails again.']], array_map(static fn (FailingMain $main): array => [$main->project, $main->reason], $mains));
+    }
+
+    public function testALateComputedSuccessOfASeenPairLeavesTheItem(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+
+        $this->ledger->bootMain('alpha', 'a');
+
+        self::assertSame(['B fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
+    }
+
+    public function testAStoredSuccessOfASeenPairLeavesNoItem(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readMainFromStore('alpha', 'a', 'booted');
+
+        self::assertSame([], $this->failing());
+    }
+
+    public function testAFailureReadFromTheStoreRaisesTheItemWithItsReason(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readFailedMainFromStore('alpha', 'a', 'A fails.');
+
+        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
@@ -154,5 +214,28 @@ final class FailingMainsTest extends TestCase
     private function failing(): array
     {
         return new FailingMains()->in($this->ledger->readInOrder());
+    }
+
+    // Settled cycles that end booted, with a computed failure and a crash in each, then two projects failing now around a late computed success of an old pair, because every kind of old boot line must leave the banners as they are.
+    private function ledgerWithHistoryOf(int $cycles): DashboardLedger
+    {
+        $ledger = new DashboardLedger();
+
+        for ($cycle = 1; $cycle <= $cycles; ++$cycle) {
+            foreach (['alpha', 'beta'] as $project) {
+                $ledger->failMainBoot($project, 'Old failure.', 'old-'.$cycle);
+                $ledger->computeFailedMain($project, 'old-'.$cycle.'-computed', 'Computed failure.');
+                $ledger->computeMain($project, 'old-'.$cycle.'-crash', 'crashed');
+                $ledger->bootMain($project, 'old-'.$cycle.'-booted');
+                $ledger->readMainFromStore($project, 'old-'.$cycle.'-booted', 'booted');
+            }
+        }
+
+        $ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $ledger->bootMain('alpha', 'old-1-booted');
+        $ledger->failMainBoot('alpha', 'A still fails.', 'a2');
+
+        return $ledger;
     }
 }

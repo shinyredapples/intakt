@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
@@ -38,34 +39,29 @@ final readonly class VerdictForTheLoop
 
     public function of(ReviewRound $round): PublishedVerdict
     {
+        return $this->publicationOf($round)->verdict;
+    }
+
+    // The owner findings from the act list the comment publishes, so the record never tells the owner more or less than the pull request shows.
+    public function publicationOf(ReviewRound $round): LoopPublication
+    {
         // Before any vote is read, because a replay plays a recorded review back, so its votes were never given on this head and must never reach the forge as a verdict; before the stale mark too, because a replay was never published as a review, so it has nothing to withdraw.
         if (ReplayMark::Replay === $round->replayMark()) {
-            return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt does not count a replay as a review of this head.', null, $this->tokenOf($round));
+            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt does not count a replay as a review of this head.', null, $this->tokenOf($round)));
         }
 
-        // Before any vote is read, because the head was refused after the round started (it no longer boots), so an approval queued earlier must never reach the forge as a success.
+        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the stale mark carries no cause, so the description holds for every one; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
         if ($round->hasStaleVerdicts()) {
-            return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.', null, $this->tokenOf($round));
+            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).', null, $this->tokenOf($round)));
         }
 
-        // Not reviewed, because only a judging that failed for good publishes a round before its judge transition, so the round has no act list.
-        if (RoundState::Judged !== $round->state()) {
-            return $this->unreviewed($round);
-        }
+        return $this->reviewOf($round);
+    }
 
-        $votes = $this->decision->votesOf($round);
-        $decision = $this->decision->of($round, $votes);
-        if (Decision::Blocked === $decision) {
-            return $this->unreviewed($round);
-        }
-
-        $head = $round->identity()->commits->head;
-        $comment = $this->commentOf($round, $decision, $votes);
-
-        // From the comment's verdict, not the decision, so the status and the comment never tell the loop two outcomes.
-        return Decision::Approve === $comment->verdict()
-            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
-            : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
+    // From the round's own act list by the rule publicationOf() publishes with, for a round the forge took before migration Version20261213100000 (issue #5046). Whatever the stale mark says, because the pull request still shows the review until the forge takes the withdrawal, which records none.
+    public function recoveredOwnerFindingsOf(ReviewRound $round): OwnerFindings
+    {
+        return ReplayMark::Replay === $round->replayMark() ? OwnerFindings::None : $this->reviewOf($round)->ownerFindings;
     }
 
     // The status alone, because a comment that would leak a secret must not reach the forge in any form.
@@ -78,6 +74,35 @@ final readonly class VerdictForTheLoop
     private function tokenOf(ReviewRound $round): ReviewToken
     {
         return new ReviewToken($round->id()->toRfc4122());
+    }
+
+    private function withoutFindings(PublishedVerdict $verdict): LoopPublication
+    {
+        return new LoopPublication($verdict, OwnerFindings::None);
+    }
+
+    private function reviewOf(ReviewRound $round): LoopPublication
+    {
+        // Not reviewed, because only a judging that failed for good publishes a round before its judge transition, so the round has no act list.
+        if (RoundState::Judged !== $round->state()) {
+            return $this->withoutFindings($this->unreviewed($round));
+        }
+
+        $votes = $this->decision->votesOf($round);
+        $decision = $this->decision->of($round, $votes);
+        if (Decision::Blocked === $decision) {
+            return $this->withoutFindings($this->unreviewed($round));
+        }
+
+        $head = $round->identity()->commits->head;
+        $comment = $this->commentOf($round, $decision, $votes);
+
+        // From the comment's verdict, not the decision, so the status and the comment never tell the loop two outcomes.
+        $verdict = Decision::Approve === $comment->verdict()
+            ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
+            : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
+
+        return new LoopPublication($verdict, $comment->ownerFindings());
     }
 
     private function unreviewed(ReviewRound $round): PublishedVerdict
@@ -93,7 +118,7 @@ final readonly class VerdictForTheLoop
         $judged = $this->ledger->judgeDoneOf($round->id()->toRfc4122());
         $act = $this->findings->actListOf($round, $judged);
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
-        $summary = sprintf('%d of %d reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
+        $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
         return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
     }

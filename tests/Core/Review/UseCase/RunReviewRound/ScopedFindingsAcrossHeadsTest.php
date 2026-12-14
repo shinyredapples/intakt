@@ -26,6 +26,7 @@ use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
+use Intakt\Core\Review\Infrastructure\ProductionCallers;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
@@ -36,6 +37,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Support\KernelTestCase;
@@ -49,6 +51,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(StoredFindings::class)]
 #[CoversClass(ScopedFindings::class)]
 #[CoversClass(MissingCallerClaims::class)]
+#[CoversClass(ProductionCallers::class)]
 #[CoversClass(DecideRoundHandler::class)]
 #[CoversClass(DecidedRounds::class)]
 #[UsesClass(FindingLedger::class)]
@@ -76,6 +79,9 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private const string CALLER = "diff --git a/src/Checkout.php b/src/Checkout.php\n--- a/src/Checkout.php\n+++ b/src/Checkout.php\n@@ -4,3 +4,4 @@\n     public function pay(Cart \$cart): int\n     {\n+        return \$cart->total();\n     }\n";
 
     private const string TEST_CALLER = "diff --git a/tests/CartTest.php b/tests/CartTest.php\n--- a/tests/CartTest.php\n+++ b/tests/CartTest.php\n@@ -4,3 +4,4 @@\n     public function testTheTotalStartsAtZero(): void\n     {\n+        self::assertSame(0, (new Cart())->total());\n     }\n";
+
+    // Names neither the class nor the method of the claim, so the quote check finds none of its quotes in the change.
+    private const string UNRELATED_DIFF = "diff --git a/src/Invoice.php b/src/Invoice.php\n--- a/src/Invoice.php\n+++ b/src/Invoice.php\n@@ -1,3 +1,4 @@\n final class Invoice\n {\n+    public const int DUE_DAYS = 30;\n }\n";
 
     private RoundFixture $fixture;
 
@@ -106,6 +112,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
 
         self::assertSame([[], ['approve', 'approve']], [$this->judged('act'), $this->judged('votes')]);
+    }
+
+    public function testAMovedClaimQuotingASymbolTheHeadLeavesAloneIsDeferredNotDropped(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::UNRELATED_DIFF), $this->changes([], [$this->quotedClaim('x9')]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([[], [], ['F2'], ['approve', 'approve']], [$this->judged('act'), $this->judged('dropped'), $this->judged('follow_ups'), $this->judged('votes')]);
+    }
+
+    public function testAClaimTheDecisionsNoLongerMoveIsStillDroppedForQuotingCodeOutsideTheChange(): void
+    {
+        $this->recordTheClaimAtHead();
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::UNRELATED_DIFF), $this->changes([], [$this->quotedClaim('x9')]));
+
+        $this->fixture->judge($this->judgeMarkingTheClaimAct())(new DecideRound($roundId));
+
+        self::assertSame([[], ['F2']], [$this->judged('follow_ups'), array_column($this->judged('dropped'), 'id')]);
     }
 
     public function testTheVerdictStepActsOnTheClaimOnceTheDiffAddsTheProductionCaller(): void
@@ -202,6 +228,19 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
     }
 
+    public function testTheClaimIsRaisedAgainWhenTheDiffDeletesOnlyTheCommentAroundACaller(): void
+    {
+        $uncommenting = $this->gitDiffUncommentingTheCaller();
+        $this->recordTheClaimAtHead();
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK, self::MOVED_DIFF.$uncommenting), $this->changes([], [$this->claim('x9', 14)]));
+
+        $lines = explode("\n", $uncommenting);
+        self::assertSame(['-        /*', '-        */'], array_values(array_filter($lines, static fn (string $line): bool => 1 === preg_match('~^[-+](?![-+]{2} )~', $line))), 'The delimiters are the only changed lines.');
+        self::assertSame(['         $sum = $cart->total();'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, 'total'))), 'The call is a context line.');
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK));
+    }
+
     public function testACallerTheDiffAddsOnlyInATestKeepsTheClaimAFollowUp(): void
     {
         $this->recordTheClaimAtHead();
@@ -218,6 +257,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject(self::TASK_WITHOUT_SUCCESSOR, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
 
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK_WITHOUT_SUCCESSOR));
+    }
+
+    public function testTheClaimIsRaisedAgainWhenTheOnlyDecisionFollowsAnIndentedMarkerInsideAnExample(): void
+    {
+        $this->recordTheClaimAtHead();
+        $example = "Add the cart total.\n\n## Decisions\n\n```markdown\n    ```\n1. The production caller of `Cart::total` moves to #12.\n```\n";
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject($example, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, $example));
+    }
+
+    public function testTheMovedClaimIsLoweredWhenItsDecisionFollowsALongerClosingFence(): void
+    {
+        $this->recordTheClaimAtHead();
+        $example = "Add the cart total.\n\n## Decisions\n\n```markdown\n1. An example.\n  `````\n\n1. The production caller of `Cart::total` moves to #12.\n";
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject($example, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, $example));
     }
 
     public function testTheClaimIsRaisedAgainWhenTheDecisionsNameAnotherSuccessor(): void
@@ -267,6 +326,22 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function recordTheClaimAtHead(): void
     {
         $this->review(SampleIdentity::HEAD, $this->subject(self::TASK, self::DIFF), $this->changes([], [$this->claim('a1', 10)]));
+    }
+
+    // From git itself, so the hunk is the one a real head that removes only the comment delimiters produces.
+    private function gitDiffUncommentingTheCaller(): string
+    {
+        $repository = new TemporaryRepository();
+        $body = "<?php\n\nfinal class Checkout\n{\n    public function pay(Cart \$cart): int\n    {\n        \$sum = 0;\n%s        \$sum = \$cart->total();\n%s        return \$sum;\n    }\n}\n";
+
+        try {
+            $base = $repository->commitFile('src/Checkout.php', sprintf($body, "        /*\n", "        */\n"));
+            $head = $repository->commitFile('src/Checkout.php', sprintf($body, '', ''));
+
+            return $repository->diff($base, $head);
+        } finally {
+            $repository->remove();
+        }
     }
 
     // As a reviewer that follows the persistent-id instructions would, because the scope then resolves the open id and starts the claim again as a P3 the goalpost rule would keep.
@@ -370,6 +445,11 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
     private function repeatedClaim(string $id): Finding
     {
         return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'No production code calls Cart::total yet.', FixableBy::Builder, true, 'No overengineering', null, kind: FindingKind::TidyUp);
+    }
+
+    private function quotedClaim(string $id): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 14, 'Cart::total', 'No production code calls `Cart::total` yet.', FixableBy::Builder, false, 'No overengineering', null, kind: FindingKind::TidyUp);
     }
 
     private function other(): Finding

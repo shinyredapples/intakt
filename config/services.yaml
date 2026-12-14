@@ -52,6 +52,8 @@ parameters:
     !php/const Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices::KEPT_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/data/kept-review-snapshots'
     # The lock of each async queue delivery and the fetch claim live here, under var/data beside the database, because every container on the volume (an incoming one beside the outgoing one too) must see the same locks as the queue they guard (docs/architecture/queue-recovery.md).
     !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_DELIVERY_LOCKS: '%kernel.project_dir%/var/data/locks/async-deliveries'
+    # The async transport's redeliver_timeout in seconds, read by the transport and by the receiver's keepalive cutoff, so the two never disagree (config/packages/messenger.yaml).
+    !php/const Intakt\Core\Platform\Contract\PlatformServices::ASYNC_REDELIVER_TIMEOUT: 5400
     # The port the Caddyfile listens on when SERVER_PORT is unset, so the doctor's web server check asks where the server is.
     env(SERVER_PORT): '7781'
 
@@ -178,6 +180,11 @@ services:
             $names: [APP_SECRET, MERCURE_JWT_SECRET, MCP_OWNER_TOKEN, GITHUB_APP_PRIVATE_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENAI_COMPATIBLE_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, HF_TOKEN]
             $vault: '@?secrets.vault'
             $kept: '@Intakt\Core\Ai\Contract\KeptProviderKeys'
+
+    # Reviewer messages stay on the redeliver timeout, because their hold in round_reviewer must end together with the delivery, which this recovery does not do yet (docs/architecture/queue-recovery.md).
+    Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries:
+        arguments:
+            $messageLeftToItsTimeout: Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer
 
     # Replaces the framework's fallback logger so every record is a redacted JSON line with the failure's class and trace on the service output (the journal), at every level INTAKT_LOG_LEVEL lets through.
     logger:

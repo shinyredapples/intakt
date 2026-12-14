@@ -3,16 +3,28 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\BuildTask;
+use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Kernel;
 use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
@@ -39,6 +51,12 @@ const QUIET_PROJECT = 'gadgets';
 const QUIET_CHANGES = 14;
 // Five watcher lines each, so the head banners are measured over 10,000 watcher lines on top of the board's own ledger.
 const WATCHED_CHANGES = 2000;
+// Active build tasks, and as many ended ones, some failed and the rest through their pull request step, so the read is checked against both ways a run ends.
+const BUILD_TASKS = 25;
+// Older finished runs of every build task, light and heavy, so the build read is measured over a growing history with the same current state.
+const OLD_BUILD_RUNS = [1, 40];
+// Five boot lines each, so the boot banner is measured over 10,000 lines of main's boot history on top of the board's own ledger.
+const BOOT_CYCLES = 2000;
 
 new Dotenv()->bootEnv(dirname(__DIR__, 3).'/.env');
 
@@ -98,6 +116,11 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
+// Every ledger read of the request; one without a condition reads the whole ledger, which since #4859 only the banners and the project filter still do.
+$ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
+$wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
+printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
+
 // Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
 $controller = $container->get(ShowBoardController::class);
 $ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
@@ -106,9 +129,30 @@ assert($ledger instanceof Ledger && $pages instanceof LedgerReviewPages);
 $events = $ledger->readInOrder();
 printf("ledger read %.0f ms\n", median(static fn (): mixed => $ledger->readInOrder()));
 // The card read first, so a warmer process cannot favor it.
-printf("card reviews %.0f ms\n", median(static fn (): mixed => $pages->cardBoardOf($events)));
+printf("placed cards %.0f ms\n", median(static fn (): mixed => $pages->cardReadOf($events)->board()));
+// Every card priced and marked, the card read part 1 measured, so this part compares against its baseline.
+$everyCardPriced = static function () use ($pages, $events): mixed {
+    $read = $pages->cardReadOf($events);
+
+    return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
+};
+printf("card reviews %.0f ms\n", median($everyCardPriced));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
-$board = $pages->cardBoardOf($events);
+// The card read alone since #4859, as the live push runs it, timed apart from the banners' reads (the board page places its cards from the banners' whole-ledger read instead): the placing rows read by kind, then the reviewers and calls of the cards the first pages show and of the reviews in progress.
+$boundedCards = static function () use ($pages): Board {
+    $read = $pages->cardRead();
+
+    return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
+};
+printf("bounded card read %.0f ms\n", median($boundedCards));
+printf("  of it placing the cards %.0f ms\n", median(static fn (): mixed => $pages->cardRead()->board()));
+$shown = shownRoundsOf($ledger, $boundedCards());
+printf("rows: whole ledger %d, placing rows %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]));
+// The card read loads reviewer and usage rows in one query; timed here by kind. Reviewer rows go by the shown rounds as subject (plus any stored before they carried one); usage rows carry no subject, so every usage row from the oldest shown or working start on is loaded.
+$shownRounds = new Subjects(...$shown['rounds']);
+printf("  reviewer rows of %d shown rounds by subject: %d rows, %.1f ms\n", count($shown['rounds']), count([...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]));
+printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]));
+$board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
 
@@ -143,6 +187,134 @@ if (in_array('--measure-head-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// Opt-in and after the measurement: the same active and ended build tasks over a light and a heavy history of older finished runs, then the board render and its build read alone, as a baseline part 2 of #4834 repeats. Each workload is rolled back and the default fixture compared with its state before, because the review-card measurements keep their comparison with a fixture that seeds no build steps.
+if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
+    $before = defaultFixture($seed, $pages, $ledger);
+    printf("default fixture: %s\n", $before);
+
+    foreach (OLD_BUILD_RUNS as $oldRuns) {
+        $connection->beginTransaction();
+
+        try {
+            $seed->buildHistory($oldRuns);
+            printf("build history: %d older runs per task, events %d, build steps %d, stored rounds %d\n", $oldRuns, $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'));
+            printf("  board render: %s\n", boardRender($kernel, 'http://localhost:'.$port.'/?board'));
+            printf("  build read: %s\n", buildRead($pages, $ledger->readInOrder()));
+        } finally {
+            $connection->rollBack();
+        }
+
+        $after = defaultFixture($seed, $pages, $ledger);
+
+        if ($after !== $before) {
+            throw new RuntimeException(sprintf('The rollback changed the default fixture: %s', $after));
+        }
+
+        printf("  rolled back, default fixture unchanged: %s\n", $after);
+    }
+}
+
+// The counts and the Done page's cards, because those are what the review-card measurements compare.
+function defaultFixture(LedgerSeed $seed, LedgerReviewPages $pages, Ledger $ledger): string
+{
+    $board = $pages->cardReadOf($ledger->readInOrder())->board();
+    $counts = array_map(static fn (BoardColumn $column): string => $column->name.' '.$board->countOf($column), BoardColumn::cases());
+    $done = array_map(static fn (Review $card): string => $card->latest()->round, $board->pageOf(BoardColumn::Done)->cards);
+
+    return sprintf('events %d, build steps %d, stored rounds %d, cards %s, Done page %d cards %s', $seed->number('SELECT COUNT(*) FROM ledger_event'), $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"), $seed->number('SELECT COUNT(*) FROM review_round'), implode(', ', $counts), count($done), hash('xxh128', implode(',', $done)));
+}
+
+// The first request warms the container for the new rows, so it is left out of the times.
+function boardRender(Kernel $kernel, string $address): string
+{
+    $times = [];
+    $statuses = [];
+
+    for ($run = 0; $run <= RUNS; ++$run) {
+        $request = Request::create($address);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $started = hrtime(true);
+        $response = $kernel->handle($request);
+        $elapsed = (hrtime(true) - $started) / 1e6;
+        $kernel->terminate($request, $response);
+
+        if (0 < $run) {
+            $times[] = $elapsed;
+            $statuses[] = $response->getStatusCode();
+        }
+    }
+
+    sort($times);
+
+    return sprintf('status %s, median %.0f ms over %d runs', implode(' ', array_unique($statuses)), $times[intdiv(count($times), 2)], count($times));
+}
+
+// Through the private tasks() by reflection, because it is the board's own build input (LedgerBuildSteps::in()), apart from the card read and the request's other reads.
+function buildRead(LedgerReviewPages $pages, RecordedEvents $events): string
+{
+    $tasks = new ReflectionMethod($pages, 'tasks');
+    $read = $tasks->invoke($pages, $events);
+    assert(is_array($read));
+    $active = count(array_filter($read, static fn (mixed $task): bool => $task instanceof BuildTask && $task->inFlight));
+    $ended = count($read) - $active;
+
+    if (BUILD_TASKS !== $active || BUILD_TASKS !== $ended) {
+        throw new RuntimeException(sprintf('Expected %d active and %d ended build tasks, read %d and %d.', BUILD_TASKS, BUILD_TASKS, $active, $ended));
+    }
+
+    return sprintf('%d active and %d ended tasks, median %.1f ms', $active, $ended, median(static fn (): mixed => $tasks->invoke($pages, $events)));
+}
+
+// Opt-in and after the measurement: settled boot history of main and two projects whose main fails now, then the boot banner read over the whole ledger. Rolled back in its own transaction, so the head banner seed and the other measurements keep their baseline.
+if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) {
+    $connection->beginTransaction();
+
+    try {
+        $seed->mainHistory();
+        // Cleared, because SQLite gives these rows the positions of the head banner rows rolled back above, and the entity manager would hand those back instead.
+        $container->get('doctrine')->getManager()->clear();
+        measureMainBanners($controller, $ledger->readInOrder());
+        $request = Request::create('http://localhost:'.$port.'/?board');
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        $banners = new Crawler((string) $response->getContent())->filter('.banner p')->each(static fn (Crawler $banner): string => $banner->text());
+        printf("board status %d, banners:\n  %s\n", $response->getStatusCode(), implode("\n  ", $banners));
+    } finally {
+        $connection->rollBack();
+    }
+}
+
+// The completed cards' rounds and the oldest start among them, repeating BoardCardRows' reads apart so each is timed and counted on its own, because the ledger contract reports no row count.
+/**
+ * @return array{rounds: list<string>, first: Uuid}
+ */
+function shownRoundsOf(Ledger $ledger, Board $board): array
+{
+    $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
+    $rounds = array_values(array_unique(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards))));
+    $wanted = array_flip($rounds);
+    $first = array_find([...$ledger->readOfKind(LedgerEventKind::ReviewStarted)], static function (RecordedEvent $recorded) use ($wanted): bool {
+        $payload = json_decode($recorded->event->payload, true);
+
+        return is_array($payload) && is_string($payload['round'] ?? null) && isset($wanted[$payload['round']]);
+    });
+
+    if (!$first instanceof RecordedEvent) {
+        throw new RuntimeException('No shown card has a readable start.');
+    }
+
+    return ['rounds' => $rounds, 'first' => $first->id];
+}
+
+function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
+{
+    $mains = new ReflectionProperty($controller, 'failingMains')->getValue($controller);
+    assert($mains instanceof FailingMains);
+    $boots = count(array_filter([...$events], static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed], true)));
+    printf("events %d, main boot lines %d; failing mains over the whole ledger %.1f ms, %d banners\n", count([...$events]), $boots, median(static fn (): mixed => $mains->in($events)), count($mains->in($events)));
 }
 
 function measureHeadBanners(ShowBoardController $controller, RecordedEvents $events): void
@@ -286,6 +458,40 @@ final class LedgerSeed
         $this->watcherLine('head_pending', ['project' => 'widgets', 'change' => '3', 'head' => 'a', 'cause' => 'head_not_fetched', 'read_again_at' => '2026-12-01T09:05:00+00:00'], WatcherLineSubject::of('widgets', '3'));
     }
 
+    // A day after the busy project's rounds, with every older run written before the current ones, because a task's latest run decides its state.
+    public function buildHistory(int $oldRuns): void
+    {
+        $this->at = new DateTimeImmutable('2026-12-02 08:00:00', new DateTimeZone('UTC'));
+
+        for ($old = 1; $old <= $oldRuns; ++$old) {
+            for ($task = 1; $task <= 2 * BUILD_TASKS; ++$task) {
+                $this->buildRun($task, BuildStep::cases());
+            }
+        }
+
+        for ($task = 1; $task <= 2 * BUILD_TASKS; ++$task) {
+            $this->currentRun($task);
+        }
+    }
+
+    // Settled cycles that show no banner, each with a computed failure and a crash that raise nothing, then widgets failing with a late computed success of an old pair inside its run and gadgets failing as the store reads it, so the late success must not clear widgets.
+    public function mainHistory(): void
+    {
+        for ($cycle = 1; $cycle <= BOOT_CYCLES; ++$cycle) {
+            $about = ['project' => 'widgets', 'tool_fingerprint' => 'tools-1'];
+            $this->watcherLine('main_boot_failed', $about + ['main' => 'old-'.$cycle, 'reason' => 'Old failure.'], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-computed', 'state' => 'failed', 'reason' => 'Computed failure.'], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-crash', 'state' => 'crashed', 'reason' => ''], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-booted', 'state' => 'booted', 'reason' => ''], null);
+            $this->watcherLine('boot_result_computed', $about + ['main' => 'old-'.$cycle.'-booted', 'state' => 'booted', 'reason' => '', 'read_from' => 'store'], null);
+        }
+
+        $this->watcherLine('main_boot_failed', ['project' => 'widgets', 'main' => 'now-1', 'tool_fingerprint' => 'tools-1', 'reason' => 'The health check timed out.'], null);
+        $this->watcherLine('boot_result_computed', ['project' => 'gadgets', 'main' => 'now-1', 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => 'Port 8080 is taken.', 'read_from' => 'store'], null);
+        $this->watcherLine('boot_result_computed', ['project' => 'widgets', 'main' => 'old-1-booted', 'tool_fingerprint' => 'tools-1', 'state' => 'booted', 'reason' => ''], null);
+        $this->watcherLine('main_boot_failed', ['project' => 'widgets', 'main' => 'now-2', 'tool_fingerprint' => 'tools-1', 'reason' => 'The health check still times out.'], null);
+    }
+
     /**
      * @param array<string, mixed> $payload
      */
@@ -293,6 +499,46 @@ final class LedgerSeed
     {
         $this->at = $this->at->modify('+1 minute');
         $this->append($kind, $payload, $subject);
+    }
+
+    /**
+     * @param list<BuildStep> $passed
+     */
+    // The rows the build writes for a run, because LedgerBuildSteps leaves out any other shape; a passed push names the pull request step after it, as a run with that step does.
+    private function buildRun(int $task, array $passed, ?BuildStep $failed = null): void
+    {
+        $run = Uuid::v7()->toRfc4122();
+        $row = static fn (BuildStep $step, BuildStepOutcome $outcome, ?string $failure): array => ['project' => 'widgets', 'task' => (string) (5000 + $task), 'run' => $run, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'stop_cause' => null, 'usage' => null];
+
+        foreach ($passed as $step) {
+            $this->at = $this->at->modify('+1 second');
+            $this->append('build_step_ended', $row($step, BuildStepOutcome::Passed, null) + (BuildStep::Push === $step ? ['next' => BuildStep::PullRequest->value] : []));
+        }
+
+        if ($failed instanceof BuildStep) {
+            $this->at = $this->at->modify('+1 second');
+            $this->append('build_step_ended', $row($failed, BuildStepOutcome::Failed, 'The build job stopped.'));
+        }
+    }
+
+    // Still building after the clone, a failed build job or a finished pull request step, because those are the three states the build read tells apart.
+    private function currentRun(int $task): void
+    {
+        $started = array_slice(BuildStep::cases(), 0, 3);
+
+        if ($task <= BUILD_TASKS) {
+            $this->buildRun($task, $started);
+
+            return;
+        }
+
+        if (0 === $task % 2) {
+            $this->buildRun($task, BuildStep::cases());
+
+            return;
+        }
+
+        $this->buildRun($task, $started, BuildStep::BuildJob);
     }
 
     // The last round of every tenth change stays unjudged, so In review holds cards too.
@@ -303,7 +549,7 @@ final class LedgerSeed
         $round = Uuid::v7();
         $id = $round->toRfc4122();
         $address = 'https://github.com/acme/widgets/pull/'.$change;
-        $this->store($round, ['state' => $judged ? 'judged' : 'collecting', 'change_ref' => $address, 'round_number' => $number]);
+        $this->store($round, ['state' => $judged ? RoundState::Judged->value : RoundState::Collecting->value, 'change_ref' => $address, 'round_number' => $number]);
         $this->append('review_started', ['round' => $id, 'project' => 'widgets', 'reviewers' => REVIEWERS, 'change' => $address, 'number' => $number, 'task' => 'Task '.$change, 'repository' => '/repos/widgets', 'base' => 'main', 'quorum' => 'majority']);
         $this->reviewers($id);
         $this->calls($id);
@@ -347,7 +593,7 @@ final class LedgerSeed
             $row = ['round' => $id, 'reviewer' => $id.'-r'.$reviewer, 'role' => 'correctness', 'tier' => 'standard'];
             $this->append('reviewer_started', $row + ['model' => 'model-a'], $id);
             $this->append('reviewer_findings_recorded', ['round' => $id, 'reviewer' => $row['reviewer'], 'findings' => ['F1', 'F2'], 'severities' => ['F1' => 'P2', 'F2' => 'P3']]);
-            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live']);
+            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live'], $id);
         }
     }
 

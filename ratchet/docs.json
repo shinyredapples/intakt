@@ -86,7 +86,6 @@
       "a1cb007e92e225ce": 331,
       "ba726c5e328d53e4": 770,
       "bc37d9d331bb959d": 132,
-      "edc78170c7f0c48d": 1845,
       "f50a23e85fe6fc8c": 233
     },
     "docs/architecture/build-usage.md": {
@@ -106,12 +105,10 @@
       "184ab8f41e54ba7a": 711,
       "6f734bc76797dde5": 114,
       "91e1902ad7c13446": 192,
-      "ded0f2b929baeb7a": 137,
       "ffdd859e103a3b56": 400
     },
     "docs/architecture/check-job.md": {
       "051febec714f46fa": 111,
-      "06fb1df9a635c1da": 160,
       "16c65db868827089": 116,
       "2aa857fbb51b4e1a": 102,
       "443fa08c5a914fd7": 104,
@@ -204,7 +201,6 @@
       "c4f700a9076d19f5": 179,
       "d843495f28d8a726": 774,
       "d8bd0a97c9687186": 602,
-      "e27cde9c3d41e2a2": 271,
       "e40ee7bb2ef82934": 109,
       "e79aca04c55e7603": 241,
       "f66905b6d9695aa3": 1603,
@@ -333,7 +329,6 @@
       "e557ce73776696f6": 148
     },
     "docs/architecture/hand-back.md": {
-      "1d3e4e25538e6256": 218,
       "4da830a2a829b399": 329,
       "6b5b50d864d485ed": 97,
       "6d7cc0e602222484": 256,
@@ -431,7 +426,6 @@
       "fa6359aab6ca6807": 368
     },
     "docs/architecture/lanes.md": {
-      "2cc585c5086de1d9": 229,
       "32bc1148b2bf74b8": 81,
       "61c8d30a3246b523": 421,
       "cb972aaec1562a8e": 113
@@ -550,7 +544,6 @@
       "544ba2ee697c32e6": 619,
       "86afe449a3522629": 89,
       "ae2eb33388932dd1": 81,
-      "f19f256df5e9a85b": 4497,
       "f88df966d6366513": 193
     },
     "docs/architecture/quorum-policies.md": {
@@ -1237,7 +1230,6 @@
     },
     "docs/guide/a-tour-of-the-dashboard.md": {
       "08010b156ab9f5ce": 87,
-      "0b34956fe3c88923": 207,
       "0ef563ccf31a9da5": 444,
       "1596914c9bc18029": 104,
       "2aa879fa0e2381d1": 84,
@@ -1357,7 +1349,6 @@
     },
     "docs/guide/the-engine-room.md": {
       "066179d6cd53f168": 376,
-      "087639036206f683": 123,
       "0c80bb3ab5619a92": 167,
       "23239700fa8dab33": 110,
       "26adf27ab5dd8e52": 84,
@@ -1373,7 +1364,6 @@
       "d8f5047cad8b2d19": 95,
       "dacc37811bd6ca28": 208,
       "df52f38b5c20f7bd": 257,
-      "e4b1fed578e82a74": 130,
       "eed008aad6ef17da": 96,
       "f0ed9135674b48bf": 107
     },
@@ -1619,7 +1609,6 @@
       "24f1a2a7dbd50224": 271,
       "2579d221e5383dba": 188,
       "258e62203a0588f4": 574,
-      "26506d0ab363c38b": 248,
       "26aac8d114908a7d": 232,
       "27ebcfed1c860e91": 89,
       "27f198b069ea3153": 303,
@@ -1630,7 +1619,6 @@
       "2a68b7a71ee7d31c": 102,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
-      "2bfa2ffc36e99a7d": 237,
       "2cb7b5619c47bd12": 86,
       "2ee1b7d8838456db": 156,
       "2f876a890af38a25": 133,
@@ -1692,7 +1680,6 @@
       "6acea4ad4ed791dd": 106,
       "6ba46be73f93821f": 445,
       "6c8fa30a719813df": 81,
-      "6d756b1f58b25c3a": 704,
       "6dea3579984f28e5": 460,
       "6e45bf97480f9f5c": 261,
       "6f9dbd8dcd7cafaa": 120,
@@ -1702,7 +1689,6 @@
       "710e0d4f1afd6924": 101,
       "71b2d42a6e3e286d": 111,
       "71d50d4e2f873246": 274,
-      "734b577fb92c5329": 502,
       "74738ad0a6780841": 266,
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
@@ -1719,7 +1705,6 @@
       "858ff72cb1d5c59f": 170,
       "860cc15db4afd341": 103,
       "863f1a4c70091506": 206,
-      "86d95de375a58bb2": 278,
       "8936b1db5801377e": 118,
       "8968e6c0145e7002": 278,
       "8d82a8e81ccba9ed": 85,
@@ -1729,7 +1714,6 @@
       "916b67640b3ffeeb": 96,
       "923f9e5c5a73bbae": 155,
       "92db7f4577439397": 385,
-      "9388cad401dd6513": 241,
       "9746cd85bf06931c": 336,
       "978b1db5016a48e6": 123,
       "9947b1b5cb4b0743": 121,
@@ -1738,7 +1722,6 @@
       "9bc5d65c4844e45d": 257,
       "9d477d4af72558f6": 116,
       "9df34d7b76c5ccf9": 386,
-      "a0cdb9c0a02de023": 800,
       "a0d56cbb3b0fa59c": 252,
       "a38f476ce2d6efeb": 242,
       "a484124cd2b008ed": 206,
@@ -1846,13 +1829,11 @@
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
-      "b515b3c2bb734f0d": 111,
-      "c067e011bb02e2f1": 278
+      "b515b3c2bb734f0d": 111
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
       "8ae36fcb811fb757": 122,
-      "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
       "ec450ea5f08af426": 86
     },
@@ -1863,21 +1844,21 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14696,
-    "docs/guide/accounts-and-costs.md": 2984,
+    "docs/guide/a-tour-of-the-dashboard.md": 14692,
+    "docs/guide/accounts-and-costs.md": 2980,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2233,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2368,
-    "docs/guide/symfony-in-intakt.md": 2642,
-    "docs/guide/the-engine-room.md": 6125,
-    "docs/guide/the-journey-of-a-task.md": 5330,
+    "docs/guide/symfony-in-intakt.md": 2640,
+    "docs/guide/the-engine-room.md": 6118,
+    "docs/guide/the-journey-of-a-task.md": 5326,
     "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1639,
+    "docs/user/06-trends-and-status.md": 1631,
     "docs/user/08-when-something-goes-wrong.md": 2654,
-    "docs/user/README.md": 2454
+    "docs/user/README.md": 2453
   }
 }

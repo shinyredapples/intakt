@@ -112,7 +112,7 @@ final class CheckHandBackCommandTest extends TestCase
         $tester = $this->executed(['repository' => $this->history->mirror, 'branch' => 'task', 'bundle' => $this->history->bundle('main', 'task'), 'pull-request-text' => $this->text()]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('refused, sent back to the builder: '.HandBackRefusal::TouchesMain->reason(), $this->flat($tester));
+        self::assertStringContainsString('refused, sent back to the Developer: '.HandBackRefusal::TouchesMain->reason(), $this->flat($tester));
     }
 
     public function testATokenInThePullRequestTextIsSentBackWithTheReasonAndWithoutItsValue(): void
@@ -123,7 +123,7 @@ final class CheckHandBackCommandTest extends TestCase
         $tester = $this->executed(['repository' => $this->history->mirror, 'branch' => 'task', 'bundle' => $this->history->bundle('main..task'), 'pull-request-text' => $this->text('Uses the key '.$key)]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('refused, sent back to the builder: '.HandBackRefusal::TextHoldsSecret->reason(), $this->flat($tester));
+        self::assertStringContainsString('refused, sent back to the Developer: '.HandBackRefusal::TextHoldsSecret->reason(), $this->flat($tester));
         self::assertStringNotContainsString($key, $tester->getDisplay());
     }
 
@@ -251,7 +251,7 @@ final class CheckHandBackCommandTest extends TestCase
         $tester = $this->executed(['repository' => $this->history->mirror, 'branch' => 'task', 'bundle' => $this->history->bundle('main..task'), 'pull-request-text' => $this->text()]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('refused, sent back to the builder: '.HandBackRefusal::HoldsSecret->reason(), $this->flat($tester));
+        self::assertStringContainsString('refused, sent back to the Developer: '.HandBackRefusal::HoldsSecret->reason(), $this->flat($tester));
         self::assertStringNotContainsString($key, $tester->getDisplay());
     }
 

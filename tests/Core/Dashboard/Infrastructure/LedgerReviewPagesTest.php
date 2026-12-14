@@ -15,10 +15,12 @@ use Intakt\Core\Dashboard\Domain\ReviewOutcome;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
+use Intakt\Core\Dashboard\Infrastructure\RoundPanelDecision;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -43,6 +45,7 @@ use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(RoundPanelDecision::class)]
 #[CoversClass(ReplayMarks::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(BoardColumn::class)]
@@ -332,7 +335,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
 
-        $card = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::Done)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0];
 
         self::assertSame([], $card->latest()->findings);
     }
@@ -343,7 +346,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->useTokens('r1', 1000, 200);
 
-        $card = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame([0, 0.5], [$card->latest()->tokens->total(), $card->cost()->usd]);
     }
@@ -353,7 +356,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->judgeFindings('r1', ['F1' => 'act', 'F2' => 'defer']);
-        $round = $this->pagesOn($ledger)->cardBoard()->cardsIn(BoardColumn::Done)[0]->latest()->round;
+        $round = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::Done)[0]->latest()->round;
 
         $review = $this->pagesOn(new ReviewBoundLedger($ledger))->reviewOf($round);
 
@@ -378,7 +381,26 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->failReviewer('c1', 'correctness', 'timeout');
         $pages = $this->pagesOn($ledger, ['beta']);
 
-        self::assertSame($this->shownOn($pages->board()), $this->shownOn($pages->cardBoard()));
+        self::assertSame($this->shownOn($pages->board()), $this->shownOn($this->everyCardPriced($pages->cardRead())));
+    }
+
+    // Two rounds on the shown review, so a batch that priced only its latest round would cost 0.5, and an off-page review, so a card left off the page proves it stays unpriced and unmarked.
+    public function testOnlyTheShownCardsArePricedAndMarkedWhileEveryCardIsPlaced(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRoundOf('feat/a', 'a1', 1);
+        $ledger->judgeRound('a1');
+        $ledger->startRoundOf('feat/a', 'a2', 2);
+        $ledger->startRoundOf('feat/b', 'b1', 1);
+        $read = $this->pagesOn($ledger, ['alpha'])->cardRead();
+        $shown = array_values(array_filter($read->board()->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => 'feat/a' === $card->change));
+
+        $board = $read->shownWith($shown);
+
+        self::assertSame(
+            [['feat/a', 1.0, [ReplayMark::Replay, ReplayMark::Replay]], ['feat/b', 0.0, [null]]],
+            array_map(fn (Review $card): array => [$card->change, $card->cost()->usd, $this->marksOf($card)], $board->cardsIn(BoardColumn::InReview)),
+        );
     }
 
     public function testAnUnjudgedRoundThatEndedIsACardInReviewWithNothingRunning(): void
@@ -388,7 +410,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startReviewer('r1', 'correctness');
         $ending = new RoundEnding(RoundEnds::NoOutcomeInTime, 'No outcome in time.', new DateTimeImmutable('2026-10-28T13:00:00+00:00'));
 
-        $board = $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus()), new FixedRoundEndings($ending))->cardBoard();
+        $board = $this->pagesWith($ledger, new ReplayMarks(new ReplayMarkBus()), new FixedRoundEndings($ending))->cardRead()->board();
 
         self::assertSame([1, []], [$board->countOf(BoardColumn::InReview), $board->workingNow()]);
         self::assertSame(ReviewOutcome::Blocked, $board->cardsIn(BoardColumn::InReview)[0]->latest()->reviewOutcome());
@@ -413,6 +435,12 @@ final class LedgerReviewPagesTest extends TestCase
         }
 
         return $shown;
+    }
+
+    // Every card priced and marked, as a page that shows every card would read it, so a card's cost and mark are checked whatever page it falls on.
+    private function everyCardPriced(BoardCardRead $read): Board
+    {
+        return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }
 
     /**

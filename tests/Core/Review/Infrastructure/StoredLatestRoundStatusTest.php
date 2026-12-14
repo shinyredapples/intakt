@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -135,7 +136,8 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $statusAt = $connection->fetchOne('SELECT published_status_at FROM review_round');
         self::assertIsString($statusAt);
-        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $statusAt, new DateTimeZone('UTC'));
+        // Its second only, because the status time is stored with a fraction (KeptPublication::ownerFindings()).
+        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr($statusAt, 0, 19), new DateTimeZone('UTC'));
         self::assertInstanceOf(DateTimeImmutable::class, $parsed);
         $connection->executeStatement('UPDATE review_round SET published_at = ?', [$parsed->modify('-1 second')->format('Y-m-d H:i:s')]);
 
@@ -148,7 +150,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $rounds = $this->fixture->transactions();
         $rounds->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -159,7 +161,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->publishAgainAsTheReleaseBefore();
         $rounds = $this->fixture->anotherWorkersRounds();
 
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', RoundFixture::CHANGE));
     }
@@ -194,7 +196,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $status->of('alpha', RoundFixture::CHANGE));
 
         $writer = $this->fixture->anotherWorkersRounds();
-        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure);
+        $writer->recordPublication($writer->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
 
         self::assertSame(ReviewStatus::WithBuilder, $status->of('alpha', RoundFixture::CHANGE));
     }
@@ -497,7 +499,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $roundId = $this->judgedRound($verdicts, $change);
         $rounds = $this->fixture->transactions();
 
-        $rounds->recordPublication($rounds->stored($roundId), $status);
+        $rounds->recordPublication($rounds->stored($roundId), $status, OwnerFindings::None);
 
         return $roundId;
     }

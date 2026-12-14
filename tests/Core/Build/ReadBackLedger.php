@@ -11,6 +11,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Tests\Support\EventsReadFrom;
 use Override;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
@@ -72,6 +74,18 @@ final class ReadBackLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->where(static fn (LedgerEvent $event): bool => $event->kind === $kind && null === $event->subject);
+    }
+
+    #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->where(static fn (LedgerEvent $event): bool => in_array($event->kind, $kinds, true));
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return new EventsReadFrom($this->recorded)->read($first, $subjects, ...$kinds);
     }
 
     #[Override]

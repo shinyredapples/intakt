@@ -61,9 +61,11 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:lanes:handed-over` lists handed-over heads (CI unstarted, cycles used), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
-Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
+`intakt:check:pull-request-text` checks a pull request text before it goes out: which Evidence items of the task it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
-Intakt can start a change in a container, away from your files, to see that it boots. A change too slow to install or start counts as a failed boot, so when main boots, it can be sent back. [Details](../reference/user-manual.md)
+A build runs it before its push. A first miss is sent back to the Developer: the build stops with `the pull request text is sent back to the Developer:`, the reason and the missing items, and nothing is pushed. A second miss in a row is handed to the Code reviewers: the head is pushed and they see the gap. Planned: the Developer redoes just the text.
+
+Intakt can boot a change in a container, away from your files. One too slow to install or start fails its boot and, when main boots, can be sent back. [Details](../reference/user-manual.md)
 
 The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 
@@ -73,13 +75,15 @@ The `phpstan` check wants test methods named as sentences: `test` and at least t
 
 The `routes` check wants every route named `<module>_<use_case>` after its controller's module and the `UseCase/<Name>/` folder directly inside that module, in snake case, so `ShowReviewRecordController` in the Dashboard module is `dashboard_show_review_record`. A finding names the route and, except for a numeric name, its controller. Only a wrong name gets the name it should have. The check judges each controller class by its declared letter case.
 
-A controller it cannot load gets a finding that asks you to name an existing service or class: a class that does not exist, an unknown service, an existing service whose configured class cannot be loaded, or a name with two or more leading backslashes. A controller outside a use case folder gets one that asks you to move it into the folder.
+A controller it cannot load (a missing class, an unknown service, a service whose configured class cannot be loaded, or a name with two or more leading backslashes) gets a finding asking for an existing service or class; one outside a use case folder, a finding asking to move it there.
 
-A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, when the alias or its class is under `Intakt\`, gets a finding that asks you to name the declared class instead.
+A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, with the alias or its class under `Intakt\`, gets a finding asking for the declared class.
 
-Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
+Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with its first error line, if any ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
+
+`bin/check` prints each gate's line as it finishes. In a cancelled run, a gate with a line had finished; one without had not, or finished just before the cancel.
 
 The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 

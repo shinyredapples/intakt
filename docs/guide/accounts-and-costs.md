@@ -76,17 +76,19 @@ You add, order and remove accounts in the dashboard's [admin area](a-tour-of-the
 
 ## The former shadow mode
 
-Intakt used to have a **shadow mode**, for trying it alongside your process without writing anything to the forge. It is gone: a project is either live (the default) or a reviewer for the loop (below). If your configuration still says `mode: shadow` for a project, or still has a `shadow_ceilings` list under `budget`, change or take it out: Intakt no longer knows these settings and won't start while they are there ([details](../reference/user-manual.md#project-mode)).
+Intakt used to have a **shadow mode**, for trying it alongside your process without writing anything to the forge. It is gone: a project is either live (the default) or a reviewer for the loop (below). Change a project's `mode: shadow` and remove any `shadow_ceilings` list under `budget`: Intakt no longer knows them and won't start while they are there ([details](../reference/user-manual.md#project-mode)).
 
 ## Reviewer for the loop: Intakt's review takes a reviewer's place
 
-If a build loop already builds and merges a project (as the build loop that developed Intakt does for Intakt), you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop` in its configuration). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own Claude reviewer, and its verdicts count.
+If a build loop already builds and merges a project (as Intakt's own build loop does), you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop` in its configuration). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own Claude reviewer, and its verdicts count.
 
-Its verdict on each head it reviewed is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one comment on the pull request that lists the findings to fix and ends with the verdict in a short block the loop reads.
+Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a short verdict block the loop reads.
 
-The check mark and the comment always agree: an approval that still lists a serious finding (P1) is published as a request for changes, because the loop would read it that way, and if posting fails halfway, the retry finds the comment it already posted instead of adding a second one.
+The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, as the loop reads it, and a retry after a half-failed post reuses the posted comment.
 
-It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval of a protected head ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a comment that fails to post is not retried, and a failed comment can leave the repair unfinished until a later pass, which posts no comment).
+Intakt records whether its findings leave you an owner P1 or P2, even under an approval (an owner P3 never counts); a posted withdrawal clears it, unless an older release posted it. A command fills in older reviews. Nothing reads it yet.
+
+It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval of a protected head ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
 
 It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that as before. To go back, switch the loop to its own Claude reviewer again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 

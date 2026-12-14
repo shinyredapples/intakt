@@ -123,11 +123,11 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI passes, the review lane admits it and the project starts, the **Code reviewers** read it: a fixed core panel, plus specialists ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI passes or is pending 30 minutes and the lane admits it, the **Code reviewers** read it: a core panel, plus specialists ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD
-  pr[Pull request, CI green,<br/>let in by the review lane] --> panel[Each reviewer reads it,<br/>on its own]
+  pr[Pull request, CI green or pending 30 minutes,<br/>let in by the review lane] --> panel[Each reviewer reads it,<br/>on its own]
   panel --> probes[A reviewer in its review job may run small tests<br/>in a sealed sandbox with no internet]
   probes --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
   verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]
@@ -192,8 +192,8 @@ flowchart TD
 | The checks fail | the Developer gets the failure and tries again. Once automatic CI retry ships (T57), Intakt retries a failure with no result from the code (a lost runner, an unreachable registry) once, and sends one naming a project step or test back to the Developer, unless the test is recorded as flaky, which then uses that same single retry (a head never gets a second one) |
 | A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and a catch-up review by the usual one is noted as owed (running it is planned) |
 | GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in Intakt's history, the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main, taking the conflicts row below |
-| CI was cancelled | when newer checks replaced the cancelled ones (a push or a restart), Intakt judges the newer checks. When nothing replaced them (they ran out of time, or someone stopped them for good), Intakt treats the version like failing checks, and the ledger says the checks were cancelled |
+| CI was cancelled | when newer checks replaced the cancelled ones (a push or a restart), Intakt judges the newer checks. When nothing replaced them (timed out or stopped for good), Intakt treats the version like failing checks, and the ledger says the checks were cancelled |
 | The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes it over when the task has no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins or the guide's index), Intakt combines them and runs the checks; the change goes back the same way (to the Developer, or to the Maintainer when no build tries are left) when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's change that clashes with main is never joined or sent to a Developer: it waits for the bot's next version |
-| A check fails on main itself | planned: its fix becomes a blocker, owned by the Security engineer for an advisory; the Maintainer checks every blocker for stalls |
+| A check fails on main itself | planned (reads built, unused): the fix's CI pass makes it a blocker (the Security engineer owns advisories), and the Maintainer checks stalls |
 | The same problem keeps coming back | a stronger model, then the Maintainer |
 | Something needs a real decision | you get one message with the options and a recommendation |

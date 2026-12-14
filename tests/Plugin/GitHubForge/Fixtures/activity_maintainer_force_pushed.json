@@ -1,0 +1,4 @@
+[
+  {"id":35002,"node_id":"PSH_kwDOAAB5AM4AAIk6","before":"1111111111111111111111111111111111111111","after":"6666666666666666666666666666666666666666","ref":"refs/heads/maintainer/5","timestamp":"2026-11-25T09:20:00Z","activity_type":"force_push","actor":{"login":"acme-intakt-maintainer[bot]","id":105,"node_id":"BOT_kgDOAAAAaQ","type":"Bot","site_admin":false}},
+  {"id":35001,"node_id":"PSH_kwDOAAB5AM4AAIk5","before":"0000000000000000000000000000000000000000","after":"1111111111111111111111111111111111111111","ref":"refs/heads/maintainer/5","timestamp":"2026-11-25T09:10:00Z","activity_type":"branch_creation","actor":{"login":"acme-intakt-maintainer[bot]","id":105,"node_id":"BOT_kgDOAAAAaQ","type":"Bot","site_admin":false}}
+]

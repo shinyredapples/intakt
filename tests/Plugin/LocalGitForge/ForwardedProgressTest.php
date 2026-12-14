@@ -42,7 +42,7 @@ final class ForwardedProgressTest extends TestCase
 
         new ForwardedProgress($client)->reached(new RoundProgress(2, 2, true));
 
-        self::assertSame([3.0, 3.0, 'The round is judged.'], $sent);
+        self::assertSame([3.0, 3.0, 'The verdict step has decided the round.'], $sent);
     }
 
     public function testAStartedReviewerDoesNotAddAStepBecauseOnlyFinishedReviewersAndTheJudgeDo(): void

@@ -38,7 +38,13 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Since #4862 (part 2 of #4857) the clause above about at most 12 cards and one link no longer holds: a pushed column (Waiting on you, In review or Done) is `Board::pageOf(column)`, the first 12 across all projects plus each project's own first 12, so a quiet project keeps its cards. A scope gets a "Show <n> more" link only when it has another page. Counts and Working now still use the full diff-free board.
 
-  Since #4836 (part 1 of #4833), `LiveBoardHeadline` reads `LedgerReviewPages::cardBoard()` instead of `board()`, still one ledger read: the board page's card read, with the same columns, counts and Working now (see Board model in [Dashboard](dashboard.md)).
+  Since #4836 (part 1 of #4833), `LiveBoardHeadline` reads the board page's card read instead of `board()`, with the same columns, counts and Working now (see Board model in [Dashboard](dashboard.md)).
+
+  Since #4858 (part 2 of #4837) it reads `LedgerReviewPages::cardRead()` and prices and marks only `Board::pushedCards()`: the cards of `Board::pageOf()` for each of `Board::PUSHED_COLUMNS` (Waiting on you, In review, Done), the pages the stream renders. Working now still lists every review in progress, while a review off a pushed page is neither priced nor marked.
+
+  Since #4859 (part 3 of #4837) that card read places the cards from the placing rows alone (`Ledger::readOfKinds()`), the reviewer rows of the pushed cards and the reviews in progress are read by their rounds as subjects, with the usage rows, which carry no subject, in one read from the oldest of their starts on (`Ledger::readOfKindsFrom()`), so a push no longer reads the whole ledger.
+
+  The board it compares with the last push is that priced board (test `BoardHeadlineLiveUpdatesTest`: 13 open reviews ask 12 replay marks and push 13 Working now cards).
 
 - **Health page (#3698):** `Dashboard\Infrastructure\HealthWorkerUpdates` listens to Messenger's `WorkerMessageHandledEvent` and `WorkerMessageFailedEvent` of a receiver named `scheduler_*` (the consumers of the schedules, which handle the watcher's tick every minute whether or not a review runs; the review workers never pay the reading), except `scheduler_resume`, whose five-second poll a forge check must not hold back.
 

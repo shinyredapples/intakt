@@ -28,6 +28,8 @@ Then, when the last read gave `INTAKT_CONTAINER_ENGINE=docker`, it runs `intakt:
 
 `EntrypointProcessesTest` shows the sweep ending before any consumer starts, no sweep without `docker`, and a failed sweep starting nothing. `EntrypointSampleSeedTest` shows a `docker` value from `.env.test.local` sweeping after the warmup, and an empty value in the environment winning over it.
 
+Then, on every start, it runs `intakt:messenger:recover-async-deliveries --no-interaction` in the foreground, so a non-reviewer message an earlier start's consumer held when it was killed runs again at once instead of after the 90-minute `redeliver_timeout` ([Queue recovery](queue-recovery.md#at-container-start)). A failed recovery prints its reason and ends the start. `EntrypointProcessesTest` shows it ending after any sweep and before any consumer starts, and a failed one starting nothing.
+
 Last, it runs `frankenphp validate --config Caddyfile --adapter caddyfile` (so a rejected Caddyfile prints its reason), then starts the processes below.
 
 `.dockerignore` keeps `.git`, `var/`, `vendor/`, `.env.local`, `.env.local.php`, every `.env.*.local` and `intakt.env` out of the context, and the [development setup](development-setup.md)'s `compose.dev.yaml`, `docker/dev/` and `templates/dashboard/dev/` too.
@@ -72,7 +74,7 @@ SQLite, the hub's Bolt file and the queue's delivery locks ([Queue recovery](que
 
   The `php` stand-in ends at once the migration, the start's inline `php -r` that reads the kernel's environment and folders (it prints `APP_ENV=test`, `APP_CACHE_DIR` with the test's folder, an empty `APP_BUILD_DIR` and the `INTAKT_CONTAINER_ENGINE` the test sets), and the start's `cache:warmup`. `APP_CACHE_DIR` points into the test's own folder, so the rebuild removes nothing in the checkout.
 
-  Its `intakt:job:sweep` notes its start and end, waits while `HOLD_SWEEP` is set until the test releases it, and fails with `SWEEP_FAILURE`; each consumer notes whether the sweep had ended when it started.
+  Its `intakt:job:sweep` notes its start and end, waits while `HOLD_SWEEP` is set until the test releases it, and fails with `SWEEP_FAILURE`; its `intakt:messenger:recover-async-deliveries` does the same with `HOLD_RECOVERY` and `RECOVERY_FAILURE`. Each consumer notes whether the sweep and the recovery had ended when it started.
 
   The web server, two `async` consumers, the scheduler and the resume worker run, the consumers under `php` (one test, both facts). A consumer, the scheduler or the resume worker killed with SIGKILL is replaced.
 

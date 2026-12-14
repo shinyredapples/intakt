@@ -75,6 +75,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private const string LOGS = 'https://logs.example.test/job/';
     private const string GATE_STEP_END = '2026-12-11T09:09:00Z';
     private const string MAIN_RUNS = 'runs?head_sha='.self::MAIN_HEAD.'&branch=main&per_page=100';
+    private const string CANDIDATE_RUNS = 'runs?head_sha='.self::SHARED_HEAD.'&per_page=100';
 
     /** @var array<string, string> */
     private array $answers = [];
@@ -302,6 +303,147 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         }
     }
 
+    public function testTheCandidatesGateStepThatPassedInTheCiWorkflowIsAPassEvenWhenALaterStepFailed(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(901, 'failure')]),
+            'jobs/901' => $this->listing('jobs', [[...$this->job(9901, 901, 'failure'), 'steps' => [
+                $this->gateStep('success'),
+                ['name' => 'Stop the gates', 'number' => 13, 'status' => 'completed', 'conclusion' => 'failure'],
+            ]]]),
+        ];
+
+        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/901'], $this->requests);
+    }
+
+    public function testASameNamedGateStepThatPassedInAnotherWorkflowIsNoPassAndItsJobsAreNotRead(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(911, 'success'), 'workflow_id' => 11, 'path' => '.github/workflows/gates.yml']]),
+            'jobs/911' => $this->listing('jobs', [$this->job(9911, 911, 'success')]),
+        ];
+
+        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS], $this->requests);
+    }
+
+    public function testAPassOnAnotherHeadOrForAnotherPullRequestIsNoPassForTheCandidate(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                [...$this->candidateRun(921, 'success'), 'head_sha' => self::MAIN_HEAD],
+                [...$this->candidateRun(922, 'success'), ...$this->ofPullRequest(4872)],
+            ]),
+            'jobs/921' => $this->listing('jobs', [$this->job(9921, 921, 'success')]),
+            'jobs/922' => $this->listing('jobs', [$this->job(9922, 922, 'success')]),
+        ];
+
+        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS], $this->requests);
+    }
+
+    public function testANewerRunWhoseGateStepWasSkippedSupersedesAnOlderPassListedBeforeIt(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                $this->candidateRun(931, 'success'),
+                [...$this->candidateRun(932, 'failure'), 'run_number' => 132, 'created_at' => '2026-12-11T09:30:00Z'],
+            ]),
+            'jobs/931' => $this->listing('jobs', [$this->job(9931, 931, 'success')]),
+            'jobs/932' => $this->listing('jobs', [[...$this->job(9932, 932, 'failure'), 'steps' => [$this->gateStep('skipped')]]]),
+        ];
+
+        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/932'], $this->requests);
+    }
+
+    public function testAnOlderPassOnOneEventStaysAPassWhenANewerRunOnAnotherEventFailedItsGateStep(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                [...$this->candidateRun(982, 'failure'), 'event' => 'pull_request_target', 'run_number' => 182, 'created_at' => '2026-12-11T09:30:00Z'],
+                $this->candidateRun(981, 'success'),
+            ]),
+            'jobs/982' => $this->listing('jobs', [$this->job(9982, 982, 'failure')]),
+            'jobs/981' => $this->listing('jobs', [$this->job(9981, 981, 'success')]),
+        ];
+
+        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertSame([self::CANDIDATE_RUNS, 'jobs/982', 'jobs/981'], $this->requests);
+    }
+
+    public function testAGateStepStillRunningIsNoPass(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->candidateRun(941, 'success'), 'status' => 'in_progress', 'conclusion' => null]]),
+            'jobs/941' => $this->listing('jobs', [[...$this->job(9941, 941, 'success'), 'steps' => [[...$this->gateStep('success'), 'status' => 'in_progress']]]]),
+        ];
+
+        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    public function testARerunStartedBetweenListingTheRunsAndItsJobsSuppliesNoPassForTheListedAttempt(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(951, 'success')]),
+            'jobs/951' => $this->listing('jobs', [[...$this->job(9951, 951, 'success'), 'run_attempt' => 2]]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another attempt than 1 for run 951.'));
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
+    public function testARunListedWithoutItsWorkflowPathFailsThePassRead(): void
+    {
+        $run = $this->candidateRun(961, 'success');
+        unset($run['path']);
+        $this->answers = ['runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$run])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered without "path".'));
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
+    public function testAJobListedWithoutItsStepsFailsThePassRead(): void
+    {
+        $job = $this->job(9971, 971, 'success');
+        unset($job['steps']);
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(971, 'success')]),
+            'jobs/971' => $this->listing('jobs', [$job]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9971 without its steps.'));
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
+    }
+
+    public function testAJobWithoutStepsListedAfterAPassingJobStillFailsThePassRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9973 without its steps.'));
+
+        $this->readPassOfJobsListed(fn (array $passing, array $stepless): array => [$passing, $stepless]);
+    }
+
+    public function testAJobWithoutStepsListedBeforeAPassingJobFailsThePassRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9973 without its steps.'));
+
+        $this->readPassOfJobsListed(fn (array $passing, array $stepless): array => [$stepless, $passing]);
+    }
+
+    public function testAPassReadForAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
+    {
+        try {
+            (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'), new CommitId(self::SHARED_HEAD));
+            self::fail('The pull request is not in the project\'s repository.');
+        } catch (ChangeNotFound) {
+            self::assertSame([], $this->requests);
+        }
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = [];
@@ -344,7 +486,24 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'conclusion' => $conclusion,
             'created_at' => '2026-12-11T09:00:00Z',
             'pull_requests' => [],
+            'path' => '.github/workflows/ci.yml',
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function candidateRun(int $id, string $conclusion): array
+    {
+        return [...$this->workflowRun($id, self::SHARED_HEAD, $conclusion), ...$this->ofPullRequest(4871), 'head_branch' => 'fix/advisory'];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function gateStep(string $conclusion): array
+    {
+        return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => self::GATE_STEP_END];
     }
 
     /**
@@ -360,9 +519,22 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
      */
     private function job(int $id, int $run, string $conclusion): array
     {
-        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => self::GATE_STEP_END];
+        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$this->gateStep($conclusion)]];
+    }
 
-        return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
+    /**
+     * @param callable(array<string, mixed>, array<string, mixed>): list<array<string, mixed>> $order
+     */
+    private function readPassOfJobsListed(callable $order): void
+    {
+        $stepless = $this->job(9973, 973, 'success');
+        unset($stepless['steps']);
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(973, 'success')]),
+            'jobs/973' => $this->listing('jobs', $order($this->job(9972, 973, 'success'), $stepless)),
+        ];
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     private function fixture(string $name): string

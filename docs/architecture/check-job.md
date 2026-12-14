@@ -145,7 +145,11 @@ The tests run the real `docker/job/check.sh` with `sh -c` on a temporary mirror 
 
 Once a check job returns, `RunCheckJob` stores its result under the accepted head's commit (#4309): the verdict and the job's duration in milliseconds, measured on the same monotonic clock as the job's seconds. A refused hand-back and lost content start no job and store nothing. A second check of the same head replaces the row.
 
-`Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it, since `bin/check` prints nothing between them; a gate line that another step printed earlier, before other output, does not count.
+`Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it; a gate line that another step printed earlier, before other output, does not count.
+
+`bin/check` writes its children's stderr after the last gate line (between gate lines only when its temp directory lies inside the checked tree and over 1 MiB has queued), each line starting with `[<gate>] `, so none can pass for a gate line. Only such a line, its tag a valid gate name, is skipped without breaking the run; any other line, braced or not, ends it.
+
+A line whose bracketed tag is not a valid gate name (for example `[Cs] ...`) ends it too, so a run broken that way right before the result line leaves no gates passed: the read fails closed.
 
 Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts.
 
@@ -172,7 +176,11 @@ The direct write never deletes either. It updates the head's row, inserts one wh
 - **References:** item n is referenced when the body, with its HTML comments and the info strings of its fences (the text after a fence's opening backticks or tildes) removed, holds `E<n>` between word boundaries (`/\bE<n>\b/`, case-sensitive), so `E10` and `E1a` do not reference E1, while `(E1)` and `E1:` do. A missing item in a body within the cap gives `MissingEvidenceReference` with the missing numbers.
 - **Body cap:** `judge()` measures the body first: a body of more than `PullRequestTextRule::MAX_BODY_CHARACTERS` (4000) characters, counted with `mb_strlen` in UTF-8, gives `BodyOverCap` without either text being parsed (no Evidence items counted, no missing numbers), so a body of any length gets a verdict and never an error; exactly 4000 passes. The value is this task's choice: reviewers read the whole body on every round, and the GitHub forge's own limit (`PushRequest::MAX_CHARACTERS`, 65536) is far higher.
 
-The command prints `passed: <n> Evidence items referenced, body of <c> characters (cap 4000)` and exits with 0, or in an error block `failed: <reason>` (no repository), `failed, sent back to the builder: <reason>` or `failed, handed to the reviewers: <reason>` (the round), then `missing: E2, E3` when items are missing and `body: <c> characters, cap 4000`, and exits with 1. It prints no text of the pull request itself. A file that cannot be read, a repository path that is empty or does not resolve (`the repository "<path>" cannot be found`), a repository without a branch or with an empty one (`the branch is empty`) and a ledger line that is not recorded print the error and exit with 1; all but the last record nothing. `fixtures/sample-repository/pull-request-text/` holds a sample task with three Evidence items (one with a nested line), a complete text and one that misses E2 and E3 (`CheckPullRequestTextCommandTest`); the rule's cases are in `PullRequestTextRuleTest` and `EvidenceItemsTest`.
+The command prints `passed: <n> Evidence items referenced, body of <c> characters (cap 4000)` and exits with 0, or in an error block `failed: <reason>` (no repository), `failed, sent back to the Developer: <reason>` or `failed, handed to the Code reviewers: <reason>` (the round), then `missing: E2, E3` when items are missing and `body: <c> characters, cap 4000`, and exits with 1. It prints no text of the pull request itself.
+
+A file that cannot be read, a repository path that is empty or does not resolve (`the repository "<path>" cannot be found`), a repository without a branch or with an empty one (`the branch is empty`) and a ledger line that is not recorded print the error and exit with 1; all but the last record nothing.
+
+`fixtures/sample-repository/pull-request-text/` holds a sample task with three Evidence items (one with a nested line), a complete text and one that misses E2 and E3 (`CheckPullRequestTextCommandTest`); the rule's cases are in `PullRequestTextRuleTest` and `EvidenceItemsTest`.
 
 ### The pull request text round
 

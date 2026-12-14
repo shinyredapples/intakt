@@ -1,0 +1,1 @@
+{"total_count":1,"activities":[{"id":40001,"before":"0000000000000000000000000000000000000000","after":"cdefcdefcdefcdefcdefcdefcdefcdefcdefcdef","ref":"refs/heads/feat/25-object","timestamp":"2026-11-25T09:30:00Z","activity_type":"push","actor":{"login":"acme-builder[bot]","id":207,"type":"Bot"}}]}

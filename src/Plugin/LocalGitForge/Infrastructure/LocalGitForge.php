@@ -101,7 +101,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     // Trusted without a check, because a local branch is the owner's own and no other author can open one.
     #[NoDiscard]
-    public function isAuthorTrusted(ChangeId $change): bool
+    public function isAuthorTrusted(ChangeId $change, CommitId $head): bool
     {
         return true;
     }

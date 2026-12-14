@@ -175,6 +175,7 @@ final class BoardHeadlineRoundUpdatesTest extends KernelTestCase
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willThrowException(new RuntimeException('database is locked'));
+        $ledger->method('readOfKinds')->willThrowException(new RuntimeException('database is locked'));
 
         new BoardHeadlineRoundUpdates($this->round, $this->headline($ledger, $this->live))->reviewerStarted(Uuid::fromString(self::ROUND), 'reviewer-1');
 

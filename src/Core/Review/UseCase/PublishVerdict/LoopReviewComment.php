@@ -8,6 +8,9 @@ use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use UnexpectedValueException;
 
@@ -19,7 +22,7 @@ final readonly class LoopReviewComment
     private const int SHORT_HEAD = 12;
     private const string COMMENT_OPENER = '<!--';
     private const string OPEN_P2S_HEADING = '**Open P2 findings** (head %s)';
-    private const string OPEN_P2S_INTRO = 'The panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.';
+    private const string OPEN_P2S_INTRO = 'The Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.';
 
     /**
      * @param list<Finding> $findings
@@ -67,6 +70,14 @@ final readonly class LoopReviewComment
         $listed = array_map(fn (Finding $finding): string => '- '.$this->lineOf($finding), $open);
 
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
+    }
+
+    // From every published entry, not only from a request for changes, because a split approval can leave an owner P2 open under its success; never from a P3, because an owner P3 alone is a suggestion that waits on nobody (issue #5045, decision 3).
+    public function ownerFindings(): OwnerFindings
+    {
+        $open = array_any($this->findings, static fn (Finding $finding): bool => FixableBy::Owner === $finding->fixable_by && Severity::P3 !== $finding->severity);
+
+        return $open ? OwnerFindings::Open : OwnerFindings::None;
     }
 
     // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.

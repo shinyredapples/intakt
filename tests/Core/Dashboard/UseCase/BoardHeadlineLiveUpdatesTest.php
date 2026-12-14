@@ -137,6 +137,25 @@ final class BoardHeadlineLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame('Reviewing', trim($page->filter('#working-now a.wcard .wcard-head .chip')->text()));
     }
 
+    // Thirteen open reviews and a pushed column of twelve, so the review the column leaves out stays on Working now but is never asked for its mark (#4858).
+    public function testThePushedBoardMarksOnlyTheCardsItsColumnsCarryAndKeepsEveryOpenReviewOnWorkingNow(): void
+    {
+        foreach (range(1, 12) as $change) {
+            $this->ledger->startRoundOf('feat/'.$change, 'round-'.$change, 1);
+        }
+        $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
+        $headline = self::getContainer()->get(LiveBoardHeadline::class);
+        self::assertInstanceOf(LiveBoardHeadline::class, $headline);
+
+        // The headline alone, because the other round updates read the complete board, which marks every round.
+        $headline->publishTheBoard();
+
+        $pushed = new Crawler($this->lastShellUpdate());
+        self::assertSame(13, $pushed->filter('turbo-stream[target="working-now"] template a.wcard')->count());
+        self::assertSame(12, $pushed->filter('turbo-stream[target="col-in-review"] template article')->count());
+        self::assertCount(12, array_unique($this->roundsAskedForTheirReplayMark()));
+    }
+
     public function testTheStatusPageHoldsNoElementWithTheIdThePushedBoardGivesWorkingNow(): void
     {
         $target = new Crawler($this->pushedHeadlineAfterAReviewerStarted())->filter('turbo-stream template .w-cards')->closest('turbo-stream')?->attr('target');
