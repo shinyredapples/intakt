@@ -141,7 +141,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites
 
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
     {
-        $address = PullRequestAddress::of($change);
         $comments = [...$verdict->comments()];
         // The asks scanned as GitHub shows them, without tags and entities, because a file name in an ask is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules.
         $rendered = array_map(static fn (string $ask): string => html_entity_decode(strip_tags($ask), ENT_QUOTES | ENT_HTML5, 'UTF-8'), [...$verdict->ownerAsks]);
@@ -150,18 +149,33 @@ final readonly class GitHubForge implements Forge, ForgeWrites
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
+        // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
+        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
+
         // Held from the read of the comments and the pull request to the last post, because those reads decide whether anything is posted.
-        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $address, $verdict, $comments));
+        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
+    }
+
+    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; the marker names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
+    /**
+     * @return array<string, list<string>>
+     */
+    private function askPartsOf(PublishedVerdict $verdict): array
+    {
+        $asks = [...$verdict->ownerAsks];
+        $digest = hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
+
+        return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
 
     // The comments are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
     /**
-     * @param list<string> $comments
+     * @param array<string, list<string>> $marked
      */
-    private function publishWhileOpen(ChangeId $change, PullRequestAddress $address, PublishedVerdict $verdict, array $comments): bool
+    private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
     {
-        // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
-        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
+        $address = PullRequestAddress::of($change);
         $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
 
         return $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $bodies));
@@ -184,19 +198,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites
             'context' => self::STATUS_CONTEXT,
             'description' => $verdict->description,
         ]);
-    }
-
-    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; the marker names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
-    /**
-     * @return array<string, list<string>>
-     */
-    private function askPartsOf(PublishedVerdict $verdict): array
-    {
-        $asks = [...$verdict->ownerAsks];
-        $digest = hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
-
-        return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
 
     private function isStale(Change $change): bool
