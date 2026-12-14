@@ -450,6 +450,16 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $this->append(LedgerEventKind::JudgeDone, ['round' => $round, 'act' => [], 'follow_ups' => []]);
     }
 
+    private function onSqlite(): bool
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection->getNativeConnection() instanceof Sqlite;
+    }
+
     // A second apart, so the board's newest-first order is the order they started in.
     /**
      * @return list<string>
@@ -602,16 +612,6 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Uuid::class, $id);
 
         return $id;
-    }
-
-    private function onSqlite(): bool
-    {
-        $registry = self::getContainer()->get('doctrine');
-        self::assertInstanceOf(ManagerRegistry::class, $registry);
-        $connection = $registry->getConnection();
-        self::assertInstanceOf(Connection::class, $connection);
-
-        return $connection->getNativeConnection() instanceof Sqlite;
     }
 
     private function sqlite(): Sqlite

@@ -88,8 +88,7 @@ final readonly class DoctrineLedger implements Ledger
         return $this->recordedEventsOf(['kind' => array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)))]);
     }
 
-    // Bounded by the place of the row with that id, looked up through its unique index in the same query; an unknown id compares with null and reads nothing.
-    // Each branch names the kind, the subject and the place, so the kind, subject and place index seeks to the asked subjects and never walks other subjects' rows; with OR inside one branch the database could only use the kind and place index.
+    // Each branch names kind, subject and place, so the subject index seeks the asked subjects instead of walking other rounds' rows (#4859); an unknown id compares with null and reads nothing.
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
     {
         if ([] === $kinds) {
