@@ -594,6 +594,19 @@ The builder gets the count through the existing rework path: `Build/UseCase/Rewo
 
 The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
+### Marking a blocker from main's CI
+
+Built in issue #5000 (part 2 of #4892). When a look first finds a head green (`ci_finished_at` was empty), `LookAtQueuedHead` records the mark and hands the head to `UseCase\LookAtQueuedHead\MarkConfirmedBlocker`. A later look at the same green head reads nothing more. The step decides only the advisory case, the `audit` gate, because its inputs are known: the lock files of the Gate plugin's `dependencyStep()` (`composer.json` and `composer.lock` for PHP).
+
+It marks the pair only when every check holds, in this order, and stops at the first that fails:
+
+1. The Build contract `IssueOfChange::issueOf()` names the issue: the newest passed `pull_request` build step that opened the change ([Build rework](build-rework.md)). A pull request no build opened reads nothing from the forge.
+2. The project's default branch, pinned to its head, comes from `ProjectForgeBranches`.
+3. `CiGateEvidence::failedGatesOnBranch()` names `audit` failing on exactly that head.
+4. `ComparedPaths::changedSince(main head, fix head)` lists a lock file. A head that leaves them as main has them passed its audit for another reason.
+
+Then it calls `BlockerMarks::markBlocker(project, issue, change)` and logs the mark at info level. `ForgeReadFailed`, `ForgeRateLimited`, `ForgeWriteFailed`, `ChangeNotFound` or `ChangeIdEmpty` is logged as a warning, and the look goes on unchanged. A red head is sent back as before and never asks main, so a failure only on the head marks nothing. Other gates and failures on heads that leave a gate's inputs untouched are part 3 of #4882.
+
 ### A missed CI start
 
 Built in issue #4455 (part 2 of #4426). A forge can miss a push and start no run, so `LookAtQueuedHead` hands each `NoRuns` look, with its number and time (`UseCase\HandleMissedCiStart\NoRunsLook`), to `UseCase\HandleMissedCiStart\HandleMissedCiStart`. A `NoRuns` head is never postponed, so it stays due and is looked at every turn.
@@ -666,7 +679,9 @@ Tests, on SQLite:
 - `tests/Core/Lanes/Domain/ReviewAdmissionTest.php` (looks folded from recorded GitHub answers, a controlled clock, no database): a finished head goes before a pending one, a head pending for 30 minutes is admitted and one pending for 29 minutes or without `pending_since` is not, a finished head taken first leaves no second free slot idle, no more heads than free slots, finished and aged heads oldest first.
 - Also in `ReviewAdmissionTest.php`: a failed head pending long ago, a head without runs 30 minutes later, a head without runs whose `pending_since` lies 30 minutes back and an unread head are not taken.
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/ReviewMarkOrderTest.php`: with a clock that never moves, an older red read written after the newer green one keeps the head in the cap, for a re-run that keeps its creation time and run number, a later run start, a re-run with the same start, and two reads that both include a later check.
-- Those look tests, and the admission and missed-start tests below, read no failed-job count (`UncountedFailedJobs`), so a red head stays queued there as a failed count read leaves it.
+- Those look tests, and the admission and missed-start tests below, read no failed-job count (`UncountedFailedJobs`), so a red head stays queued there as a failed count read leaves it. They also find no issue for any pull request (`NoBlockerDetection`), so no look marks a blocker.
+- `tests/Core/Lanes/UseCase/LookAtQueuedHead/MarkConfirmedBlockerOnSqliteTest.php` (the look from the container, recorded head CI, GitHub scripted in `MockHttpClient` with `issues:write` granted): an advisory fix whose `audit` fails on main gets `blocker` on its issue and pull request; an audit failure only on the head marks nothing and reads no main CI.
+- Also there: a green head that leaves the lock files as main has them, main passing the audit, a comparison of 300 files and a pull request no build opened mark nothing; 299 files and a lock file renamed away still mark; a second look at the same green head reads nothing.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/RedCiSendBackTest.php` (recorded GitHub runs, a controlled clock, the install's ledger and `ChangeRequests`): a red head with a free slot leaves the queue with its count recorded and nothing admitted; with a cycle limit of 1, two red send-backs in a row still let a green head be chosen and the third hands the next green head over; the row records the requests for changes published before it.
 - Also there: an unreplaced cancelled run is sent back with the cause `ci_cancelled`, its pull request read after its CI; a head a push moved on, or whose pull request cannot be read, is not.
 - Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back.

@@ -165,7 +165,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet; [marking a blocker pair](#marking-a-blocker-pair) is built, and calling both automatically is part 2 of #4892.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection. It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. The lane's look calls `failedGatesOnBranch()` to [mark a blocker from main's CI](lanes.md#marking-a-blocker-from-mains-ci) (#5000, part 2 of #4892); nothing calls `failedGatesOfChange()` yet.
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
@@ -192,15 +192,24 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 ### Marking a blocker pair
 
-`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing, and nothing calls it yet: automatic marking from main's CI is part 2 of #4892.
+`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing: the lane's look decides and calls it ([Lanes](lanes.md#marking-a-blocker-from-mains-ci), #5000, part 2 of #4892).
 
 - **GitHub:** `Infrastructure/GitHubBlockerMarks` adds the label `blocker` through `GitHubLabelWrites`: `POST /repos/<owner>/<repo>/issues/<issue>/labels`, then the same call on the pull request's issue number, each with `max_retries: 0`. Adding a label keeps the object's other labels.
-- **Permission:** the issue's write needs the installation's `issues:write` permission, the one filing a part needs; the pull request's write needs only `pull_requests:write`. Granting `issues:write` on a real installation is set-up for part 2 of #4892, the first caller.
+- **Permission:** the issue's write needs the installation's `issues:write` permission, the one filing a part needs; the pull request's write needs only `pull_requests:write`. The lane's automatic marking is the first caller, so a real installation needs `issues:write` granted, which is set-up outside the repository; without it the issue's write fails, the lane logs a warning and neither object is marked.
 - **The label:** when the repository has no `blocker` label yet, GitHub creates it on the first mark with its default color and no description; an owner who wants a color or description creates the label beforehand.
 - **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller. When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
 Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+
+### Paths a head changes against another commit
+
+`Plugin/Forge/Contract/ComparedPaths::changedSince(project, base, head)` (#5000) gives the repository paths `head` changes since its merge base with `base`, as `Core/Git/Contract/Paths`. The lane's blocker detection asks it whether a fix changes the audit's lock files against main's failing head.
+
+- **GitHub:** `Infrastructure/GitHubComparedPaths` reads `GET /repos/<owner>/<repo>/compare/<base>...<head>` and takes each file's `filename`, and `previous_filename` too for a rename, so a lock file moved away counts.
+- **Refused:** an answer without a `files` list, or with 300 files or more (GitHub's cap, so the list may be cut off), is `ForgeReadFailed`, like a project without a `github` repository.
+
+Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/MarkConfirmedBlockerOnSqliteTest.php` (299 files still read, 300 refused, a rename).
 
 ### Forge budget
 
