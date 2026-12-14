@@ -73,6 +73,10 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(length: 20, nullable: true)]
     private ?string $deliveryId = null;
 
+    // The start of the attempt that delivery took, because an earlier-release consumer starts a new attempt without knowing delivery_id, which then still names the delivery of the attempt before.
+    #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $deliveryStartedAt = null;
+
     // When a startup recovery ended the hold, so the next delivery counts the worker as stopped at once instead of waiting out the ceiling.
     #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
     private ?DateTimeImmutable $holdEndedAt = null;
@@ -121,13 +125,14 @@ final class RoundReviewer implements HasPlace
         }
 
         $this->deliveryId = $deliveryId;
+        $this->deliveryStartedAt = null === $deliveryId ? null : $this->startedAt;
         $this->holdEndedAt = null;
     }
 
-    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays. A hold that names no delivery keeps its ceiling: an earlier-release consumer may still run it during an update while a duplicate delivery of the same reviewer is given back, and nothing proves which one held it.
+    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays; an attempt whose start differs from the one stored with the delivery was taken since, by an earlier-release consumer. A hold that names no delivery keeps its ceiling: an earlier-release consumer may still run it during an update while a duplicate delivery of the same reviewer is given back, and nothing proves which one held it.
     public function endHoldOf(string $deliveryId, DateTimeImmutable $now): void
     {
-        if (ReviewerState::Running === $this->state && $deliveryId === $this->deliveryId) {
+        if (ReviewerState::Running === $this->state && $deliveryId === $this->deliveryId && $this->isAttemptOfTheDelivery()) {
             $this->holdEndedAt = $now;
         }
     }
@@ -274,5 +279,13 @@ final class RoundReviewer implements HasPlace
     public function moveTo(string $place): void
     {
         $this->state = ReviewerState::from($place);
+    }
+
+    // Compared to the second, because both columns hold the same stored value when one release took the attempt.
+    private function isAttemptOfTheDelivery(): bool
+    {
+        return $this->startedAt instanceof DateTimeImmutable
+            && $this->deliveryStartedAt instanceof DateTimeImmutable
+            && $this->startedAt->getTimestamp() === $this->deliveryStartedAt->getTimestamp();
     }
 }

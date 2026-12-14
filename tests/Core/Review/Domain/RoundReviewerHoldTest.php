@@ -70,6 +70,19 @@ final class RoundReviewerHoldTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-10-30 14:05:00Z'), $reviewer->heldUntil());
     }
 
+    public function testARecoveryOfTheDeliveryBehindAnEarlierAttemptLeavesTheHoldOfTheAttemptStartedSince(): void
+    {
+        $reviewer = $this->reviewer();
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:00:00Z'));
+        $reviewer->moveTo(ReviewerState::Running->value);
+        $reviewer->recordHolder('7');
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 13:05:00Z'));
+
+        $reviewer->endHoldOf('7', new DateTimeImmutable('2026-10-30 13:10:00Z'));
+
+        self::assertEquals(new DateTimeImmutable('2026-10-30 14:05:00Z'), $reviewer->heldUntil());
+    }
+
     public function testAReviewerThatIsNotRunningIsNotHeld(): void
     {
         $reviewer = $this->reviewer();
