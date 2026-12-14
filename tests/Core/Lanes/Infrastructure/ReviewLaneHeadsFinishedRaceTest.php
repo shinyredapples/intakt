@@ -25,6 +25,7 @@ use Symfony\Component\Clock\MockClock;
 final class ReviewLaneHeadsFinishedRaceTest extends KernelTestCase
 {
     private const string AT = '2026-12-06T10:00:00+00:00';
+    private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
     private InterleavedStatementConnection $connection;
     private ReviewLaneHeads $heads;
@@ -57,6 +58,17 @@ final class ReviewLaneHeadsFinishedRaceTest extends KernelTestCase
         self::assertSame([true, self::AT], [$first, $this->finished()]);
     }
 
+    public function testAGreenLookThatStartedBeforeASendBackWritesNothingBack(): void
+    {
+        $look = $this->heads->startLook($this->queued());
+        self::assertIsInt($look);
+        $this->heads->clearFinishedMark(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $this->at());
+
+        $first = $this->heads->recordFinished($this->queued(), $this->at(), $look);
+
+        self::assertSame([false, null], [$first, $this->finished()]);
+    }
+
     protected function setUp(): void
     {
         $manager = self::getContainer()->get(EntityManagerInterface::class);
@@ -67,7 +79,15 @@ final class ReviewLaneHeadsFinishedRaceTest extends KernelTestCase
         $interleaved = self::createStub(EntityManagerInterface::class);
         $interleaved->method('getConnection')->willReturn($connection);
         $this->heads = new ReviewLaneHeads($interleaved);
-        $this->heads->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')), $this->at());
+        $this->heads->queue(new PushedHead('alpha', new ChangeId('7'), new CommitId(self::HEAD)), $this->at());
+    }
+
+    private function queued(): ReviewLaneHead
+    {
+        $queued = $this->heads->queued('alpha', new ChangeId('7'));
+        self::assertInstanceOf(ReviewLaneHead::class, $queued);
+
+        return $queued;
     }
 
     private function at(): DateTimeImmutable
@@ -78,13 +98,5 @@ final class ReviewLaneHeadsFinishedRaceTest extends KernelTestCase
     private function finished(): ?string
     {
         return $this->queued()->ciFinishedAt?->format(DATE_ATOM);
-    }
-
-    private function queued(): ReviewLaneHead
-    {
-        $queued = $this->heads->queued('alpha', new ChangeId('7'));
-        self::assertInstanceOf(ReviewLaneHead::class, $queued);
-
-        return $queued;
     }
 }

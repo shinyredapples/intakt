@@ -162,19 +162,17 @@ final readonly class ReviewLaneHeads
     {
         return $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): bool {
             // The mark's look moves first and takes the row's lock, so an older look's red write after it changes nothing, and a newer look's red write waits for this transaction.
-            if (0 === $connection->executeStatement(
+            $moved = $connection->executeStatement(
                 'UPDATE review_lane_head SET ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
                 [$look, $look, $look, $queued->id, $look],
                 [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
-            )) {
-                return false;
-            }
+            );
 
-            // Only while this look still holds the mark, so a newer look's red write that landed in between is never covered by this green one.
+            // Only when the first statement moved the mark and this look still holds it, so a head sent back since this look started (clearMark() gave the mark the latest look's number), or a newer look's red write that landed in between, is never covered by this green one.
             return 1 === $connection->executeStatement(
-                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_mark_look = ? AND ci_finished_at IS NULL',
-                [$at, $queued->id, $look],
-                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
+                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_mark_look = ? AND ci_finished_at IS NULL AND 1 = ?',
+                [$at, $queued->id, $look, $moved],
+                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER, Types::INTEGER],
             );
         });
     }

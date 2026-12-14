@@ -258,7 +258,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Main's audit fails in a gate step that completed at 09:09:00, and the fix's own gate step passed after it started at the given moment.
+    // Main's gate step completed at 09:09:00, so a test can start the fix's own gate step on either side of main's failure.
     /**
      * @return array<string, string>
      */
