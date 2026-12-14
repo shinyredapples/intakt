@@ -66,15 +66,6 @@ final class BoardCardRows
         }
     }
 
-    // Every reviewer row but the start, because RoundLedger appends the start with its round as the subject and the others without one.
-    /**
-     * @return list<LedgerEventKind>
-     */
-    private static function unsubjectedReviewerRows(): array
-    {
-        return array_values(array_filter(RoundPayloads::REVIEWER_ROWS, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewerStarted !== $kind));
-    }
-
     // Starts stored before the ledger had a subject lack one, as on the review page (LedgerReviewPages::startedReviewerOf()), so that set stops growing at the upgrade and is read whole beside the subject reads.
     /**
      * @param list<string> $rounds
@@ -106,6 +97,15 @@ final class BoardCardRows
         }
 
         return $kept;
+    }
+
+    // Every reviewer row but the start, because RoundLedger appends the start with its round as the subject and the others without one.
+    /**
+     * @return list<LedgerEventKind>
+     */
+    private static function unsubjectedReviewerRows(): array
+    {
+        return array_values(array_filter(RoundPayloads::REVIEWER_ROWS, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewerStarted !== $kind));
     }
 
     // The starts put back among the other rows by the time and the time-ordered id they were appended with, keeping each read's own order, because a reviewer restarted after a failure must end running, as in the ledger's order; the starts come from other reads, which return rows in their own order only.

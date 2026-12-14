@@ -420,10 +420,10 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         return $round;
     }
 
-    // With its round as the subject, as RoundLedger appends a start.
-    private function startReviewer(string $round, string $reviewer, string $model, ?string $subject = null): void
+    // With its round as the subject, because RoundLedger appends a start so and the card read finds the start by that subject.
+    private function startReviewer(string $round, string $reviewer, string $model): void
     {
-        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => $model], $subject ?? $round);
+        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => $model], $round);
     }
 
     /**
