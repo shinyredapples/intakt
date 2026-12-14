@@ -863,7 +863,7 @@ A round whose `verdicts_stale` is set keeps its stored status and owner findings
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way. A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone.
+Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone. `publishedOwnerFindingsOf()` is the read the status derivation of #4920 (its part 4) is to call; until then only `PublishVerdictTest` calls it.
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -901,7 +901,7 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 
 In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
 
-Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them. A round the forge never took recovers nothing (null).
+Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them. The first reads the stored value (`ReviewRound::publishedOwnerFindings()`), the second the recovery, so a publication that stopped writing the columns fails the first. A round the forge never took recovers nothing (null).
 
 `tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
 
