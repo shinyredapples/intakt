@@ -1079,7 +1079,9 @@ Each module in the dashboard's import map also carries a sha384 integrity hash o
 
 ## When `bin/check` reports a gate process that ended without a result line
 
-`bin/check` runs each selected gate in a process of its own, several at the same time, and prints each gate's line as soon as that gate ends, then, once all have ended, the result line, whose `failed` list keeps the usual gate order. A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it.
+`bin/check` runs each selected gate in a process of its own, several at the same time, and prints each gate's line as soon as that gate ends, then, once all have ended, the result line, whose `failed` list keeps the usual gate order.
+
+A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it.
 
 A gate whose process crashes, runs longer than 3600 seconds, or prints anything but that gate's own result line fails with the finding `gate process ended with exit code <n> and no valid result line: ...`, followed by what the process wrote to its output and then to its error output.
 
