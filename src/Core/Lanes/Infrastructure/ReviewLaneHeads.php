@@ -406,20 +406,6 @@ final readonly class ReviewLaneHeads
         return 1 === $this->connection()->executeStatement('DELETE FROM review_lane_head WHERE '.$eligible, $parameters, $types);
     }
 
-    /**
-     * @param array{string, list<mixed>, list<string>} $eligibility
-     */
-    private function handOverWhile(array $eligibility, DateTimeImmutable $at): bool
-    {
-        [$eligible, $parameters, $types] = $eligibility;
-
-        return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET handed_over_at = ? WHERE '.$eligible,
-            [$at, ...$parameters],
-            [self::UTC_INSTANT, ...$types],
-        );
-    }
-
     private function choose(LookedHead $looked): ?AdmittedHead
     {
         $head = $looked->head;
@@ -464,6 +450,20 @@ final readonly class ReviewLaneHeads
             [$head->id, $dueAt, ...$ciParameters],
             [UuidType::NAME, self::UTC_INSTANT, ...$ciTypes],
         ];
+    }
+
+    /**
+     * @param array{string, list<mixed>, list<string>} $eligibility
+     */
+    private function handOverWhile(array $eligibility, DateTimeImmutable $at): bool
+    {
+        [$eligible, $parameters, $types] = $eligibility;
+
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE '.$eligible,
+            [$at, ...$parameters],
+            [self::UTC_INSTANT, ...$types],
+        );
     }
 
     /**

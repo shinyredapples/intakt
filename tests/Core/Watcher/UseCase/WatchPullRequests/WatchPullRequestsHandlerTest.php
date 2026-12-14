@@ -2485,7 +2485,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $holds = self::getContainer()->get(PublicationHolds::class);
         $hold = null;
         $this->admission = $this->admittingThen(static function () use ($holds, &$hold): void {
-            $hold ??= $holds->tryToHold('alpha', '7');
+            $hold = $holds->tryToHold('alpha', '7');
         });
         $this->handler = $this->handler();
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
@@ -2495,6 +2495,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->queuedInTheReviewLane('7')->handedOverAt);
         self::assertInstanceOf(LockInterface::class, $hold);
         $hold->release();
+        $this->admission = null;
+        $this->handler = $this->handler();
         $this->tick();
 
         self::assertSame([0, 1, []], [$startedWhileHeld, count($this->commands->started), $this->cycleHandOvers()]);
@@ -2807,7 +2809,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             return $admitted;
         });
         $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
-        $admission->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $lane->startWithCyclesLeft($admitted, $start));
+        $admission->method('startWithCyclesLeft')->willReturnCallback(static function (AdmittedReviewHead $admitted, Closure $start) use ($lane): void {
+            $lane->startWithCyclesLeft($admitted, $start);
+        });
 
         return $admission;
     }
@@ -2822,13 +2826,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<mixed>
      */
     private function cycleHandOvers(): array
     {
-        return array_values(array_filter(
-            array_map(static fn (LedgerEventKind $kind, array $payload): ?array => LedgerEventKind::ReviewCyclesHandedOver === $kind ? $payload : null, $this->ledger->kinds(), $this->ledger->payloads()),
-        ));
+        return array_map(
+            static fn (RecordedEvent $recorded): mixed => json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR),
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReviewCyclesHandedOver, 'alpha')],
+        );
     }
 
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.

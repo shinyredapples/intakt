@@ -1066,7 +1066,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         return $admitted;
     }
 
-    // The start takes the head in its own transaction, as the watcher's round start does; true only when the start ran and its take succeeded.
+    // Takes the head in a transaction of its own, because the watcher's round start takes it inside its start transaction; true only when the start ran and its take succeeded.
     /**
      * @param (Closure(): void)|null $during
      */

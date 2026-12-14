@@ -96,21 +96,6 @@ final readonly class RoundStarts
         }
     }
 
-    // Around the whole start transaction, so the lane counts the change's review cycles again with its verdict publications held until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
-    /**
-     * @param Closure(): void $start
-     */
-    private function withCyclesLeft(Closure $start): void
-    {
-        if (!$this->withCyclesLeft instanceof Closure) {
-            $start();
-
-            return;
-        }
-
-        ($this->withCyclesLeft)($start);
-    }
-
     // Inside the start's transaction, so the lane's queue entry leaves only with a round that commits; a push, a hand-over or a newer look since the admission rolls the round back.
     private function take(WatchedProject $project, OpenChange $change): void
     {
@@ -127,6 +112,21 @@ final readonly class RoundStarts
         }
 
         return $this->queue($project, $change, $task);
+    }
+
+    // Around the whole start transaction, so the lane counts the change's review cycles again with its verdict publications held until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
+    /**
+     * @param Closure(): void $start
+     */
+    private function withCyclesLeft(Closure $start): void
+    {
+        if (!$this->withCyclesLeft instanceof Closure) {
+            $start();
+
+            return;
+        }
+
+        ($this->withCyclesLeft)($start);
     }
 
     private function queue(WatchedProject $project, OpenChange $green, WatchedTask $task): QueuedRound
