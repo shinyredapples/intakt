@@ -7,10 +7,12 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -20,13 +22,16 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
@@ -35,12 +40,14 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -52,6 +59,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ChangeState::class)]
 #[CoversClass(Review::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
+#[UsesClass(WatchedHeads::class)]
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
 #[UsesClass(ReviewStatus::class)]
@@ -69,17 +77,41 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = $this->pages()->cardBoard();
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
         self::assertSame([2, 1, 3], $this->narrowReadsIn($queries));
     }
 
+    // Thirteen open reviews and a column page of twelve, so the review left off the page stays on Working now and in the count but reads no replay mark.
+    public function testOnlyTheCardsOfAColumnsPageReadTheirReplayMarkWhileWorkingNowListsEveryOpenReview(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        foreach (range(1, 13) as $change) {
+            $fixture->startWithDiffAtHead('https://github.com/acme/widgets/pull/'.$change, str_pad((string) $change, 40, 'a'), self::LARGE_DIFF);
+        }
+        // At the moment the fixture opened them, so none is past its wait yet and every one is still in progress.
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt($fixture->clock->now()->format(DATE_ATOM));
+        $queries = $this->queries();
+        $queries->reset();
+
+        $read = $this->pages()->cardRead();
+        $page = $read->board()->pageOf(BoardColumn::InReview);
+        $board = $read->shownWith($page->cards);
+
+        self::assertSame([12, 13, 13], [$this->narrowReadsIn($queries)[0], count($board->workingNow()), $board->countOf(BoardColumn::InReview)]);
+        $marked = array_values(array_filter($board->cardsIn(BoardColumn::InReview), static fn (Review $card): bool => $card->latest()->mark instanceof ReplayMark));
+        self::assertSame(array_map(static fn (Review $card): string => $card->latest()->round, $page->cards), array_map(static fn (Review $card): string => $card->latest()->round, $marked));
+        self::assertSame(0, count(array_filter($this->storedRoundReadsIn($queries), static fn (string $sql): bool => 1 === preg_match('/\bdiff\b/', $sql))));
+    }
+
     public function testTheLatestRoundOfABoardCardOpensItsWholeReview(): void
     {
         $this->twoRoundsOfOneChange();
-        $card = $this->pages()->cardBoard()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pages()->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         $review = $this->pages()->reviewOf($card->latest()->round);
 
@@ -99,10 +131,44 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $recorded = new RecordingStatusLabels($labels);
 
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
-        $board = $this->pages()->cardBoard();
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([$labels, 1], [$recorded->labels, $board->countOf($column)]);
         self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // Apart from the three above, because these add the watcher's CI lines after the publication: the state class of 2026-12-11 with red CI on the head (the audit failures) and an approval whose CI turned red.
+    /**
+     * @param array<string, Verdict> $verdicts
+     * @param list<LedgerEventKind>  $ciLines
+     */
+    #[DataProvider('redCiStateClasses')]
+    public function testRedCiOnAPublishedPullRequestKeepsItsInReviewLabelAndLeavesWaitingOnYouEmpty(array $verdicts, array $ciLines, BoardColumn $column): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, $verdicts);
+        foreach ($ciLines as $kind) {
+            $this->watcherLine($fixture, $kind);
+        }
+        $recorded = new RecordingStatusLabels(['status:in-review']);
+
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
+        $board = $this->everyCardPriced($this->pages()->cardRead());
+
+        self::assertSame([['status:in-review'], 1], [$recorded->labels, $board->countOf($column)]);
+        self::assertSame(0, $board->countOf(BoardColumn::WaitingOnYou));
+    }
+
+    // Because it is the one case that asks the owner: an approved protected head that waits for the owner's approval.
+    public function testAPublishedOwnerAskGivesTheWaitingOnYouLabelAndColumn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->publishedRound($fixture, [], HeadStatus::Pending);
+        $recorded = new RecordingStatusLabels(['status:in-review']);
+
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
+
+        self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
     }
 
     // Placed by the judge's call, as before the upgrade, until its next publication keeps the status.
@@ -114,7 +180,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $queries = $this->queries();
         $queries->reset();
 
-        $board = $this->pages()->cardBoard();
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
         self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
@@ -126,7 +192,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
 
         $this->forgetTheHead($fixture);
-        $board = $this->pages()->cardBoard();
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
     }
@@ -135,10 +201,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
         $this->forgetTheHead($fixture);
-        $board = $this->pages()->cardBoard();
+        $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::Done)]);
     }
@@ -150,19 +216,19 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $this->publishedRound($fixture, [], HeadStatus::Pending);
 
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
-    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardBoardOf(), each on the snapshot its caller read.
+    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardReadOf(), each on the snapshot its caller read.
     public function testABoardFromALedgerSnapshotWithoutTheStoredLatestRoundIgnoresItsStatus(): void
     {
         $fixture = new RoundFixture(self::getContainer());
         $this->publishedRound($fixture, ['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])]);
         $snapshot = $fixture->ledger()->readInOrder();
         $this->publishedRound($fixture, [], HeadStatus::Pending);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
-        $cards = $this->pages()->cardBoardOf($snapshot);
+        $cards = $this->everyCardPriced($this->pages()->cardReadOf($snapshot));
         $full = $this->pages()->boardOf($snapshot);
 
         self::assertSame([0, 1], [$cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::Done)]);
@@ -178,8 +244,8 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         $judgeAndPublish(HeadStatus::Pending);
 
-        self::assertSame([0, 1], [$this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::WaitingOnYou), $this->pages()->cardBoardOf($snapshot)->countOf(BoardColumn::InReview)]);
-        self::assertSame(1, $this->pages()->cardBoard()->countOf(BoardColumn::WaitingOnYou));
+        self::assertSame([0, 1], [$this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::WaitingOnYou), $this->everyCardPriced($this->pages()->cardReadOf($snapshot))->countOf(BoardColumn::InReview)]);
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
     /**
@@ -190,6 +256,17 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         yield 'changes verdict with a P1 the builder fixes' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], ['status:in-review'], BoardColumn::InReview];
         yield 'approved head waiting for the automated approval job' => [[], ['status:in-review'], BoardColumn::Done];
         yield 'approved head carrying maintainer-merge and landing' => [[], ['maintainer-merge', 'status:in-review'], BoardColumn::Done];
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Verdict>, list<LedgerEventKind>, BoardColumn}>
+     */
+    public static function redCiStateClasses(): iterable
+    {
+        // A pending line before the red one in the same second, so only the append order makes red CI the newest state.
+        yield 'changes verdict with red CI on the head' => [['Look at part 1.' => new Verdict(Decision::Changes, [self::p1()], [], [])], [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed], BoardColumn::InReview];
+        yield 'approved head whose CI turned red' => [[], [LedgerEventKind::HeadRed], BoardColumn::InReview];
+        yield 'approved head whose red CI a newer pending run replaced' => [[], [LedgerEventKind::HeadRed, LedgerEventKind::HeadPending], BoardColumn::Done];
     }
 
     private function twoRoundsOfOneChange(): void
@@ -245,8 +322,14 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
             $rounds = $fixture->transactions();
             $round = $rounds->stored($roundId);
             $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-            $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status);
+            $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
         };
+    }
+
+    // Shaped as the watcher writes what CI said of the head, because WatchedHeads reads the project and the pull request from the payload.
+    private function watcherLine(RoundFixture $fixture, LedgerEventKind $kind): void
+    {
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => str_repeat('c', 40)], JSON_THROW_ON_ERROR), 'watch:alpha'))->succeeded());
     }
 
     private function queries(): DebugDataHolder
@@ -263,6 +346,12 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(LedgerReviewPages::class, $pages);
 
         return $pages;
+    }
+
+    // Every card priced and marked, as a page that shows every card would read it, so a card's cost and mark are checked whatever page it falls on.
+    private function everyCardPriced(BoardCardRead $read): Board
+    {
+        return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }
 
     // Replay mark reads, status reads, and every read of review_round, so a third kind or a repeated read shows in the total.

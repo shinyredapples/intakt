@@ -24,7 +24,8 @@ final readonly class RoundStarts
 {
     // A closure and no admission object, as in StartedRounds, because the container would try to autowire an admission as a service.
     /**
-     * @param (Closure(): bool)|null $take
+     * @param (Closure(): bool)|null                $take
+     * @param (Closure(Closure(): void): void)|null $withCyclesLeft
      */
     public function __construct(
         private MessageBusInterface $commands,
@@ -35,6 +36,7 @@ final readonly class RoundStarts
         private ReviewLaneAdmission $lane,
         private ReviewLaneQueue $reviewLane,
         private ?Closure $take = null,
+        private ?Closure $withCyclesLeft = null,
     ) {
     }
 
@@ -42,8 +44,9 @@ final readonly class RoundStarts
     public function admittedAs(?AdmittedReviewHead $admitted): self
     {
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
+        $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $take);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -57,9 +60,9 @@ final readonly class RoundStarts
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
         try {
-            $this->rounds
+            $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
-                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task));
+                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task)));
         } catch (StartRefused|StaleReviewAdmission) {
             return;
         }
@@ -109,6 +112,21 @@ final readonly class RoundStarts
         }
 
         return $this->queue($project, $change, $task);
+    }
+
+    // Around the whole start transaction, so the lane counts the change's review cycles again with its verdict publications held until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
+    /**
+     * @param Closure(): void $start
+     */
+    private function withCyclesLeft(Closure $start): void
+    {
+        if (!$this->withCyclesLeft instanceof Closure) {
+            $start();
+
+            return;
+        }
+
+        ($this->withCyclesLeft)($start);
     }
 
     private function queue(WatchedProject $project, OpenChange $green, WatchedTask $task): QueuedRound

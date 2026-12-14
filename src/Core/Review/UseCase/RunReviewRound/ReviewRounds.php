@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Panel;
@@ -19,9 +20,11 @@ use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\KeptPublication;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -210,9 +213,9 @@ final readonly class ReviewRounds
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
-    public function recordPublication(ReviewRound $round, HeadStatus $status): void
+    public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status));
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
     }
 
     /**
@@ -250,6 +253,31 @@ final readonly class ReviewRounds
     public function openFindingsOf(ReviewRound $round): array
     {
         return $this->findings->openFor($round);
+    }
+
+    /**
+     * @return list<TrackedFinding>
+     */
+    public function recordedFindingsBefore(ReviewRound $round): array
+    {
+        return $this->findings->recordedBefore($round);
+    }
+
+    // The task and the whole diff each stored round of the change before this one reviewed, by its number, so the scope a round applied can be worked out again without storing it; the first of a number, as ofChange() orders them.
+    /**
+     * @return array<int, ChangeUnderReview>
+     */
+    public function changesUnderReviewBefore(ReviewRound $round): array
+    {
+        $changes = [];
+
+        foreach ($this->ofChange($round) as $stored) {
+            if ($stored->number() < $round->number()) {
+                $changes[$stored->number()] ??= new ChangeUnderReview($stored->project(), $stored->task(), $stored->diff());
+            }
+        }
+
+        return $changes;
     }
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.

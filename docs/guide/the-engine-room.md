@@ -37,7 +37,7 @@ A pause or drain stops new slot assignments, urgent ones too; an occupied slot s
 
 When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
 
-If a queue worker is killed halfway, nothing is lost: after the redelivery wait (90 minutes today), another worker takes its job, reads the slots from the database and finishes it. A built task keeps its slot for now: freeing a slot after its build is not built yet.
+A killed worker loses nothing: after the redelivery wait (90 minutes from the job's latest delivery), or sooner when the owner runs `intakt:messenger:recover-async-deliveries`, another worker takes its job, rereads the database and finishes it. A built task keeps its slot: freeing it after the build is not built yet.
 
 ## Time limits: one command and the whole session
 
@@ -193,21 +193,25 @@ A cycle that changes nothing (the Developer couldn't fix the problem because it 
 
 ## Budgets, windows and pace
 
-AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it, and compares that with how much of the week has passed.
+AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it.
 
-Today Intakt keeps each account's latest readings and decides whether another job may start there: not at a window's ceiling (90% by default), with a lower five-hour ceiling when ahead of the weekly pace, and a second job only on a fresh reading with room to spare.
+Before another job starts on an account, Intakt checks: no window at its ceiling (90% by default), a lower five-hour ceiling when your accounts together are ahead of the weekly pace, and a second job only on a fresh reading with room to spare.
+
+The pace compares each account's use with how much of its own week has passed, over accounts read in the last 30 minutes. One behind makes up for one ahead only by its gap, so the ceiling stays only when those behind make up fully. With no recent reading, an account is paced alone.
 
 A held account starts at the exact second Intakt names; old readings still count, and a start may precede the refill.
 
-The same decision also knows an account's **cooldown** (after the AI company said its limit is reached, that account waits until the reset the company named; other accounts carry on) and holds that stop every account: a budget back-off and a pause still let approved work merge, while a failure back-off and a drain stop merges too.
+The same decision knows an account's **cooldown** (once the AI company says its limit is reached, that account waits for the named reset; others carry on) and holds that stop every account: a budget back-off or a pause still lets approved work merge, a failure back-off or a drain stops merges too.
 
-Intakt starts a failure back-off by itself, for 15 minutes, only when something no single pull request causes goes wrong: GitHub refuses Intakt's credentials, the disk is full, locking or unlocking a pull request fails, two different pull requests fail with the same error within an hour, or a hand-over cannot be recorded; one pull request that keeps failing only waits itself.
+Intakt starts a 15-minute failure back-off itself only for a problem no single pull request causes: GitHub refusing its credentials, a full disk, a failed lock or unlock of a pull request, two pull requests failing the same way within an hour, or a hand-over it cannot record. One pull request that keeps failing only waits itself.
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
 `intakt:pause` and `intakt:drain` hold everything; `intakt:resume` and `intakt:undrain` end each early. Reading AI companies' windows, asking that decision before each job, dashboard controls for holds, and the pace's slots and models below are planned.
 
-Three rules in one sentence each (the first two planned): an extra Developer starts only while your accounts together would still have more than one build's worth of the week left over when they refill, and no other AI company that reviews the work is about to use up its own week; while there is such room left over, a task's first attempt gets a stronger model, unless its label asks for a tier, except for a few tasks picked at random that start on a cheaper model instead to show what the stronger one gains, and when the room is short the extra Developer gives way first; and a window is recognized by how long it lasts and when it resets, never by the name the company gives it.
+Three rules, the first two planned. An extra Developer starts only while your accounts would still have more than one build's worth of the week left when they refill, and no reviewing AI company is about to use up its week.
+
+While such room is left, a task's first attempt gets a stronger model unless its label names a tier, save a few random tasks kept on a cheaper model to measure the gain; when room is short the extra Developer gives way first. A window is known by its length and reset, never by its name.
 
 ```mermaid
 flowchart LR

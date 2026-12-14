@@ -30,6 +30,7 @@ use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Domain\WhoIsWorking;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Domain\WorkStep;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -82,6 +83,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(Headline::class)]
 #[UsesClass(RefuseForeignHost::class)]
 #[UsesClass(LedgerFailingHeads::class)]
+#[UsesClass(HeadBannerLines::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(FailingHead::class)]
 #[UsesClass(FailingMains::class)]
@@ -755,6 +757,28 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('40', $column->filter('.col-head .count')->text());
     }
 
+    // A later page's cards are priced and marked like the first page's, because only the cards a column shows read their mark (#4858).
+    public function testTheCardsOfARequestedLaterPageShowTheirReplayMark(): void
+    {
+        $this->flagAsReplay('alpha');
+        $this->startRoundsOf(14);
+
+        $column = $this->column($this->browser->request('GET', '/?board=1&column=in-review&page=2'), 'In review');
+
+        self::assertSame(['13', '14'], $this->shownChangesIn($column));
+        self::assertCount(2, $column->filter('.col-cards > article:not([data-off-page]) .card .top .replay-mark'));
+    }
+
+    // Forty open reviews of one project, so every scope the page renders holds the same first twelve and the other 28 stay placed for the count but are never asked for their mark (#4858).
+    public function testTheBoardPageAsksOnlyTheCardsItShowsForTheirReplayMark(): void
+    {
+        $this->startRoundsOf(40);
+
+        $column = $this->column($this->browser->request('GET', '/'), 'In review');
+
+        self::assertSame(['40', 12], [$column->filter('.col-head .count')->text(), count(array_unique($this->roundsAskedForTheirReplayMark()))]);
+    }
+
     // Twelve and not the 24 cards before the third page, because the link opens the first page, which holds twelve (#4875).
     public function testTheLinkBackFromALaterPageNamesTheNewestTwelveItOpens(): void
     {
@@ -1250,6 +1274,28 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC for a fetch from its origin, next try at 12:01 UTC. The log names the cause.', $page->filter('.banner p')->text());
     }
 
+    public function testAFetchWaitThatGoesOnForTheSameHeadKeepsItsFirstTimeAndShowsItsLatestNextTry(): void
+    {
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:00:00+00:00'), '2026-10-28T12:01:00+00:00');
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:01:00+00:00'), '2026-10-28T12:02:00+00:00');
+        $this->ledger->awaitHeadAt('7', new DateTimeImmutable('2026-10-28T12:02:00+00:00'), '2026-10-28T12:03:00+00:00');
+
+        $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
+
+        self::assertSame('Pull request 7 of alpha waits for its head. Waiting since 12:00 UTC for a fetch from its origin, next try at 12:03 UTC. The log names the cause.', $text);
+    }
+
+    public function testAFailureAfterAPendingReadOfTheSameHandedOverHeadStillNamesTheMaintainer(): void
+    {
+        $this->ledger->handOverHead('alpha', '7', 'a');
+        $this->ledger->keepHeadPending('alpha', '7', 'a');
+        $this->ledger->failHead('alpha', '7', 5);
+
+        $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
+
+        self::assertSame('Pull request 7 of alpha failed. Handed over to the Maintainer after 5 failures: RuntimeException: commit a not fetched', $text);
+    }
+
     public function testABackingOffHeadsBannerNamesItsPullRequestItsCauseAndItsNextTry(): void
     {
         $this->ledger->failHead('alpha', '7', 1);
@@ -1295,6 +1341,45 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $link = $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken > a.btn');
 
         self::assertSame(['/projects/health', 'Open health'], [$link->attr('href'), $link->text()]);
+    }
+
+    public function testALateComputedSuccessOfASeenMainKeepsItsBootBanner(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+
+        $this->ledger->bootMain('alpha', 'a');
+
+        self::assertSame(['alpha'], $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken')->each(static fn (Crawler $banner): ?string => $banner->attr('data-project')));
+    }
+
+    public function testAStoredSuccessOfASeenMainClearsItsBootBannerAfterALateComputedOne(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readMainFromStore('alpha', 'a', 'booted');
+
+        self::assertCount(0, $this->browser->request('GET', '/')->filter('.banner.broken'));
+    }
+
+    public function testOldMainBootHistoryLeavesTheCurrentBootBannersInTheOrderTheyFailed(): void
+    {
+        for ($cycle = 1; $cycle <= 50; ++$cycle) {
+            $this->ledger->failMainBoot('alpha', 'Old failure.', 'old-'.$cycle);
+            $this->ledger->bootMain('alpha', 'old-'.$cycle.'-booted');
+        }
+        $this->ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $this->ledger->failMainBoot('alpha', 'A still fails.', 'a2');
+
+        $banners = $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken p');
+
+        self::assertSame([
+            'Main of beta does not boot. Reviews go ahead without the boot gate until it boots again: B fails.',
+            'Main of alpha does not boot. Reviews go ahead without the boot gate until it boots again: A still fails.',
+        ], $banners->each(static fn (Crawler $banner): string => $banner->text()));
     }
 
     public function testACredentialInTheCauseIsRedactedOnTheBanner(): void

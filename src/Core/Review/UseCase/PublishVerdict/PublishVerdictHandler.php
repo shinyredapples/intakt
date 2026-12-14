@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\VerdictPublished;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
@@ -14,10 +16,10 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
-use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // The mode and the hand-over are read here and not when the round is queued, so a project switched to or from reviewer-for-loop after its judge publishes by its mode at publication; a failed write is left to Messenger's retries.
 #[AsCommandHandler]
@@ -33,6 +35,7 @@ final readonly class PublishVerdictHandler
         private ChangePublications $publications,
         private RoundStatusMirror $mirror,
         private LoggerInterface $logger,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -85,22 +88,23 @@ final readonly class PublishVerdictHandler
     // The ask recorded only after a forge write that happened, so no ledger line names an ask the pull request does not show.
     private function publishReviewOf(ReviewRound $round): void
     {
-        $verdict = $this->verdicts->of($round);
-        $ask = $this->ownerAsks->askFor($round, $verdict);
-        $published = $this->publish($round, $ask->verdict ?? $verdict);
+        $publication = $this->verdicts->publicationOf($round);
+        $ask = $this->ownerAsks->askFor($round, $publication->verdict);
+        $published = $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings));
 
         if ($published && $ask instanceof OwnerAsk) {
             $this->ownerAsks->record($round, $ask);
         }
     }
 
-    // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued stays in review; never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
-    private function publish(ReviewRound $round, PublishedVerdict $verdict): bool
+    // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued keeps what the forge showed before (a stale mark alone leaves it too); never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
+    private function publish(ReviewRound $round, LoopPublication $publication): bool
     {
+        $verdict = $publication->verdict;
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
         if ($published && HeadStatus::Error !== $verdict->status) {
-            $this->rounds->recordPublication($round, $verdict->status);
+            $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
@@ -109,5 +113,12 @@ final readonly class PublishVerdictHandler
         }
 
         return $published;
+    }
+
+    // Announced after the record's own transaction committed, so a board read on the announcement already holds the new status, also when the publication comes after the judged update.
+    private function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
+    {
+        $this->rounds->recordPublication($round, $status, $ownerFindings);
+        $this->events->dispatch(new VerdictPublished($round->id()->toRfc4122()));
     }
 }

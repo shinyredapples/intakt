@@ -25,13 +25,19 @@ final class KeptPublication
         // The time the status was taken, because published_at holds the marker while the status counts.
         #[ORM\Column(name: 'published_status_at', nullable: true)]
         private ?DateTimeImmutable $statusAt = null,
+        // Written with the status, because the people on the pull request read both from the same publication; null for a round published before migration Version20261213100000.
+        #[ORM\Column(name: 'published_owner_findings', length: 8, nullable: true, enumType: OwnerFindings::class)]
+        private ?OwnerFindings $ownerFindings = null,
+        // The status time the owner findings were written with, because the release before writes the same marker, status and status time when it publishes a round again after a rollback, and only a status time this column does not repeat tells that its owner findings are no longer the forge's.
+        #[ORM\Column(name: 'published_owner_findings_at', nullable: true)]
+        private ?DateTimeImmutable $ownerFindingsAt = null,
     ) {
     }
 
-    public static function taken(DateTimeImmutable $at, HeadStatus $status): self
+    public static function taken(DateTimeImmutable $at, HeadStatus $status, OwnerFindings $ownerFindings): self
     {
         // A literal, not self::MARK, because the clock gate accepts only a literal moment here; a taken publication reads back as kept, which KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts pins.
-        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at);
+        return new self(new DateTimeImmutable('1970-01-01 00:00:00'), $status, $at, $ownerFindings, $at);
     }
 
     public function at(): ?DateTimeImmutable
@@ -43,6 +49,12 @@ final class KeptPublication
     public function status(): ?HeadStatus
     {
         return $this->isKept() ? $this->status : null;
+    }
+
+    // Only beside the status time they were written with, because a publication by the release before replaces the forge's state, marker included, without writing these columns; that release publishes again only after a rollback, so never in the second this release published.
+    public function ownerFindings(): ?OwnerFindings
+    {
+        return $this->isKept() && $this->ownerFindingsAt?->format('Y-m-d H:i:s') === $this->statusAt?->format('Y-m-d H:i:s') ? $this->ownerFindings : null;
     }
 
     // Compared as written, without a time zone, because the column holds the text the writer formatted; a taken publication reads back as kept (KeptPublicationTest::testAStatusTakenWithTheLatestPublicationCounts).

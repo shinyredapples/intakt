@@ -77,6 +77,7 @@ use Intakt\Core\Review\Contract\ReviewTerms;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
@@ -121,6 +122,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
@@ -165,6 +167,7 @@ use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Exception\LockStorageException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
@@ -249,6 +252,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private const string GREEN = 'b';
     private const string RED = 'c';
     private const string NEXT_GREEN = 'e';
+    // Not the shipped default, so a test passes only when the configured number is the one applied.
+    private const int CYCLE_LIMIT = 3;
     private const string BASE = 'f';
     // No recording, so reading its CI fails on every try.
     private const string UNREADABLE = 'd';
@@ -287,6 +292,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Only the round start's re-queue, so a test can force a listing's write right before it.
     private ?ReviewLaneQueue $requeue = null;
     private ?ReviewLaneAdmission $admission = null;
+    // Read on every count, so a test can publish a request for changes between the admission and the round start.
+    private int $completedCycles = 0;
     private ?HeadChecks $laneChecks = null;
     // Only the watcher's own CI read, so a test can force a listing's close right after it.
     private ?HeadChecks $watcherChecks = null;
@@ -903,7 +910,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $judged = $this->statusLabels->on(RoundFixture::CHANGE);
         $rounds = $fixture->transactions();
         // Pending, the owner ask on an approved protected head, because only a publication that waits on the owner moves the label.
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending);
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Pending, OwnerFindings::None);
 
         $this->tick();
 
@@ -1713,6 +1720,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
     }
 
+    public function testARedHeadWhoseRerunIsCancelledWritesOneCancelledLineWhileItIsReadEveryInterval(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->clock->modify('+60 seconds');
+
+        $this->tickEvery('+60 seconds', 3);
+
+        self::assertSame([], $this->commands->started);
+        self::assertCount(4, $this->checks->asked);
+        self::assertSame([LedgerEventKind::HeadRed, LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertSame([null, 'ci_cancelled'], array_map(static fn (array $payload): mixed => $payload['cause'] ?? null, $this->ledger->payloads()));
+    }
+
     public function testARedHeadWhoseSettlingFailedWritesItsRedLineAgainOnItsNextRead(): void
     {
         $this->startRoundOnGreenHead();
@@ -2059,6 +2081,18 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
         self::assertNull($this->queuedInTheReviewLane('7')->ciFinishedAt);
+    }
+
+    public function testAHeadMarkedFinishedWhoseNextReadIsCancelledStaysDueForTheLanesLook(): void
+    {
+        $this->queueGreenHeadWhileTheForgeIsPaused();
+        $this->markFinishedWhileTheLaneLockIsHeld();
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-cancelled');
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+        self::assertLessThanOrEqual($this->clock->now(), $this->queuedInTheReviewLane('7')->lookAgainAt);
     }
 
     public function testAHeadThatFailsToBootIsNotDueForAnotherLaneLookUntilAPush(): void
@@ -2421,6 +2455,54 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([['round-1', 'round-1', 'round-1'], 0], [$this->commands->markedStale, count($this->checks->asked) - $readsBefore]);
     }
 
+    public function testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle(): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 1;
+        $this->admission = $this->admittingThen($this->publishARequestForChanges(...));
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([[], 0], [$this->commands->started, $this->entities->getRepository(StartedRound::class)->count([])]);
+        self::assertNotNull($this->queuedInTheReviewLane('7')->handedOverAt);
+        self::assertSame([['project' => 'alpha', 'change' => '7', 'head' => str_repeat(self::GREEN, 40), 'cause' => 'review_cycles', 'cycles' => self::CYCLE_LIMIT]], $this->cycleHandOvers());
+    }
+
+    public function testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound(): void
+    {
+        $this->completedCycles = self::CYCLE_LIMIT - 2;
+        $this->admission = $this->admittingThen($this->publishARequestForChanges(...));
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([1, [], null], [count($this->commands->started), $this->cycleHandOvers(), $this->reviewLaneHeads()->queued('alpha', new ChangeId('7'))]);
+    }
+
+    public function testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick(): void
+    {
+        $holds = self::getContainer()->get(PublicationHolds::class);
+        $hold = null;
+        $this->admission = $this->admittingThen(static function () use ($holds, &$hold): void {
+            $hold = $holds->tryToHold('alpha', '7');
+        });
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $startedWhileHeld = count($this->commands->started);
+        self::assertNull($this->queuedInTheReviewLane('7')->handedOverAt);
+        self::assertInstanceOf(LockInterface::class, $hold);
+        $hold->release();
+        $this->admission = null;
+        $this->handler = $this->handler();
+        $this->tick();
+
+        self::assertSame([0, 1, []], [$startedWhileHeld, count($this->commands->started), $this->cycleHandOvers()]);
+    }
+
     public function testAPullRequestClosedBetweenTheAdmissionAndTheTakeIsNotQueuedAgain(): void
     {
         $this->admission = $this->admittingThen(function (): void {
@@ -2728,16 +2810,41 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
             return $admitted;
         });
         $admission->method('takeAdmitted')->willReturnCallback(static fn (AdmittedReviewHead $admitted): bool => $lane->takeAdmitted($admitted));
+        $admission->method('startWithCyclesLeft')->willReturnCallback(static function (AdmittedReviewHead $admitted, Closure $start) use ($lane): void {
+            $lane->startWithCyclesLeft($admitted, $start);
+        });
 
         return $admission;
+    }
+
+    // Under the publication lock the publish step holds, so the request for changes lands exactly as a real publication would.
+    private function publishARequestForChanges(): void
+    {
+        $hold = self::getContainer()->get(PublicationHolds::class)->tryToHold('alpha', '7');
+        self::assertNotNull($hold);
+        ++$this->completedCycles;
+        $hold->release();
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function cycleHandOvers(): array
+    {
+        return array_map(
+            static fn (RecordedEvent $recorded): mixed => json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR),
+            [...$this->ledger->readOfKindAbout(LedgerEventKind::ReviewCyclesHandedOver, 'alpha')],
+        );
     }
 
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger));
+        $look = new LookAtQueuedHead($this->laneChecks ?? $this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class));
 
-        $cycles = new ReviewCycles(self::createStub(ChangeRequests::class), self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger, 3);
+        $requests = self::createStub(ChangeRequests::class);
+        $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
+        $cycles = new ReviewCycles($requests, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->ledger, $this->logger, self::CYCLE_LIMIT);
 
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock);
     }
@@ -2932,7 +3039,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $redactor->method('redact')->willReturnArgument(0);
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
         $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();

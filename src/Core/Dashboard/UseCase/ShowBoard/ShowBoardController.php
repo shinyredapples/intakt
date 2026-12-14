@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\SetupStep;
+use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
@@ -49,29 +50,35 @@ final readonly class ShowBoardController
         private ServerStatus $server,
         private RememberedForgeVerdict $forge,
         private LedgerWaitingHeads $waitingHeads,
+        private HeadBannerLines $headBannerLines,
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments.
+    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request banners take only the lines they show from it.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
         $events = $this->ledger->readInOrder();
-        $board = $this->reviewPages->cardBoardOf($events);
+        $read = $this->reviewPages->cardReadOf($events);
+        $placed = $read->board();
+        $headLines = $this->headBannerLines->of($events);
 
         // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.
-        if ($board->hasNoReview() && $this->sample->hasRepository()) {
+        if ($placed->hasNoReview() && $this->sample->hasRepository()) {
             return $this->variesByDevice($this->redirectTo(DashboardRoutes::RUN_SETUP, [RunSetupController::STEP => SetupStep::Ready->value]));
         }
 
         if ($this->landsOnWaiting($request)) {
-            return $this->variesByDevice($this->quietRoundOf($board) ?? $this->redirectTo(DashboardRoutes::LIST_WAITING));
+            return $this->variesByDevice($this->quietRoundOf($placed) ?? $this->redirectTo(DashboardRoutes::LIST_WAITING));
         }
 
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
-        $project = $this->knownProject($board, $request->query->getString('project'));
+        $project = $this->knownProject($placed, $request->query->getString('project'));
+        // Only the cards the column pages show are priced and marked; the pages are chosen again on the priced board, because a page names its cards by identity (#4858).
+        $shown = $this->columnPagesOf($placed, $project, $request);
+        $board = $read->shownWith($this->cardsOn($shown));
 
         return $this->variesByDevice(new Response($this->pages->render($request, 'dashboard/board.html.twig', [
             'board' => $board,
@@ -79,9 +86,9 @@ final readonly class ShowBoardController
             'scope' => $project ?? '',
             'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
-            'failing' => array_map($this->redacted(...), $this->failingHeads->in($events)),
+            'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
-            'not_fetched' => $this->waitingHeads->notFetchedIn($events),
+            'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
             'handed_over' => $handedOver,
@@ -157,6 +164,16 @@ final readonly class ShowBoardController
         }
 
         return $pages;
+    }
+
+    /**
+     * @param array<string, BoardColumnPage> $pages
+     *
+     * @return list<Review>
+     */
+    private function cardsOn(array $pages): array
+    {
+        return array_merge([], ...array_map(static fn (BoardColumnPage $page): array => $page->cards, array_values($pages)));
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.

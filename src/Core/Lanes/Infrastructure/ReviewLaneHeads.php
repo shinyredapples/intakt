@@ -358,13 +358,13 @@ final readonly class ReviewLaneHeads
     // Guarded like a choice, so a head a push replaced, another turn handed over or a newer look marked since this turn looked at it is not handed over from this turn's old read.
     public function handOverInsteadOfChoosing(LookedHead $looked, DateTimeImmutable $at): bool
     {
-        [$eligible, $parameters, $types] = $this->eligibility($looked->head, $looked->look, $looked->head->lookAgainAt);
+        return $this->handOverWhile($this->eligibility($looked->head, $looked->look, $looked->head->lookAgainAt), $at);
+    }
 
-        return 1 === $this->connection()->executeStatement(
-            'UPDATE review_lane_head SET handed_over_at = ? WHERE '.$eligible,
-            [$at, ...$parameters],
-            [self::UTC_INSTANT, ...$types],
-        );
+    // Guarded like the take, at the due time the choice wrote, so an admission for an entry a push replaced, a newer look changed or a later turn chose again hands nothing over.
+    public function handOverInsteadOfTaking(AdmittedHead $admitted, DateTimeImmutable $at): bool
+    {
+        return $this->handOverWhile($this->eligibility($admitted->head, $admitted->look, $admitted->dueAt), $at);
     }
 
     // Chosen heads stay queued and due, so a deferred or failed round start leaves the head for the next turn; takeAdmitted() removes it in the round start's transaction. A head whose CI a newer look changed since it was looked at is left out, checked by the very write that chooses it: a finished head must still be finished, a pending one must still be unmarked. Each such head leaves a slot that the next candidates fill, in order. The write also requires the due time the turn read, so a second choice from an old read, or one from a read a postponement already moved, is refused like any stale choice. A chosen head moves its due time one second back, still due, so a turn that read it earlier cannot postpone it; only the pending heads not chosen are postponed, all or none in one transaction. The CI mark is left alone, so a look in flight still records its result.
@@ -450,6 +450,20 @@ final readonly class ReviewLaneHeads
             [$head->id, $dueAt, ...$ciParameters],
             [UuidType::NAME, self::UTC_INSTANT, ...$ciTypes],
         ];
+    }
+
+    /**
+     * @param array{string, list<mixed>, list<string>} $eligibility
+     */
+    private function handOverWhile(array $eligibility, DateTimeImmutable $at): bool
+    {
+        [$eligible, $parameters, $types] = $eligibility;
+
+        return 1 === $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET handed_over_at = ? WHERE '.$eligible,
+            [$at, ...$parameters],
+            [self::UTC_INSTANT, ...$types],
+        );
     }
 
     /**

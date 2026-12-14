@@ -25,6 +25,21 @@ final class DeliveryLockFailed extends RuntimeException
         return new self(sprintf('The delivery lock "%s" cannot be reached.', $path));
     }
 
+    public static function claimBusy(string $directory): self
+    {
+        return new self(sprintf('The fetch claim in "%s" stayed taken by a consumer that is fetching, so no delivery was given back; run the recovery again.', $directory));
+    }
+
+    public static function pastKeepaliveCutoff(string $deliveryId): self
+    {
+        return new self(sprintf('The queue delivery %s is not kept alive: its lock holds no date before the keepalive cutoff, so the row waits for its redeliver timeout.', $deliveryId));
+    }
+
+    public static function outsideTouchWindow(string $deliveryId): self
+    {
+        return new self(sprintf('The queue delivery %s was kept alive, but its lock is not dated: the keepalive took the whole touch window, so the row waits for its redeliver timeout.', $deliveryId));
+    }
+
     public static function unnamed(string $deliveryId): self
     {
         return new self(sprintf('The delivery id "%s" is not a queue row id.', $deliveryId));

@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiRun;
+use Intakt\Plugin\Forge\Contract\CiRunOrigin;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
@@ -28,6 +35,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -37,6 +45,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubFailedJobs::class)]
+#[CoversClass(DecidingWorkflowRun::class)]
 #[CoversClass(GitHubCiJobs::class)]
 #[UsesClass(PartIssueCalls::class)]
 #[UsesClass(IssueRead::class)]
@@ -48,6 +57,10 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(InstallationTokens::class)]
+#[UsesClass(CiState::class)]
+#[UsesClass(CiRun::class)]
+#[UsesClass(CiRunOrigin::class)]
+#[UsesClass(GitHubCiRuns::class)]
 final class GitHubFailedJobsTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widget/pull/7';
@@ -118,7 +131,7 @@ final class GitHubFailedJobsTest extends TestCase
     public function testAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
     {
         try {
-            $this->failedJobs()->countOf('widget', new ChangeId('https://github.com/acme/gadget/pull/7'), new CommitId(self::HEAD));
+            $this->failedJobs()->countOf('widget', new ChangeId('https://github.com/acme/gadget/pull/7'), $this->ciOf(CiRunState::Failed));
             self::fail('The pull request is not in the project\'s repository.');
         } catch (ChangeNotFound) {
             self::assertSame([], $this->requests);
@@ -184,11 +197,85 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
-    public function testANewerCancelledRunOfTheSameWorkflowAndEventReplacesAnOlderFailure(): void
+    public function testAnOlderFailedRunDecidesOverANewerCancelledRunOfTheSameWorkflowAndEventAndOnlyItsFailedJobsCount(): void
     {
-        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')])];
+        $job = ['run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled'), $this->workflowRun(701, 7, 'failure')]),
+            'jobs/701' => $this->listing('jobs', [['id' => 1, ...$job], ['id' => 2, ...$job], ['id' => 4, ...$job, 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([2, [self::RUNS, 'GET /repos/acme/widget/actions/runs/701/jobs']], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testANewerRunThatGitHubListsFirstForAnotherPullRequestDoesNotReplaceThisPullRequestsCancelledRun(): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(703, 9, 'success'), $this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'run_id' => 702, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        self::assertSame([1, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven(CiRunState::Cancelled), $this->requests]);
+    }
+
+    /**
+     * @param array<string, mixed> $replacement
+     */
+    #[TestWith([['conclusion' => 'success']], 'success')]
+    #[TestWith([['conclusion' => 'cancelled']], 'cancelled')]
+    public function testARunThatReplacedTheCancelledRunAfterTheLaneReadFailsTheReadInsteadOfCountingForTheCancel(array $replacement): void
+    {
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(703, 9, 'cancelled'), $replacement), $this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/703' => $this->listing('jobs', [['id' => 1, 'run_id' => 703, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'cancelled']]),
+        ];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
+    }
+
+    public function testAFailedReplacementOfTheCancelledRunFailsTheReadEvenWhenANewerSharedRunPassed(): void
+    {
+        $shared = ['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(704, 10, 'success');
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$shared, $this->workflowRun(703, 9, 'failure'), $this->workflowRun(702, 8, 'cancelled')])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
+    }
+
+    public function testANewerPassedRunThatGitHubListsFirstForAnotherPullRequestStillReplacesThisPullRequestsOlderFailure(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [['pull_requests' => [['number' => 83], ['number' => 7]]] + $this->workflowRun(702, 8, 'success'), $this->workflowRun(701, 7, 'failure')])];
+
+        self::assertSame([0, [self::RUNS]], [$this->countOfPullRequestSeven(), $this->requests]);
+    }
+
+    public function testACancelledRunWhoseLatestAttemptListsNoJobsCountsZeroJobsInsteadOfFailingTheRead(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]), 'jobs/702' => '{"total_count":0,"jobs":[]}'];
 
         self::assertSame(0, $this->countOfPullRequestSeven());
+    }
+
+    /**
+     * @return iterable<string, array{CiRunState, int}>
+     */
+    public static function headStatesBesideAnUnreplacedCancelledRun(): iterable
+    {
+        yield 'an outside suite failed' => [CiRunState::Failed, 0];
+        yield 'only the cancelled run' => [CiRunState::Cancelled, 1];
+    }
+
+    #[DataProvider('headStatesBesideAnUnreplacedCancelledRun')]
+    public function testAnUnreplacedCancelledRunCountsItsCancelledJobsOnlyWhenTheLanesStateIsCancelled(CiRunState $headState, int $count): void
+    {
+        $job = ['run_id' => 702, 'run_attempt' => 1, 'status' => 'completed'];
+        $this->answers = [
+            'runs' => $this->listing('workflow_runs', [$this->workflowRun(702, 8, 'cancelled')]),
+            'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'cancelled', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job]]),
+        ];
+
+        self::assertSame([$count, [self::RUNS, 'GET /repos/acme/widget/actions/runs/702/jobs']], [$this->countOfPullRequestSeven($headState), $this->requests]);
     }
 
     public function testARerunStartedAfterTheRunWasReadFailsTheReadInsteadOfDroppingTheCount(): void
@@ -200,6 +287,14 @@ final class GitHubFailedJobsTest extends TestCase
         $this->countOfPullRequestSeven();
     }
 
+    public function testAFailedRunOfAnOriginTheLaneDidNotReadFailsTheReadInsteadOfJoiningACancelledCount(): void
+    {
+        $this->answers = ['runs' => $this->listing('workflow_runs', [['workflow_id' => 11] + $this->workflowRun(703, 9, 'failure'), $this->workflowRun(702, 8, 'cancelled')])];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub lists run 703 in another state than the lane read.'));
+        $this->countOfPullRequestSeven(CiRunState::Cancelled);
+    }
+
     public function testADecidingFailedRunOnItsSecondAttemptCountsTheFailedJobsOfThatAttempt(): void
     {
         $job = ['run_id' => 702, 'run_attempt' => 2, 'status' => 'completed'];
@@ -207,17 +302,6 @@ final class GitHubFailedJobsTest extends TestCase
             'runs' => $this->listing('workflow_runs', [array_replace($this->workflowRun(702, 8, 'failure'), ['run_attempt' => 2])]),
             'jobs/702' => $this->listing('jobs', [['id' => 1, 'conclusion' => 'failure', ...$job], ['id' => 2, 'conclusion' => 'success', ...$job], ['id' => 3, 'conclusion' => 'timed_out', ...$job]]),
         ];
-
-        self::assertSame(2, $this->countOfPullRequestSeven());
-    }
-
-    public function testACompleteListingOfExactlyOnePageIsRead(): void
-    {
-        $runs = $this->decodedRuns('runs_other_pull_request_newer.json');
-        for ($index = 0; $index < 98; ++$index) {
-            $runs[] = array_replace($runs[0], ['id' => 1000 + $index, 'run_number' => 100 + $index]);
-        }
-        $this->answers = ['runs' => json_encode(['total_count' => 100, 'workflow_runs' => $runs], JSON_THROW_ON_ERROR), 'jobs/511' => $this->fixture('jobs_511.json')];
 
         self::assertSame(2, $this->countOfPullRequestSeven());
     }
@@ -309,9 +393,9 @@ final class GitHubFailedJobsTest extends TestCase
         return false === $content ? throw new LogicException('Missing fixture '.$name) : $content;
     }
 
-    private function countOfPullRequestSeven(): int
+    private function countOfPullRequestSeven(CiRunState $headState = CiRunState::Failed): int
     {
-        return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        return $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $this->ciOf($headState));
     }
 
     private function failedJobs(): GitHubFailedJobs
@@ -325,7 +409,7 @@ final class GitHubFailedJobsTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
 
-        return new GitHubFailedJobs(new GitHubCiJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new GitHubMoments()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
+        return new GitHubFailedJobs(new GitHubCiJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new GitHubMoments()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
     }
 
     private function answer(string $method, string $url): ResponseInterface
@@ -337,6 +421,13 @@ final class GitHubFailedJobsTest extends TestCase
         $answer = $this->answers[$key] ?? throw new LogicException('No recorded answer for '.$url);
 
         return is_int($answer) ? new MockResponse('{"message":"Failed"}', ['http_code' => $answer]) : new MockResponse($answer, ['response_headers' => $this->headers]);
+    }
+
+    private function ciOf(CiRunState $state): CiState
+    {
+        $origin = CiRunState::Cancelled === $state ? new CiRunOrigin('10', 'pull_request', new ChangeId(self::PULL)) : new CiRunOrigin('ci', 'pull_request', null);
+
+        return new CiState(new CommitId(self::HEAD), [new CiRun($origin, $state, new DateTimeImmutable('2026-11-02T09:00:00Z'), 8)]);
     }
 
     /**

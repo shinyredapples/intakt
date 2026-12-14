@@ -21,8 +21,11 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReadAnswer;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\RoundProgress;
+use Intakt\Core\Review\Contract\VerdictPublished;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Support\FixedRoundCosts;
@@ -55,6 +58,7 @@ use Twig\Environment;
 #[UsesClass(LiveEvent::class)]
 #[UsesClass(RoundProgress::class)]
 #[UsesClass(ReadAnswer::class)]
+#[UsesClass(VerdictPublished::class)]
 final class BoardHeadlineRoundUpdatesTest extends KernelTestCase
 {
     private const string ROUND = '0199a5b4-0000-7000-8000-000000000001';
@@ -196,6 +200,27 @@ final class BoardHeadlineRoundUpdatesTest extends KernelTestCase
         self::assertSame('The Code reviewers are reviewing change feat/a of alpha and change feat/b of alpha. The Code reviewers are reviewing 2 changes.', $this->headlineIn(1));
     }
 
+    // The judged update pushes the card to Done before the forge took the owner ask, so only a push on the publication moves it.
+    public function testAnOwnerAskPublishedAfterTheJudgedUpdateMovesTheCardFromDoneToWaitingOnYou(): void
+    {
+        $status = ReviewStatus::InReview;
+        $statuses = self::createStub(LatestRoundStatus::class);
+        $statuses->method('ofRound')->willReturnCallback(static function () use (&$status): ReviewStatus {
+            return $status;
+        });
+        $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
+        $this->ledger->judgeRound(self::ROUND);
+        $updates = new BoardHeadlineRoundUpdates($this->round, $this->headlineOver($statuses));
+        $updates->roundChanged(Uuid::fromString(self::ROUND), new RoundProgress(1, 1, true));
+
+        $status = ReviewStatus::WaitingOnYou;
+        $updates->verdictPublished(new VerdictPublished(self::ROUND));
+
+        self::assertSame(['Waiting on you 0 tasks', 'Done 1 task'], [$this->switchIn(0, 'waiting-on-you'), $this->switchIn(0, 'done')]);
+        self::assertSame(['Waiting on you 1 task', 'Done 0 tasks'], [$this->switchIn(1, 'waiting-on-you'), $this->switchIn(1, 'done')]);
+        self::assertCount(1, new Crawler($this->live->events[1]->turboStream)->filter('turbo-stream[target="col-waiting-on-you"] template .col-cards > [data-project]'));
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
@@ -219,11 +244,26 @@ final class BoardHeadlineRoundUpdatesTest extends KernelTestCase
         return new LiveBoardHeadline($this->pagesOn($ledger), $twig, $live, $this->locks, $this->lastPushed, $this->log);
     }
 
-    private function pagesOn(Ledger $ledger): LedgerReviewPages
+    private function pagesOn(Ledger $ledger, ?LatestRoundStatus $statuses = null): LedgerReviewPages
     {
         $costs = new FixedRoundCosts(Cost::inUsd(0.5));
 
-        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
+        return new LedgerReviewPages(new MockClock(), $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()), statuses: $statuses);
+    }
+
+    private function headlineOver(LatestRoundStatus $statuses): LiveBoardHeadline
+    {
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new LiveBoardHeadline($this->pagesOn($this->ledger, $statuses), $twig, $this->live, $this->locks, $this->lastPushed, $this->log);
+    }
+
+    private function switchIn(int $event, string $column): string
+    {
+        $pushed = new Crawler($this->live->events[$event]->turboStream)->filter(sprintf('turbo-stream[target="switch-%s"] template', $column));
+
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags($pushed->html())));
     }
 
     /**
