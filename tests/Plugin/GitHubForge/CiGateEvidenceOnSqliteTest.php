@@ -420,6 +420,20 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
+    public function testAJobWithoutStepsListedAfterAPassingJobStillFailsThePassRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9973 without its steps.'));
+
+        $this->readPassOfJobsListed(fn (array $passing, array $stepless): array => [$passing, $stepless]);
+    }
+
+    public function testAJobWithoutStepsListedBeforeAPassingJobFailsThePassRead(): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9973 without its steps.'));
+
+        $this->readPassOfJobsListed(fn (array $passing, array $stepless): array => [$stepless, $passing]);
+    }
+
     public function testAPassReadForAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
     {
         try {
@@ -506,6 +520,21 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private function job(int $id, int $run, string $conclusion): array
     {
         return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$this->gateStep($conclusion)]];
+    }
+
+    /**
+     * @param callable(array<string, mixed>, array<string, mixed>): list<array<string, mixed>> $order
+     */
+    private function readPassOfJobsListed(callable $order): void
+    {
+        $stepless = $this->job(9973, 973, 'success');
+        unset($stepless['steps']);
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(973, 'success')]),
+            'jobs/973' => $this->listing('jobs', $order($this->job(9972, 973, 'success'), $stepless)),
+        ];
+
+        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     private function fixture(string $name): string

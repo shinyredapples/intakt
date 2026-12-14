@@ -143,6 +143,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     // A later step's failure takes nothing from the pass, because the gate step's own success is the gates' verdict.
+    // Every job's steps are validated before any pass counts, so a malformed listing fails the read whatever order GitHub lists the jobs in.
     /**
      * @param array<mixed> $run
      *
@@ -150,9 +151,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      */
     private function gateStepPassedIn(RepositoryAddress $repository, array $run): bool
     {
-        return array_any(
-            $this->ci->jobsOfListedAttempt($repository, $run),
-            fn (array $job): bool => array_any($this->stepsOf($job), static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null)),
-        );
+        $steps = array_merge(...array_map($this->stepsOf(...), $this->ci->jobsOfListedAttempt($repository, $run)));
+
+        return array_any($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
     }
 }
