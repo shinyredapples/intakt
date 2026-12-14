@@ -1632,6 +1632,20 @@ final class PublishVerdictTest extends KernelTestCase
         return '<!-- intakt-owner-ask: '.$roundId.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
     }
 
+    // Through DQL, so the update reaches the round's row on every database the persistence group runs on.
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function publicationColumns(string $roundId, string $assignments, array $values = []): void
+    {
+        $update = $this->fixture->entities->createQuery('UPDATE '.ReviewRound::class.' r SET '.$assignments.' WHERE r.id = :id')->setParameter('id', Uuid::fromString($roundId), UuidType::NAME);
+        foreach ($values as $name => $value) {
+            $update->setParameter($name, $value);
+        }
+
+        self::assertSame(1, $update->execute());
+    }
+
     private function verdicts(): VerdictForTheLoop
     {
         $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
@@ -1732,23 +1746,9 @@ final class PublishVerdictTest extends KernelTestCase
         return [$this->fixture->transactions()->latestPublicationOf('alpha', self::PULL)['published'] ?? null, $this->verdicts()->publishedOwnerFindingsOf($this->fixture->transactions()->stored($roundId))];
     }
 
-    // Both columns emptied, as a round published before migration Version20261213100000 holds them.
+    // Both columns emptied, because that is how a round published before migration Version20261213100000 holds them.
     private function forgetOwnerFindings(string $roundId): void
     {
         $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL');
-    }
-
-    // Through DQL, so the update reaches the round's row on every database the persistence group runs on.
-    /**
-     * @param array<string, mixed> $values
-     */
-    private function publicationColumns(string $roundId, string $assignments, array $values = []): void
-    {
-        $update = $this->fixture->entities->createQuery('UPDATE '.ReviewRound::class.' r SET '.$assignments.' WHERE r.id = :id')->setParameter('id', Uuid::fromString($roundId), UuidType::NAME);
-        foreach ($values as $name => $value) {
-            $update->setParameter($name, $value);
-        }
-
-        self::assertSame(1, $update->execute());
     }
 }

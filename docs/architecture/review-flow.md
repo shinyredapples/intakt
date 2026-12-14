@@ -899,7 +899,9 @@ Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php
 
 `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took.
 
-In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`. Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them. A round the forge never took recovers nothing (null).
+In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
+
+Each of these runs twice from one data provider (`publishedRoundKinds`): once on the row as written, once after a DQL update empties both owner-findings columns of the round, as a round published before `Version20261213100000` holds them. A round the forge never took recovers nothing (null).
 
 `tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
 

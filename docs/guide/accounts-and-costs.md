@@ -82,11 +82,11 @@ Intakt used to have a **shadow mode**, for trying it alongside your process with
 
 If a build loop already builds and merges a project (as Intakt's own build loop does), you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop` in its configuration). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own Claude reviewer, and its verdicts count.
 
-Its verdict on each head it reviewed is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one comment on the pull request that lists the findings to fix and ends with the verdict in a short block the loop reads.
+Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a short verdict block the loop reads.
 
-The check mark and the comment always agree: an approval that still lists a serious finding (P1) is published as a request for changes, as the loop would read it, and a retry after a half-failed post reuses the comment it already posted.
+The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, as the loop reads it, and a retry after a half-failed post reuses the posted comment.
 
-Intakt also records whether its findings leave you an owner P1 or P2, even under an approval (an owner P3 alone never counts, and a posted withdrawal clears it). For a review posted before an upgrade added this record, Intakt works it out from that review's own findings. Nothing reads this record yet.
+Intakt also records whether its findings leave you an owner P1 or P2, even under an approval; an owner P3 alone never counts and a posted withdrawal clears it. For reviews posted before an upgrade, it uses their findings. Nothing reads it yet.
 
 It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt asks for your approval of a protected head ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes that label, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
 
