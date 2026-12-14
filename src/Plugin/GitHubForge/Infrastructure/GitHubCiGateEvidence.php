@@ -20,6 +20,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private const array BRANCH_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
     // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
     private const string GATE_STEP = 'Run the gates';
+    // The workflow file that holds that step, because another workflow may name a step alike without running `bin/check`.
+    private const string GATE_WORKFLOW = '.github/workflows/ci.yml';
 
     public function __construct(
         private GitHubCiJobs $ci,
@@ -52,6 +54,9 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $repository = $this->repositories->addressOf($project);
         $starts = [];
         foreach ($this->ci->runsOfChange($repository, $change, $head) as $run) {
+            if (self::GATE_WORKFLOW !== ($run['path'] ?? null)) {
+                continue;
+            }
             foreach ($this->ci->latestJobsOf($repository, $run) as $job) {
                 $starts[] = $this->passedGateStepStartOf($job);
             }

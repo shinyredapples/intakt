@@ -308,6 +308,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return [
             'id' => $id,
             'workflow_id' => 10,
+            'path' => '.github/workflows/ci.yml',
             'run_number' => $id - 800,
             'run_attempt' => 1,
             'event' => 'push',

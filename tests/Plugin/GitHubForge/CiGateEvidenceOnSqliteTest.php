@@ -345,6 +345,17 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
+    public function testASameNamedGateStepThatPassedInAnotherWorkflowIsNoPassAndItsJobsAreNotRead(): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [[...$this->workflowRun(895, self::SHARED_HEAD, 'success'), ...$this->ofPullRequest(4871), 'workflow_id' => 11, 'path' => '.github/workflows/other.yml']]),
+            'jobs/895' => $this->listing('jobs', [$this->passedJobStartingAt(9895, 895, '2026-12-11T09:30:00Z')]),
+        ];
+
+        self::assertSame([], $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+        self::assertNotContains('jobs/895', $this->requests);
+    }
+
     public function testAPassedGateStepListedWithoutItsStartFailsTheRead(): void
     {
         $job = $this->passedJobStartingAt(9894, 894, '2026-12-11T09:30:00Z');
@@ -392,6 +403,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         return [
             'id' => $id,
             'workflow_id' => (int) self::WORKFLOW,
+            'path' => '.github/workflows/ci.yml',
             'run_number' => $id - 800,
             'run_attempt' => 1,
             'event' => 'push',
