@@ -139,8 +139,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->ci->idOf($job)));
         }
 
-        /* @var list<array<mixed>> $steps */
-        return $steps;
+        return array_values(array_filter($steps, is_array(...)));
     }
 
     // A later step's failure takes nothing from the pass, because the gate step's own success is the gates' verdict.
