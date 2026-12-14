@@ -7,9 +7,6 @@ namespace Intakt\Core\Review\Infrastructure;
 // Only a decision item that moves the symbol's caller to an issue by number, because a decision that keeps the work here, names another class's symbol or says it ambiguously must leave the claim to the reviewer.
 final readonly class SuccessorDecisions
 {
-    private const string FENCE_OPENER = '/^([`~])\1{2,}+/';
-    private const string LIST_MARKER = '/^(?:\d{1,9}[.)]|[-*+])( *)/';
-    private const int MOST_INDENT = 3;
     private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
     private const string HEADING = '/^#{1,6}[ \t]/m';
     private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';
@@ -17,6 +14,10 @@ final readonly class SuccessorDecisions
     private const string MOVED_CALLER = '/^(?:the\s+)?(?:production\s+)?caller\s+of\s+%1$s\s+(?:moves|is\s+deferred|goes)\s+to\s+#(\d+)\s*\.?$/i';
     private const string RETAINED = '/\b(?:not|never|no\s+longer|keeps?|kept|retains?|retained|stays?|remains?|here|this\s+(?:change|issue|part|pull\s+request))\b|n\'t\b/i';
     private const string SENTENCE_END = '/(?<=[.!?;])\s+/';
+
+    public function __construct(private ExampleFences $examples = new ExampleFences())
+    {
+    }
 
     // The issue numbers the decisions move the symbol's caller to, none when no decision does, because a changed number is a changed boundary that must end the exception.
     /**
@@ -26,7 +27,7 @@ final readonly class SuccessorDecisions
     {
         $successors = [];
 
-        foreach ($this->itemsOf((string) $this->withoutFences($task)) as $item) {
+        foreach ($this->itemsOf($this->examples->without($task)) as $item) {
             if (1 === preg_match(self::RETAINED, $item)) {
                 continue;
             }
@@ -39,62 +40,6 @@ final readonly class SuccessorDecisions
         }
 
         return array_values(array_unique($successors));
-    }
-
-    // Fenced examples are cut out up to their closing fence or the end of the task, because an example decides nothing and an unclosed fence must not let its text count. Indents are measured from the enclosing list item's content column, as Markdown does, so an example under a numbered or nested item is still a fence.
-    private function withoutFences(string $task): string
-    {
-        $kept = [];
-        $columns = [];
-        $fence = null;
-
-        foreach (explode("\n", $task) as $line) {
-            $line = str_replace("\t", '    ', $line);
-            $indent = strspn($line, ' ');
-            $text = substr($line, $indent);
-
-            if (null !== $fence) {
-                $isBlank = '' === rtrim($text);
-
-                if (!$isBlank && $fence['base'] > 0 && $indent < $fence['base']) {
-                    $fence = null;
-                } else {
-                    if ($indent - $fence['base'] <= self::MOST_INDENT && 1 === preg_match('/^'.preg_quote($fence['character'], '/').'{'.$fence['run'].',}[ ]*$/', rtrim($text, " \r"))) {
-                        $fence = null;
-                    }
-
-                    continue;
-                }
-            }
-
-            if ('' !== trim($text)) {
-                while ([] !== $columns && $columns[array_key_last($columns)] > $indent) {
-                    array_pop($columns);
-                }
-            }
-
-            $base = [] === $columns ? 0 : $columns[array_key_last($columns)];
-            $content = $text;
-            $opens = $indent - $base <= self::MOST_INDENT;
-
-            if ($opens && 1 === preg_match(self::LIST_MARKER, $text, $marker) && ('' !== $marker[1] || '' === trim($text, '-*+0123456789.) '))) {
-                $spaces = strlen($marker[1]);
-                $base = $indent + strlen($marker[0]) - $spaces + ($spaces > 4 || 0 === $spaces ? 1 : $spaces);
-                $columns[] = $base;
-                $content = ltrim(substr($text, strlen($marker[0])));
-                $opens = $spaces <= 4;
-            }
-
-            if ($opens && 1 === preg_match(self::FENCE_OPENER, $content, $opener)) {
-                $fence = ['character' => $opener[1], 'run' => strlen($opener[0]), 'base' => $base];
-
-                continue;
-            }
-
-            $kept[] = $line;
-        }
-
-        return implode("\n", $kept);
     }
 
     /**
