@@ -10,7 +10,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Process\Process;
 
-// One concurrent messenger consumer of a journey, started as the image's entrypoint starts its async consumer, so a journey can stop it with a signal and time how long it takes to end.
+// One messenger consumer of a journey, concurrent or plain, started as the image's entrypoint starts its async consumer, so a journey can stop it with a signal and time how long it takes to end.
 final class ConsumerProcess
 {
     // The image's default (WORKER_MEMORY_CEILING_MB in the Dockerfile), so the consumer ends on the same limit as an install's.
