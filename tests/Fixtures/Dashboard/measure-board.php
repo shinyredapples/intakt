@@ -417,7 +417,7 @@ final class LedgerSeed
         }
     }
 
-    // The first tasks are still building after their clone; of the others, the odd ones failed their build job and the even ones opened their pull request.
+    // Still building after the clone, a failed build job or a finished pull request step, because those are the three states the build read tells apart.
     private function currentRun(int $task): void
     {
         $started = array_slice(BuildStep::cases(), 0, 3);
