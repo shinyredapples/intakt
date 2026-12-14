@@ -370,7 +370,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         }
     }
 
-    // Through its own statement outside a transaction, as catchUp() adds a position; false when the lock this append holds refuses it.
+    // Through its own statement outside a transaction, because that is how catchUp() adds a position, so a lock the append holds shows as a refusal here.
     private function addedOn(Connection $connection): bool
     {
         try {
