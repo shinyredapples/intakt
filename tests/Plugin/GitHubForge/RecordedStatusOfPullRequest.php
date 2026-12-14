@@ -19,8 +19,15 @@ final class RecordedStatusOfPullRequest
 
     public int $eventReadsToFail = 0;
 
+    public int $commentReads = 0;
+
+    public int $commentReadsToFail = 0;
+
     /** @var list<array<mixed>> */
     private array $events = [];
+
+    /** @var list<array<mixed>> */
+    private array $written = [];
 
     public function __construct(
         private readonly string $issuePath,
@@ -32,6 +39,18 @@ final class RecordedStatusOfPullRequest
     {
         $this->labels[] = $label;
         $this->events[] = ['event' => 'labeled', 'label' => ['name' => $label], 'actor' => ['login' => $actor], 'created_at' => self::MOMENT];
+    }
+
+    // Unedited and without an App, because only such a comment can count as the owner's approval (PushApproval).
+    public function commented(string $author, string $body): void
+    {
+        $this->written[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
+    }
+
+    // Through this App, as Intakt posts its verdict comment, because only an approval after the App's own verdict comment counts (GitHubOwnerApprovals); kept apart from the comments the test made the adapter post.
+    public function postedByTheApp(string $body): void
+    {
+        $this->written[] = $this->byTheApp(['body' => $body]);
     }
 
     public function answers(string $path): bool
@@ -46,6 +65,7 @@ final class RecordedStatusOfPullRequest
         return match (true) {
             'GET' === $method && 'labels' === $what => $this->listing(array_map(static fn (string $label): array => ['name' => $label], $this->labels)),
             'GET' === $method && 'events' === $what => $this->eventsRead(),
+            'GET' === $method && 'comments' === $what => $this->commentsRead(),
             'DELETE' === $method => $this->removal(rawurldecode(basename($path))),
             'comments' === $what => $this->comment($body),
             default => $this->addition($body),
@@ -71,6 +91,18 @@ final class RecordedStatusOfPullRequest
         return $this->listing($this->events);
     }
 
+    private function commentsRead(): MockResponse
+    {
+        ++$this->commentReads;
+        if ($this->commentReadsToFail > 0) {
+            --$this->commentReadsToFail;
+
+            return new MockResponse('{"message":"unavailable"}', ['http_code' => 503]);
+        }
+
+        return $this->listing($this->written);
+    }
+
     private function removal(string $label): MockResponse
     {
         if (!in_array($label, $this->labels, true)) {
@@ -87,9 +119,20 @@ final class RecordedStatusOfPullRequest
     {
         $payload = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $this->comments[] = is_string($payload['body'] ?? null) ? $payload['body'] : '';
-        $stored = [...$payload, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];
+        $stored = $this->byTheApp($payload);
+        $this->written[] = $stored;
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    /**
+     * @param array<mixed> $payload
+     *
+     * @return array<mixed>
+     */
+    private function byTheApp(array $payload): array
+    {
+        return [...$payload, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];
     }
 
     private function addition(string $body): MockResponse
