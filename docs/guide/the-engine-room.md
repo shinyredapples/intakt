@@ -7,8 +7,7 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 Think of a workshop with workbenches. Each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
-- The **review lane** is where finished work is reviewed, then handed to the landing step. It has as many **review workers** as your settings allow, so reviews keep up with the Developers: each worker reviews a different piece of work, and two workers never review the same one.
-- The lane starts a review only while a **review slot** is free: as many as your build slots, unless you set another number. When every slot is busy, finished work waits its turn. A slot frees up when its review ends: the review is decided, a newer version replaces the work, the pull request closes, the work is handed over, or the review runs out of time.
+- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
 - The **landing step** merges approved work into main, one piece at a time for the whole install, whichever worker approved it.
 
 The benches work **independently**: while one task is being reviewed, the next one is already being built. They hand work to each other, like an assembly line.
