@@ -155,7 +155,7 @@ It counts the jobs with such a conclusion, but `cancelled` jobs (which a failing
 
 For an origin the lane read as cancelled, any listed deciding run other than that same cancelled run (same state and `run_number`), failed, queued, green or cancelled again, is `ForgeReadFailed`, as is a failed or cancelled run of an origin a lane state deciding `Cancelled` does not hold, so the head stays queued and is read again.
 
-This check runs before a newer run settles a failure, so a newer passed run shared with 83 cannot hide a failed replacement.
+The check of an origin the lane read runs before a newer run settles a failure, so a newer passed run shared with 83 cannot hide a failed replacement. The check of an origin the lane did not read runs after it: a failure that a newer run of its `workflow_id` and `event` settles counts 0 and does not defer the cancelled head's send-back.
 
 An unfinished run is not read. A newer passed or unfinished run also replaces an older failure, so a count of 0 does not mean the head never failed.
 

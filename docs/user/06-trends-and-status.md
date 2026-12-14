@@ -73,8 +73,7 @@ A map above a wide board names the columns; click one to jump there. A phone sho
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch. Nothing failed. These banners read only each pull request's latest lines.
-
+"Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused
 
 When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.

@@ -1343,6 +1343,45 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame(['/projects/health', 'Open health'], [$link->attr('href'), $link->text()]);
     }
 
+    public function testALateComputedSuccessOfASeenMainKeepsItsBootBanner(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+
+        $this->ledger->bootMain('alpha', 'a');
+
+        self::assertSame(['alpha'], $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken')->each(static fn (Crawler $banner): ?string => $banner->attr('data-project')));
+    }
+
+    public function testAStoredSuccessOfASeenMainClearsItsBootBannerAfterALateComputedOne(): void
+    {
+        $this->ledger->bootMain('alpha', 'a');
+        $this->ledger->failMainBoot('alpha', 'B fails.', 'b');
+        $this->ledger->bootMain('alpha', 'a');
+
+        $this->ledger->readMainFromStore('alpha', 'a', 'booted');
+
+        self::assertCount(0, $this->browser->request('GET', '/')->filter('.banner.broken'));
+    }
+
+    public function testOldMainBootHistoryLeavesTheCurrentBootBannersInTheOrderTheyFailed(): void
+    {
+        for ($cycle = 1; $cycle <= 50; ++$cycle) {
+            $this->ledger->failMainBoot('alpha', 'Old failure.', 'old-'.$cycle);
+            $this->ledger->bootMain('alpha', 'old-'.$cycle.'-booted');
+        }
+        $this->ledger->failMainBoot('beta', 'B fails.', 'b1');
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a1');
+        $this->ledger->failMainBoot('alpha', 'A still fails.', 'a2');
+
+        $banners = $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken p');
+
+        self::assertSame([
+            'Main of beta does not boot. Reviews go ahead without the boot gate until it boots again: B fails.',
+            'Main of alpha does not boot. Reviews go ahead without the boot gate until it boots again: A still fails.',
+        ], $banners->each(static fn (Crawler $banner): string => $banner->text()));
+    }
+
     public function testACredentialInTheCauseIsRedactedOnTheBanner(): void
     {
         $token = 'ghp_'.str_repeat('a1', 18);

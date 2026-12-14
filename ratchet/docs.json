@@ -430,7 +430,6 @@
       "fa6359aab6ca6807": 368
     },
     "docs/architecture/lanes.md": {
-      "2cc585c5086de1d9": 229,
       "32bc1148b2bf74b8": 81,
       "61c8d30a3246b523": 421,
       "cb972aaec1562a8e": 113
@@ -1871,7 +1870,7 @@
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1637,
+    "docs/user/06-trends-and-status.md": 1631,
     "docs/user/08-when-something-goes-wrong.md": 2654,
     "docs/user/README.md": 2454
   }
