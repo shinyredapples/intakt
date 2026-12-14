@@ -435,7 +435,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Once its pull request is decided, a line is skipped by its subject without decoding; any other watcher line is decoded, so a line whose payload names no pull request is skipped as the readers skip it.
 
-- **Boot banner read (#5021, part 2 of #5011):** the board passes `FailingMains::in()` the same single ledger read as every other board part. `in()` is one walk: it checks a line's kind before decoding its payload, so lines of other kinds cost no decoding, and it keeps the failing and seen maps in its own loop, so its cost grows with the ledger's lines, not with the square of the boot lines. It does not shrink the events it walks: removing the shared full-ledger read is #4835.
+- **Boot banner read (#5021, part 2 of #5011):** the board passes `FailingMains::in()` the same single ledger read as every other board part. `in()` is one walk. It checks a line's kind before decoding its payload, so other kinds cost no decoding. It keeps the failing and seen maps in its own loop, so cost grows with the ledger's lines, not the square of the boot lines.
+
+  It does not shrink the events it walks: removing the shared full-ledger read is #4835.
 
   A late computed `booted` line of a pair already seen still keeps the banner and a stored `booted` line still clears it (tests `FailingMainsTest`, `ShowBoardControllerTest`). The setup wizard and Add a project use the same `in()`.
 
