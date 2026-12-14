@@ -99,7 +99,7 @@ final readonly class GitHubCiExcerpt
         return is_string($base) ? $base : null;
     }
 
-    // GitHub's test merge of the pull request, which the eligibility check accepts only with the run's base and head as its parents.
+    // GitHub's current test merge is enough, because the eligibility check accepts it only when its parents are the run's own base and head.
     /**
      * @throws ForgeReadFailed
      */

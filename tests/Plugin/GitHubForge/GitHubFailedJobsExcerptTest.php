@@ -112,6 +112,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     public function testACountReadsNeitherThePullRequestNorTheLog(): void
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
 
         self::assertSame(1, $this->failedJobs()->countOf('widget', new ChangeId(self::PULL), $this->ci()));
         self::assertSame([[], 0], [array_values(array_filter($this->requests, static fn (string $request): bool => !str_contains($request, '/actions/runs'))), $this->downloads]);
@@ -244,17 +245,23 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->repository->remove();
     }
 
-    private function assertCountAloneWithoutTheLog(?callable $patch = null): void
+    // Built at run time, because the secret gate refuses a token's shape in a committed file.
+    private static function token(): string
     {
-        $this->prepareRun();
-        if (null !== $patch) {
-            $patch();
-        }
+        return 'ghp_'.str_repeat('a1B2', 9);
+    }
 
-        $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
+    // Stamped inside the failed step's window (10:00:04 to 10:00:07) and after its own command echo, because only such lines can be selected.
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    private function stepLines(array $lines): array
+    {
+        $stamped = array_map(static fn (int $index, string $line): string => sprintf('2026-12-01T10:00:05.%07dZ %s', $index + 1, $line), array_keys($lines), $lines);
 
-        self::assertSame([1, null], [$result->count, $result->excerpt]);
-        self::assertSame([[], 0], [array_values(array_filter($this->requests, static fn (string $request): bool => str_contains($request, '/logs'))), $this->downloads]);
+        return ['2026-12-01T10:00:04.1000000Z ##[group]Run vendor/bin/phpunit', '2026-12-01T10:00:04.2000000Z ##[endgroup]', ...$stamped];
     }
 
     private function resultOfPullRequestSeven(): FailedJobsResult
@@ -264,7 +271,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
     }
 
-    // GitHub's own test merge of the run base and the head, written by git merge as the forge writes it.
+    // The merge is written by git merge, because that is how the forge writes a pull request's test merge of the run base and the head.
     private function prepareRun(): void
     {
         $merge = $this->mergeOn($this->base);
@@ -284,16 +291,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
 
     private function failedJobs(): GitHubFailedJobs
     {
-        $this->prepareRunOnce();
-
         return new RecordedFailedJobs($this->answer(...), new MockHttpClient($this->download(...)), $this->mirror)->failedJobs();
-    }
-
-    private function prepareRunOnce(): void
-    {
-        if (!isset($this->run)) {
-            $this->prepareRun();
-        }
     }
 
     private function answer(string $method, string $url): ResponseInterface
@@ -310,11 +308,12 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         };
     }
 
-    private function download(string $method, string $url): ResponseInterface
+    /**
+     * @param list<array<mixed>> $entries
+     */
+    private function listing(string $key, array $entries): string
     {
-        ++$this->downloads;
-
-        return new MockResponse(implode("\n", $this->log)."\n", ['http_code' => $this->downloadStatus]);
+        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -328,12 +327,11 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return ['id' => 42, 'run_id' => 901, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure', 'steps' => $job['steps']];
     }
 
-    /**
-     * @param list<array<mixed>> $entries
-     */
-    private function listing(string $key, array $entries): string
+    private function download(string $method, string $url): ResponseInterface
     {
-        return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
+        ++$this->downloads;
+
+        return new MockResponse(implode("\n", $this->log)."\n", ['http_code' => $this->downloadStatus]);
     }
 
     private function ci(): CiState
@@ -341,28 +339,22 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return new CiState(new CommitId($this->head), [new CiRun(new CiRunOrigin('ci', 'pull_request', null), CiRunState::Failed, new DateTimeImmutable('2026-12-01T09:59:00Z'), 3)]);
     }
 
-    // Inside the failed step's window (10:00:04 to 10:00:07), after its own command echo.
-    /**
-     * @param list<string> $lines
-     *
-     * @return list<string>
-     */
-    private function stepLines(array $lines): array
-    {
-        $stamped = array_map(static fn (int $index, string $line): string => sprintf('2026-12-01T10:00:05.%07dZ %s', $index + 1, $line), array_keys($lines), $lines);
-
-        return ['2026-12-01T10:00:04.1000000Z ##[group]Run vendor/bin/phpunit', '2026-12-01T10:00:04.2000000Z ##[endgroup]', ...$stamped];
-    }
-
     private function workflow(string $name): string
     {
         return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
     }
 
-    // Built at run time, because the secret gate refuses a token's shape in a committed file.
-    private static function token(): string
+    private function assertCountAloneWithoutTheLog(?callable $patch = null): void
     {
-        return 'ghp_'.str_repeat('a1B2', 9);
+        $this->prepareRun();
+        if (null !== $patch) {
+            $patch();
+        }
+
+        $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+        self::assertSame([[], 0], [array_values(array_filter($this->requests, static fn (string $request): bool => str_contains($request, '/logs'))), $this->downloads]);
     }
 
     private static function keyEdge(string $edge): string
