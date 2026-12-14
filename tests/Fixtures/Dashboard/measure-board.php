@@ -3,15 +3,21 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
+use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Domain\RoundState;
@@ -103,6 +109,11 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
+// Every ledger read of the request; one without a condition reads the whole ledger, which since #4859 only the banners still do.
+$ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
+$wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
+printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
+
 // Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
 $controller = $container->get(ShowBoardController::class);
 $ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
@@ -120,6 +131,14 @@ $everyCardPriced = static function () use ($pages, $events): mixed {
 };
 printf("card reviews %.0f ms\n", median($everyCardPriced));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
+// The card read the board page runs since #4859, timed apart from the banners' reads: the placing rows read by kind, then the reviewers and calls of the cards the first pages show and of the reviews in progress.
+$boundedCards = static function () use ($pages): Board {
+    $read = $pages->cardRead();
+
+    return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
+};
+printf("bounded card read %.0f ms\n", median($boundedCards));
+printf("rows: whole ledger %d, placing rows %d, history rows of the shown and working cards %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...LedgerRounds::PLACING)]), historyRowsOf($ledger, $boundedCards()));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
@@ -175,6 +194,27 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// The rows naming the rounds of the cards that carry their reviewers (shown or working), then the rows naming their calls, counted once each, as BoardCardRead reads them.
+function historyRowsOf(Ledger $ledger, Board $board): int
+{
+    $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
+    $rounds = array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards));
+
+    if ([] === $rounds) {
+        return 0;
+    }
+
+    $rows = [...$ledger->readOfKindsMentioning(new Mentions(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS)];
+    $calls = array_filter(array_map(static function (RecordedEvent $recorded): ?string {
+        $payload = json_decode($recorded->event->payload, true);
+
+        return is_array($payload) && is_string($payload['call'] ?? null) ? $payload['call'] : null;
+    }, $rows));
+    $ids = array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$rows, ...$ledger->readOfKindsMentioning(new Mentions(...array_values($calls)), LedgerEventKind::UsageRecorded)]);
+
+    return count(array_unique($ids));
 }
 
 function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
