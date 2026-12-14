@@ -2415,6 +2415,21 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('8')), 'The round took its admitted entry.');
     }
 
+    public function testAHeadWithFinishedCiStartsBeforeAHeadTheLaneAdmitsByAgeAfterTheWatcherReadBothGreen(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
+        $older = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $older);
+        $this->tick();
+        $this->clock->modify('+31 minutes');
+        $this->rerunBetweenTheWatcherAndTheLane('green', 'green-rerun-pending', str_repeat(self::GREEN, 40));
+        $this->listing->opens('alpha', $older, RecordedForge::change('9', self::NEXT_GREEN, '2026-11-02T10:30:00Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::NEXT_GREEN, 40), str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
+    }
+
     public function testAHeadTheLaneAdmitsByAgeAfterTheWatcherReadItGreenKeepsItsCiReadAndLosesItsApprovalsWhenItTurnsRed(): void
     {
         $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
@@ -3075,10 +3090,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     }
 
     // Two recordings of the same commit, one for the watcher and one for the lane right after it, because a CI rerun can land between the two reads.
-    private function rerunBetweenTheWatcherAndTheLane(string $watcherReads, string $laneReads): void
+    private function rerunBetweenTheWatcherAndTheLane(string $watcherReads, string $laneReads, ?string $onlyHead = null): void
     {
         $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use ($watcherReads, $laneReads): CiState {
+        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use ($watcherReads, $laneReads, $onlyHead): CiState {
+            if (null !== $onlyHead && $head->hash !== $onlyHead) {
+                return $this->checks->ciStateOf($project, $head);
+            }
+
             $this->checks->recordAgain($head->hash, $watcherReads);
             $read = $this->checks->ciStateOf($project, $head);
             $this->checks->recordAgain($head->hash, $laneReads);

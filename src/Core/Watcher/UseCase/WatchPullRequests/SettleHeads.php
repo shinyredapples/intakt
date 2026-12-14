@@ -39,13 +39,27 @@ final readonly class SettleHeads
      */
     public function settleEach(WatchedProject $project, array $decisions, array $admitted): void
     {
-        foreach ($decisions as $decision) {
-            $admission = $this->admissionOf($project, $decision, $admitted);
+        foreach ($this->finishedCiFirst($project, $decisions, $admitted) as [$decision, $admission]) {
             $decision = AdmittedBy::Age === $admission?->admittedBy() ? $this->decisions->startingByAge($decision) : $decision;
             $this->backOff->tryAlone($project->name, $decision->change, fn () => $this->settle->settle($project, $decision, $admission));
         }
 
         $this->starts->recordQueued($project->name);
+    }
+
+    // Ordered by the lane's admission, not by the watcher's reads, because a rerun between the two reads can leave a head the watcher read green admitted only by age, and a finished-CI head of the project must still start before it.
+    /**
+     * @param list<HeadDecision>       $decisions
+     * @param list<AdmittedReviewHead> $admitted
+     *
+     * @return list<array{HeadDecision, ?AdmittedReviewHead}>
+     */
+    private function finishedCiFirst(WatchedProject $project, array $decisions, array $admitted): array
+    {
+        $settled = array_map(fn (HeadDecision $decision): array => [$decision, $this->admissionOf($project, $decision, $admitted)], $decisions);
+        usort($settled, static fn (array $one, array $other): int => (AdmittedBy::Age === $one[1]?->admittedBy()) <=> (AdmittedBy::Age === $other[1]?->admittedBy()));
+
+        return $settled;
     }
 
     // The work a head owes that no CI read decides, each head on its own like settleEach(), because a handed-over head gets no CI read, yet an approval already on the forge must still be withdrawn.
