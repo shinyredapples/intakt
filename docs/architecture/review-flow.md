@@ -343,7 +343,7 @@ A recorded finding stays out of scope when all four hold:
 
    In a `.php` file, PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, and a block comment the hunk leaves open counts as code. In any other file every added line is code.
 
-   A `.php` hunk with deleted lines also counts when it uncomments the symbol, though it adds no line (#5066): the tokenizer reads its old side too, and a mention that is code on a context line's new side, at the same column as a closed comment on its old side, is a caller.
+   A `.php` hunk with deleted lines also counts when it uncomments the symbol, though it adds no line (#5066): the tokenizer reads its old side too, and a mention that is code on a context line's new side, at the same column as a closed comment on its old side, is a caller. Git splits the deleted delimiters of a long comment into two hunks and shows neither the lines between them, so a hunk whose old side ends inside a block comment that its new side does not is counted as uncovering a caller.
 
    So a hunk that deletes only the `/*` and `*/` lines around `$cart->total();` ends the exception, while a deletion beside a mention that was already code, or one that leaves it inside a comment, does not.
 

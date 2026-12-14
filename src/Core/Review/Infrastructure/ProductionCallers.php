@@ -46,7 +46,23 @@ final readonly class ProductionCallers
     {
         [$code, $addsCode] = $this->phpCodeOf($this->sideOf($hunk, self::ADDED));
 
-        return ($addsCode && $this->mentions($code, $quoted)) || $this->uncommentsMention($hunk, $code, $quoted);
+        return ($addsCode && $this->mentions($code, $quoted)) || $this->uncommentsMention($hunk, $code, $quoted) || $this->dropsOpeningOfLongComment($hunk);
+    }
+
+    // Git splits a long comment's deleted delimiters into two hunks and shows neither the lines between them, so a hunk whose old side ends inside a comment its new side does not is taken to uncover a caller.
+    private function dropsOpeningOfLongComment(string $hunk): bool
+    {
+        return $this->endsInOpenComment($this->sideOf($hunk, self::DELETED)[0]) && !$this->endsInOpenComment($this->sideOf($hunk, self::ADDED)[0]);
+    }
+
+    /**
+     * @param list<string> $source
+     */
+    private function endsInOpenComment(array $source): bool
+    {
+        $last = array_last(token_get_all("<?php\n".implode("\n", $source)));
+
+        return is_array($last) && in_array($last[0], [T_COMMENT, T_DOC_COMMENT], true) && str_starts_with($last[1], '/*') && !str_ends_with($last[1], '*/');
     }
 
     // Every line of a file that is not PHP is code, because PHP's comment markers mean nothing there ("{# sum #} {{ cart.total }}" in a template).
