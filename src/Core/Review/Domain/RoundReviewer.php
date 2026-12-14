@@ -198,7 +198,7 @@ final class RoundReviewer implements HasPlace
 
         $ceiling = $this->startedAt?->add(new DateInterval(self::REVIEW_CEILING));
 
-        return null === $ceiling || null === $this->holdEndedAt ? $ceiling : min($ceiling, $this->holdEndedAt);
+        return !$ceiling instanceof DateTimeImmutable || !$this->holdEndedAt instanceof DateTimeImmutable ? $ceiling : min($ceiling, $this->holdEndedAt);
     }
 
     public function agentSessionId(): ?string
