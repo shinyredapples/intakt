@@ -326,7 +326,9 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   A build step pushes nothing, so a build that starts on an open page leaves the asleep octopus there until the next review event pushes the board or the page is reloaded (#2732). `LiveBoardHeadline` compares the boards it read, not the rendered streams, because a rendered term carries a random id.
 
-  `base.html.twig` puts the person's own fold of the column (the `collapsed` class and the strip's `aria-expanded`) and the project filter back on a replaced column before Turbo shows it. When the address names that column's later page, it drops `column` and `page` with `history.replaceState`, so the address matches the first pages shown and Turbo opens a pushed Show more link instead of only scrolling to it (#4862, `shell.test.mjs`).
+  `base.html.twig` puts the person's own fold of the column (the `collapsed` class and the strip's `aria-expanded`) and the project filter back on a replaced column before Turbo shows it.
+
+  When the address names that column's later page and the board page is scoped to one project (its `.board[data-scope]` is not empty), it drops `column` and `page` with `history.replaceState`, so a reload shows that project's first pages of the column. An All projects address (no `project`, or an empty `?project=`) stays as it is and a reload keeps All projects, because the startup shows All projects there over the stored project (#4862, #5042; `shell.test.mjs` checks the address and the picker).
 
   Styling (#2106): the line keeps the `.page-head .lead` rules of the mock (`--muted`, `--t15`, `calc(var(--s4) + 2px)` above it, the mock's 6 px, `overflow-wrap: anywhere` from the head's title column, its first child), and below 761 px the page head leaves `--s16` under it instead of `--s24`, as the mock's phone head does (every page's head, since all share `.page-head`).
 
