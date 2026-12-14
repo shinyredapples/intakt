@@ -39,7 +39,7 @@ final class StartedRound
 
     // Apart from the stale flag, because a verdict, a close or a hand-over ends a round whose head stays current; written only by ReviewSlots, in the transaction that records the end, so the round holds its review slot until that end commits.
     #[ORM\Column(name: 'round_ended', options: ['default' => false])]
-    private bool $ended = false;
+    public private(set) bool $ended = false;
 
     // Kept on the round, because its verdicts are judged by the labels it started with; null on a round the release before this column stored, which started with none.
     /** @var ?list<string> */
@@ -105,10 +105,5 @@ final class StartedRound
     public function withdrawalWasRequested(): bool
     {
         return $this->withdrawalRequested;
-    }
-
-    public function hasEnded(): bool
-    {
-        return $this->ended;
     }
 }
