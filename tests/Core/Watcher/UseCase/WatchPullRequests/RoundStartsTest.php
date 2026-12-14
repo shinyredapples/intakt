@@ -26,6 +26,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
@@ -40,6 +41,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(RoundStarts::class)]
 #[UsesClass(StartedRounds::class)]
+#[UsesClass(ClosedPullRequestStop::class)]
 #[UsesClass(WatchedProject::class)]
 #[UsesClass(WatchedTask::class)]
 final class RoundStartsTest extends KernelTestCase
@@ -192,6 +194,6 @@ final class RoundStartsTest extends KernelTestCase
             return $this->state;
         });
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), $pullRequests, $this->log);
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log));
     }
 }

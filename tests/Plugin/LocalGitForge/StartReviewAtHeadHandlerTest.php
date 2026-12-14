@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
@@ -40,10 +41,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(StartReviewAtHeadHandler::class)]
+#[CoversClass(ClosedPullRequestStop::class)]
 #[CoversClass(IdentityAtHeadHandler::class)]
 #[CoversClass(StartReviewAtHead::class)]
 #[CoversClass(IdentityAtHead::class)]
@@ -73,7 +76,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
             return 'round-1';
         });
 
-        new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt($this->checked));
+        $this->handler($reviews)($this->startAt($this->checked));
 
         assert($seen instanceof ChangeReviewRequest);
         self::assertSame($this->checked, $seen->identity->commits->head->hash);
@@ -86,7 +89,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $reviews = self::createStub(ChangeReviews::class);
         $reviews->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt($this->checked));
+        $queued = $this->handler($reviews)($this->startAt($this->checked));
 
         self::assertSame('round-1', $queued->roundId);
         self::assertFileExists($queued->checkoutRoot.'/src/Feature.php');
@@ -100,7 +103,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new StartReviewAtHeadHandler($this->pullRequests(), new NullLogger(), $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+        $this->handler($reviews)($this->startAt(str_repeat('a', 40)));
     }
 
     /**
@@ -122,7 +125,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $reviews->method('start')->willReturn('round-1');
 
         try {
-            new StartReviewAtHeadHandler($this->pullRequests(), $log, $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+            $this->handler($reviews, $log)($this->startAt(str_repeat('a', 40)));
             self::fail('The start of a closed pull request must stop.');
         } catch (PullRequestClosed $stopped) {
         }
@@ -138,7 +141,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $reviews = self::createStub(ChangeReviews::class);
         $reviews->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($this->pullRequests(), $log, $this->review($reviews))($this->startAt($this->checked));
+        $queued = $this->handler($reviews, $log)($this->startAt($this->checked));
 
         self::assertSame(['round-1', []], [$queued->roundId, $log->cleanLogs()]);
         $this->removeSnapshot($queued->checkoutRoot);
@@ -151,7 +154,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $reviews = self::createStub(ChangeReviews::class);
         $reviews->method('start')->willReturn('round-1');
 
-        $queued = new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews))($this->startAt($this->checked)->afterAnOpenRead());
+        $queued = $this->handler($reviews, pullRequests: $pullRequests)($this->startAt($this->checked)->afterAnOpenRead());
 
         self::assertSame('round-1', $queued->roundId);
         $this->removeSnapshot($queued->checkoutRoot);
@@ -171,7 +174,7 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         });
 
         try {
-            new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews))($this->startAt(str_repeat('a', 40)));
+            $this->handler($reviews, pullRequests: $pullRequests)($this->startAt(str_repeat('a', 40)));
             self::fail('A start whose pull request cannot be read must fail.');
         } catch (ForgeReadFailed $failure) {
         }
@@ -203,13 +206,15 @@ final class StartReviewAtHeadHandlerTest extends TestCase
         $this->repository->remove();
     }
 
-    // Null by default, because the local branch "7" of these tests names no pull request.
-    private function pullRequests(): PullRequestStates
+    // The state is null by default, because the local branch "7" of these tests names no pull request.
+    private function handler(ChangeReviews $reviews, ?LoggerInterface $log = null, ?PullRequestStates $pullRequests = null): StartReviewAtHeadHandler
     {
-        $pullRequests = self::createStub(PullRequestStates::class);
-        $pullRequests->method('stateOf')->willReturn($this->state);
+        if (!$pullRequests instanceof PullRequestStates) {
+            $pullRequests = self::createStub(PullRequestStates::class);
+            $pullRequests->method('stateOf')->willReturn($this->state);
+        }
 
-        return $pullRequests;
+        return new StartReviewAtHeadHandler(new ClosedPullRequestStop($pullRequests, $log ?? new NullLogger()), $this->review($reviews));
     }
 
     private function review(ChangeReviews $reviews): LocalChangeReview

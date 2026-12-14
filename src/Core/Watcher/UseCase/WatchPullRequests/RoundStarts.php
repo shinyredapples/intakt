@@ -15,12 +15,10 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
-use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
-use Intakt\Plugin\Forge\Contract\PullRequestStates;
-use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -41,8 +39,7 @@ final readonly class RoundStarts
         private StartGuard $guard,
         private ReviewLaneAdmission $lane,
         private ReviewLaneQueue $reviewLane,
-        private PullRequestStates $pullRequests,
-        private LoggerInterface $logger,
+        private ClosedPullRequestStop $closed,
         private ?Closure $take = null,
         private ?Closure $withCyclesLeft = null,
     ) {
@@ -54,7 +51,7 @@ final readonly class RoundStarts
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
         $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->pullRequests, $this->logger, $take, $withCyclesLeft);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -64,12 +61,14 @@ final readonly class RoundStarts
             return;
         }
 
-        $state = $this->readBeforeTheStartTransaction($project, $decision, $task);
-        if ($state instanceof BranchChangeState && BranchChangeState::Open !== $state) {
+        // A merged or closed pull request queues no start; the stop logged why.
+        try {
+            $readOpen = $this->readBeforeTheStartTransaction($project, $decision, $task);
+        } catch (PullRequestClosed) {
             return;
         }
 
-        $start = fn (Labels $labels): StartReviewAtHead => $this->startAfter($state, $project->startAt($decision->change, $task, $labels));
+        $start = fn (Labels $labels): StartReviewAtHead => $this->startAfter($readOpen, $project->startAt($decision->change, $task, $labels));
 
         // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
@@ -102,32 +101,21 @@ final readonly class RoundStarts
     }
 
     // The task and the pull request's state, read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round or that the lane has not admitted, because that start queues nothing and a failed read would back off a head that only has to settle.
-    private function readBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): ?BranchChangeState
+    private function readBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): bool
     {
         if (!$this->take instanceof Closure || $this->rounds->hasStartedAt($project->name, $decision->change)) {
-            return null;
+            return false;
         }
 
         new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
 
-        return $this->stateOf($project, $decision->change);
-    }
-
-    // Logged here, because a merged or closed pull request ends the start before the round start that would log it is dispatched.
-    private function stateOf(WatchedProject $project, OpenChange $change): ?BranchChangeState
-    {
-        $state = $this->pullRequests->stateOf($project->name, $change->id);
-        if ($state instanceof BranchChangeState && BranchChangeState::Open !== $state) {
-            $this->logger->info('The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => $change->id->value, 'project' => $project->name, 'state' => $state->value, 'head' => $change->head->hash]);
-        }
-
-        return $state;
+        return $this->closed->readOpen($project->name, $decision->change->id, $decision->change->head);
     }
 
     // Marked as read open, so the round start does not read the pull request again inside the transaction; a change that names no pull request leaves the read to the start.
-    private function startAfter(?BranchChangeState $state, StartReviewAtHead $start): StartReviewAtHead
+    private function startAfter(bool $readOpen, StartReviewAtHead $start): StartReviewAtHead
     {
-        return BranchChangeState::Open === $state ? $start->afterAnOpenRead() : $start;
+        return $readOpen ? $start->afterAnOpenRead() : $start;
     }
 
     // Inside the start's transaction, so the lane's queue entry leaves only with a round that commits; a push, a hand-over or a newer look since the admission rolls the round back.

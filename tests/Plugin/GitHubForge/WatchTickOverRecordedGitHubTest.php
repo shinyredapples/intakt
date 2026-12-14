@@ -94,6 +94,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -101,7 +102,6 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
-use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -450,23 +450,22 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
     }
 
-    // Evidence E1 of #5088: #8 is merged between the tick that queued its start and the start, which runs at a head in no repository, so a start that read the diff would fail with ForgeReadFailed instead of stopping.
-    public function testAPullRequestMergedBeforeItsQueuedStartStopsBeforeItsDiffIsReadAndWritesNoVerdict(): void
+    // Evidence E1 of #5088 on the production path: the recorded listing still names #8 open and green, and it is merged before the tick's own state read, so the tick dispatches no start, which is the only step that reads a diff.
+    public function testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict(): void
     {
         $checkout = $this->checkout();
         $commands = new RecordingCommandBus();
+        $this->github->pullState = 'closed';
+        $this->github->pullMerged = true;
 
         try {
             $this->handler($commands)(new WatchPullRequests('alpha'));
-            $this->github->pullState = 'closed';
-            $this->github->pullMerged = true;
-            $stopped = $this->stopOfTheStart($commands->started, str_repeat('a', 40));
         } finally {
             $checkout->remove();
         }
 
-        self::assertSame('The pull request "'.self::GREEN_PULL.'" is merged, so its review does not start.', $stopped);
-        self::assertSame([['info', 'The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => self::GREEN_PULL, 'project' => 'alpha', 'state' => 'merged', 'head' => str_repeat('a', 40)]]], $this->startLog->cleanLogs());
+        self::assertSame([], $commands->started);
+        self::assertSame([['info', 'The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => self::GREEN_PULL, 'project' => 'alpha', 'state' => 'merged', 'head' => self::GREEN]]], $this->startLog->cleanLogs());
         self::assertSame([[], 0], [$this->github->writes, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round')]);
     }
 
@@ -667,7 +666,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $reads);
         $admission = $lane->admission();
         $queue = $lane->queue();
-        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue, $this->github->pullRequestStates(), $this->startLog);
+        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue, $this->closedStop());
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(self::GREEN)), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $queries = new StandingQueryBus($recorded, $this->entities);
         $this->queries = $queries;
@@ -865,22 +864,13 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
 
-        return new StartReviewAtHeadHandler($this->github->pullRequestStates(), $this->startLog, new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head)));
+        // Only the head is replaced, so the start reads the pull request again exactly when the watcher's command asks it to.
+        return new StartReviewAtHeadHandler($this->closedStop(), new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head), $started[0]->readOpen));
     }
 
-    // Null when the start went on, so the test asserts the stop's message instead of only its type.
-    /**
-     * @param list<StartReviewAtHead> $started
-     */
-    private function stopOfTheStart(array $started, string $head): ?string
+    private function closedStop(): ClosedPullRequestStop
     {
-        try {
-            $this->startRoundOf($started, $head);
-        } catch (PullRequestClosed $closed) {
-            return $closed->getMessage();
-        }
-
-        return null;
+        return new ClosedPullRequestStop($this->github->pullRequestStates(), $this->startLog);
     }
 
     private function fixture(string $name): string

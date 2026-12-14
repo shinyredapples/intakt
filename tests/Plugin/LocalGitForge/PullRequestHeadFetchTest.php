@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\BaseNotCurrent;
@@ -402,7 +403,7 @@ final class PullRequestHeadFetchTest extends TestCase
         $pullRequests = self::createStub(PullRequestStates::class);
         $pullRequests->method('stateOf')->willReturn(BranchChangeState::Open);
 
-        return new StartReviewAtHeadHandler($pullRequests, new NullLogger(), $this->review($reviews, $clock));
+        return new StartReviewAtHeadHandler(new ClosedPullRequestStop($pullRequests, new NullLogger()), $this->review($reviews, $clock));
     }
 
     private function startAt(string $head): StartReviewAtHead
