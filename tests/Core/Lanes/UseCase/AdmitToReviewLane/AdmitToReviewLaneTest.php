@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -784,9 +785,9 @@ final class AdmitToReviewLaneTest extends KernelTestCase
                 return new CommitId(AdmitToReviewLaneTest::HEAD);
             }
 
-            public function admittedOnFinishedCi(): bool
+            public function admittedBy(): AdmittedBy
             {
-                return true;
+                return AdmittedBy::FinishedCi;
             }
         };
 
