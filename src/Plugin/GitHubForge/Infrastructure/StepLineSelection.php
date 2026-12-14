@@ -20,8 +20,8 @@ final class StepLineSelection
     private const string ERROR_MARKER = '##[error]';
     private const string COMMAND_ECHO = '##[group]Run ';
     private const string GROUP_END = '##[endgroup]';
-    // Every escape, C1 and C0 control but tab and line feed is taken out before a line is classified, tracked for key blocks or redacted, because any of them can hide a word, a marker or a key's label; no part spans an `ESC`, so the scan stays linear.
-    public const string TERMINAL_CONTROL = '/\e[\]PX^_][^\e\x07]*+(?:\x07|\e\\\\)?|(?:\e\[|\xC2\x9B)[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]|\e[\x20-\x2F]*+[\x30-\x7E]|\xC2[\x80-\x9F]|[\x00-\x08\x0B-\x1F\x7F]/';
+    // Every escape, C1 and C0 control but tab and line feed is taken out before a line is classified, tracked for key blocks or redacted, because any of them can hide a word, a marker or a key's label; a string sequence ends at its 7-bit or 8-bit terminator or the line's end, and no part spans an `ESC`, so the scan stays linear.
+    public const string TERMINAL_CONTROL = '/\e[\]PX^_](?:[^\e\x07\n\xC2]|\xC2(?!\x9C))*+(?:\x07|\e\\\\|\xC2\x9C)?|(?:\e\[|\xC2\x9B)[\x30-\x3F]*+[\x20-\x2F]*+[\x40-\x7E]|\e[\x20-\x2F]*+[\x30-\x7E]|\xC2[\x80-\x9F]|[\x00-\x08\x0B-\x1F\x7F]/';
 
     // Each line is kept with whether a private key block was open before it, because only the first kept line decides whether the selection goes out.
     /** @var list<array{string, bool}> */

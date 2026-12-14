@@ -124,7 +124,8 @@ final readonly class GitHubCiExcerpt
      */
     private function namesAnotherMerge(string $mirror, CiRunRevisions $run, ?array $ids): bool
     {
-        $others = null === $ids ? null : array_values(array_diff($ids, [$run->head, $run->base, $run->merge]));
+        $known = [$run->head, $run->base, $run->merge];
+        $others = null === $ids ? null : array_values(array_filter($ids, static fn (string $id): bool => !array_any($known, static fn (string $full): bool => str_starts_with($full, $id))));
         if (null === $others || self::MOST_NAMED_COMMITS < count($others)) {
             return true;
         }
@@ -132,16 +133,18 @@ final readonly class GitHubCiExcerpt
             return false;
         }
 
-        // One call for all of them, so a long log costs one process; an ID the mirror does not hold as a commit is left out.
+        // One call for all of them, so a long log costs one process; git resolves an abbreviated ID and leaves out one it does not hold as a commit.
         try {
             $listed = $this->commits->run($this->commits->absolute($mirror), ['rev-list', '--no-walk', '--parents', '--ignore-missing', '--end-of-options', ...$others]);
         } catch (CommitNotRead|RepositoryAttributesRefused) {
             return true;
         }
 
-        $merges = array_map(static fn (string $id): string => sprintf('%s %s %s', $id, $run->base, $run->head), $others);
+        $parents = sprintf(' %s %s', $run->base, $run->head);
 
-        return !$listed->isSuccessful() || [] !== array_intersect($merges, explode("\n", trim($listed->getOutput())));
+        // Any complaint refuses, because git skips an ambiguous abbreviated ID with only an error line, and that ID can be the other merge.
+        return !$listed->isSuccessful() || '' !== trim($listed->getErrorOutput())
+            || array_any(explode("\n", trim($listed->getOutput())), static fn (string $commit): bool => str_ends_with($commit, $parents) && $run->merge.$parents !== $commit);
     }
 
     // Terminal controls taken out first, because an escape or a control byte inside a private key's begin or end line hides it from redaction, which then lets the key's body through.

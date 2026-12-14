@@ -254,6 +254,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         yield 'a colour code' => ["\e[0m"];
         yield 'a hyperlink ended by a string terminator' => ["\e]8;;x\e\\"];
         yield 'a hyperlink ended by a bell' => ["\e]8;;about:blank\x07"];
+        yield 'a hyperlink ended by an 8-bit string terminator' => ["\e]8;;x\u{9C}"];
         yield 'a C0 control byte' => ["\x0F"];
         yield 'a delete byte' => ["\x7F"];
         yield 'an 8-bit control sequence introducer' => ["\u{9B}0m"];
@@ -316,6 +317,76 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
 
         self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    /**
+     * @return iterable<string, array{int, bool}>
+     */
+    public static function abbreviations(): iterable
+    {
+        yield 'twelve digits' => [12, false];
+        yield 'seven digits' => [7, false];
+        yield 'all forty in upper case' => [40, true];
+    }
+
+    #[DataProvider('abbreviations')]
+    public function testALogThatNamesAnotherMergeOfTheRunBaseAndHeadInShortOrUpperCaseReturnsTheCountAlone(int $length, bool $upper): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
+        $this->repository->checkoutDetached($this->base);
+        $other = substr($this->repository->craftMerge($this->head, '.github/workflows/ci.yml', $this->workflow('risky.yml')), 0, $length);
+        $this->repository->checkout('main');
+        $this->log = $this->stepLines(['HEAD is now at '.($upper ? strtoupper($other) : $other).' Merge', 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    #[DataProvider('abbreviations')]
+    public function testALogThatNamesTheScannedMergeInShortOrUpperCaseReturnsTheExcerpt(int $length, bool $upper): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
+        $merge = substr((string) $this->pull['merge_commit_sha'], 0, $length);
+        $this->log = $this->stepLines(['HEAD is now at '.($upper ? strtoupper($merge) : $merge).' Merge', 'Failed asserting that 1 is identical to 2.']);
+
+        $excerpt = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci())->excerpt;
+
+        self::assertSame('Failed asserting that 1 is identical to 2.', $excerpt?->lines);
+    }
+
+    public function testALogThatNamesAnAbbreviatedIdTwoObjectsOfTheMirrorShareReturnsTheCountAlone(): void
+    {
+        [$abbreviation, $first, $second] = self::twoBlobsSharingAnAbbreviation();
+        $this->repository->commitFile('first.txt', $first);
+        $this->head = $this->repository->commitFile('second.txt', $second);
+        $this->log = $this->stepLines(['HEAD is now at '.$abbreviation.' Merge', 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    public function testAHyperlinkEndedByAnEightBitStringTerminatorLeavesItsTextAndTheNextLinesInTheExcerpt(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->stepLines(["Error: \e]8;;about:blank\u{9C}fixture", 'subsequent detail']);
+
+        $excerpt = $this->resultOfPullRequestSeven()->excerpt;
+
+        self::assertSame("Error: fixture\nsubsequent detail", $excerpt?->lines);
+    }
+
+    public function testAHyperlinkWithoutATerminatorEndsAtItsLineAndLeavesTheNextLinesInTheExcerpt(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->stepLines(["Error: fixture \e]8;;about:blank", 'subsequent detail']);
+
+        $excerpt = $this->resultOfPullRequestSeven()->excerpt;
+
+        self::assertSame("Error: fixture \nsubsequent detail", $excerpt?->lines);
     }
 
     public function testALogThatNamesTheScannedRevisionsAndCommitsTheMirrorDoesNotHoldReturnsTheExcerpt(): void
@@ -504,6 +575,25 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     private static function unknownCommitIds(int $count): array
     {
         return array_map(static fn (int $id): string => sprintf('%040x', $id), range(1, $count));
+    }
+
+    // Searched at run time, because two blob contents whose IDs share seven hex digits turn up after some ten thousand tries.
+    /**
+     * @return array{string, string, string}
+     */
+    private static function twoBlobsSharingAnAbbreviation(): array
+    {
+        $seen = [];
+        for ($index = 0; $index < 1_000_000; ++$index) {
+            $content = $index."\n";
+            $abbreviation = substr(sha1('blob '.strlen($content)."\0".$content), 0, 7);
+            if (isset($seen[$abbreviation])) {
+                return [$abbreviation, $seen[$abbreviation], $content];
+            }
+            $seen[$abbreviation] = $content;
+        }
+
+        throw new LogicException('No two blobs share an abbreviation.');
     }
 
     private static function keyEdgeWith(string $control): string
