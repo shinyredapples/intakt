@@ -35,6 +35,20 @@ final class LogCommitIdsTest extends TestCase
         self::assertSame([$run], LogCommitIds::in(['x '.$run.' y'])->ids);
     }
 
+    public function testALogRepeatingOneIdOnEveryLineYieldsThatIdOnceWithoutCopyingTheListPerLine(): void
+    {
+        $started = hrtime(true);
+        $ids = LogCommitIds::in(array_fill(0, 200_000, 'HEAD is now at 1a2b3c4 and 1a2b3c4'));
+
+        self::assertSame(['1a2b3c4'], $ids->ids);
+        self::assertLessThan(5_000_000_000, hrtime(true) - $started);
+    }
+
+    public function testAnAllDigitIdStaysAString(): void
+    {
+        self::assertSame(['1234567', '7654321'], LogCommitIds::in(['1234567 7654321 1234567'])->ids);
+    }
+
     public function testOutsideDropsOnlyPrefixesOfTheGivenCommits(): void
     {
         $head = str_repeat('1', 39).'a';

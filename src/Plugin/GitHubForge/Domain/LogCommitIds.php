@@ -23,13 +23,17 @@ final readonly class LogCommitIds
      */
     public static function in(iterable $texts): self
     {
+        // Keyed by the ID so a log repeating one ID stays linear; the value keeps the string, as an all-digit key turns into an integer.
         $ids = [];
         foreach ($texts as $text) {
             preg_match_all(self::HEX_RUN, $text, $matches);
-            $ids = [...$ids, ...array_map(strtolower(...), $matches[0])];
+            foreach ($matches[0] as $match) {
+                $id = strtolower($match);
+                $ids[$id] ??= $id;
+            }
         }
 
-        return new self(array_values(array_unique($ids)));
+        return new self(array_values($ids));
     }
 
     // A prefix of a commit the check already holds names that commit, so only the others need git.

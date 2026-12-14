@@ -152,6 +152,9 @@ final class GitHubCiExcerptTest extends TestCase
     private string $mirror;
     private int $jobAttempt = 1;
     private ?string $runBase = null;
+
+    /** @var 'one'|'twice'|'with another pull request'|'naming another head' */
+    private string $pullEntries = 'one';
     private string $log = '';
     private bool $logReadable = true;
     private string $headOfTheRun = '';
@@ -346,6 +349,33 @@ final class GitHubCiExcerptTest extends TestCase
         self::assertNull($this->eligibleLogOf($head));
     }
 
+    public function testARunListingThePullRequestTwiceWithholdsEligibility(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head);
+        $this->pullEntries = 'twice';
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
+    public function testARunWhosePullRequestEntryNamesAnotherHeadWithholdsEligibility(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head);
+        $this->pullEntries = 'naming another head';
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
+    public function testAnEntryForAnotherPullRequestBesideTheRunsOwnKeepsEligibility(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->checkoutLog($this->forgeMerge($head), $head);
+        $this->pullEntries = 'with another pull request';
+
+        self::assertNotNull($this->eligibleLogOf($head));
+    }
+
     public function testALogThatCannotBeReadWithholdsEligibility(): void
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
@@ -526,11 +556,17 @@ final class GitHubCiExcerptTest extends TestCase
     {
         $head = $this->headOfTheRun;
         $base = $this->runBase ?? $this->base;
+        $entry = ['number' => 7, 'head' => ['sha' => $head], 'base' => '' === $base ? [] : ['sha' => $base]];
 
         return [
             'id' => 701, 'workflow_id' => 10, 'run_number' => 8, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $head,
             'status' => 'completed', 'conclusion' => 'failure', 'created_at' => '2026-11-02T09:00:00Z',
-            'pull_requests' => [['number' => 7, 'head' => ['sha' => $head], 'base' => '' === $base ? [] : ['sha' => $base]]],
+            'pull_requests' => match ($this->pullEntries) {
+                'one' => [$entry],
+                'twice' => [$entry, $entry],
+                'with another pull request' => [$entry, ['number' => 8, 'head' => ['sha' => $this->base], 'base' => ['sha' => $this->base]]],
+                'naming another head' => [['head' => ['sha' => $this->base]] + $entry],
+            },
         ];
     }
 
