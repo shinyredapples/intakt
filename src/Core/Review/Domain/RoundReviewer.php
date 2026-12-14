@@ -69,7 +69,7 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(length: 32, nullable: true, enumType: Provider::class)]
     private ?Provider $substitute = null;
 
-    // The async queue row whose consumer took the current attempt, so a startup recovery that proves that very delivery abandoned ends this hold and no other; null for a direct call and for holds taken before it was kept, which keep the ceiling.
+    // The async queue row whose consumer took the current attempt, so a startup recovery that proves that very delivery abandoned ends this hold and no other; null for a direct call and for holds taken before it was kept.
     #[ORM\Column(length: 20, nullable: true)]
     private ?string $deliveryId = null;
 
@@ -124,10 +124,10 @@ final class RoundReviewer implements HasPlace
         $this->holdEndedAt = null;
     }
 
-    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays.
+    // Only the attempt this very delivery took, so the hold of a live consumer or of an attempt taken since stays. A hold that names no delivery ends too, because every reviewer message goes through the async queue and only a consumer of a release before delivery ids were kept writes none; it would otherwise stall the first restart after an update for the whole ceiling.
     public function endHoldOf(string $deliveryId, DateTimeImmutable $now): void
     {
-        if (ReviewerState::Running === $this->state && $deliveryId === $this->deliveryId) {
+        if (ReviewerState::Running === $this->state && in_array($this->deliveryId, [null, $deliveryId], true)) {
             $this->holdEndedAt = $now;
         }
     }
