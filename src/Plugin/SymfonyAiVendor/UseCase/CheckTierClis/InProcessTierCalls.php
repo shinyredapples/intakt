@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class InProcessTierCalls
 {
     /**
-     * @param array<int|string, array{tiers: array<string, array{provider: string, substitutes: list<array{provider: string}>}>}>                                                                   $projects
+     * @param array<int|string, array{tiers: array<string, array{provider: string, substitutes: list<array{provider: string}>}>}>                                                                                                     $projects
      * @param array<int|string, array{reviewers: list<array{tier: string, provider: string}>, rules?: list<array{reviewers: list<array{tier: string, provider: string}>}>, technical_writer?: array{tier: string, provider: string}}> $panels
      */
     public function __construct(
