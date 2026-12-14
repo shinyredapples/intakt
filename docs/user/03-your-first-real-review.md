@@ -29,7 +29,13 @@ The calls are billed to whoever owns the key. With one key, both reviewers come 
 
 The page never shows the key again, only its provider and at most its last four characters. If you prefer a file, copy `.env.dist` to `.env.local` and put the key there instead.
 
-A restart while a review runs costs its reviewers only the restart: the next start hands their messages back, and the reviewers start again at once (a reviewer stopped a second time is blocked). A worker that stops while the containers keep running is different: its reviewer waits until 90 minutes have passed since its message's latest delivery time.
+A restart while a review runs usually costs its reviewers only the restart: the next start hands their messages back, and the reviewers usually start again at once (a reviewer stopped a second time is blocked). There are exceptions:
+
+- A reviewer that was running during the first update to this release waits once, up to an hour, because the earlier release did not record which message it took.
+- A reviewer whose worker was killed before it took its lock or during a keepalive waits for the 90-minute transport timeout.
+- A worker that stops while the containers keep running is different too: its reviewer waits until 90 minutes have passed since its message's latest delivery time.
+
+See [Restarts and the queue](../reference/user-manual.md#restarts-and-the-queue).
 
 ![The "First review" part of the setup wizard's last step: the line "No review has run yet: start the review of the change sample-change of the sample project", a Start the first review button and the note "Two reviewers read the sample change; its live page opens"](../assets/guide/first-review-button.webp)
 
