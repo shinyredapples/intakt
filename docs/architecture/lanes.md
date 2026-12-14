@@ -16,7 +16,7 @@ The review lane keeps pushed heads in a queue, one per change; a head whose CI i
 
 An admission step chooses heads under one lane lock (finished CI first, a head pending for 30 minutes by age) and leaves them queued, so a round start that never commits leaves them for the next turn; a head with no CI run for 10 minutes has its pull request read once, nudged once, then handed to the Maintainer.
 
-Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it, and starts a round only on a head it admits, on finished CI or by age ([The review lane's queue](#the-review-lanes-queue)).
+Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it with the install's free review slots, and starts a round only on a head it admits, on finished CI or by age ([The review lane's queue](#the-review-lanes-queue)). A round holds its slot until it ends: a verdict, a failed judging, a newer push, a close, a hand-over or a stall at its wait ceiling ([Review slots](#review-slots)).
 
 A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again.
 
@@ -530,7 +530,7 @@ A busy lock leaves a chosen head's due time unchanged; a free one moves it one s
 
 **Admitting a project's heads through the contract.** Built in issue #4855 (part 2 of #4752). Other modules reach the step only through `Contract\ReviewLaneAdmission`, which `AdmitToReviewLane` implements.
 
-`admit(project, changes)` reads only the due heads of the given changes of that project (`ReviewLaneHeads::dueIn(project, changes, now)`, narrowed in the query before any look, in batches of 500 changes merged back into the due order), so no other project's CI is read, and runs the turn above with one slot for each due head, because no review slot count exists yet.
+`admit(project, changes, freeSlots)` reads only the due heads of the given changes of that project (`ReviewLaneHeads::dueIn(project, changes, now)`, narrowed in the query before any look, in batches of 500 changes merged back into the due order), so no other project's CI is read, and runs the turn above with the caller's free review slots ([Review slots](#review-slots)); with none free it admits no head.
 
 It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and why the head was admitted (`admittedBy()`: `Contract\AdmittedBy::FinishedCi`, or `Age` for a pending head), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
 
@@ -538,7 +538,7 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 ### Admission in the watcher's tick
 
-Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes)` once with the changes it holds. A tick that holds no head asks nothing.
+Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
 
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
@@ -571,6 +571,29 @@ A head whose entry of exactly that commit the lane handed over (review cycles us
 So `LookAtHeads` asks `ReviewLaneAdmission::handedOver()` first and leaves it pending without a CI read or a decision until a push replaces the entry, a close forgets the head or the Maintainer returns it (`returnHandedOver()`), after which the next tick reads it again. Each tick still sends the withdrawal such a head owes and runs the stale check of its change's earlier rounds (`SettleHead::retryOwed()`), each head on its own through `HeadBackOff`.
 
 A lookup that fails is logged as a warning and leaves that head alone pending and unread; the tick goes on with the other heads.
+
+### Review slots
+
+Built in issue #4567 (part 3 of #4475, plan T57). At most `intakt.lanes.review_slots` (`LanesServices::REVIEW_SLOTS`) review rounds run at once, across all projects. Left out, it is the build slots (`intakt.build.slots`), because review capacity follows build capacity ([Reviews](../design/05-architecture/07-reviews.md)). `Watcher\Infrastructure\ReviewSlots` refuses a value below 1 with `Domain\ReviewSlotsMustBePositive`.
+
+The free slots are that number minus the rounds the watcher started that have not ended: rows of `watcher_started_round` that are neither `stale` nor `round_ended` (migration `Version20261214110000`, which marks every round stored before as ended, because the release before records no end). Never below 0.
+
+`LookAtHeads` passes `ReviewSlots::free()` to `admit()`. With no slot free, no head is admitted and the due heads stay queued.
+
+The start counts again (`ReviewSlots::startInAFreeSlot()`, outermost around the start) under the install-wide lock `watcher-review-slots`, tried without waiting and held until the start commits or rolls back, because another project's tick may have filled the last slot. Full or busy, it throws `Domain\NoFreeReviewSlot`, a wait for `RoundStarts`: the admitted head stays queued and due.
+
+**Freeing a slot.** A round frees its slot in the transaction that records its end, so a rollback keeps it held. `Watcher\Contract\ReviewRoundEnds::ended(roundId)` sets `round_ended` by round id, so a late end of an earlier round never frees a newer one:
+
+- a verdict: `DecidedRounds`, in the judge transition's transaction;
+- a judging failed for good: `RecordFailedVerdictStepHandler`;
+- a newer push or a refused head: the round is marked `stale`;
+- a closed or merged pull request: `ChangedHeads`, in the listing's transaction (`ReviewSlots::endClosed()`);
+- a hand-over: `FailedHeads`, with the hand-over record (`endHandedOver()`);
+- a stall: before each count, a round past its wait ceiling is marked ended in its own transaction.
+
+The wait ceiling is `Review\Contract\RoundStalls` (`StoredRoundStalls`): the round's start, read from its version 7 id, plus `UpperWait`, each reviewer's review ceiling and the judge's, the same point where every door reports no outcome in time.
+
+Tests: `tests/Core/Watcher/Infrastructure/ReviewSlotsTest.php` (the default, values below 1, the count, each end, a refused stall end), `tests/Core/Review/Infrastructure/StoredRoundStallsTest.php` (one second before and at the ceiling, on a real round), `tests/Core/Review/UseCase/DecideRound/RoundEndFreesReviewSlotTest.php` (the real judging and failed judging), and in `WatchPullRequestsHandlerTest`, over recorded CI and a `MockClock`: a full lane admits no finished head; after a verdict, a close, a push or a stall the next tick admits the queued head; a rolled-back verdict keeps the slot; overlapping starts take one slot.
 
 ### The review cycle limit
 
