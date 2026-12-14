@@ -51,8 +51,10 @@ final readonly class DecideRoundHandler
             return;
         }
 
-        [$findings, $dropped] = $this->sortedByQuotes($round, $this->rounds->findingsOf($round));
-        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($round, $findings, $this->judgementOf($round, $findings)), $findings, $this->rounds->hunksOf($round));
+        $reported = $this->rounds->findingsOf($round);
+        $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
+        [$findings, $dropped] = $this->sortedByQuotes($round, $reported, $moved);
+        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings)), $findings, $this->rounds->hunksOf($round));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
         if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
@@ -60,13 +62,14 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code the change does not hold is neither judged nor merged with a real one at its place; its reason goes with the round.
+    // Before the judge and the act list, so a finding quoting code the change does not hold is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head).
     /**
      * @param list<Finding> $findings
+     * @param list<string>  $moved
      *
      * @return array{list<Finding>, list<DroppedFinding>}
      */
-    private function sortedByQuotes(ReviewRound $round, array $findings): array
+    private function sortedByQuotes(ReviewRound $round, array $findings, array $moved): array
     {
         if ([] === $findings) {
             return [[], []];
@@ -79,7 +82,7 @@ final readonly class DecideRoundHandler
         $addedLines = null;
 
         foreach ($findings as $finding) {
-            $reason = $quotes->reasonToDrop($finding, $change);
+            $reason = in_array($finding->id, $moved, true) ? null : $quotes->reasonToDrop($finding, $change);
 
             if (null === $reason) {
                 $kept[] = $finding;
@@ -130,12 +133,10 @@ final readonly class DecideRoundHandler
 
     // Defer whatever the model or the agreeing reviewers marked, because a moved claim marked act would send the builder back for work the decisions moved to the successor (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head); only a P3, so a claim the scope no longer holds keeps its mark.
     /**
-     * @param list<Finding> $findings
+     * @param list<string> $moved
      */
-    private function movedClaimsDeferred(ReviewRound $round, array $findings, VerdictStepCall $judgement): VerdictStepCall
+    private function movedClaimsDeferred(array $moved, VerdictStepCall $judgement): VerdictStepCall
     {
-        $moved = $this->rounds->movedClaimIdsOf($round, $findings);
-
         if ([] === $moved) {
             return $judgement;
         }
