@@ -298,7 +298,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         $this->append($row + ['project' => 'widgets', 'task' => $task, 'outcome' => 'passed', 'failure' => null]);
     }
 
-    // Without moving the clock, so rows can be equal to the second.
+    // Without moving the clock, because a legacy retry is equal to an earlier row only within the same second.
     /**
      * @param array<string, string|null> $payload
      */

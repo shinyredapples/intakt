@@ -44,14 +44,14 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         $this->applyAfter($projection, $this->lockedAppliedOf($projection), $stored);
     }
 
-    // On an engine with snapshot reads a plain select inside a transaction can return the row as it was before another writer's commit, while a locking read returns its latest committed version or fails.
+    // A locking read, because on an engine with snapshot reads a plain select inside a transaction can return the row as it was before another writer's commit; SQLite has one writer and takes no such clause.
     private function lockingRead(string $sql): string
     {
         return $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $sql : $sql.' FOR UPDATE';
     }
 
     /**
-     * @return array{int, int} the newest position of the kind and how many rows of the kind the ledger holds
+     * @return array{int, int}
      */
     private function storedOf(LedgerProjection $projection): array
     {
@@ -61,7 +61,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
     }
 
     /**
-     * @return array{int, int} the position applied up to and how many rows were applied
+     * @return array{int, int}
      */
     private function appliedOf(LedgerProjection $projection): array
     {

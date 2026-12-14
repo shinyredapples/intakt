@@ -265,7 +265,7 @@ function storedByTheAppend(LedgerSeed $seed, string $task): string
 {
     $newest = $seed->number("SELECT MAX(position) FROM ledger_event WHERE kind = 'build_step_ended'");
     $rows = $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'");
-    // The class name holds no quote, and a backslash is no escape in an SQL string.
+    // Written into the query, because LedgerSeed::number() takes no parameters, the class name holds no quote, and a backslash is no escape in an SQL string.
     $applied = $seed->number(sprintf("SELECT position FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
     $appliedRows = $seed->number(sprintf("SELECT applied_rows FROM ledger_projection WHERE name = '%s'", CurrentBuildState::class));
     $shown = $seed->number(sprintf("SELECT shown_last FROM dashboard_build_task WHERE project = 'widgets' AND task = '%s' AND in_flight = TRUE", $task));
