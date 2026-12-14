@@ -2415,6 +2415,25 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('8')), 'The round took its admitted entry.');
     }
 
+    public function testAPushedHeadStartedAfterThirtyMinutesPendingIsNoLongerReadOnceItsCiTurnsGreenAndKeepsItsOneCurrentRound(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('8', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+30 minutes');
+        $this->tick();
+        self::assertStringStartsWith('2026-11-02 10:31:00', $this->readAgainAtOf('8'), 'The age start kept the head read again.');
+        $this->checks->recordAgain(str_repeat(self::PENDING, 40), 'pending-rerun-green');
+        $this->clock->modify('+61 seconds');
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started, 'Green CI starts no second round.');
+        self::assertSame(1, $this->entities->getRepository(StartedRound::class)->count([]));
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]), 'Green CI ended the wait.');
+        self::assertSame([], $this->commands->markedStale);
+        self::assertFalse($this->storedStale(self::PENDING));
+    }
+
     public function testAHeadStartedByAgeWhoseCiTurnsGreenIsNoLongerReadAndKeepsItsOneCurrentRound(): void
     {
         $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');
