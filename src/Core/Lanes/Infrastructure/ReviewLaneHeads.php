@@ -157,22 +157,25 @@ final readonly class ReviewLaneHeads
         });
     }
 
-    // Keyed by the entry's id, so a replaced head is never marked; returns the moment only when this write set it (the first green), in one transaction with the mark's advance.
+    // Keyed by the entry's id, so a replaced head is never marked; returns the moment only when this write set it (the first green). The mark advances first, so its row lock holds off every other look's write before the finished moment is tested, and no older red can clear it in between.
     public function recordFinished(ReviewLaneHead $queued, DateTimeImmutable $at, int $look): ?DateTimeImmutable
     {
         return $this->connection()->transactional(static function (Connection $connection) use ($queued, $at, $look): ?DateTimeImmutable {
+            if (0 === $connection->executeStatement(
+                'UPDATE review_lane_head SET ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
+                [$look, $look, $look, $queued->id, $look],
+                [Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+            )) {
+                return null;
+            }
+
             $first = $connection->executeStatement(
-                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_finished_at IS NULL AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-                [$at, $queued->id, $look],
-                [self::UTC_INSTANT, UuidType::NAME, Types::INTEGER],
-            );
-            $connection->executeStatement(
-                'UPDATE review_lane_head SET ci_finished_at = COALESCE(ci_finished_at, ?), ci_mark_look = ?, '.self::RUN_SEEN.' WHERE id = ? AND (ci_mark_look IS NULL OR ci_mark_look < ?)',
-                [$at, $look, $look, $look, $queued->id, $look],
-                [self::UTC_INSTANT, Types::INTEGER, Types::INTEGER, Types::INTEGER, UuidType::NAME, Types::INTEGER],
+                'UPDATE review_lane_head SET ci_finished_at = ? WHERE id = ? AND ci_finished_at IS NULL',
+                [$at, $queued->id],
+                [self::UTC_INSTANT, UuidType::NAME],
             );
 
-            return array_find([$at], static fn (): bool => 1 === $first);
+            return 1 === $first ? $at : null;
         });
     }
 
