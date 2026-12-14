@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class PhpLooseScan
 {
-    // The keywords whose declarations share PHP's one class table.
+    // Public, because PhpDeclarations counts these kinds in one symbol table, as PHP keeps them.
     public const array CLASS_LIKES = [T_CLASS => 'class', T_INTERFACE => 'interface', T_TRAIT => 'trait', T_ENUM => 'enum'];
     private const array MODIFIERS = [T_ATTRIBUTE, T_ABSTRACT, T_FINAL, T_READONLY];
 
@@ -237,8 +237,14 @@ final class PhpLooseScan
 
     private function code(int $i): int
     {
-        if ($this->tokens->is($i, ['{', T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
-            $this->blocks->open($this->tokens->is($i, ['{']));
+        if ($this->tokens->is($i, ['{'])) {
+            $this->blocks->open();
+
+            return $this->startStatement($i);
+        }
+
+        if ($this->tokens->is($i, [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
+            $this->blocks->openCode();
 
             return $this->startStatement($i);
         }

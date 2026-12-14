@@ -80,17 +80,6 @@ final readonly class PhpDeclarations
         }, $declarations);
     }
 
-    // The class-like a method or class constant belongs to, as PHP compares its name.
-    /**
-     * @param array{kind: string, name: string, certain: bool} $declaration
-     */
-    private static function ownerOf(array $declaration): ?string
-    {
-        $cut = strpos($declaration['name'], '::');
-
-        return false === $cut ? null : strtolower(substr($declaration['name'], 0, $cut));
-    }
-
     // The symbol table PHP keeps the name in and the name as PHP compares it there: class-likes share one table, and only a constant's own name keeps its letter case.
     /**
      * @param array{kind: string, name: string, certain: bool} $declaration
@@ -108,5 +97,16 @@ final readonly class PhpDeclarations
         $cut = max((int) strrpos($declaration['name'], '\\'), (int) strrpos($declaration['name'], ':'));
 
         return [$table, strtolower(substr($declaration['name'], 0, $cut)).substr($declaration['name'], $cut)];
+    }
+
+    // Lowercased, because PHP compares class-like names without letter case.
+    /**
+     * @param array{kind: string, name: string, certain: bool} $declaration
+     */
+    private static function ownerOf(array $declaration): ?string
+    {
+        $cut = strpos($declaration['name'], '::');
+
+        return false === $cut ? null : strtolower(substr($declaration['name'], 0, $cut));
     }
 }

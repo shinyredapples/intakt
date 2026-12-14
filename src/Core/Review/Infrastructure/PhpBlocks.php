@@ -55,17 +55,23 @@ final class PhpBlocks
         }
     }
 
-    public function open(bool $isPlainBrace): void
+    public function open(): void
     {
         $expected = array_last($this->pending);
 
-        if ($isPlainBrace && null !== $expected && $this->isHere($expected)) {
+        if (null !== $expected && $this->isHere($expected)) {
             array_pop($this->pending);
             $this->frames[] = $expected['frame'];
 
             return;
         }
 
+        $this->openCode();
+    }
+
+    // Never a class body, because `{$x}` and `${x}` in a string only interpolate.
+    public function openCode(): void
+    {
         $this->frames[] = ['type' => self::CODE, 'name' => '', 'certain' => false];
     }
 
