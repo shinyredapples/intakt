@@ -58,12 +58,6 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 - **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
-## An issue and its pull request got the `blocker` label
-
-- **What you see:** the label `blocker` on an issue and on the pull request Intakt opened for it.
-- **Why:** main's own CI fails the `audit` gate (a new advisory), and that pull request passes its CI and changes `composer.json` or `composer.lock`, so it is the fix. An audit failure only on the pull request marks nothing.
-- **What to do:** review and merge the fix first. If the label never appears and the log warns that the write failed, grant the GitHub App installation the `issues:write` permission ([details](../reference/user-manual.md#the-blocker-label)).
-
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
