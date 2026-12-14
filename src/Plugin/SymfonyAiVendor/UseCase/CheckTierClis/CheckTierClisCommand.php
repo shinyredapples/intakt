@@ -39,7 +39,7 @@ final readonly class CheckTierClisCommand
         return Command::SUCCESS;
     }
 
-    // Each CLI once, however many tiers call it.
+    // Each CLI runs once, so a start whose tiers call it many times waits for one run only.
     /**
      * @param list<LocalTierCall> $calls
      *

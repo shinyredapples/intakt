@@ -14,7 +14,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Which configured tier calls run a subscription CLI in Intakt's own process: the judge and the escalation review always do, a Code reviewer only when JobRoute does not move its call into a review job, whose image ships both CLIs.
+// Only the calls in Intakt's own process, because a call JobRoute moves into a review job runs on the review image, which ships both CLIs: the judge and the escalation review always call here, a Code reviewer only when JobRoute keeps its call.
 final readonly class InProcessTierCalls
 {
     /**
@@ -52,7 +52,7 @@ final readonly class InProcessTierCalls
             }
         }
 
-        return array_values($calls);
+        return $calls;
     }
 
     // The tier's own provider and every substitute, because a call reaches a substitute when the tier's provider has no free account.
@@ -81,7 +81,7 @@ final readonly class InProcessTierCalls
         return $calls;
     }
 
-    // Every tier a reviewer of the project can run on: its own, and each tier a `model:` label can move it to, which is any tier mapped to its own provider (ConfiguredPanels).
+    // Its own tier and every tier mapped to its own provider, because a `model:` label can move a reviewer to any of those (ConfiguredPanels).
     /**
      * @return list<string>
      */

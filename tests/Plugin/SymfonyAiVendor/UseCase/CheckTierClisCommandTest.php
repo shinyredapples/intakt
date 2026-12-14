@@ -161,11 +161,16 @@ final class CheckTierClisCommandTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
-    private function cli(string $name, string $then): void
+    /**
+     * @return array{strong: array{provider: string, substitutes: list<array{provider: string}>}, standard: array{provider: string, substitutes: list<array{provider: string}>}, light: array{provider: string, substitutes: list<array{provider: string}>}}
+     */
+    private function tiers(string $strong = 'anthropic', string $standard = 'anthropic', string $light = 'anthropic'): array
     {
-        $file = $this->directory.'/bin/'.$name;
-        new Filesystem()->dumpFile($file, sprintf("#!/bin/sh\necho \"\$@\" >> '%s/%s.ran'\n%s\n", $this->directory, $name, $then));
-        chmod($file, 0o755);
+        return [
+            'strong' => ['provider' => $strong, 'substitutes' => []],
+            'standard' => ['provider' => $standard, 'substitutes' => []],
+            'light' => ['provider' => $light, 'substitutes' => []],
+        ];
     }
 
     /**
@@ -184,26 +189,17 @@ final class CheckTierClisCommandTest extends TestCase
         return $tester;
     }
 
-    /**
-     * @return array<string, array{provider: string, substitutes: list<array{provider: string}>}>
-     */
-    private function tiers(string $strong = 'anthropic', string $standard = 'anthropic', string $light = 'anthropic'): array
+    // The error block wraps long lines, so the message is read with its line breaks and padding folded.
+    private function flat(CommandTester $tester): string
     {
-        return [
-            'strong' => ['provider' => $strong, 'substitutes' => []],
-            'standard' => ['provider' => $standard, 'substitutes' => []],
-            'light' => ['provider' => $light, 'substitutes' => []],
-        ];
+        return (string) preg_replace('/\s*\n\s*(?:\[ERROR\]\s*)?/', ' ', $tester->getDisplay());
     }
 
-    /**
-     * @param list<array{tier: string, provider: string}> $reviewers
-     *
-     * @return array<string, array{reviewers: list<array{tier: string, provider: string}>, rules: list<never>}>
-     */
-    private function panel(array $reviewers): array
+    private function cli(string $name, string $then): void
     {
-        return [self::PROJECT => ['reviewers' => $reviewers, 'rules' => []]];
+        $file = $this->directory.'/bin/'.$name;
+        new Filesystem()->dumpFile($file, sprintf("#!/bin/sh\necho \"\$@\" >> '%s/%s.ran'\n%s\n", $this->directory, $name, $then));
+        chmod($file, 0o755);
     }
 
     /**
@@ -214,9 +210,13 @@ final class CheckTierClisCommandTest extends TestCase
         return ['tier' => $tier, 'provider' => $provider];
     }
 
-    // The error block wraps long lines, so the message is read with its line breaks and padding folded.
-    private function flat(CommandTester $tester): string
+    /**
+     * @param list<array{tier: string, provider: string}> $reviewers
+     *
+     * @return array<string, array{reviewers: list<array{tier: string, provider: string}>, rules: list<never>}>
+     */
+    private function panel(array $reviewers): array
     {
-        return (string) preg_replace('/\s*\n\s*(?:\[ERROR\]\s*)?/', ' ', $tester->getDisplay());
+        return [self::PROJECT => ['reviewers' => $reviewers, 'rules' => []]];
     }
 }

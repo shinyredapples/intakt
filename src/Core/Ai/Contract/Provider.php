@@ -54,7 +54,7 @@ enum Provider: string
         return in_array($this, [self::Anthropic, self::ClaudeCode], true);
     }
 
-    // The executable the provider's bridge looks up on PATH, null for a provider that calls an API instead.
+    // Named beside the provider, because the start check must look up the same executable on PATH that the provider's bridge runs; null for a provider that calls an API.
     public function cli(): ?string
     {
         return match ($this) {
