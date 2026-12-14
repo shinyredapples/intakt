@@ -576,7 +576,7 @@ A lookup that fails is logged as a warning and leaves that head alone pending an
 
 Built in issue #4567 (part 3 of #4475, plan T57). At most `intakt.lanes.review_slots` (`LanesServices::REVIEW_SLOTS`) review rounds run at once, across all projects. Left out, it is the build slots (`intakt.build.slots`), because review capacity follows build capacity ([Reviews](../design/05-architecture/07-reviews.md)). `Watcher\Infrastructure\ReviewSlots` refuses a value below 1 with `Domain\ReviewSlotsMustBePositive`.
 
-The free slots are that number minus the rounds the watcher started that have not ended: rows of `watcher_started_round` that are neither `stale` nor `round_ended` (migration `Version20261214110000`, which marks every round stored before as ended, because the release before records no end). Never below 0.
+The free slots are that number minus the rounds the watcher started that have not ended: rows of `watcher_started_round` that are neither `stale` nor `round_ended` (migration `Version20261214110000`, which marks ended only the rounds stored before whose review round is `judged`, so a round still running at the upgrade keeps its slot; one the release before ended otherwise is freed when it stalls at its wait ceiling). Never below 0.
 
 `LookAtHeads` passes `ReviewSlots::free()` to `admit()`. With no slot free, no head is admitted and the due heads stay queued.
 

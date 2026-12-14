@@ -10,6 +10,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\TableDiff;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
+use Symfony\Component\Uid\Uuid;
 
 final class Version20261214110000 extends AbstractMigration
 {
@@ -18,7 +19,7 @@ final class Version20261214110000 extends AbstractMigration
         return 'Add to watcher_started_round whether the round has ended, so it no longer holds a review slot';
     }
 
-    // Every round stored before is marked ended, because the release before records no end, and a round it left open would hold its slot for good and stop admission; rounds still running at the update are not counted, so until they end more rounds than the slots may run.
+    // Only a round whose verdict the release before recorded is marked ended, because a round still running at the update must keep its slot or more rounds than the slots would run; a round that release ended otherwise (a close, a hand-over, a judging failed for good) is freed when it stalls at its wait ceiling.
     public function up(Schema $schema): void
     {
         $column = Column::editor()->setUnquotedName('round_ended')->setTypeName(Types::BOOLEAN)->setDefaultValue(false)->create();
@@ -27,7 +28,13 @@ final class Version20261214110000 extends AbstractMigration
             $this->addSql($sql);
         }
 
-        $this->addSql('UPDATE watcher_started_round SET round_ended = ?', [true], [ParameterType::BOOLEAN]);
+        foreach (array_chunk($this->judgedRounds(), 500) as $rounds) {
+            $this->addSql(
+                'UPDATE watcher_started_round SET round_ended = ? WHERE round_id IN ('.implode(', ', array_fill(0, count($rounds), '?')).')',
+                [true, ...$rounds],
+                [ParameterType::BOOLEAN, ...array_fill(0, count($rounds), ParameterType::STRING)],
+            );
+        }
     }
 
     public function down(Schema $schema): void
@@ -37,5 +44,16 @@ final class Version20261214110000 extends AbstractMigration
         foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('round_ended')])) as $sql) {
             $this->addSql($sql);
         }
+    }
+
+    // Read through Symfony's UUID, because the review round id is binary on SQLite and native on PostgreSQL, while the watcher stores its text form.
+    /**
+     * @return list<string>
+     */
+    private function judgedRounds(): array
+    {
+        $judged = $this->connection->fetchFirstColumn('SELECT id FROM review_round WHERE state = ?', ['judged']);
+
+        return array_map(static fn (mixed $id): string => Uuid::fromString((string) $id)->toRfc4122(), $judged);
     }
 }
