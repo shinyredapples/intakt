@@ -1695,6 +1695,8 @@ It boots that head again each time the listing names its pull request, and marks
 
 Another author's head, a head from a fork (also a deleted fork, whoever opened it), or one whose trust check fails, is never booted, so its round is never marked stale this way: it is reviewed unbooted, and the ledger records `head_boot_skipped` with the cause `boot_skipped_untrusted_author`.
 
+The watcher keeps reading the CI of a head the review lane admitted by age (pending for 30 minutes) after its round starts. When it reads red CI there, it marks that round stale, which withdraws its approvals.
+
 When a round is marked stale, its verdicts stop counting, also while the pull request is still at that head, and Intakt publishes the round again: the status on that head becomes `failure` with the description "Intakt withdrew its review: this head does not boot." and no comment (a round stored as a replay keeps its replay `error` instead). This replaces an approval already published, also when the mark lands while that approval is being posted.
 
 When the withdrawal cannot be recorded at once, the watcher keeps it owed and tries it again on the pull request's next check, also when the head boots by then, and starts no new round for that head before it succeeded.
