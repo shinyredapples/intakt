@@ -666,7 +666,9 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     public function testRecoveryLeavesAReviewerDeliveryAloneThoughItsLockProvesItAbandoned(): void
     {
         $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
-        $id = (string) $sent->last(TransportMessageIdStamp::class)?->getId();
+        $id = $sent->last(TransportMessageIdStamp::class)?->getId();
+        self::assertIsNumeric($id);
+        $id = (string) $id;
         $this->killedConsumer();
         $deliveredAt = $this->deliveredAt($id);
 

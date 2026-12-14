@@ -17,9 +17,6 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 // Gives back to the async queue every delivery whose consumer is gone, so a restart does not leave its messages waiting for the redeliver timeout; a delivery is given back only on proof, and doubt always waits for the timeout.
 final readonly class AbandonedAsyncDeliveries
 {
-    /**
-     * @param class-string $messageLeftToItsTimeout
-     */
     public function __construct(
         private ManagerRegistry $doctrine,
         #[Autowire(env: 'MESSENGER_TRANSPORT_DSN')]
@@ -42,7 +39,7 @@ final readonly class AbandonedAsyncDeliveries
             $givenBack = 0;
 
             foreach ($this->locks->deliveryIdsWithLockFiles() as $deliveryId) {
-                $givenBack += $this->judged($queue, $deliveryId, $delivered[$deliveryId] ?? null) ? 1 : 0;
+                $givenBack += $this->judged($queue, $deliveryId, $delivered) ? 1 : 0;
             }
 
             return $givenBack;
@@ -63,16 +60,17 @@ final readonly class AbandonedAsyncDeliveries
             throw AsyncQueueNotRecoverable::unknownMessage($this->messageLeftToItsTimeout);
         }
 
-        $configuration = DoctrineQueue::buildConfiguration($this->dsn);
-        $connection = $this->doctrine->getConnection($configuration['connection']);
+        ['connection' => $name, 'table_name' => $table, 'queue_name' => $queueName] = DoctrineQueue::buildConfiguration($this->dsn);
+        $connection = is_string($name) ? $this->doctrine->getConnection($name) : null;
 
-        return $connection instanceof Connection
-            ? new AsyncQueue($connection, $configuration['table_name'], $configuration['queue_name'])
+        return $connection instanceof Connection && is_string($table) && is_string($queueName)
+            ? new AsyncQueue($connection, $table, $queueName)
             : throw AsyncQueueNotRecoverable::notOnDoctrine();
     }
 
+    // A row whose columns do not read as the transport writes them is kept as null, so it is left alone with its files instead of passing for a row that is gone.
     /**
-     * @return array<string, array{body: string, headers: string, delivered_at: string}>
+     * @return array<string, ?array{body: string, headers: array<string, string>, delivered_at: string}>
      */
     private function deliveredRows(AsyncQueue $queue): array
     {
@@ -83,19 +81,49 @@ final readonly class AbandonedAsyncDeliveries
         $delivered = [];
 
         foreach ($rows as $row) {
-            $delivered[(string) $row['id']] = ['body' => (string) $row['body'], 'headers' => (string) $row['headers'], 'delivered_at' => (string) $row['delivered_at']];
+            if (is_int($row['id']) || is_string($row['id'])) {
+                $delivered[(string) $row['id']] = $this->readable($row);
+            }
         }
 
         return $delivered;
     }
 
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return ?array{body: string, headers: array<string, string>, delivered_at: string}
+     */
+    private function readable(array $row): ?array
+    {
+        $headers = is_string($row['headers']) ? json_decode($row['headers'], true) : null;
+
+        if (!is_string($row['body']) || !is_string($row['delivered_at']) || !is_array($headers)) {
+            return null;
+        }
+
+        $named = [];
+
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                return null;
+            }
+
+            $named[$name] = $value;
+        }
+
+        return ['body' => $row['body'], 'headers' => $named, 'delivered_at' => $row['delivered_at']];
+    }
+
     // Every free lock file is removed once judged, because it either proved its row abandoned or proves nothing any more; a reviewer's is kept with its row for the recovery that ends its hold.
     /**
-     * @param ?array{body: string, headers: string, delivered_at: string} $row
+     * @param array<string, ?array{body: string, headers: array<string, string>, delivered_at: string}> $delivered
      */
-    private function judged(AsyncQueue $queue, string $deliveryId, ?array $row): bool
+    private function judged(AsyncQueue $queue, string $deliveryId, array $delivered): bool
     {
-        if (null !== $row && $this->leftToItsTimeout($row)) {
+        $row = $delivered[$deliveryId] ?? null;
+
+        if (array_key_exists($deliveryId, $delivered) && (null === $row || $this->leftToItsTimeout($row))) {
             return false;
         }
 
@@ -106,7 +134,7 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         try {
-            return null !== $row && $this->abandoned($held, $row) && $this->givenBackToTheQueue($queue, $deliveryId, $row['delivered_at']);
+            return null !== $row && $this->abandoned($held, $row['delivered_at']) &&$this->givenBackToTheQueue($queue, $deliveryId, $row['delivered_at']);
         } finally {
             $held->release();
         }
@@ -114,18 +142,12 @@ final readonly class AbandonedAsyncDeliveries
 
     // A body that cannot be decoded is left alone too, because it might be the very message that must wait.
     /**
-     * @param array{body: string, headers: string, delivered_at: string} $row
+     * @param array{body: string, headers: array<string, string>, delivered_at: string} $row
      */
     private function leftToItsTimeout(array $row): bool
     {
-        $headers = json_decode($row['headers'], true);
-
-        if (!is_array($headers)) {
-            return true;
-        }
-
         try {
-            $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $headers])->getMessage();
+            $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $row['headers']])->getMessage();
         } catch (MessageDecodingFailedException) {
             return true;
         }
@@ -133,12 +155,9 @@ final readonly class AbandonedAsyncDeliveries
         return $message instanceof $this->messageLeftToItsTimeout;
     }
 
-    /**
-     * @param array{body: string, headers: string, delivered_at: string} $row
-     */
-    private function abandoned(HeldDelivery $held, array $row): bool
+    private function abandoned(HeldDelivery $held, string $deliveredAtColumn): bool
     {
-        $deliveredAt = HeldDelivery::dateIn($row['delivered_at']);
+        $deliveredAt = HeldDelivery::dateIn($deliveredAtColumn);
 
         return $deliveredAt instanceof DateTimeImmutable && $this->locks->provesAbandoned($held, $deliveredAt);
     }

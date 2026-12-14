@@ -6,7 +6,7 @@ namespace Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries;
 
 use Doctrine\DBAL\Connection;
 
-// The table and queue name the async transport's DSN resolves to, with the connection that holds them.
+// Kept together, because the select and the guarded update must name the very table and queue the transport's DSN resolves to.
 final readonly class AsyncQueue
 {
     public function __construct(

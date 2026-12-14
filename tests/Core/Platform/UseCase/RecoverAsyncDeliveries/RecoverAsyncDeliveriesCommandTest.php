@@ -109,11 +109,13 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // The files a tracked consumer killed after its fetch leaves: a free lock file and a marker dated in the second of the row's delivered_at.
+    // Written by hand, because a free lock file and a marker dated in the second of the row's delivered_at are exactly what a tracked consumer killed after its fetch leaves.
     private function deliveredAndLeftByAKilledConsumer(): string
     {
         $transport = new DoctrineTransport($this->queue(), new PhpSerializer());
-        $id = (string) $transport->send(new Envelope(new stdClass()))->last(TransportMessageIdStamp::class)?->getId();
+        $id = $transport->send(new Envelope(new stdClass()))->last(TransportMessageIdStamp::class)?->getId();
+        self::assertIsNumeric($id);
+        $id = (string) $id;
         $transport->get();
         mkdir($this->folder.'/locks');
         touch($this->folder.'/locks/'.$id.AsyncDeliveryLocks::LOCK);
@@ -122,9 +124,6 @@ final class RecoverAsyncDeliveriesCommandTest extends TestCase
         return $id;
     }
 
-    /**
-     * @param class-string $messageLeftToItsTimeout
-     */
     private function whenTheCommandRuns(string $directory, string $dsn = 'doctrine://default', string $messageLeftToItsTimeout = ReviewWithReviewer::class): CommandTester
     {
         $doctrine = self::createStub(ManagerRegistry::class);

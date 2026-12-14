@@ -96,11 +96,15 @@ final readonly class AsyncDeliveryLocks
         }
 
         $pattern = '/\A(\d+)'.preg_quote(self::LOCK, '/').'\z/';
+        $ids = [];
 
-        return array_values(array_filter(array_map(
-            static fn (string $name): ?string => 1 === preg_match($pattern, $name, $match) ? $match[1] : null,
-            $names,
-        )));
+        foreach ($names as $name) {
+            if (1 === preg_match($pattern, $name, $match)) {
+                $ids[] = $match[1];
+            }
+        }
+
+        return $ids;
     }
 
     // Only a lock file that exists and nobody holds is taken, so a recovery never creates a lock for a row no consumer locked and never takes a live consumer's; read-only, because flock() needs no write access.
