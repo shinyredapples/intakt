@@ -875,6 +875,8 @@ A schema the ORM's schema tool builds from the mapping (the tests' schema) gets 
 
 Migration `Version20261214100000` widens the two columns in place on those engines, and does nothing on SQLite, which keeps the text as written. The releases before still write whole seconds into the widened columns, and Doctrine's plain type reads a fraction with its fallback parser, so a rollback keeps working. The way back rounds the fractions away.
 
+Before rounding, the way back sets `published_owner_findings` to null on every row whose `published_owner_findings_at` differs from `published_status_at`, on SQLite too. Rounding could make the two times equal, so stale owner findings would count again. The owner-findings time stays, so the recovery skips the row, which reads as unknown, as after a rollback rewrite (tests in `ReviewRoundPublicationPrecisionMigrationTest`).
+
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
 A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testAPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
