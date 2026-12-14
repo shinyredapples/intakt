@@ -47,7 +47,15 @@ final class KeptPublicationTest extends TestCase
 
     public function testOwnerFindingsReadBackBesideTheirStatusTimeCount(): void
     {
-        self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+        self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+    }
+
+    // The release before writes its marker, the status and a status time in the second this release wrote, and leaves the owner findings columns as they were.
+    public function testOwnerFindingsAnOlderReleaseWithdrewOverInTheSameSecondDoNotCount(): void
+    {
+        $at = new DateTimeImmutable('2026-12-12 10:00:00');
+
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, $at, OwnerFindings::Open, $at)->ownerFindings());
     }
 
     public function testAPublicationWrittenBeforeTheOwnerFindingsColumnPredatesThem(): void

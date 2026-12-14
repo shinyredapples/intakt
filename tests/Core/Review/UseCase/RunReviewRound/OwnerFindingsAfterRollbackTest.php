@@ -37,6 +37,18 @@ final class OwnerFindingsAfterRollbackTest extends KernelTestCase
         self::assertNull($fixture->anotherWorkersRounds()->stored($round->id()->toRfc4122())->publishedOwnerFindings());
     }
 
+    // The status time of the same stored second, because the clock of the release before may read it again.
+    public function testAWithdrawalInTheSameSecondTheReleaseBeforePublishedLeavesTheOwnerFindingsUnknown(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $round = $fixture->start(2);
+        $fixture->transactions()->recordPublication($round, HeadStatus::Success, OwnerFindings::Open);
+
+        $fixture->entities->getConnection()->executeStatement('UPDATE review_round SET published_at = ?, published_status = ? WHERE published_owner_findings = ?', ['1970-01-01 00:00:00', 'failure', 'open']);
+
+        self::assertNull($fixture->anotherWorkersRounds()->stored($round->id()->toRfc4122())->publishedOwnerFindings());
+    }
+
     public function testOwnerFindingsThisReleasePublishedReadBackFromTheDatabase(): void
     {
         $fixture = new RoundFixture(self::getContainer());
