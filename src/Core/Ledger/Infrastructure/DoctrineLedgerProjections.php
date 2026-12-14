@@ -89,17 +89,19 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
      */
     private function lockedAppliedOf(LedgerProjection $projection): array
     {
+        return $this->lockedPositionOf($projection) ?? $this->addedPositionOf($projection);
+    }
+
+    /**
+     * @return ?array{int, int}
+     */
+    private function lockedPositionOf(LedgerProjection $projection): ?array
+    {
         // An update that changes nothing, because on SQLite it takes the database's write lock, which a select does not take; on the other engines the locking read below takes the row's lock and reads its latest committed version.
         $this->connection->executeStatement('UPDATE '.ProjectionPosition::TABLE.' SET position = position WHERE name = ?', [$projection::class]);
         $applied = $this->connection->fetchNumeric($this->lockingRead('SELECT position, applied_rows FROM '.ProjectionPosition::TABLE.' WHERE name = ?'), [$projection::class]);
 
-        if (false !== $applied) {
-            return [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
-        }
-
-        $this->addPositionOf($projection);
-
-        return $this->lockedAppliedOf($projection);
+        return false === $applied ? null : [$this->numberOf($applied[0] ?? null), $this->numberOf($applied[1] ?? null)];
     }
 
     // A locking read, because on an engine with snapshot reads a plain select inside a transaction can return the row as it was before another writer's commit; SQLite has one writer and takes no such clause.
@@ -108,14 +110,20 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         return $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? $sql : $sql.' FOR UPDATE';
     }
 
-    private function addPositionOf(LedgerProjection $projection): void
+    // The inserted row is locked by its insert, so its position is known without reading it. A refused insert means another writer added the row first; it is read once more, and when that read still misses it, the failure ends the transaction, because on an engine that keeps one snapshot per transaction (PostgreSQL's repeatable read) a row committed after the snapshot stays hidden from every read in it, so only a new transaction can see it.
+    /**
+     * @return array{int, int}
+     */
+    private function addedPositionOf(LedgerProjection $projection): array
     {
         try {
             // In a savepoint, because a refused insert must not abort the transaction that stores the ledger row.
             $this->connection->transactional(static fn (Connection $connection): int|string => $connection->insert(ProjectionPosition::TABLE, new ProjectionPosition($projection::class, 0, 0)->row()));
-        } catch (UniqueConstraintViolationException) {
-            // Another writer added the row first, so locking it again finds it.
+        } catch (UniqueConstraintViolationException $taken) {
+            return $this->lockedPositionOf($projection) ?? throw $taken;
         }
+
+        return [0, 0];
     }
 
     // A row stored below the applied ones was committed after a later one, or the ledger lost rows, so the state is built again from the first row instead of applying it out of order. The count tells it also when the late row is not the newest of its kind.

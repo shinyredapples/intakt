@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -187,6 +189,60 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame([3, count($rows)], [$this->appliedPosition(), $this->appliedRows()]);
     }
 
+    // Forced order on two connections: this one's transaction reads first, then the other writer adds the projection's first position and commits. PostgreSQL at repeatable read hides that row from every read of this transaction while its unique index refuses this insert, so the append fails and rolls back instead of retrying in the same snapshot. InnoDB's locking read sees the committed row, and on SQLite the other writer's commit is refused, so on both this append builds the state.
+    public function testAFirstAppendRacingAnotherWritersFirstPositionFailsOnlyWhereItsSnapshotHidesThatPosition(): void
+    {
+        $platform = $this->connection->getDatabasePlatform();
+        if ($platform instanceof SQLitePlatform) {
+            // Set here, because the mode stays in the shared file: in the write-ahead mode another test leaves, the other writer's commit succeeds.
+            self::assertSame('delete', $this->connection->fetchOne('PRAGMA journal_mode=DELETE'));
+        }
+        $other = DriverManager::getConnection($this->connection->getParams());
+        if ($platform instanceof SQLitePlatform) {
+            $other->executeStatement('PRAGMA busy_timeout = 0');
+        }
+        $this->storeWithoutTheListener(1, 'first');
+
+        try {
+            $this->connection->beginTransaction();
+            if ($platform instanceof PostgreSQLPlatform) {
+                $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            }
+            $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event');
+            $other->beginTransaction();
+            new DoctrineLedgerProjections($other)->catchUpWith(new RecordingProjection(), 1);
+            $this->refusedCommit($other);
+            $this->storeWithoutTheListener(2, 'second');
+            $refused = $this->refusedAppend();
+        } finally {
+            $other->close();
+        }
+
+        self::assertSame($platform instanceof PostgreSQLPlatform, $refused);
+        self::assertSame($refused ? 1 : 2, $this->appliedPosition());
+        self::assertSame($this->rowsUpToTheAppliedPosition(), $this->appliedRows());
+    }
+
+    // A refused insert whose position stays hidden, forced on SQLite by a trigger that refuses it the way a unique index does, because only two snapshots show it on another engine; reading again would find nothing, so the append fails at once.
+    public function testAFirstPositionRefusedAndStillHiddenFailsTheAppendInsteadOfRetrying(): void
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger is written in SQLite; the test above forces the same case with two connections on PostgreSQL.');
+        }
+        $this->storeWithoutTheListener(1, 'first');
+        $this->connection->executeStatement("CREATE TRIGGER refuse_first_position BEFORE INSERT ON ".ProjectionPosition::TABLE." BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: ".ProjectionPosition::TABLE.".name'); END");
+
+        try {
+            $this->connection->beginTransaction();
+            $refused = $this->refusedAppend();
+        } finally {
+            $this->connection->executeStatement('DROP TRIGGER refuse_first_position');
+        }
+
+        self::assertTrue($refused);
+        self::assertSame([[], null], [$this->projection->applied, $this->appliedPosition()]);
+    }
+
     public function testALedgerThatLostRowsAppliesTheRemainingRowsAgain(): void
     {
         $this->append(LedgerEventKind::ReviewStarted, 'first');
@@ -273,6 +329,21 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         } catch (LockWaitTimeoutException) {
             // Closed, because DBAL already counts the refused transaction as ended while SQLite still holds its lock (upstream/dbal-failed-commit-leaves-transaction-open).
             $connection->close();
+
+            return true;
+        }
+    }
+
+    // The append of the open transaction at position 2, committed when it succeeds and rolled back when the projection's position refuses it.
+    private function refusedAppend(): bool
+    {
+        try {
+            $this->projections->catchUpWith($this->projection, 2);
+            $this->connection->commit();
+
+            return false;
+        } catch (UniqueConstraintViolationException) {
+            $this->connection->rollBack();
 
             return true;
         }
