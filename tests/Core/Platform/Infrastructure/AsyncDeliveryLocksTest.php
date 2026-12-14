@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Platform\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\DeliveryLockFailed;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
@@ -175,7 +176,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertSame('', file_get_contents($this->markerOf('7')));
     }
 
-    // The wall clock steps back 8 seconds after the start reading and forward 8 before the date is read, in a 9-second call: both window checks pass, yet the date lands 17 seconds after the delivered_at the transport wrote.
+    // Both window checks pass because the two steps cancel, yet the date lands 17 seconds after the delivered_at the transport wrote, so the cutoff itself must leave room for it.
     public function testAKeepaliveIsRefusedWhereCancelingWallClockStepsCouldPushItPastTheRowsTimeout(): void
     {
         $monotonicClock = new MockClock('2026-12-12 08:00:00');
@@ -189,6 +190,7 @@ final class AsyncDeliveryLocksTest extends TestCase
         $this->clock->sleep(9);
         $locks->dateWithinTheWindow($held, $askedAt);
         $date = $held->writtenDate();
+        self::assertInstanceOf(DateTimeImmutable::class, $date);
         self::assertSame(17, $date->getTimestamp() - $deliveredAt->getTimestamp());
 
         $this->clock->sleep(5379);
