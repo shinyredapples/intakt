@@ -13,6 +13,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Throwable;
 
 // Gives back to the async queue every delivery whose consumer is gone, so a restart does not leave its messages waiting for the redeliver timeout; a delivery is given back only on proof, and doubt always waits for the timeout.
 final readonly class AbandonedAsyncDeliveries
@@ -135,16 +136,24 @@ final readonly class AbandonedAsyncDeliveries
 
         try {
             if (null === $row) {
+                $held->release();
+
                 return false;
             }
 
             // Read again under the free lock, because a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
             $deliveredAt = $this->currentDeliveredAt($queue, $deliveryId);
+            $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt);
+        } catch (Throwable $failure) {
+            // The files stay, because a transient database failure must not destroy the proof the next run needs.
+            $held->leaveFiles();
 
-            return null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt);
-        } finally {
-            $held->release();
+            throw $failure;
         }
+
+        $held->release();
+
+        return $givenBack;
     }
 
     // A body that cannot be decoded is left alone too, because it might be the very message that must wait.

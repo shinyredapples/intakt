@@ -45,6 +45,7 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Worker;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 // Every receiver and lock set is built anew on the same queue file and lock directory, as two containers on one volume would build theirs, because flock tells apart open files, not processes.
 #[Group('persistence')]
@@ -741,6 +742,25 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame($deliveredAt, $this->deliveredAt($id));
         self::assertFileDoesNotExist(DeliveryLockProbe::lockIn($this->folder.'/locks', $id));
         self::assertFileDoesNotExist($this->markerOf($id));
+    }
+
+    public function testARecoveryWhoseUpdateFailsKeepsTheProofForTheNextRun(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+        $this->connection()->executeStatement('CREATE TRIGGER refuse_give_back BEFORE UPDATE ON messenger_messages BEGIN SELECT RAISE(ABORT, \'database is locked\'); END');
+
+        try {
+            $this->recovery()->giveBack();
+            self::fail('The recovery was expected to fail.');
+        } catch (Throwable) {
+        }
+
+        $this->connection()->executeStatement('DROP TRIGGER refuse_give_back');
+        $afterTheFailure = $this->recovery()->giveBack();
+
+        self::assertSame(1, $afterTheFailure);
+        self::assertNull($this->deliveredAt($id));
     }
 
     public function testTheFreeLockOfARowThatIsGoneIsRemoved(): void

@@ -71,6 +71,14 @@ final readonly class HeldDelivery implements NonSendableStampInterface
         fclose($this->lock);
     }
 
+    // Only the operating-system lock is given up, so a recovery that failed to settle the row keeps the proof for its next run.
+    public function leaveFiles(): void
+    {
+        fclose($this->dating);
+        flock($this->lock, LOCK_UN);
+        fclose($this->lock);
+    }
+
     private function overwrite(string $text): void
     {
         if (!@ftruncate($this->dating, 0) || !@rewind($this->dating) || strlen($text) !== @fwrite($this->dating, $text) || !@fflush($this->dating)) {
