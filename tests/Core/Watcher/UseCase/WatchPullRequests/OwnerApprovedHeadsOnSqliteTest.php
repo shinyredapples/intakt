@@ -195,6 +195,29 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame($round, $this->awaitedRound());
     }
 
+    public function testRecoveringAnOlderRoundWithoutOwnerFindingsLeavesANewerRoundOnTheSameHeadOpen(): void
+    {
+        $older = $this->publishedBeforeOwnerFindingsWereKept();
+        $newer = $this->publishedWithOpenOwnerFindings();
+
+        self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($older), OwnerFindings::None));
+
+        self::assertSame($newer, $this->awaitedRound());
+    }
+
+    public function testRecoveringAnOlderOpenRoundLeavesTheApprovalOfANewerRoundOnTheSameHead(): void
+    {
+        $older = $this->publishedBeforeOwnerFindingsWereKept();
+        $newer = $this->publishedWithOpenOwnerFindings();
+        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $newer === $awaited->round->value;
+        $this->pass();
+
+        self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($older), OwnerFindings::Open));
+
+        self::assertNull($this->awaitedRound());
+        self::assertSame([$newer], $this->approvedRounds());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -206,6 +229,16 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $round = $this->fixture->startAtHead(self::PULL, $this->head());
         $this->publish($round, OwnerFindings::Open);
+
+        return $round;
+    }
+
+    // Emptied, because a round published before migration Version20261213100000 holds its owner findings so.
+    private function publishedBeforeOwnerFindingsWereKept(): string
+    {
+        $round = $this->fixture->startAtHead(self::PULL, $this->head());
+        $this->publish($round, OwnerFindings::None);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_owner_findings = NULL, published_owner_findings_at = NULL WHERE id = ?', [Uuid::fromString($round)->toBinary()]);
 
         return $round;
     }
