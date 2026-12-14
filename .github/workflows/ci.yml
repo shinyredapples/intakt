@@ -162,7 +162,7 @@ jobs:
       - name: Build or restore the CI image
         uses: $/.github/actions/ci-image
       # Composer's cache, keyed by the runner OS and composer.lock, so a hosted runner's fresh VM does not download every
-      # dist from GitHub. Only a push to main saves it (the step after the gates); a pull request restores only.
+      # dist from GitHub. Only a push to main saves it (a step after the gates); a pull request restores only.
       - name: Restore Composer's cache
         id: composer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
