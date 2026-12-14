@@ -40,6 +40,24 @@ final readonly class LatestBuildRun
         return array_values(array_last($runs) ?? []);
     }
 
+    // A row written before runs were named continues the run before it only when that run's last step passed and the row's step comes later, because a run stops at its first failed step and runs its steps in order.
+    /**
+     * @param array<string, array{step: string, outcome: string}> $run
+     * @param array{step: string}                                 $step
+     */
+    public static function continues(array $run, array $step): bool
+    {
+        $last = array_last($run);
+
+        if (null === $last || BuildStepOutcome::Passed->value !== $last['outcome']) {
+            return false;
+        }
+
+        $order = array_flip(array_column(BuildStep::cases(), 'value'));
+
+        return $order[$step['step']] > $order[$last['step']];
+    }
+
     /**
      * @param list<array<string, array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}>> $runs
      *
@@ -64,23 +82,5 @@ final readonly class LatestBuildRun
         if (null !== $step) {
             $run[$step['step']] ??= $step;
         }
-    }
-
-    // A row written before runs were named continues the run before it only when that run's last step passed and the row's step comes later, because a run stops at its first failed step and runs its steps in order.
-    /**
-     * @param array<string, array{step: string, outcome: string}> $run
-     * @param array{step: string}                                 $step
-     */
-    public static function continues(array $run, array $step): bool
-    {
-        $last = array_last($run);
-
-        if (null === $last || BuildStepOutcome::Passed->value !== $last['outcome']) {
-            return false;
-        }
-
-        $order = array_flip(array_column(BuildStep::cases(), 'value'));
-
-        return $order[$step['step']] > $order[$last['step']];
     }
 }

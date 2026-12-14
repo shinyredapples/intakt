@@ -8,9 +8,9 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 final readonly class BuildTaskRuns
 {
     /**
-     * @param list<string>                                                                                                       $named
-     * @param list<string>                                                                                                       $steps
-     * @param ?array{step: string, outcome: string}                                                                              $unnamed
+     * @param list<string>                                                                                                                        $named
+     * @param list<string>                                                                                                                        $steps
+     * @param ?array{step: string, outcome: string}                                                                                               $unnamed
      * @param ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool} $shown
      */
     public function __construct(
