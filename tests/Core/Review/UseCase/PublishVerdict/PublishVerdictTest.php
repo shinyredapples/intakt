@@ -1856,7 +1856,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL');
     }
 
-    // Run while the test holds the change's publication lock, as a publication on the way holds it.
+    // Under the change's publication lock, because that is how a publication on the way looks to every other writer of the change.
     private function refusedWhilePublishing(Closure $work): ?PublicationBusy
     {
         $lock = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL) ?? self::fail('The publication lock was held already.');
