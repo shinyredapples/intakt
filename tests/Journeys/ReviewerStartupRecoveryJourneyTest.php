@@ -15,11 +15,8 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
-use Intakt\Tests\Journeys\Support\ContainerEnd;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use Intakt\Tests\Journeys\Support\MonotonicSeconds;
-use Intakt\Tests\Journeys\Support\ProcParents;
-use Intakt\Tests\Journeys\Support\RecordedProcess;
 use Intakt\Tests\Journeys\Support\ReviewServer;
 use Intakt\Tests\Journeys\Support\ScriptDirectory;
 use Intakt\Tests\Journeys\Support\ScriptedCall;
@@ -33,7 +30,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Symfony\Component\Uid\Uuid;
 
-// A consumer ended as a hard stop ends its container, in the middle of a held reviewer call, so neither it nor its workers settle anything; the startup recovery then runs as docker/entrypoint.sh runs it, and a consumer started after it must finish the round long before the transport's redeliver timeout.
+// A plain consumer, started as docker/entrypoint.sh starts it, killed with SIGKILL in the middle of a held reviewer call, so it settles nothing; the startup recovery then runs as docker/entrypoint.sh runs it, and a consumer started after it must finish the round long before the transport's redeliver timeout.
 #[CoversNothing]
 #[Group('journeys')]
 final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
@@ -41,8 +38,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     private const string ROOT = __DIR__.'/../..';
     // Not a credential, because every model call of this journey is answered by the scripted HTTP client.
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
-    // As the entrypoint starts its consumer, so the delivery is fetched by the consumer and reviewed in one of its workers.
-    private const int CONCURRENCY = 2;
     private const float WEIGHT_SECONDS = 1.0;
     private const float WAIT_SECONDS = 60.0;
     private const float POLL_SECONDS = 0.2;
@@ -147,7 +142,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         $this->server = ReviewServer::start($this->environment());
     }
 
-    // The first reviewer message of a consumer runs alone until Messenger knows it does not batch, so one call is held while the consumer may have fetched more; returns the round and the delivery of the reviewer whose call was cut.
+    // A plain consumer reviews one message at a time inside its own process, so the held call names the consumer and one SIGKILL cuts it as a hard stop does; returns the round and the delivery of the reviewer whose call was cut.
     /**
      * @return array{string, string}
      */
@@ -162,9 +157,9 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
             $deliveryId = $this->liveHoldOf($app, $round);
 
             self::assertNotNull($this->deliveredAt($app, $deliveryId), 'the running reviewer\'s delivery is not marked delivered on the queue');
+            self::assertSame([$consumer->pid()], array_values(array_unique(array_map(static fn (ScriptedCall $call): int => $call->pid, $scripts->calls()))), 'the held call does not run inside the consumer');
 
-            $end = new ContainerEnd($consumer, new MonotonicClock(), new ProcParents()->entryOf(...));
-            self::assertTrue($end->killedWithItsWorkers($this->workersOf($scripts->calls())), 'the consumer was not killed with its workers: '.$end->refusal());
+            $consumer->signal(SIGKILL);
             self::assertNotNull($consumer->endedWithin(self::STOP_SECONDS), 'the killed consumer still runs');
         } finally {
             $scripts->release();
@@ -260,7 +255,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     private function startedConsumer(): ConsumerProcess
     {
         $server = $this->server ?? self::fail('the review server did not start');
-        $consumer = ConsumerProcess::startedIn(self::ROOT, ConsumerProcess::command(self::CONCURRENCY), [
+        $consumer = ConsumerProcess::startedIn(self::ROOT, ConsumerProcess::plainCommand(), [
             ...$this->queueEnvironment(),
             'INTAKT_JOURNEY_SCRIPTS' => $this->directory.'/scripts',
             'REVIEW_MCP_BASE_URL' => $server->address(),
@@ -309,23 +304,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         $deliveredAt = $app->get(Connection::class)->fetchOne('SELECT delivered_at FROM messenger_messages WHERE id = ? AND queue_name = ?', [$deliveryId, 'default']);
 
         return is_string($deliveredAt) ? $deliveredAt : null;
-    }
-
-    // One process per worker, because the held call names the worker that runs it.
-    /**
-     * @param list<ScriptedCall> $calls
-     *
-     * @return list<RecordedProcess>
-     */
-    private function workersOf(array $calls): array
-    {
-        $workers = [];
-
-        foreach ($calls as $call) {
-            $workers[$call->pid] = new RecordedProcess($call->pid, $call->processStart);
-        }
-
-        return array_values($workers);
     }
 
     /**

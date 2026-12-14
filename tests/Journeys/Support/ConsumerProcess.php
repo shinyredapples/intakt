@@ -63,6 +63,15 @@ final class ConsumerProcess
         return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
     }
 
+    // As docker/entrypoint.sh starts each async consumer in production: several plain processes rather than one with --concurrency, so a message runs inside the consumer itself.
+    /**
+     * @return list<string>
+     */
+    public static function plainCommand(): array
+    {
+        return ['php', 'bin/console', 'messenger:consume', 'async', '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
+    }
+
     // Beside the entrypoint's options, because the image sets no message limit and a journey sets a low one only to see a consumer end on it.
     /**
      * @return list<string>
