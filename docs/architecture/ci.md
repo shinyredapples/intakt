@@ -184,7 +184,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   Group names ignore case, so a nightly run uses the fixed concurrency group `ci-nightly` and each manual run a group of its own (`ci-dispatch-<run id>`): neither a push to main nor a manual run on a case variant of `main` cancels the nightly run. A nightly run or a re-run of one never cancels a running one either (`cancel-in-progress` is false for `schedule`): it waits its turn, so a failure is reported first. Pull request and push runs keep `ci-<ref>`.
 
-  It saves the gates cache, and Composer's cache when the lock's key was not an exact hit; a CI image it had to build is saved, as on a push to main.
+  It saves the gates cache and Composer's cache; a CI image it had to build is saved, as on a push to main.
 
   When any of those jobs or the `ref` job fails in a nightly run, the `nightly-failed` job (GitHub's runner, which has `gh`; permissions `contents: read` and `issues: write`, the only job that may write issues) runs `.github/ci/nightly-failed-issue.sh <run link>`: it opens the issue "Nightly CI failed on main" with the run link, or comments the link on the open one, matched on the whole title over every page of open issues.
 
@@ -203,7 +203,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   On a pull request the directory is readable by the container's uid 1000 and mounted read-only with `COMPOSER_CACHE_READ_ONLY=1` (without that setting Composer ignores a cache it cannot write), and nothing is saved.
 
-  Only a push to main, or a nightly or manual run on `refs/heads/main` (the `ref` job's `main=true`), mounts it writable and, when the lock's key was not an exact hit, saves it afterwards (`actions/cache/save`), so a pull request cannot plant an archive that a later main run reads; GitHub also keeps a pull request's own cache entries out of main's scope. A self-hosted runner uses the same Actions cache. The cache adds no secret and no token to the container.
+  Only a push to main or a nightly or manual run on main mounts it writable and, when the lock's key was not an exact hit, saves it afterwards (`actions/cache/save`), so a pull request cannot plant an archive that a later main run reads; GitHub also keeps a pull request's own cache entries out of main's scope. A self-hosted runner uses the same Actions cache. The cache adds no secret and no token to the container.
 - **The gates cache in the `check` job:** the directory `INTAKT_GATES_CACHE` names (PHPStan's result cache, PHP CS Fixer's cache, Rector's cache, `tests/durations.json` and file selections: the `rector` gate's JSON lists of the files it checks in `rector-paths/`) is restored from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a folder under the runner's temporary folder, mounted writable at `/gates-cache`, so each analyser starts from the results of main's latest run and checks only what changed.
 
   A step names the key `gates-<runner OS>-<branch>-<hash of composer.lock and every file under config/gates/>-<commit>`, and a pull request's own ref never has a saved entry. The hash covers `config/gates/src/` too, Intakt's fixers in `config/gates/src/PhpCsFixer/` included: PHP CS Fixer's own cache signature holds its version and the rules but not the code of custom fixers, so a narrower key would let a run skip files after a fixer changed.

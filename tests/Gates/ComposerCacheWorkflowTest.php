@@ -40,7 +40,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
 
         self::assertSame('actions/cache/restore', strstr($restore['uses'] ?? '', '@', true));
         self::assertSame($this->step("Restore Composer's cache")['with'] ?? null, $restore['with'] ?? null);
-        self::assertSame([], array_values(array_filter($this->steps('persistence-engine'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), "The persistence engine job must restore only; the check job of main's runs saves.");
+        self::assertSame([], array_values(array_filter($this->steps('persistence-engine'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), 'The persistence engine job must restore only; the check job of a push to main saves.');
         self::assertSame('${{ runner.temp }}/composer-cache', $this->step("Run the persistence group on the engine's database image", 'persistence-engine')['env']['COMPOSER_CACHE'] ?? null);
     }
 
@@ -110,7 +110,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
         $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
-        // The ref job runs only on nightly and manual runs, so a push or a pull request passes MAIN empty.
+        // A push or a pull request skips the ref job, so MAIN is empty.
         $environment['MAIN'] = 'schedule' === $event ? 'true' : '';
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);

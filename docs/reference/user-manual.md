@@ -968,8 +968,6 @@ The time of every test file, not only the ten slowest, is kept in `tests/duratio
 
 In CI, the `check` job restores the analyser caches (PHPStan, PHP CS Fixer and Rector) from the latest matching full run on main, so the analysers check only what changed since then. Only full runs on main save them: the nightly and manual runs and a push that runs in full. A pull request run uses them but never saves its own. A change to `composer.lock` or to anything under `config/gates/` starts from empty caches.
 
-The job's Composer download cache is saved by the same runs, when it had no entry for the current `composer.lock`; a pull request only reads it.
-
 Each analyser keeps its cache in a folder named after its own code (Rector's also after `composer.lock`), so a cache built by other gate code is never reused. The caches hold analysis results, test durations and the lists of files a Rector run checked, no secret and no token.
 
 ## The PHP profile and the environment gate
