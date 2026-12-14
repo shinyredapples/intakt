@@ -113,7 +113,7 @@ final class ConfiguredCliCallSitesTest extends TestCase
         self::assertContains('sizing: in process', $labels);
     }
 
-    public function testAnEnabledClaudeCodeSubstituteIsListedForAnApiTier(): void
+    public function testAnEnabledClaudeCodeSubstituteDoesNotMakeAnApiTierListCalls(): void
     {
         $resolver = self::createStub(TierResolver::class);
         $resolver->method('configured')->willReturn(new ResolvedModel(Provider::Anthropic, 'm'));
@@ -121,7 +121,7 @@ final class ConfiguredCliCallSitesTest extends TestCase
         $panels = new ConfiguredPanels(['alpha' => ['quorum' => 'majority', 'reviewers' => [self::reviewer('docs', 'light')]]], ['alpha' => ['tiers' => self::tiers(['light' => 'anthropic'])]]);
         $sites = new ConfiguredCliCallSites($resolver, $panels, new ContainerEngine('docker'));
 
-        self::assertSame(['reviewer docs: review job', 'judge: in process'], array_map(static fn (CliCallSite $site): string => $site->label(), $sites->of('alpha', Tier::Light)));
+        self::assertSame([], $sites->of('alpha', Tier::Light));
     }
 
     /**

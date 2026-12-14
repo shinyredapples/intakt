@@ -25,14 +25,11 @@ final readonly class ContainerEngine
      */
     public function isConfigured(): bool
     {
-        if ($this->isLeftEmpty()) {
-            return false;
+        if ($this->isRefused()) {
+            throw new InvalidArgumentException(sprintf('%s is "%s"; leave it empty for an install without a container engine, or set it to %s.', self::VARIABLE, $this->configured, self::DOCKER));
         }
 
-        return match ($this->configured) {
-            self::DOCKER => true,
-            default => throw new InvalidArgumentException(sprintf('%s is "%s"; leave it empty for an install without a container engine, or set it to %s.', self::VARIABLE, $this->configured, self::DOCKER)),
-        };
+        return !$this->isLeftEmpty();
     }
 
     // Never throws, so a reader that only reports the install can name a value isConfigured() refuses.

@@ -124,7 +124,7 @@ Where each call of a tier that maps to `claude_code` runs (`php bin/console inta
 | a reviewer (`reviewer <role>`, also a reviewer a rule adds and the technical writer, on every tier a change label can move it to) | in a review job (needs `claude` in the review image) when `INTAKT_CONTAINER_ENGINE` names an engine, in Intakt's own process (needs `claude` on the install) when it is empty; `refused: unsupported container engine` when it holds a value other than `docker`, because `JobReviews::of()` rejects it | `JobReviews::of()`, and `JobRoute` for the provider the tier maps to |
 | the judge (`judge`, tier `light`), sizing (`sizing`, tier `standard`) and the escalation review (`escalation review`, tier `strong`) | in Intakt's own process, with or without an engine | they build the platform through `ClaudeCodePlatformFactory` and have no review job |
 
-A tier that reviewers and one of those callers share lists both, so its `claude` is needed in the review image and in Intakt's process. A tier whose own provider is not `claude_code` but that has an enabled `claude_code` substitute lists the same callers, because the substitute may answer for it (a reviewer through a review job when the engine is set, the others in process). A tier with neither lists nothing.
+A tier that reviewers and one of those callers share lists both, so its `claude` is needed in the review image and in Intakt's process. A tier whose own provider is not `claude_code` lists nothing, also when an enabled `claude_code` substitute could answer for it after an outage.
 
 The provider probe has no tier and is not listed.
 

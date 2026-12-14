@@ -39,11 +39,7 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
     private function mapsToClaudeCode(string $project, Tier $tier): bool
     {
         try {
-            if (Provider::ClaudeCode === $this->tiers->configured($project, $tier)->provider) {
-                return true;
-            }
-
-            return array_any($this->tiers->substitutes($project, $tier), fn ($substitute) => Provider::ClaudeCode === $substitute->provider);
+            return Provider::ClaudeCode === $this->tiers->configured($project, $tier)->provider;
         } catch (TierResolutionFailure) {
             return false;
         }
