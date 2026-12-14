@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
-use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
-use Intakt\Core\Dashboard\Domain\ReviewerProgress;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -25,14 +23,11 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
-use Intakt\Core\Review\Contract\PanelVerdict;
-use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
-use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
@@ -49,9 +44,6 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class LedgerRounds
 {
-    // The rows that place and count every card: its rounds, the judge's calls and the pull request's close and reopen, compared by their place among each other (#4859).
-    public const array PLACING = [LedgerEventKind::ReviewStarted, LedgerEventKind::JudgeDone, LedgerEventKind::HeadForgotten, LedgerEventKind::HeadReopened];
-
     private const string UNRECORDED_REASON = 'Reason not recorded: this verdict was written before Intakt kept the reason of a blocked verdict.';
 
     /** @var array<string, ReviewedRound> */
@@ -69,6 +61,8 @@ final class LedgerRounds
 
     private readonly LedgerReporters $reporters;
 
+    private readonly RoundPanelDecision $panel;
+
     // Taken on the first unjudged round of this read, because a read's rounds all share one look at the failure transport.
     private ?RoundEndingLookup $lookup = null;
 
@@ -85,16 +79,12 @@ final class LedgerRounds
     /** @var array<string, int> */
     private array $startedAs = [];
 
-    // The history rows added after placement, by id, because the reads of a card's rounds and of its calls both find a call's start, and a board may show the same card twice.
-    /** @var array<string, true> */
-    private array $historyAdded = [];
-
     private readonly LedgerClosedChanges $closed;
 
     public function __construct(
         private readonly RoundPayloads $payloads,
         private readonly RoundCosts $costs,
-        private readonly ChangeDecision $decision,
+        ChangeDecision $decision,
         private readonly FailureInWords $failures,
         private readonly RoundEndings $endings,
         private readonly ReplayMarks $marks,
@@ -103,6 +93,7 @@ final class LedgerRounds
         private readonly ?LatestRoundStatus $statuses = null,
     ) {
         $this->reporters = new LedgerReporters($payloads);
+        $this->panel = new RoundPanelDecision($decision);
         $this->closed = new LedgerClosedChanges();
     }
 
@@ -148,29 +139,6 @@ final class LedgerRounds
         }
 
         $this->addReviewerRow($recorded);
-    }
-
-    // Only the rows of PLACING, so a card read given the whole ledger places its cards from the same rows as one read by kind.
-    public function place(RecordedEvents $events): void
-    {
-        foreach ($events as $recorded) {
-            if (in_array($recorded->event->kind, self::PLACING, true)) {
-                $this->add($recorded);
-            }
-        }
-    }
-
-    // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed.
-    public function addHistory(RecordedEvents $events): void
-    {
-        foreach ($events as $recorded) {
-            $id = $recorded->id->toRfc4122();
-
-            if (!isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
-                $this->historyAdded[$id] = true;
-                $this->add($recorded);
-            }
-        }
     }
 
     public function reviewOf(string $round): ?Review
@@ -241,7 +209,7 @@ final class LedgerRounds
      */
     public function withHistory(array $cards): array
     {
-        return array_map(fn (Review $card): Review => $card->withRounds(array_map($this->decidedForTheCard(...), $card->rounds)), $cards);
+        return array_map($this->cardWithHistory(...), $cards);
     }
 
     // Every round of each shown card priced in one batch and marked, as reviews() prices and marks it, so a card's cost is still the sum of all its rounds.
@@ -512,7 +480,7 @@ final class LedgerRounds
         $completed = null === $findings ? $completed->checkedFromMarksOnly($marked, $row->recordedAt) : $completed->checkedWith($marked, $row->recordedAt);
         $completed = $completed->withDropped($this->droppedFindings($row));
 
-        return $this->decided($completed, $verdict->votes);
+        return $this->panel->decided($completed, $verdict->votes);
     }
 
     // Judged, ended or running by the same rules as decidedAsOnThePage(), from the judge's marks alone, so a card sits in the column its review page shows.
@@ -523,13 +491,18 @@ final class LedgerRounds
         return null === $checked ? $this->endedOrRunning($round) : $round->checkedWith([], $checked['row']->recordedAt);
     }
 
+    private function cardWithHistory(Review $card): Review
+    {
+        return $card->withRounds(array_map($this->decidedForTheCard(...), $card->rounds));
+    }
+
     // The reviewers and the panel's decision by the same rules as decidedAsOnThePage(), so a shown card shows the outcome its review page shows.
     private function decidedForTheCard(ReviewedRound $placed): ReviewedRound
     {
         $completed = $this->withOutcomesOf($placed);
         $checked = $this->checked[$placed->round] ?? null;
 
-        return null === $checked ? $completed : $this->decided($completed, $checked['verdict']->votes);
+        return null === $checked ? $completed : $this->panel->decided($completed, $checked['verdict']->votes);
     }
 
     private function withOutcomesOf(ReviewedRound $round): ReviewedRound
@@ -603,34 +576,5 @@ final class LedgerRounds
     {
         // The quotes come from the quote check itself, never from the card's own reading of the text, so the list is the one the recorded reason counted.
         return array_map(fn (DroppedFinding $finding): RoundFinding => new RoundFinding($finding->id, $finding->severity->value, $finding->text, [], $finding->file, $finding->line, $finding->reason, $this->quotes->of($finding->text), $finding->nearest), $this->payloads->droppedOf($recorded));
-    }
-
-    // Only a judged round with a recorded quorum gets an outcome, because the console decides once the judge is done and a policy must never be guessed.
-    /**
-     * @param array<string, Decision> $counted
-     */
-    private function decided(ReviewedRound $round, array $counted): ReviewedRound
-    {
-        if (!$round->quorum instanceof QuorumPolicy) {
-            return $round;
-        }
-
-        $votes = array_map(static fn (ReviewerOutcome $outcome): PanelVerdict => new PanelVerdict(Tier::from($outcome->tier), new Verdict(self::voteOf($outcome, $counted), [], [], []), ReviewLane::ofRole($outcome->role)), $round->outcomes);
-        $unstarted = array_fill(0, max(0, $round->reviewers - count($votes)), new PanelVerdict(Tier::Standard, new Verdict(Decision::Blocked, [], [], [])));
-
-        return $round->decidedAs($this->decision->of($round->quorum, [...$votes, ...$unstarted]));
-    }
-
-    // A reviewer without a verdict votes as blocked, as in the Review module, so a failed or unstarted reviewer never helps a quorum; an answer counts as the judge step recorded it, as the console counts it.
-    /**
-     * @param array<string, Decision> $counted
-     */
-    private static function voteOf(ReviewerOutcome $outcome, array $counted): Decision
-    {
-        if (ReviewerProgress::Answered !== $outcome->progress) {
-            return Decision::Blocked;
-        }
-
-        return $counted[$outcome->id] ?? $outcome->decision ?? Decision::Blocked;
     }
 }

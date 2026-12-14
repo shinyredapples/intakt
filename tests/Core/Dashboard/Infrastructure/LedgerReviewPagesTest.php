@@ -18,6 +18,7 @@ use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
+use Intakt\Core\Dashboard\Infrastructure\RoundPanelDecision;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
@@ -44,6 +45,7 @@ use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(RoundPanelDecision::class)]
 #[CoversClass(ReplayMarks::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(BoardColumn::class)]

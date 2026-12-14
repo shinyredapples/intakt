@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\Domain\ChangeState;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerClosedChanges;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
@@ -55,6 +56,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[Group('persistence')]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(LedgerRounds::class)]
+#[CoversClass(BoardCardRows::class)]
 #[CoversClass(LedgerClosedChanges::class)]
 #[UsesClass(ChangeState::class)]
 #[CoversClass(Review::class)]

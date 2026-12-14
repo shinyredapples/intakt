@@ -7,10 +7,10 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
-use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
@@ -138,7 +138,7 @@ $boundedCards = static function () use ($pages): Board {
     return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
 };
 printf("bounded card read %.0f ms\n", median($boundedCards));
-printf("rows: whole ledger %d, placing rows %d, history rows of the shown and working cards %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...LedgerRounds::PLACING)]), historyRowsOf($ledger, $boundedCards()));
+printf("rows: whole ledger %d, placing rows %d, history rows of the shown and working cards %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]), historyRowsOf($ledger, $boundedCards()));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
@@ -196,7 +196,7 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     }
 }
 
-// The rows naming the rounds of the cards that carry their reviewers (shown or working), then the rows naming their calls, counted once each, as BoardCardRead reads them.
+// Counted by repeating BoardCardRows' two reads, because the ledger contract reports no row count, and once each, because both reads find a call's start.
 function historyRowsOf(Ledger $ledger, Board $board): int
 {
     $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
@@ -211,7 +211,7 @@ function historyRowsOf(Ledger $ledger, Board $board): int
         $payload = json_decode($recorded->event->payload, true);
 
         return is_array($payload) && is_string($payload['call'] ?? null) ? $payload['call'] : null;
-    }, $rows));
+    }, $rows), static fn (?string $call): bool => null !== $call);
     $ids = array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), [...$rows, ...$ledger->readOfKindsMentioning(new Mentions(...array_values($calls)), LedgerEventKind::UsageRecorded)]);
 
     return count(array_unique($ids));

@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -34,6 +35,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(BoardColumnPage::class)]
 #[CoversClass(LedgerReviewPages::class)]
 #[CoversClass(BoardCardRead::class)]
+#[CoversClass(BoardCardRows::class)]
 #[CoversClass(LedgerRounds::class)]
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(LedgerEvent::class)]
@@ -293,14 +295,6 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $this->start('busy', self::BUSY_RUNNING, 'busy-run-%d');
     }
 
-    private function pages(): LedgerReviewPages
-    {
-        $pages = self::getContainer()->get(LedgerReviewPages::class);
-        self::assertInstanceOf(LedgerReviewPages::class, $pages);
-
-        return $pages;
-    }
-
     private function judge(string $round): void
     {
         $this->append(LedgerEventKind::JudgeDone, ['round' => $round, 'act' => [], 'follow_ups' => []]);
@@ -344,10 +338,12 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         return $round;
     }
 
-    // The first page of every column, as the board page asks for them.
-    private function shownFirstPages(BoardCardRead $read): Board
+    private function pages(): LedgerReviewPages
     {
-        return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, BoardColumn::cases())));
+        $pages = self::getContainer()->get(LedgerReviewPages::class);
+        self::assertInstanceOf(LedgerReviewPages::class, $pages);
+
+        return $pages;
     }
 
     private function cardOf(Board $board, string $change): Review
@@ -372,6 +368,12 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(DebugDataHolder::class, $queries);
 
         return $queries;
+    }
+
+    // Every column's first page, because those are the cards the board page asks to be completed.
+    private function shownFirstPages(BoardCardRead $read): Board
+    {
+        return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, BoardColumn::cases())));
     }
 
     /**

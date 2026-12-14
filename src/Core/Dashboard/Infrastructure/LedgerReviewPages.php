@@ -120,16 +120,17 @@ final readonly class LedgerReviewPages
     // From the rows that place cards and the build's steps alone, one read by kind, because the reviewer and usage rows are most of a busy ledger and only the cards shown need them (#4859).
     public function cardRead(): BoardCardRead
     {
-        return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...LedgerRounds::PLACING));
+        return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING));
     }
 
     // The same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
     public function cardReadOf(RecordedEvents $events): BoardCardRead
     {
         $rounds = $this->newRounds();
-        $rounds->place($events);
+        $rows = new BoardCardRows($rounds, $this->ledger);
+        $rows->place($events);
 
-        return new BoardCardRead($rounds, $this->ledger, $this->clock->now(), $rounds->cards(), $this->tasks($events));
+        return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $this->tasks($events));
     }
 
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome

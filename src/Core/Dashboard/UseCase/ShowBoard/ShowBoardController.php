@@ -54,7 +54,7 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // The cards come from the rows that place them, and only the cards shown read their reviewers and calls (#4859); the banners still read the whole ledger once, the pull request banners taking only the lines they show from it.
+    // The cards are read apart from the banners, because a busy ledger is mostly reviewer and usage rows that only the shown cards need (#4859); the banners still read the whole ledger once until #4835, the pull request banners taking only the lines they show from it.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
