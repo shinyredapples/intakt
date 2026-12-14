@@ -69,7 +69,7 @@ final readonly class RecordedFailedJobs
         $checked = new CheckedInstallationTokens($readBack, $tokens);
         $issueCalls = new PartIssueCalls($calls, $checked, new NextLinks());
         $repositories = new WatchedRepositories(['widget' => ['github' => 'acme/widget']]);
-        $excerpts = new GitHubCiExcerpt($repositories, $this->mirrors(), $issueCalls, $this->eligibility(), new GitHubJobLogs($calls, $checked, $this->downloads), new CiLogExcerpt(new LogStamps(new GitHubMoments())), $this->redactor());
+        $excerpts = new GitHubCiExcerpt($repositories, $this->mirrors(), $issueCalls, $this->eligibility(), new MirrorCommits(new HardenedGit()), new GitHubJobLogs($calls, $checked, $this->downloads), new CiLogExcerpt(new LogStamps(new GitHubMoments())), $this->redactor());
 
         return new GitHubFailedJobs(new GitHubCiJobs($issueCalls, new GitHubMoments()), $repositories, new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock), $excerpts);
     }

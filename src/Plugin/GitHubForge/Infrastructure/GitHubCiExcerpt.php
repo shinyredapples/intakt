@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Core\Git\Contract\MirrorFolders;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -12,17 +13,22 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
+use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use JsonException;
 
 // The log is asked for only after the workflow scan cleared the run, because a risky workflow can make its job print whatever the job can reach.
 final readonly class GitHubCiExcerpt
 {
+    // Bounds the IDs one git call is asked about, because a log can name thousands; past it the count goes back alone.
+    public const int MOST_NAMED_COMMITS = 1000;
+
     public function __construct(
         private WatchedRepositories $repositories,
         private MirrorFolders $mirrors,
         private PartIssueCalls $calls,
         private CiExcerptEligibility $eligibility,
+        private MirrorCommits $commits,
         private GitHubJobLogs $logs,
         private CiLogExcerpt $selection,
         private Redactor $redactor,
@@ -35,41 +41,52 @@ final readonly class GitHubCiExcerpt
     public function ofFirstFailedJob(string $project, ChangeId $change, array $failed): ?RedactedCiExcerpt
     {
         $first = array_find($failed, static fn (array $entry): bool => [] !== $entry['jobs']);
-        if (null === $first) {
+        $mirror = $this->mirrors->mirrorOf($project);
+        if (null === $first || null === $mirror) {
             return null;
         }
 
+        $named = new LogCommitIds();
         // The count goes back alone on any failed read, because an excerpt is optional and a log that cannot be read must not hold back the send-back.
         try {
-            if (!$this->runIsCleared($project, $change, $first['run'])) {
+            $revisions = $this->revisionsOf(PullRequestAddress::of($change), $first['run']);
+            if (!$revisions instanceof CiRunRevisions || !$this->eligibility->allowsAnExcerptOfRun($mirror, $revisions)) {
                 return null;
             }
 
             $job = $first['jobs'][0];
-            $excerpt = $this->selection->of($job, $this->logs->linesOf($this->repositories->addressOf($project), $this->idOf($job)));
+            $excerpt = $this->selection->of($job, $named->passing($this->logs->linesOf($this->repositories->addressOf($project), $this->idOf($job))));
         } catch (ChangeNotFound|ForgeReadFailed|ForgeRateLimited) {
             return null;
         }
 
-        return $excerpt instanceof FailedStepExcerpt ? $this->redacted($excerpt) : null;
+        return $excerpt instanceof FailedStepExcerpt && !$this->namesAnotherMerge($mirror, $revisions, $named->ids()) ? $this->redacted($excerpt) : null;
     }
 
+    // The scan cleared one merge of the run's base and head, so a log that names another one may come from workflows the scan never read.
     /**
-     * @param array<mixed> $run
-     *
-     * @throws ChangeNotFound
-     * @throws ForgeReadFailed
+     * @param list<string>|null $ids
      */
-    private function runIsCleared(string $project, ChangeId $change, array $run): bool
+    private function namesAnotherMerge(string $mirror, CiRunRevisions $run, ?array $ids): bool
     {
-        $mirror = $this->mirrors->mirrorOf($project);
-        if (null === $mirror) {
+        $others = null === $ids ? null : array_values(array_diff($ids, [$run->head, $run->base, $run->merge]));
+        if (null === $others || self::MOST_NAMED_COMMITS < count($others)) {
+            return true;
+        }
+        if ([] === $others) {
             return false;
         }
 
-        $revisions = $this->revisionsOf(PullRequestAddress::of($change), $run);
+        // One call for all of them, so a long log costs one process; an ID the mirror does not hold as a commit is left out.
+        try {
+            $listed = $this->commits->run($this->commits->absolute($mirror), ['rev-list', '--no-walk', '--parents', '--ignore-missing', '--end-of-options', ...$others]);
+        } catch (CommitNotRead|RepositoryAttributesRefused) {
+            return true;
+        }
 
-        return $revisions instanceof CiRunRevisions && $this->eligibility->allowsAnExcerptOfRun($mirror, $revisions);
+        $merges = array_map(static fn (string $id): string => sprintf('%s %s %s', $id, $run->base, $run->head), $others);
+
+        return !$listed->isSuccessful() || [] !== array_intersect($merges, explode("\n", trim($listed->getOutput())));
     }
 
     // The base from the run's own entry for this pull request, so a base that moved since the run gives another merge, whose parents then refuse.
@@ -130,10 +147,19 @@ final readonly class GitHubCiExcerpt
     // Colour codes taken out first, because one inside a private key's begin line hides it from redaction, which then lets the key's body through.
     private function redacted(FailedStepExcerpt $excerpt): ?RedactedCiExcerpt
     {
+        $raw = implode("\n", $excerpt->lines);
         $step = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $excerpt->step);
-        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', implode("\n", $excerpt->lines));
+        $lines = preg_replace(StepLineSelection::ANSI_ESCAPE, '', $raw);
+        if (null === $step || null === $lines) {
+            return null;
+        }
 
         // Joined as one text, because redaction finds a private key block from its begin line to its end line or the end of the text.
-        return null === $step || null === $lines ? null : new RedactedCiExcerpt($this->redactor->redact($step), $this->redactor->redact($lines));
+        $redacted = $this->redactor->redact($lines);
+
+        // Withheld while a key's label is left, or was lost with a colour code, because redaction then missed a block: another escape or byte broke its begin line, or an end line took the dashes the next begin line shares.
+        return str_contains($redacted, PrivateKeyBlock::LABEL) || substr_count($raw, PrivateKeyBlock::LABEL) > substr_count($lines, PrivateKeyBlock::LABEL)
+            ? null
+            : new RedactedCiExcerpt($this->redactor->redact($step), $redacted);
     }
 }

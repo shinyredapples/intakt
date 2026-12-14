@@ -27,6 +27,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubFailedJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogCommitIds;
 use Intakt\Plugin\GitHubForge\Infrastructure\MainWorkflowHistory;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
@@ -51,6 +52,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(CiLogExcerpt::class)]
 #[UsesClass(StepLineSelection::class)]
 #[UsesClass(PrivateKeyBlock::class)]
+#[CoversClass(LogCommitIds::class)]
 #[UsesClass(FailedStepExcerpt::class)]
 #[UsesClass(CiExcerptEligibility::class)]
 #[UsesClass(MirrorWorkflows::class)]
@@ -218,6 +220,88 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         self::assertSame("Error: the key did not load\n".Redaction::MARKER."\nafter the key", $excerpt?->lines);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function terminalControls(): iterable
+    {
+        yield 'a character set reset' => ["\e(B\e[m"];
+        yield 'a hyperlink ended by a string terminator' => ["\e]8;;x\e\\"];
+        yield 'a hyperlink ended by a bell' => ["\e]8;;about:blank\x07"];
+        yield 'an escape without a final byte' => ["\e["];
+        yield 'a C0 control byte' => ["\x0F"];
+        yield 'an 8-bit control sequence introducer' => ["\u{9B}0m"];
+    }
+
+    #[DataProvider('terminalControls')]
+    public function testAPrivateKeyBlockWithATerminalControlInItsBeginLineInTheSelectedLinesReturnsTheCountAlone(string $control): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->stepLines(['Error: the key did not load', self::keyEdgeWith($control), self::keyBody(), self::keyEdge('END'), 'after the key']);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    #[DataProvider('terminalControls')]
+    public function testAPrivateKeyBlockWithATerminalControlInItsBeginLineBeforeTheSelectedLinesReturnsTheCountAlone(string $control): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = ['2026-12-01T10:00:03.5000000Z '.self::keyEdgeWith($control), ...$this->stepLines(['Error: '.self::keyBody(), self::keyBody()])];
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    public function testAnEndLineThatSharesItsDashesWithTheNextBeginLineReturnsTheCountAlone(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $shared = substr(self::keyEdge('END'), 0, -5).self::keyEdge('BEGIN');
+        $this->log = $this->stepLines(['Error: the key did not load', self::keyEdge('BEGIN'), str_repeat('REVG', 8), $shared, self::keyBody(), self::keyEdge('END')]);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    public function testALogThatNamesAnotherMergeOfTheRunBaseAndHeadReturnsTheCountAlone(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
+        $this->repository->checkoutDetached($this->base);
+        $other = $this->repository->craftMerge($this->head, '.github/workflows/ci.yml', $this->workflow('risky.yml'));
+        $this->repository->checkout('main');
+        $this->log = $this->stepLines(['HEAD is now at '.$other, 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci());
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
+    public function testALogThatNamesTheScannedRevisionsAndCommitsTheMirrorDoesNotHoldReturnsTheExcerpt(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->prepareRun();
+        $named = [$this->head, $this->base, $this->pull['merge_commit_sha'], ...self::unknownCommitIds(GitHubCiExcerpt::MOST_NAMED_COMMITS)];
+        $this->log = $this->stepLines([implode(' ', $named), 'Failed asserting that 1 is identical to 2.']);
+
+        $excerpt = $this->failedJobs()->resultOf('widget', new ChangeId(self::PULL), $this->ci())->excerpt;
+
+        self::assertSame('Failed asserting that 1 is identical to 2.', $excerpt?->lines);
+    }
+
+    public function testALogThatNamesMoreCommitsThanTheMirrorIsAskedAboutReturnsTheCountAlone(): void
+    {
+        $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $this->log = $this->stepLines([implode(' ', self::unknownCommitIds(GitHubCiExcerpt::MOST_NAMED_COMMITS + 1)), 'Failed asserting that 1 is identical to 2.']);
+
+        $result = $this->resultOfPullRequestSeven();
+
+        self::assertSame([1, null], [$result->count, $result->excerpt]);
+    }
+
     public function testAPrivateKeyBlockTheSelectionCutsOffBeforeItsEndLineLeavesNoneOfItsBodyLinesInTheExcerpt(): void
     {
         $this->head = $this->repository->commitFile('src/app.php', "<?php\n");
@@ -371,6 +455,20 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     private static function keyEdge(string $edge): string
     {
         return str_repeat('-', 5).$edge.' RSA PRIVATE KEY'.str_repeat('-', 5);
+    }
+
+    // In the shape of a pinned action's commit, which the mirror does not hold.
+    /**
+     * @return list<string>
+     */
+    private static function unknownCommitIds(int $count): array
+    {
+        return array_map(static fn (int $id): string => sprintf('%040x', $id), range(1, $count));
+    }
+
+    private static function keyEdgeWith(string $control): string
+    {
+        return str_repeat('-', 5).'BEGIN RSA'.$control.' PRIVATE KEY'.str_repeat('-', 5);
     }
 
     // Plain filler, because the secret gate refuses key-shaped body lines in a committed file.

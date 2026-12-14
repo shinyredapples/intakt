@@ -14,14 +14,17 @@ final class PrivateKeyBlock
     // Each edge is matched inside a lookahead, because an end line and a begin line can share one run of dashes and neither may use it up.
     private const string EDGE = '/(?=(?<begin>'.Redaction::PRIVATE_KEY_BEGIN.')|(?<end>'.Redaction::PRIVATE_KEY_END.'))/';
 
+    // The words every edge holds, from redaction's own edge shapes.
+    public const string LABEL = 'PRIVATE KEY';
+
     private bool $open = false;
 
-    // Tells whether the line starts inside a block, a line the scan fails on counting as inside, because it may hold a begin line and the excerpt is withheld then.
-    public function startsInside(string $visible): bool
+    // Tells whether the line starts inside a block. A line the scan fails on, or one that names a private key more often than it holds edges, opens one, because an escape or a stray control byte can break an edge's shape and the excerpt is withheld then.
+    public function startsInside(string $line, string $visible): bool
     {
         $inside = $this->open;
         $found = preg_match_all(self::EDGE, $visible, $edges, PREG_SET_ORDER | PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL);
-        if (false === $found) {
+        if (false === $found || substr_count($line, self::LABEL) > $found) {
             $this->open = true;
 
             return true;
