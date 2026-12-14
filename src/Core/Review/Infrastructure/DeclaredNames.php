@@ -202,5 +202,4 @@ final readonly class DeclaredNames
             default => DeclarationSearch::Uncertain,
         };
     }
-
 }
