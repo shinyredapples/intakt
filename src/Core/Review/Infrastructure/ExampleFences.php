@@ -94,23 +94,6 @@ final readonly class ExampleFences
         return [$columns, null === $opener ? null : [...$opener, 'base' => $base]];
     }
 
-    /**
-     * @return array{character: string, run: int}|null
-     */
-    private function opener(string $text): ?array
-    {
-        if (1 !== preg_match(self::OPENER, $text, $run)) {
-            return null;
-        }
-
-        // A backtick opener cannot carry a backtick in its info string, or inline code would read as a fence.
-        if ('`' === $run[1] && str_contains(substr($text, strlen($run[0])), '`')) {
-            return null;
-        }
-
-        return ['character' => $run[1], 'run' => strlen($run[0])];
-    }
-
     // A marker followed by more than four spaces starts its content one space after it, so a fence there is indented code.
     /**
      * @return array{int, string, bool}|null
@@ -127,5 +110,22 @@ final readonly class ExampleFences
         $gap = 0 === $spaces || $spaces > 4 ? 1 : $spaces;
 
         return [$indent + strlen($marker[0]) - $spaces + $gap, ltrim(substr($text, strlen($marker[0]))), $spaces <= 4];
+    }
+
+    /**
+     * @return array{character: string, run: int}|null
+     */
+    private function opener(string $text): ?array
+    {
+        if (1 !== preg_match(self::OPENER, $text, $run)) {
+            return null;
+        }
+
+        // A backtick opener cannot carry a backtick in its info string, or inline code would read as a fence.
+        if ('`' === $run[1] && str_contains(substr($text, strlen($run[0])), '`')) {
+            return null;
+        }
+
+        return ['character' => $run[1], 'run' => strlen($run[0])];
     }
 }
