@@ -16,6 +16,9 @@ use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
@@ -194,6 +197,6 @@ final class RoundStartsTest extends KernelTestCase
             return $this->state;
         });
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log));
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10));
     }
 }

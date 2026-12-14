@@ -15,6 +15,7 @@ use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
@@ -121,6 +122,7 @@ final class ChangedHeadsOnSqliteTest extends KernelTestCase
             $handedToIntakt,
             new QueuePushedHead(new ReviewLaneHeads($entities), $clock, $logger),
             new ForgetClosedHeads(new ClosedChangeHeads($entities), $logger),
+            new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10),
         );
     }
 }

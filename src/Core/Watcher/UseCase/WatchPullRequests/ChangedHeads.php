@@ -10,6 +10,7 @@ use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -26,6 +27,7 @@ final readonly class ChangedHeads
         private ChangesHandedToIntakt $handedToIntakt,
         private ReviewLaneQueue $reviewLane,
         private ClosedChangeCleanup $closedHeads,
+        private ReviewSlots $slots,
     ) {
     }
 
@@ -60,6 +62,8 @@ final readonly class ChangedHeads
         $this->ledger->reopenedAmong($project, $open);
         // From every open pull request the listing names, not only the pending heads it forgot, because a head whose round started has no pending row but may still hold a review lane entry; the forgotten heads too, because the watcher's offer may have queued one while this listing waited for its pending row.
         $this->closedHeads->forgetClosed($project, $this->idsOf($open), $this->idsOf($forgotten));
+        // A closed or merged pull request's round is abandoned, so its review slot is free once this listing commits.
+        $this->slots->endClosed($project, $this->idsOf($open));
     }
 
     // Every closed pull request once, not only the pending heads, because a round that started deleted its pending row and the board learns from this line that a judged review of a closed or merged pull request is done; a pending head wins, because it is the head the watcher still waited on.
