@@ -147,7 +147,9 @@ Once a check job returns, `RunCheckJob` stores its result under the accepted hea
 
 `Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it; a gate line that another step printed earlier, before other output, does not count.
 
-`bin/check` writes its children's stderr after the last gate line, each line starting with `[<gate>] `, so none can pass for a gate line. Only such a line, its tag a valid gate name, is skipped without breaking the run; any other line, braced or not, ends it. A line whose bracketed tag is not a valid gate name (for example `[Cs] ...`) ends it too, so a run broken that way right before the result line leaves no gates passed: the read fails closed.
+`bin/check` writes its children's stderr after the last gate line, each line starting with `[<gate>] `, so none can pass for a gate line. Only such a line, its tag a valid gate name, is skipped without breaking the run; any other line, braced or not, ends it.
+
+A line whose bracketed tag is not a valid gate name (for example `[Cs] ...`) ends it too, so a run broken that way right before the result line leaves no gates passed: the read fails closed.
 
 Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts.
 

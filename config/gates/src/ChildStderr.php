@@ -70,20 +70,6 @@ final class ChildStderr
     /**
      * @param resource $pending
      */
-    private function exactly(mixed $pending, int $bytes): string
-    {
-        $read = $this->read($pending, $bytes);
-
-        if (strlen($read) !== $bytes) {
-            throw new RuntimeException('The temporary stream of the gates\' stderr is cut.');
-        }
-
-        return $read;
-    }
-
-    /**
-     * @param resource $pending
-     */
     private function read(mixed $pending, int $bytes): string
     {
         $read = '';
@@ -107,6 +93,20 @@ final class ChildStderr
         }
 
         return [$lengths['gate'], $lengths['errors']];
+    }
+
+    /**
+     * @param resource $pending
+     */
+    private function exactly(mixed $pending, int $bytes): string
+    {
+        $read = $this->read($pending, $bytes);
+
+        if (strlen($read) !== $bytes) {
+            throw new RuntimeException('The temporary stream of the gates\' stderr is cut.');
+        }
+
+        return $read;
     }
 
     /**
