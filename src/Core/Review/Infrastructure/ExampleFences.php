@@ -7,7 +7,6 @@ namespace Intakt\Core\Review\Infrastructure;
 // Fenced examples are cut out up to their closing fence or the end of the task, because an example decides nothing and an unclosed fence must not let its text count. Indents are measured from the enclosing list item's content column, as Markdown does, so an example under a numbered or nested item is still a fence.
 final readonly class ExampleFences
 {
-    private const string OPENER = '/^([`~])\1{2,}+/';
     private const string LIST_MARKER = '/^(?:\d{1,9}[.)]|[-*+])( *)/';
     private const string THEMATIC_BREAK = '/^(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$/';
     private const int MOST_INDENT = 3;
@@ -59,9 +58,10 @@ final readonly class ExampleFences
     private function closes(string $line, array $fence): bool
     {
         $indent = strspn($line, ' ');
-        $closer = '/^'.preg_quote($fence['character'], '/').'{'.$fence['run'].',}[ ]*$/';
+        $rest = rtrim(substr($line, $indent), "\r");
+        $run = strspn($rest, $fence['character']);
 
-        return $indent - $fence['base'] <= self::MOST_INDENT && 1 === preg_match($closer, rtrim(substr($line, $indent), "\r"));
+        return $indent - $fence['base'] <= self::MOST_INDENT && $run >= $fence['run'] && '' === rtrim(substr($rest, $run), ' ');
     }
 
     /**
@@ -107,7 +107,8 @@ final readonly class ExampleFences
         }
 
         $spaces = strlen($marker[1]);
-        $gap = 0 === $spaces || $spaces > 4 ? 1 : $spaces;
+        $empty = '' === trim(substr($rest, strlen($marker[0])));
+        $gap = 0 === $spaces || $spaces > 4 || $empty ? 1 : $spaces;
 
         return [$indent + strlen($marker[0]) - $spaces + $gap, ltrim(substr($text, strlen($marker[0]))), $spaces <= 4];
     }
@@ -117,15 +118,23 @@ final readonly class ExampleFences
      */
     private function opener(string $text): ?array
     {
-        if (1 !== preg_match(self::OPENER, $text, $run)) {
+        $character = $text[0] ?? '';
+
+        if ('`' !== $character && '~' !== $character) {
+            return null;
+        }
+
+        $run = strspn($text, $character);
+
+        if ($run < 3) {
             return null;
         }
 
         // A backtick opener cannot carry a backtick in its info string, or inline code would read as a fence.
-        if ('`' === $run[1] && str_contains(substr($text, strlen($run[0])), '`')) {
+        if ('`' === $character && str_contains(substr($text, $run), '`')) {
             return null;
         }
 
-        return ['character' => $run[1], 'run' => strlen($run[0])];
+        return ['character' => $character, 'run' => $run];
     }
 }

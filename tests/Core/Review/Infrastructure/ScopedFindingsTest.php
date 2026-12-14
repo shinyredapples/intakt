@@ -116,6 +116,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a decision inside a fence opened after two list markers on one line' => ["## Decisions\n\n- - ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
         yield 'a decision inside a fence after a thematic break' => ["## Decisions\n\n---\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
         yield 'a decision inside a fence after a spaced thematic break' => ["## Decisions\n\n- - -\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a decision inside a fence under an empty item marker with trailing blanks' => ["## Decisions\n\n10.   \n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence with an opener longer than a regex quantifier allows' => ["## Decisions\n\n".str_repeat('`', 65536)."\n1. The caller of `Cart::total` moves to #12.\n".str_repeat('`', 65536)."\n"];
         yield 'a namespace the claim does not name' => ["## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n"];
     }
 
