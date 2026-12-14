@@ -51,18 +51,9 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
         return match ($type) {
             'User' => $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers(),
-            'Bot' => $this->pushedTheAdmittedHead($pull, $this->headOf($answer), $admitted, $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
+            'Bot' => $this->pushedItsOwnHead($pull, $this->admittedHeadOf($answer, $admitted), $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
             default => false,
         };
-    }
-
-    // A branch that moved since the caller admitted its head proves nothing about that head, because the App's push of the newer head would vouch for a head another account pushed; the next head is asked about on its own.
-    /**
-     * @param array{ref: string, sha: string} $head
-     */
-    private function pushedTheAdmittedHead(PullRequestAddress $pull, array $head, CommitId $admitted, int $account): bool
-    {
-        return $head['sha'] === $admitted->hash && $this->pushedItsOwnHead($pull, $head, $account);
     }
 
     /**
@@ -101,26 +92,35 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         return is_string($name) ? 0 === strcasecmp($name, $pull->owner.'/'.$pull->repository) : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }
 
+    // Null when the branch moved since the caller admitted its head, because the App's push of the newer head would vouch for a head another account pushed; the next head is asked about on its own (#5102).
     /**
      * @param array<mixed> $answer
      *
-     * @return array{ref: string, sha: string}
+     * @return array{ref: string, sha: string}|null
      */
-    private function headOf(array $answer): array
+    private function admittedHeadOf(array $answer, CommitId $admitted): ?array
     {
         $head = is_array($answer['head'] ?? null) ? $answer['head'] : [];
         $ref = $head['ref'] ?? null;
         $sha = $head['sha'] ?? null;
 
-        return is_string($ref) && '' !== $ref && is_string($sha) && '' !== $sha ? ['ref' => $ref, 'sha' => $sha] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        if (!is_string($ref) || '' === $ref || !is_string($sha) || '' === $sha) {
+            throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        }
+
+        return $sha === $admitted->hash ? ['ref' => $ref, 'sha' => $sha] : null;
     }
 
     // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity: the newest entry that set the branch to this head names who put it there, and the author's own account id must be that actor (#5102).
     /**
-     * @param array{ref: string, sha: string} $head
+     * @param array{ref: string, sha: string}|null $head
      */
-    private function pushedItsOwnHead(PullRequestAddress $pull, array $head, int $account): bool
+    private function pushedItsOwnHead(PullRequestAddress $pull, ?array $head, int $account): bool
     {
+        if (null === $head) {
+            return false;
+        }
+
         $query = http_build_query(['ref' => 'refs/heads/'.$head['ref'], 'direction' => 'desc', 'per_page' => 100]);
         $answer = $this->github->ofInstallation($pull->repositoryPath().'/activity?'.$query, $this->tokens->current()->value);
         $arrival = array_find($this->activitiesIn($answer), static fn (array $activity): bool => $head['sha'] === $activity['after']);
@@ -149,10 +149,20 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     {
         $after = is_array($activity) ? ($activity['after'] ?? null) : null;
         $type = is_array($activity) ? ($activity['activity_type'] ?? null) : null;
-        $actor = is_array($activity) && array_key_exists('actor', $activity) ? $activity['actor'] : false;
-        // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null; any other actor must be an object with an id, because a bare number is no account GitHub names.
-        $account = null === $actor ? null : (is_array($actor) ? ($actor['id'] ?? false) : false);
+        $account = is_array($activity) && array_key_exists('actor', $activity) ? $this->accountOf($activity['actor']) : false;
 
-        return is_string($after) && is_string($type) && (null === $account || is_int($account)) ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        return is_string($after) && is_string($type) && false !== $account ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+    }
+
+    // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null; any other actor must be an object with an integer id, because a bare number names no account GitHub vouches for.
+    private function accountOf(mixed $actor): int|false|null
+    {
+        if (null === $actor) {
+            return null;
+        }
+
+        $account = is_array($actor) ? ($actor['id'] ?? null) : null;
+
+        return is_int($account) ? $account : false;
     }
 }

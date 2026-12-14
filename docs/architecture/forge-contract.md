@@ -202,7 +202,9 @@ Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite 
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included). A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included).
+
+A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
 `GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own account pushed the head (issues #4967 and #5102), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
 

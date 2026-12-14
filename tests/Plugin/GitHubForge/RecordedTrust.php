@@ -62,7 +62,7 @@ final class RecordedTrust
     public const string PULL_BY_APP_MERGING_ITS_HEAD = 'https://github.com/acme/widget/pull/20';
     public const string PULL_BY_APP_WHOSE_PUSHER_WAS_DELETED = 'https://github.com/acme/widget/pull/21';
     public const string PULL_BY_APP_AFTER_ITS_HEAD_MOVED = 'https://github.com/acme/widget/pull/22';
-    // The head the watcher admitted before the App pushed over it: alice pushed it, the pull request answer already reports the App's newer head.
+    // Apart from the recorded answer, because the watcher admitted this head (alice pushed it) before the App pushed over it, and the answer already reports the App's newer head.
     public const string HEAD_BEFORE_THE_MOVE = '3434343434343434343434343434343434343434';
     public const string PULL_BY_APP_WITH_SCALAR_ACTOR = 'https://github.com/acme/widget/pull/23';
     public const string PULL_BY_APP_WITHOUT_HEAD_BRANCH = 'https://github.com/acme/widget/pull/24';

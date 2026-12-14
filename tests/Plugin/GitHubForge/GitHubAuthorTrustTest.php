@@ -166,10 +166,10 @@ final class GitHubAuthorTrustTest extends TestCase
         self::assertCount(1, $this->logger->lines);
     }
 
-    // Forced order of #5102: the watcher admits head A (alice pushed it), then the App pushes head B before the trust check reads the pull request.
+    // The order is forced, because the race needs the watcher to admit head A (alice pushed it) and the App to push head B before the trust check reads the pull request (#5102).
     public function testAnAppIsNotTrustedForAHeadAnotherAccountPushedWhenItsBranchMovedBeforeTheCheck(): void
     {
-        self::assertFalse($this->trust()->isAuthorTrusted(new ChangeId(RecordedTrust::PULL_BY_APP_AFTER_ITS_HEAD_MOVED), new CommitId(RecordedTrust::HEAD_BEFORE_THE_MOVE)));
+        self::assertFalse($this->isTrustedAt(RecordedTrust::PULL_BY_APP_AFTER_ITS_HEAD_MOVED, new CommitId(RecordedTrust::HEAD_BEFORE_THE_MOVE)));
         self::assertSame([], $this->logger->lines);
         $this->assertNoActivityWasAsked();
     }
@@ -328,7 +328,13 @@ final class GitHubAuthorTrustTest extends TestCase
     #[NoDiscard]
     private function isTrusted(string $change): bool
     {
-        return $this->trust()->isAuthorTrusted(new ChangeId($change), RecordedTrust::headOf($change));
+        return $this->isTrustedAt($change, RecordedTrust::headOf($change));
+    }
+
+    #[NoDiscard]
+    private function isTrustedAt(string $change, CommitId $head): bool
+    {
+        return $this->trust()->isAuthorTrusted(new ChangeId($change), $head);
     }
 
     private function assertNoPermissionWasAsked(): void

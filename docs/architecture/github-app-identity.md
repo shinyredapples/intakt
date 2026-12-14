@@ -60,7 +60,9 @@ A `User` author is asked through `SteeringTrustCheck::check()`, and the answer i
 
 A `Bot` author (a GitHub App, issues #4967 and #5102) is not asked through the collaborator permission, because GitHub answers `GET /repos/{owner}/{repo}/collaborators/{login}/permission` for an App's bot account with `"permission": "none"` even when its installation can write. Instead `GitHubAuthorTrust` reads [List repository activities](https://docs.github.com/rest/repos/repos#list-repository-activities), `GET /repos/{owner}/{repo}/activity?ref=refs/heads/<head.ref>&direction=desc&per_page=100`, with the installation token.
 
-When the answer's `head.sha` is not the admitted head (the branch moved after the caller read it), the App is untrusted without an activity read, so its push of a newer head never vouches for an older one another account pushed (#5102). Otherwise it takes the newest entry whose `after` is that head. The App is trusted only when that entry's `activity_type` is `push`, `force_push` or `branch_creation` and its `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over).
+When the answer's `head.sha` is not the admitted head (the branch moved after the caller read it), the App is untrusted without an activity read, so its push of a newer head never vouches for an older one another account pushed (#5102).
+
+Otherwise it takes the newest entry whose `after` is that head. The App is trusted only when that entry's `activity_type` is `push`, `force_push` or `branch_creation` and its `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over).
 
 GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so the author's own push shows the author's write access, not only another writer's.
 
