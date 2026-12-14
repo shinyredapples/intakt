@@ -61,7 +61,9 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 
 `intakt:lanes:handed-over` lists handed-over heads (CI unstarted, cycles used), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
-Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
+`intakt:check:pull-request-text` checks a pull request text before it goes out: which Evidence items of the task it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
+
+A build runs it before its push. A first miss is sent back to the Developer: the build stops with `the pull request text is sent back to the Developer:`, the reason and the missing items, and nothing is pushed. A second miss in a row is handed to the Code reviewers: the head is pushed and they see the gap. Planned: the Developer redoes just the text.
 
 Intakt can start a change in a container, away from your files, to see that it boots. A change too slow to install or start counts as a failed boot, so when main boots, it can be sent back. [Details](../reference/user-manual.md)
 

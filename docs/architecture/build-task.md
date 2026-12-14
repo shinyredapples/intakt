@@ -117,7 +117,7 @@ It builds a `BranchPushRequest` of `<project>`, the project's mirror (`BuildChec
 
 The step writes no event of its own beyond its `build_step_ended`, because `PushBranch` already writes the push's ledger events (`push_intended`, `branch_pushed` or `push_refused`) and asks the forge (`ChangeOpening`), before the push, to refuse a branch with an open pull request another account opened; those events come before the step's `build_step_ended`. The push opens no pull request: that is the next step's.
 
-A failure is not retried and not sent back to the builder, also not a conflict with main; nothing here merges, reviews or labels.
+A failure is not retried and not sent back to the Developer, also not a conflict with main; nothing here merges, reviews or labels.
 
 ## The pull request step
 

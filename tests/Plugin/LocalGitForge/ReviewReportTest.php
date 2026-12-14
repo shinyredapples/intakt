@@ -86,7 +86,7 @@ final class ReviewReportTest extends TestCase
     {
         $lines = $this->report()->asLines($this->review(Decision::Changes));
 
-        self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'judge:')));
+        self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'verdict step:')));
     }
 
     public function testTheJudgesNoteIsPrintedWithItsControlBytesVisible(): void
