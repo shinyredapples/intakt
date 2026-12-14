@@ -175,7 +175,7 @@ if [[ $container_engine == docker ]] && ! php bin/console intakt:job:sweep --no-
     exit 1
 fi
 
-# Before any consumer starts, because a hard kill or a host reboot gives the consumers no time to give their messages back, which would then wait the 90-minute redeliver timeout; a delivery whose consumer still lives keeps its lock and stays. Also without the sweep, because every install queues on Doctrine. Reviewer messages still wait, until their holds can be ended too.
+# Before any consumer starts, because a hard kill or a host reboot gives the consumers no time to give their messages back, which would then wait the 90-minute redeliver timeout; a delivery whose consumer still lives keeps its lock and stays. Also without the sweep, because every install queues on Doctrine. A reviewer message given back ends the hold its delivery took, so its reviewer starts again at once.
 if ! php bin/console intakt:messenger:recover-async-deliveries --no-interaction; then
     echo "intakt: could not give back the deliveries of consumers an earlier start left, so nothing is started; the reason is above" >&2
     exit 1
