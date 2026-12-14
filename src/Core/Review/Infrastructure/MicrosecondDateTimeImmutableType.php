@@ -23,13 +23,13 @@ final class MicrosecondDateTimeImmutableType extends DateTimeImmutableType
         return parent::convertToDatabaseValue($value, $platform);
     }
 
-    // Only PostgreSQL and MySQL round to whole seconds by default; SQLite keeps the text as written.
-    public function getSQLDeclaration(array $column, AbstractPlatform $platform): string
+    // Kept apart from getSQLDeclaration(), which stays the parent's: DBAL reads no fractional digits back from a schema, so a declaration with them would never match the stored column (WidenMicrosecondColumns sets this one as the column definition, which DBAL leaves out of the comparison). Null on SQLite, which keeps the text as written.
+    public function fractionalDeclaration(AbstractPlatform $platform): ?string
     {
         return match (true) {
             $platform instanceof PostgreSQLPlatform => 'TIMESTAMP(6) WITHOUT TIME ZONE',
             $platform instanceof AbstractMySQLPlatform => 'DATETIME(6)',
-            default => parent::getSQLDeclaration($column, $platform),
+            default => null,
         };
     }
 }

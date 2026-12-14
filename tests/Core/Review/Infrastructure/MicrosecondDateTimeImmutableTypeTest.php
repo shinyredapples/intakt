@@ -37,23 +37,29 @@ final class MicrosecondDateTimeImmutableTypeTest extends TestCase
         self::assertSame('2026-12-12 10:00:00.000000', new MicrosecondDateTimeImmutableType()->convertToPHPValue('2026-12-12 10:00:00', new SQLitePlatform())->format('Y-m-d H:i:s.u'));
     }
 
-    public function testPostgreSqlDeclaresSixFractionalDigits(): void
+    public function testPostgreSqlCreatesSixFractionalDigits(): void
     {
-        self::assertSame('TIMESTAMP(6) WITHOUT TIME ZONE', new MicrosecondDateTimeImmutableType()->getSQLDeclaration([], new PostgreSQLPlatform()));
+        self::assertSame('TIMESTAMP(6) WITHOUT TIME ZONE', new MicrosecondDateTimeImmutableType()->fractionalDeclaration(new PostgreSQLPlatform()));
     }
 
-    public function testMySqlDeclaresSixFractionalDigits(): void
+    public function testMySqlCreatesSixFractionalDigits(): void
     {
-        self::assertSame('DATETIME(6)', new MicrosecondDateTimeImmutableType()->getSQLDeclaration([], new MySQLPlatform()));
+        self::assertSame('DATETIME(6)', new MicrosecondDateTimeImmutableType()->fractionalDeclaration(new MySQLPlatform()));
     }
 
-    public function testMariaDbDeclaresSixFractionalDigits(): void
+    public function testMariaDbCreatesSixFractionalDigits(): void
     {
-        self::assertSame('DATETIME(6)', new MicrosecondDateTimeImmutableType()->getSQLDeclaration([], new MariaDBPlatform()));
+        self::assertSame('DATETIME(6)', new MicrosecondDateTimeImmutableType()->fractionalDeclaration(new MariaDBPlatform()));
     }
 
-    public function testSqliteKeepsThePlainDeclaration(): void
+    public function testSqliteNeedsNoFractionalDeclaration(): void
     {
-        self::assertSame('DATETIME', new MicrosecondDateTimeImmutableType()->getSQLDeclaration([], new SQLitePlatform()));
+        self::assertNull(new MicrosecondDateTimeImmutableType()->fractionalDeclaration(new SQLitePlatform()));
+    }
+
+    // The parent's, because DBAL reads a stored column back without its fractional digits, and the schema validator compares the two by this declaration.
+    public function testTheComparedDeclarationIsThePlainOne(): void
+    {
+        self::assertSame('TIMESTAMP(0) WITHOUT TIME ZONE', new MicrosecondDateTimeImmutableType()->getSQLDeclaration([], new PostgreSQLPlatform()));
     }
 }
