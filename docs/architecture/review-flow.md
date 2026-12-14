@@ -116,7 +116,7 @@ The change's finding ledger does not keep which reviewer reported which id. The 
 
 Another reviewer's finding of the same text that differs in any of those fields (another severity, requirement, evidence, `regression` or `gate_gap`) never counts for it. The severity that counts is the ledger's, which a new finding's stored verdict already holds, because `GoalpostRule` is applied before the verdict is stored.
 
-Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M reviewers approve`) counts such a reviewer as approving.
+Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M Code reviewers approve`) counts such a reviewer as approving.
 
 Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
@@ -139,7 +139,7 @@ The other tests:
 - `ReviewChangeTest`, with the scripted vendor: P3s all deferred, or rejected, approve with an empty act list while the shown verdict stays `changes`. A P3 marked act, or a P2 beside a deferred P3, gives `changes` with that finding on the act list. A dropped P2 or P3, a P3 the verdict step left without a mark and a `changes` verdict naming a reserved failure id are `blocked` with an empty act list.
 - `DecidedFindingsTest`: only a P3 marked `reject` is among the rejected.
 - `FindingsAcrossRoundsTest`: every reviewer is told its round's number.
-- `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
+- `PublishVerdictTest`, for a `reviewer-for-loop` project: a deferred P3 is published as `2 of 2 Code reviewers approve; findings to act on: 0.` with `success`, and a P2 beside a deferred P3 is published as changes naming only the P2.
 - `LedgerRoundsTest`: the page counts the recorded vote, and an older row without votes decides as given.
 - `RoundLedgerPayloadsTest` and `RoundLedgerReadingTest`: the `votes` written and read back.
 - `VerdictTest`, `SymfonyAiVendorTest` and `ReviewerVerdictTest`: a P3-only `changes` from a blind CLI or on cut input is refused, and so is one whose P2 names no requirement in round 2. A `changes` with a P1, with a P2 that names a requirement, or with that P2 in round 1 is kept.
@@ -198,7 +198,7 @@ The class and test names in this section are the ones in the code: #4458 and #46
 
 A merged entry keeps its own note, or else the first note of a finding it merged. The `review_act_list` and `start_review` answers show it as `verdict_note`, fenced (see the note of a `Finding` in [Review verdicts](review-verdicts.md)).
 
-The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `judge: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
+The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `verdict step: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
 
 Reported findings at one file and line, both among the act ids, become one entry: the highest severity, the id and text of the first reviewer in panel order (when that finding is a P3, of the first P1 or P2 that joins it, so a P3's text never shows under a higher severity), and the ids of the others in `merged`, each listed once and never the entry's own id (a finding reported twice with one id merges nothing).
 
@@ -339,13 +339,25 @@ A recorded finding stays out of scope when all four hold:
 1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a symbol, no risk tag, a kind other than `logic`, and a finding text that is one whole sentence of a few fixed forms with the symbol right beside the absence: "nothing calls Cart::total" (or "no production code calls"), "no production caller of Cart::total", "Cart::total has no production caller", "Cart::total is never called", "Cart::total is unused", followed by nothing but "in production", "at line 14" or "yet".
 2. `SuccessorDecisions::successorsOf()` names an issue: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`), outside fenced code blocks, has one sentence "The caller of `Cart::total` moves to #12" ("is deferred to #12", "goes to #12") that ends there. The item holds no word that keeps the work (not, never, keep, stays, here, this change).
 3. That issue number is the one the latest earlier round's task named for the symbol, when it named any (`ScopedFindings::previousOf()`), so a decision that changes `#12` to `#13` ends the exception.
-4. `ProductionCallers::addedFor()`: no hunk that adds code outside the root `tests/` and `docs/` folders, `*Test.php` and `.md` files mentions the symbol's last part, in any letter case, once comments and its own declaration are cut out. The whole new side of the hunk counts, context lines too, so an added receiver whose `->total()` is on a context line is a caller; a same-name method that forwards to it is one too.
+4. `ProductionCallers::addedFor()`: no hunk that adds code outside the root `tests/` and `docs/` folders, `*Test.php` and `.md` files mentions the symbol's last part, in any letter case, once comments and its own declaration are cut out, and no hunk there uncomments such a mention. The whole new side of the hunk counts, context lines too, so an added receiver whose `->total()` is on a context line is a caller; a same-name method that forwards to it is one too.
 
    In a `.php` file, PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, and a block comment the hunk leaves open counts as code. In any other file every added line is code.
+
+   A `.php` hunk with deleted lines also counts when it uncomments the symbol, though it adds no line (#5066): the tokenizer reads both sides with every comment cut out, a block comment the hunk leaves open too, and a mention that is code on a context line's new side, at the same column as a comment on its old side, is a caller.
+
+   Git splits the deleted delimiters of a long comment into two hunks, so a side that ends inside a block comment starts the file's next hunk inside it. Git does not show the lines between the two hunks, so a call there is not seen and the exception holds; uncommenting lines that do not mention the symbol keeps it too.
+
+   So a hunk that deletes only the `/*` and `*/` lines around `$cart->total();` ends the exception, while a deletion beside a mention that was already code, or one that leaves it inside a comment, does not.
 
 Any other wording keeps the reviewer's severity. A second sentence ("Nothing calls Cart::total. It also drops the discount."), "Nothing uses Cart::total", "Cart::total output is never used", "The result of Cart::total is unused" and "nothing calls Invoice::total" are no such claim.
 
 In the decisions, `Invoice::total`, a bare `total()`, "Wiring `Cart::total` into checkout goes to #12", "`Cart::total`'s caller moves to #12", a sentence inside a code fence, `Sales\Cart::total` for a claim on `Billing\Cart::total` or on a `Cart::total` without a namespace, and "The caller of Cart::total is required now, but rounding moves to #12." move nothing.
+
+A code fence opens only on a line indented at most three spaces from its container's content (a fence under a list item such as `10.` or a nested bullet is measured from that item's content column, in `ExampleFences`), and ends where Markdown ends it (#5065): at a line indented at most three spaces that holds only the opener's character, at least as many times as the opener, and blanks.
+
+A backtick opener holds no backtick after its run, while a tilde opener may. A list marker counts only when a blank or the line end follows it, so `---` is a thematic break and opens no item. Markers that start nested items on one line (`- - `) each open their own content column.
+
+A marker indented four spaces or a tab, a shorter one, one of the other character or one followed by text stays inside the example, so a decision after it moves nothing; a decision after a longer valid closer counts. A fence left open runs to the end of the task. Tests: `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`, `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`.
 
 `ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
 
@@ -869,7 +881,7 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment, and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
+The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
 <a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists.
 
@@ -879,13 +891,27 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 <a id="recovered-owner-findings"></a>`bin/console intakt:review:recover-owner-findings` (issue #5046, part 2 of #5038; `UseCase/RecoverOwnerFindings/OwnerFindingsRecovery`) fills both owner-findings columns of each round published before `Version20261213100000`: a status that counts and both columns null (`ReviewRound::publishedBeforeOwnerFindingsWereKept()`). The value comes from `VerdictForTheLoop::recoveredOwnerFindingsOf()`: the round's `JudgeDone` event and the merged act list `StoredFindings::actListOf()` builds from it, by the same `LoopReviewComment::ownerFindings()` rule. A replay, a round that is not judged and a blocked decision recover `none`.
 
-Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`), under the round's row lock, which the publication's record takes too.
+Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`; a status time in whole seconds, which is all the release before writes, gets one microsecond added to both columns, see below), under the round's row lock, which the publication's record takes too.
 
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
-`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them. That release publishes only after a rollback, so never in the second this release published.
+`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the microsecond. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (tests `OwnerFindingsAfterRollbackTest` and `PublishVerdictTest::testOwnerFindingsAnOlderReleasePublishedOverStayUnknown`), and are not recovered, since that write may have withdrawn them.
+
+<a id="status-time-fraction"></a>Its clock may read the very second this release published in (issue #5060). It writes whole seconds, though, and this release never stores a whole second in `published_status_at`: `KeptPublication::taken()` and `withOwnerFindings()` add one microsecond to a moment whose fraction is zero. So even a rewrite in the same second leaves the two columns unequal (tests `OwnerFindingsAfterRollbackTest::testAWithdrawalInTheSameSecondTheReleaseBeforePublishedLeavesTheOwnerFindingsUnknown` and `PublishVerdictTest::testRecoveredOwnerFindingsAnOlderReleasePublishedOverInTheSameSecondStayUnknown`).
+
+`KeptPublication::at()` takes a fraction of exactly one microsecond off again, so `ReviewRound::publishedAt()` reads the clock's moment. A clock that really read one microsecond past a second is read one microsecond early too; no reader tells the two apart.
+
+`published_at` keeps the marker `1970-01-01 00:00:00`, which every release since `Version20261212110000` reads. A row whose two columns hold the same whole second was written by the release before this fix and still reads its owner findings. A same-second rewrite of such a row by the release before `Version20261213100000` cannot be told apart from it, so it reads the owner findings as kept.
+
+Both columns are mapped to the DBAL type `microsecond_datetime_immutable` (`Review/Infrastructure/MicrosecondDateTimeImmutableType`, registered in `config/packages/doctrine.yaml`). It writes a fraction only when there is one, so a whole second is stored as the plain type stores it. Its declaration stays the plain type's, because DBAL reads a stored column back without its fractional digits and `doctrine:schema:validate` compares by declaration.
+
+A schema the ORM's schema tool builds from the mapping (the tests' schema) gets `TIMESTAMP(6) WITHOUT TIME ZONE` on PostgreSQL and `DATETIME(6)` on MySQL and MariaDB as the column definition, which DBAL leaves out of the comparison. The listener `Review/Infrastructure/WidenMicrosecondColumns` sets it on `postGenerateSchema`, by the platform of the entity manager that builds the schema, so a SQLite test manager keeps the plain declaration.
+
+Migration `Version20261214100000` widens the two columns in place on those engines, and does nothing on SQLite, which keeps the text as written. The releases before still write whole seconds into the widened columns, and Doctrine's plain type reads a fraction with its fallback parser, so a rollback keeps working. The way back rounds the fractions away.
+
+Before rounding, the way back sets `published_owner_findings` to null on every row whose `published_owner_findings_at` differs from `published_status_at`, on SQLite too. Rounding could make the two times equal, so stale owner findings would count again. The owner-findings time stays, so the recovery skips the row, which reads as unknown, as after a rollback rewrite (tests in `ReviewRoundPublicationPrecisionMigrationTest`).
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
@@ -935,7 +961,7 @@ Each of these runs twice from one data provider (`publishedRoundKinds`): once on
 
 A round the forge never took and one the release before published over are not filled (null), a filled round is not filled again, and a recovery that read a round before its withdrawal was recorded leaves the withdrawal's `none`.
 
-`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
+`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown, also with a status time in the same second; the marker stays `1970-01-01 00:00:00`; owner findings stored in whole seconds by the release before this fix still read back.
 
 In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
@@ -956,6 +982,8 @@ It leaves an approval approved for a red line before the opening (a second befor
 It also checks that a change without rounds reads no other pull request's address, a round of `/pull/123` gives no status to `/pull/12`, another spelling of a pull request finds its round, a local branch matches only its exact spelling, and a spelling with a leading NUL byte finds its round; the read is scoped as `ReviewRounds::ofEverySpelling()` is.
 
 `tests/Application/ReviewRoundPublicationMigrationTest.php`: null for a round stored before the migration, a round stored without the column, and the way back. `tests/Application/ReviewRoundPublishedStatusMigrationTest.php` checks the same three for `published_status` and `published_status_at`, and that the release before, publishing a kept round again, replaces the marker in `published_at` and leaves `published_status_at`. On the way back the migration first copies `published_status_at` into `published_at` on every row whose `published_at` holds the marker and whose `published_status_at` is set, so the release before reads the real publication time (`testTheWayBackGivesAKeptPublicationItsRealTimeAgain`).
+
+`tests/Application/ReviewRoundPublicationPrecisionMigrationTest.php` checks the statements of `Version20261214100000` on each platform, both ways, and `tests/Core/Review/Infrastructure/MicrosecondDateTimeImmutableTypeTest.php` tests its type without a database. `tests/Core/Review/Infrastructure/WidenMicrosecondColumnsTest.php` checks the column definition per platform of the building manager, a plain time column left alone, and that a widened column equals the plain time column DBAL reads back from PostgreSQL.
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 

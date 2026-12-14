@@ -82,7 +82,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester = $this->executed(self::TASK, "feat: check it\n\n- E1: red\n");
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('failed, sent back to the builder: the pull request text does not reference every top-level Evidence item of the task', $this->flat($tester));
+        self::assertStringContainsString('failed, sent back to the Developer: the pull request text does not reference every top-level Evidence item of the task', $this->flat($tester));
         self::assertStringContainsString('missing: E2', $tester->getDisplay());
     }
 
@@ -92,7 +92,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester = $this->executed(self::TASK, "feat: check it\n\n- E1: red\n");
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('failed, handed to the reviewers: the pull request text does not reference every top-level Evidence item of the task', $this->flat($tester));
+        self::assertStringContainsString('failed, handed to the Code reviewers: the pull request text does not reference every top-level Evidence item of the task', $this->flat($tester));
     }
 
     public function testAReferenceInTheTitleIsNoReferenceInTheBody(): void
@@ -108,7 +108,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester = $this->executed('Fix it.', "fix: it\n\n".str_repeat('a', 4001));
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('failed, sent back to the builder: the pull request body is over the cap', $this->flat($tester));
+        self::assertStringContainsString('failed, sent back to the Developer: the pull request body is over the cap', $this->flat($tester));
         self::assertStringContainsString('body: 4001 characters, cap 4000', $tester->getDisplay());
     }
 
@@ -157,7 +157,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('[ERROR] failed: the pull request text does not reference', $own);
         self::assertStringContainsString('missing: E2', $own);
-        self::assertStringContainsString('failed, sent back to the builder', $this->flat($build));
+        self::assertStringContainsString('failed, sent back to the Developer', $this->flat($build));
         self::assertSame([LedgerEventKind::PullRequestTextSentBack], $this->ledger->kinds());
     }
 
@@ -205,9 +205,9 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $codes[] = $run('incomplete.md');
 
         self::assertSame([Command::SUCCESS, Command::FAILURE, Command::FAILURE], $codes);
-        self::assertStringContainsString('failed, sent back to the builder', $first);
+        self::assertStringContainsString('failed, sent back to the Developer', $first);
         self::assertStringContainsString('missing: E2, E3', $first);
-        self::assertStringContainsString('failed, handed to the reviewers', $this->flat($tester));
+        self::assertStringContainsString('failed, handed to the Code reviewers', $this->flat($tester));
     }
 
     public function testAnUnexpectedExceptionWhileRoutingTheTextPassesThrough(): void

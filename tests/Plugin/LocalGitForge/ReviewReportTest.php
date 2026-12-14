@@ -79,21 +79,21 @@ final class ReviewReportTest extends TestCase
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted('Rejected: unreachable.')));
 
-        self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'judge: Rejected: unreachable.'], array_slice($lines, 5, 2));
+        self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'verdict step: Rejected: unreachable.'], array_slice($lines, 5, 2));
     }
 
     public function testAnActEntryWithoutAJudgesNotePrintsNoJudgeLine(): void
     {
         $lines = $this->report()->asLines($this->review(Decision::Changes));
 
-        self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'judge:')));
+        self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'verdict step:')));
     }
 
     public function testTheJudgesNoteIsPrintedWithItsControlBytesVisible(): void
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted("Rejected.\e[2J<info>")));
 
-        self::assertContains('judge: Rejected.\x1b[2J\<info\>', $lines);
+        self::assertContains('verdict step: Rejected.\x1b[2J\<info\>', $lines);
     }
 
     public function testTheJsonActListRowCarriesTheJudgesNoteAndValidatesAgainstTheDocumentedSchema(): void

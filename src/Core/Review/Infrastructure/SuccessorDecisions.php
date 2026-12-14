@@ -7,8 +7,6 @@ namespace Intakt\Core\Review\Infrastructure;
 // Only a decision item that moves the symbol's caller to an issue by number, because a decision that keeps the work here, names another class's symbol or says it ambiguously must leave the claim to the reviewer.
 final readonly class SuccessorDecisions
 {
-    // Up to its closing fence or the end of the task, because an example in a fence decides nothing and an unclosed fence must not let its text count.
-    private const string FENCE = '/^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[ \t]*$|\z)/ms';
     private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
     private const string HEADING = '/^#{1,6}[ \t]/m';
     private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';
@@ -16,6 +14,10 @@ final readonly class SuccessorDecisions
     private const string MOVED_CALLER = '/^(?:the\s+)?(?:production\s+)?caller\s+of\s+%1$s\s+(?:moves|is\s+deferred|goes)\s+to\s+#(\d+)\s*\.?$/i';
     private const string RETAINED = '/\b(?:not|never|no\s+longer|keeps?|kept|retains?|retained|stays?|remains?|here|this\s+(?:change|issue|part|pull\s+request))\b|n\'t\b/i';
     private const string SENTENCE_END = '/(?<=[.!?;])\s+/';
+
+    public function __construct(private ExampleFences $examples = new ExampleFences())
+    {
+    }
 
     // The issue numbers the decisions move the symbol's caller to, none when no decision does, because a changed number is a changed boundary that must end the exception.
     /**
@@ -25,7 +27,7 @@ final readonly class SuccessorDecisions
     {
         $successors = [];
 
-        foreach ($this->itemsOf((string) preg_replace(self::FENCE, '', $task)) as $item) {
+        foreach ($this->itemsOf($this->examples->without($task)) as $item) {
             if (1 === preg_match(self::RETAINED, $item)) {
                 continue;
             }

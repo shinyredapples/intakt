@@ -32,7 +32,7 @@ final readonly class IssueReviewCredentialCommand
         }
 
         if (RoundState::Judged === $state) {
-            $io->error('The round is judged, so its head is no longer under review.');
+            $io->error('The Code reviewers\' verdict step has decided the round, so its head is no longer under review.');
 
             return Command::FAILURE;
         }

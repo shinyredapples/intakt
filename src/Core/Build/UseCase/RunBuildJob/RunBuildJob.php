@@ -108,11 +108,11 @@ final readonly class RunBuildJob
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
-            throw new InvalidArgumentException(sprintf('The builder\'s tool time limit must be a whole number of seconds, not %s.', get_debug_type($toolTimeLimitSeconds)));
+            throw new InvalidArgumentException(sprintf('The Developer\'s tool time limit must be a whole number of seconds, not %s.', get_debug_type($toolTimeLimitSeconds)));
         }
         // Below the allowance, because a tool call that outlives the session is cut with it anyway.
         if ($toolTimeLimitSeconds < 1 || $toolTimeLimitSeconds >= self::ALLOWANCE_SECONDS) {
-            throw new InvalidArgumentException(sprintf('The builder\'s tool time limit must be at least 1 second and below the session\'s allowance of %d seconds, not %d.', self::ALLOWANCE_SECONDS, $toolTimeLimitSeconds));
+            throw new InvalidArgumentException(sprintf('The Developer\'s tool time limit must be at least 1 second and below the session\'s allowance of %d seconds, not %d.', self::ALLOWANCE_SECONDS, $toolTimeLimitSeconds));
         }
         $this->toolTimeLimitSeconds = $toolTimeLimitSeconds;
     }
@@ -209,7 +209,7 @@ final readonly class RunBuildJob
         $script = realpath($this->precheckScript);
 
         if (false === $script || !is_file($script) || !is_readable($script)) {
-            throw new IOException(sprintf('The builder\'s check script "%s" is not a readable file.', $this->precheckScript), path: $this->precheckScript);
+            throw new IOException(sprintf('The Developer\'s check script "%s" is not a readable file.', $this->precheckScript), path: $this->precheckScript);
         }
 
         return new JobInput($script, BuilderPrompt::PRECHECK);
