@@ -98,7 +98,7 @@ final readonly class ReviewReport
             return null;
         }
 
-        return 'judge: '.$this->text->of($note);
+        return 'verdict step: '.$this->text->of($note);
     }
 
     // Only the parts a vendor reported, so a round without caching reads as before.

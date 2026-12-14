@@ -9,27 +9,28 @@ use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
-use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestStates;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
-use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
-use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -73,6 +74,14 @@ final class ScriptedGitHub
     // Null refuses `/app`, because a retry must fail when it cannot check the author of an open pull request against the App.
     public ?string $appSlug = 'intakt';
 
+    // The state every read of one pull request answers with beside its text, so a test can merge or close it between two steps.
+    public string $pullState = 'open';
+
+    public bool $pullMerged = false;
+
+    // What the forges it builds logged, so a test sees why a publication posted nothing.
+    public readonly BufferingLogger $log;
+
     /** @var list<array<mixed>> */
     private array $comments = [];
 
@@ -89,6 +98,7 @@ final class ScriptedGitHub
         private readonly LockFactory $locks = new LockFactory(new InMemoryStore()),
     ) {
         $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $this->log = new BufferingLogger();
     }
 
     public function passTime(int $seconds): void
@@ -111,7 +121,15 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubForge($calls, $checked, new SecretScan(dirname(__DIR__, 3), 'gitleaks'), new PostedComments($calls, $checked, self::APP_ID), new VerdictLocks($this->locks), new GitHubAppSetting(self::APP_ID, new NullLogger()), new PullRequestOpenFindings($calls, $checked));
+        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
+    }
+
+    // The read the review start makes, over the same answers as the publication, so a test can merge the pull request between the two.
+    public function pullRequestStates(string $project = 'alpha', string $repository = 'acme/widgets'): GitHubPullRequestStates
+    {
+        [$calls, $checked] = $this->stack();
+
+        return new GitHubPullRequestStates(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([$project => ['github' => $repository]])));
     }
 
     public function openFindings(): PullRequestOpenFindings
@@ -180,8 +198,8 @@ final class ScriptedGitHub
             return $this->pulls($url);
         }
 
-        if (null !== $this->pull && 1 === preg_match('~/pulls/\d+$~', $path)) {
-            return $this->pullRead($this->pull);
+        if (1 === preg_match('~/pulls/(\d+)$~', $path, $number)) {
+            return $this->pullRead(['number' => (int) $number[1], 'state' => $this->pullState, 'merged' => $this->pullMerged, ...$this->pull ?? []]);
         }
 
         return new MockResponse(json_encode(str_contains($url, 'page=1') ? $this->comments : [], JSON_THROW_ON_ERROR), ['http_code' => 200]);

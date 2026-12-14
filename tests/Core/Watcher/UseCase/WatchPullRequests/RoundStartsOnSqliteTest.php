@@ -24,6 +24,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -34,6 +36,7 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 
 // A second connection on the same database file, as another worker of an install, because only a real SQLite writer lock shows whether the title read waits inside the start transaction. On another database the test skips: only a file-backed SQLite has that lock.
 #[Group('persistence')]
@@ -89,7 +92,7 @@ final class RoundStartsOnSqliteTest extends KernelTestCase
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
 
-        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class))
+        new RoundStarts(new RecordingCommandBus(), $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()))
             ->admittedAs(self::createStub(AdmittedReviewHead::class))
             ->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
 

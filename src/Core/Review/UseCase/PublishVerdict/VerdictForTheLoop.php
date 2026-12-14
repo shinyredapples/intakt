@@ -118,7 +118,7 @@ final readonly class VerdictForTheLoop
         $judged = $this->ledger->judgeDoneOf($round->id()->toRfc4122());
         $act = $this->findings->actListOf($round, $judged);
         $approvals = count(array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Approve === $vote->verdict->verdict));
-        $summary = sprintf('%d of %d reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
+        $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
         return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()));
     }

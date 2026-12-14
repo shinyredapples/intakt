@@ -12,6 +12,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
+use Symfony\Component\Uid\Uuid;
 
 // Runs the other work right after a row of one kind was appended, so a test can force a competing writer's row in before the appender's next step.
 final readonly class AfterLedgerAppendOf implements Ledger
@@ -65,6 +67,16 @@ final readonly class AfterLedgerAppendOf implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->inner->readOfKindWithoutSubject($kind);
+    }
+
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKinds(...$kinds);
+    }
+
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return $this->inner->readOfKindsFrom($first, $subjects, ...$kinds);
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents

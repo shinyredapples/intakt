@@ -35,13 +35,13 @@ final class ForwardedProgress implements ReviewProgress
     private function messageFor(RoundProgress $progress): string
     {
         if ($progress->judged) {
-            return 'The round is judged.';
+            return 'The verdict step has decided the round.';
         }
 
         if ($progress->reviewersFinished === $progress->reviewers) {
-            return 'All reviewers finished, the judge is reading their findings.';
+            return 'All Code reviewers finished, their verdict step is reading their findings.';
         }
 
-        return sprintf('%d of %d reviewers finished.', $progress->reviewersFinished, $progress->reviewers);
+        return sprintf('%d of %d Code reviewers finished.', $progress->reviewersFinished, $progress->reviewers);
     }
 }

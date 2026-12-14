@@ -12,6 +12,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Tests\Support\EventsReadFrom;
 use Override;
 use RuntimeException;
 use Symfony\Component\Uid\Uuid;
@@ -82,6 +84,34 @@ final class HaltLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
+    }
+
+    #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->reads[$kind->value] = ($this->reads[$kind->value] ?? 0) + 1;
+        }
+
+        if (in_array($this->unreadable, $kinds, true)) {
+            throw new RuntimeException('the ledger cannot be read');
+        }
+
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        foreach ($kinds as $kind) {
+            $this->reads[$kind->value] = ($this->reads[$kind->value] ?? 0) + 1;
+        }
+
+        if (in_array($this->unreadable, $kinds, true)) {
+            throw new RuntimeException('the ledger cannot be read');
+        }
+
+        return new EventsReadFrom($this->recorded)->read($first, $subjects, ...$kinds);
     }
 
     #[Override]

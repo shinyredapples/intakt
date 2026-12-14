@@ -172,7 +172,7 @@ final class PublishVerdictTest extends KernelTestCase
         $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         self::assertSame([
-            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
+            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
             [self::STATUS, ['state' => 'success', 'context' => 'intakt/review', 'description' => 'Intakt approves this head.']],
         ], $this->github->writes);
         self::assertSame([], $this->ownerAsks());
@@ -686,7 +686,7 @@ final class PublishVerdictTest extends KernelTestCase
         $roundId = $this->publishRoundJudgedOn([]);
 
         self::assertSame([
-            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
+            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
             [self::STATUS, ['state' => 'success', 'context' => 'intakt/review', 'description' => 'Intakt approves this head.']],
         ], $this->github->writes);
     }
@@ -696,7 +696,7 @@ final class PublishVerdictTest extends KernelTestCase
         $roundId = $this->publishRoundDeferringEveryP3On(['Look at part 1.' => $this->changes($this->unplaced('A', Severity::P3, 'Name the helper.'))]);
 
         self::assertSame([
-            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
+            [self::COMMENT, ['body' => self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId)]],
             [self::STATUS, ['state' => 'success', 'context' => 'intakt/review', 'description' => 'Intakt approves this head.']],
         ], $this->github->writes);
     }
@@ -707,7 +707,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertStringContainsString("[P2] src/Thing.php:3: Fix the guard.\n", $this->commentBody());
         self::assertStringNotContainsString('Name the helper.', $this->commentBody());
-        self::assertStringContainsString('"summary":"1 of 2 reviewers approve; findings to act on: 1."', $this->commentBody());
+        self::assertStringContainsString('"summary":"1 of 2 Code reviewers approve; findings to act on: 1."', $this->commentBody());
     }
 
     public function testAnApprovalWhoseActListHoldsAP2FilesItAsAFollowUpSoTheLoopReadsAnApprovalToo(): void
@@ -722,7 +722,7 @@ final class PublishVerdictTest extends KernelTestCase
                 '[P2] src/Thing.php:3: Fix the guard.',
                 '',
                 '```json',
-                '{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}',
+                '{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}',
                 '```',
                 '',
                 $this->marker($roundId),
@@ -737,7 +737,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishRoundJudgedOn(['Look at part 1.' => $this->approval($this->placed('F1', Severity::P1, 'The minority reviewer found a bug.'))]);
 
         self::assertSame(['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt asks for changes on this head.'], $this->github->writes[1][1]);
-        self::assertStringContainsString('{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P1","fixable_by":"developer"}]}', $this->commentBody());
+        self::assertStringContainsString('{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P1","fixable_by":"developer"}]}', $this->commentBody());
         self::assertSame(LoopVerdict::Changes, $this->loopReadingOfTheComment());
     }
 
@@ -747,13 +747,13 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame(['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt asks for changes on this head.'], $this->github->writes[1][1]);
         self::assertStringContainsString("\n[P1] (no file): The dependency policy requires owner approval.\n", $this->commentBody());
-        self::assertStringContainsString('{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]}', $this->commentBody());
+        self::assertStringContainsString('{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 Code reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]}', $this->commentBody());
         self::assertSame(LoopVerdict::Changes, $this->loopReadingOfTheComment());
     }
 
     public function testACommentForAnApprovalThatListsAP1DeclaresTheVerdictTheLoopReads(): void
     {
-        $comment = new LoopReviewComment(new CommitId(SampleIdentity::HEAD), Decision::Approve, [$this->placed('F1', Severity::P1, 'The minority reviewer found a bug.')], '2 of 3 reviewers approve; findings to act on: 1.');
+        $comment = new LoopReviewComment(new CommitId(SampleIdentity::HEAD), Decision::Approve, [$this->placed('F1', Severity::P1, 'The minority reviewer found a bug.')], '2 of 3 Code reviewers approve; findings to act on: 1.');
 
         $reviews = new LoopReviewReader()->read('intakt', SampleIdentity::HEAD, [new PullRequestComment('intakt', SampleIdentity::HEAD, $comment->text())]);
 
@@ -793,7 +793,7 @@ final class PublishVerdictTest extends KernelTestCase
                 '[P2] README.md: The guide still names the old flag.',
                 '',
                 '```json',
-                '{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 reviewers approve; findings to act on: 3.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"},{"id":"F2","severity":"P1","fixable_by":"developer"},{"id":"F3","severity":"P2","fixable_by":"developer"}]}',
+                '{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 Code reviewers approve; findings to act on: 3.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"},{"id":"F2","severity":"P1","fixable_by":"developer"},{"id":"F3","severity":"P2","fixable_by":"developer"}]}',
                 '```',
                 '',
                 $this->marker($roundId),
@@ -1006,7 +1006,7 @@ final class PublishVerdictTest extends KernelTestCase
                 '[P2] src/Thing.php:3: The test sends Authorization: [redacted]',
                 '',
                 '```json',
-                '{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}',
+                '{"verdict":"changes","head":"'.SampleIdentity::HEAD.'","summary":"1 of 2 Code reviewers approve; findings to act on: 1.","findings":[{"id":"F1","severity":"P2","fixable_by":"developer"}]}',
                 '```',
                 '',
                 $this->marker($roundId),
@@ -1331,6 +1331,19 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publicationColumns($roundId, 'r.publication.statusAt = :later', ['later' => new DateTimeImmutable('2026-10-30 12:00:01')]);
 
         self::assertSame([0, null], [$this->recovery()->recover(), $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()]);
+    }
+
+    // A status time in whole seconds before and after the recovery, because the release before writes it so, and its clock may read the same second again after another rollback.
+    public function testRecoveredOwnerFindingsAnOlderReleasePublishedOverInTheSameSecondStayUnknown(): void
+    {
+        $roundId = $this->splitApprovalLeavingAnOwnerP2Open();
+        $wholeSecond = ['wholeSecond' => new DateTimeImmutable('2026-10-30 12:00:00')];
+        $this->publicationColumns($roundId, 'r.publication.ownerFindings = NULL, r.publication.ownerFindingsAt = NULL, r.publication.statusAt = :wholeSecond', $wholeSecond);
+        $recovered = $this->recovery()->recover();
+
+        $this->publicationColumns($roundId, 'r.publication.status = :failure, r.publication.statusAt = :wholeSecond', ['failure' => HeadStatus::Failure, ...$wholeSecond]);
+
+        self::assertSame([1, null], [$recovered, $this->fixture->transactions()->stored($roundId)->publishedOwnerFindings()]);
     }
 
     public function testARoundTheForgeNeverTookHasNoOwnerFindingsToRecover(): void
@@ -1679,7 +1692,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function approvedComment(string $roundId): string
     {
-        return self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId);
+        return self::HEADING."\n\n```json\n".'{"verdict":"approve","head":"'.SampleIdentity::HEAD.'","summary":"2 of 2 Code reviewers approve; findings to act on: 0.","findings":[]}'."\n```\n\n".$this->marker($roundId);
     }
 
     /**
@@ -1779,7 +1792,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function openP2Section(string ...$lines): string
     {
-        return implode("\n", ['<!-- intakt-open-findings -->', '**Open P2 findings** (head cccccccccccc)', '', 'The panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.', '', ...$lines, '<!-- /intakt-open-findings -->']);
+        return implode("\n", ['<!-- intakt-open-findings -->', '**Open P2 findings** (head cccccccccccc)', '', 'The Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.', '', ...$lines, '<!-- /intakt-open-findings -->']);
     }
 
     // A second reviewed head, because only there does a split vote approve; its dissent is the owner's P2.

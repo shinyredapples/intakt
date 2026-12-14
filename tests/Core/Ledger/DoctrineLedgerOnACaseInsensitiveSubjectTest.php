@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
@@ -32,6 +33,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
+#[UsesClass(Subjects::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
 final class DoctrineLedgerOnACaseInsensitiveSubjectTest extends KernelTestCase
 {
@@ -68,6 +70,25 @@ final class DoctrineLedgerOnACaseInsensitiveSubjectTest extends KernelTestCase
         self::assertNull($this->ledger->newestOfKindAbout(LedgerEventKind::ReviewerStarted, 'R1'));
     }
 
+    public function testAReadFromAnEventSkipsRowsWhoseSubjectDiffersOnlyInCase(): void
+    {
+        $first = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, 'start', 'R1'))->id;
+        self::assertNotNull($first);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'case variant', 'r1'))->succeeded());
+
+        self::assertSame([], $this->payloadsOf($this->ledger->readOfKindsFrom($first, new Subjects('R1'), LedgerEventKind::ReviewerStarted)));
+    }
+
+    public function testAReadFromAnEventKeepsRowsOfTheExactSubjectAndRowsWithoutOne(): void
+    {
+        $first = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, 'start', 'R1'))->id;
+        self::assertNotNull($first);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'exact', 'R1'))->succeeded());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'no subject'))->succeeded());
+
+        self::assertSame(['exact', 'no subject'], $this->payloadsOf($this->ledger->readOfKindsFrom($first, new Subjects('R1'), LedgerEventKind::ReviewerStarted, LedgerEventKind::UsageRecorded)));
+    }
+
     // Stores the record directly, because no append writes a kind in another letter case.
     public function testTheNewestOfKindAboutReadSkipsANewerRowWhoseKindDiffersOnlyInCase(): void
     {
@@ -99,5 +120,13 @@ final class DoctrineLedgerOnACaseInsensitiveSubjectTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $defaultManager);
 
         return new EntityManager($connection, $defaultManager->getConfiguration());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function payloadsOf(RecordedEvents $events): array
+    {
+        return array_map(static fn (RecordedEvent $event): string => $event->event->payload, array_values(iterator_to_array($events)));
     }
 }

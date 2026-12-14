@@ -65,7 +65,7 @@ Open **Now** in the menu. The board's status line sums it up, such as "Quiet · 
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
+A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page; only shown cards and Working now load reviewers and AI calls. A live update returns to the first page, keeping **Show more** where another page exists.
 
 Working now shows a build until its newest try fails, finishes or stops to ask you a question. An ended build's project stays in the project filter.
 

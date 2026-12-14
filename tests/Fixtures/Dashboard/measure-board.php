@@ -5,15 +5,19 @@ declare(strict_types=1);
 use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\ReviewedRound;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -21,6 +25,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\FailingMains;
@@ -115,6 +120,11 @@ foreach (array_unique(array_column($review, 0)) as $sql) {
     echo '  ', $sql, "\n";
 }
 
+// Every ledger read of the request; one without a condition reads the whole ledger, which since #4859 only the banners and the project filter still do.
+$ledgerReads = array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'FROM ledger_event'));
+$wholeReads = array_filter($ledgerReads, static fn (array $query): bool => !str_contains($query[0], ' WHERE '));
+printf("queries on ledger_event %d (%.1f ms), reading the whole ledger %d\n", count($ledgerReads), array_sum(array_column($ledgerReads, 1)), count($wholeReads));
+
 // Through the board controller's own collaborators, read by reflection, because they are private services a script cannot fetch, and the whole request hides the review read among the page's other reads.
 $controller = $container->get(ShowBoardController::class);
 $ledger = new ReflectionProperty($controller, 'ledger')->getValue($controller);
@@ -132,6 +142,20 @@ $everyCardPriced = static function () use ($pages, $events): mixed {
 };
 printf("card reviews %.0f ms\n", median($everyCardPriced));
 printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
+// The card read alone since #4859, as the live push runs it, timed apart from the banners' reads (the board page places its cards from the banners' whole-ledger read instead): the placing rows read by kind, then the reviewers and calls of the cards the first pages show and of the reviews in progress.
+$boundedCards = static function () use ($pages): Board {
+    $read = $pages->cardRead();
+
+    return $read->shownWith(array_merge([], ...array_map(static fn (BoardColumn $column): array => $read->board()->pageOf($column)->cards, $read->board()->shownColumns())));
+};
+printf("bounded card read %.0f ms\n", median($boundedCards));
+printf("  of it placing the cards %.0f ms\n", median(static fn (): mixed => $pages->cardRead()->board()));
+$shown = shownRoundsOf($ledger, $boundedCards());
+printf("rows: whole ledger %d, placing rows %d\n", count([...$events]), count([...$ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING)]));
+// The card read loads reviewer and usage rows in one query; timed here by kind. Reviewer rows go by the shown rounds as subject (plus any stored before they carried one); usage rows carry no subject, so every usage row from the oldest shown or working start on is loaded.
+$shownRounds = new Subjects(...$shown['rounds']);
+printf("  reviewer rows of %d shown rounds by subject: %d rows, %.1f ms\n", count($shown['rounds']), count([...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], $shownRounds, ...RoundPayloads::REVIEWER_ROWS)]));
+printf("  usage rows from the oldest shown start: %d rows, %.1f ms\n", count([...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]), median(static fn (): mixed => [...$ledger->readOfKindsFrom($shown['first'], new Subjects(), LedgerEventKind::UsageRecorded)]));
 $board = $everyCardPriced();
 $done = $board->pageOf(BoardColumn::Done);
 printf("Done page %d of %d cards, %.1f ms for every column's page\n", count($done->cards), $done->count, median(static fn (): mixed => array_map($board->pageOf(...), BoardColumn::cases())));
@@ -350,6 +374,28 @@ if (in_array('--measure-main-banners', (array) ($_SERVER['argv'] ?? []), true)) 
     } finally {
         $connection->rollBack();
     }
+}
+
+// The completed cards' rounds and the oldest start among them, repeating BoardCardRows' reads apart so each is timed and counted on its own, because the ledger contract reports no row count.
+/**
+ * @return array{rounds: list<string>, first: Uuid}
+ */
+function shownRoundsOf(Ledger $ledger, Board $board): array
+{
+    $cards = array_filter(array_merge([], ...array_map($board->cardsIn(...), BoardColumn::cases())), static fn (Review $card): bool => [] !== $card->latest()->outcomes);
+    $rounds = array_values(array_unique(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards))));
+    $wanted = array_flip($rounds);
+    $first = array_find([...$ledger->readOfKind(LedgerEventKind::ReviewStarted)], static function (RecordedEvent $recorded) use ($wanted): bool {
+        $payload = json_decode($recorded->event->payload, true);
+
+        return is_array($payload) && is_string($payload['round'] ?? null) && isset($wanted[$payload['round']]);
+    });
+
+    if (!$first instanceof RecordedEvent) {
+        throw new RuntimeException('No shown card has a readable start.');
+    }
+
+    return ['rounds' => $rounds, 'first' => $first->id];
 }
 
 function measureMainBanners(ShowBoardController $controller, RecordedEvents $events): void
@@ -639,7 +685,7 @@ final class LedgerSeed
             $row = ['round' => $id, 'reviewer' => $id.'-r'.$reviewer, 'role' => 'correctness', 'tier' => 'standard'];
             $this->append('reviewer_started', $row + ['model' => 'model-a'], $id);
             $this->append('reviewer_findings_recorded', ['round' => $id, 'reviewer' => $row['reviewer'], 'findings' => ['F1', 'F2'], 'severities' => ['F1' => 'P2', 'F2' => 'P3']]);
-            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live']);
+            $this->append('verdict_received', $row + ['decision' => 'changes', 'findings' => 2, 'mode' => 'live'], $id);
         }
     }
 

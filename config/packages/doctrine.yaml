@@ -8,6 +8,7 @@ doctrine:
         profiling_collect_backtrace: '%kernel.debug%'
         types:
             utc_datetime_immutable: Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType
+            microsecond_datetime_immutable: Intakt\Core\Review\Infrastructure\MicrosecondDateTimeImmutableType
     orm:
         validate_xml_mapping: true
         use_schema_editor_api: true

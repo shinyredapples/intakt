@@ -88,7 +88,7 @@ final readonly class RunBuildJobCommand
         $io->writeln(sprintf('observed at %s (trusted: the orchestrator\'s clock)', $observation->trusted->observedAt->format(DATE_ATOM)));
         $usage = $observation->untrusted->usage;
         $io->writeln(sprintf(
-            'builder\'s figures (untrusted): %s, content %s, %d failing tests, check running: %s',
+            'Developer\'s figures (untrusted): %s, content %s, %d failing tests, check running: %s',
             $usage->usage instanceof BuildUsage ? $usage->usage->total().' tokens' : 'tokens '.$usage->reading->value,
             '' === $observation->untrusted->contentFingerprint ? 'none' : $observation->untrusted->contentFingerprint,
             count($observation->untrusted->failingTests),

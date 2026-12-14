@@ -11,10 +11,14 @@ use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -35,6 +39,7 @@ final readonly class RoundStarts
         private StartGuard $guard,
         private ReviewLaneAdmission $lane,
         private ReviewLaneQueue $reviewLane,
+        private ClosedPullRequestStop $closed,
         private ?Closure $take = null,
         private ?Closure $withCyclesLeft = null,
     ) {
@@ -46,7 +51,7 @@ final readonly class RoundStarts
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
         $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $take, $withCyclesLeft);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -56,14 +61,18 @@ final readonly class RoundStarts
             return;
         }
 
-        $this->readTaskBeforeTheStartTransaction($project, $decision, $task);
+        try {
+            $start = $this->startAfterTheRead($project, $decision, $task);
+        } catch (PullRequestClosed) {
+            return;
+        }
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
             $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
-                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $task)));
-        } catch (StartRefused|StaleReviewAdmission) {
+                ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start)));
+        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed) {
             return;
         }
 
@@ -88,12 +97,30 @@ final readonly class RoundStarts
         }
     }
 
-    // Read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round or that the lane has not admitted, because that start queues nothing and a failed read would back off a head that only has to settle.
-    private function readTaskBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): void
+    // Marked as read open, so the round start does not read the pull request again inside the transaction; a change that names no pull request leaves the read to the start.
+    /**
+     * @return Closure(Labels): StartReviewAtHead
+     */
+    private function startAfterTheRead(WatchedProject $project, HeadDecision $decision, WatchedTask $task): Closure
     {
-        if ($this->take instanceof Closure && !$this->rounds->hasStartedAt($project->name, $decision->change)) {
-            new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
+        $start = static fn (Labels $labels): StartReviewAtHead => $project->startAt($decision->change, $task, $labels);
+        if (!$this->readBeforeTheStartTransaction($project, $decision, $task)) {
+            return $start;
         }
+
+        return static fn (Labels $labels): StartReviewAtHead => $start($labels)->afterAnOpenRead();
+    }
+
+    // The task and the pull request's state, read before the start transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy for as long as the forge takes. Not read for a head that already has its round or that the lane has not admitted, because that start queues nothing and a failed read would back off a head that only has to settle.
+    private function readBeforeTheStartTransaction(WatchedProject $project, HeadDecision $decision, WatchedTask $task): bool
+    {
+        if (!$this->take instanceof Closure || $this->rounds->hasStartedAt($project->name, $decision->change)) {
+            return false;
+        }
+
+        new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
+
+        return $this->closed->readOpen($project->name, $decision->change->id, $decision->change->head);
     }
 
     // Inside the start's transaction, so the lane's queue entry leaves only with a round that commits; a push, a hand-over or a newer look since the admission rolls the round back.
@@ -105,13 +132,16 @@ final readonly class RoundStarts
     }
 
     // Refused before any round is queued, so a head with a round already started is still suppressed by the start's own read, while a head the lane has not admitted queues nothing.
-    private function queueAdmitted(WatchedProject $project, OpenChange $change, WatchedTask $task): QueuedRound
+    /**
+     * @param Closure(Labels): StartReviewAtHead $start
+     */
+    private function queueAdmitted(WatchedProject $project, OpenChange $change, Closure $start): QueuedRound
     {
         if (!$this->take instanceof Closure) {
             throw StaleReviewAdmission::for($project->name, $change);
         }
 
-        return $this->queue($project, $change, $task);
+        return $this->queue($project, $change, $start);
     }
 
     // Around the whole start transaction, so the lane counts the change's review cycles again with its verdict publications held until the round commits; a head the lane has not admitted starts without it, because its start queues nothing.
@@ -129,10 +159,12 @@ final readonly class RoundStarts
         ($this->withCyclesLeft)($start);
     }
 
-    private function queue(WatchedProject $project, OpenChange $green, WatchedTask $task): QueuedRound
+    /**
+     * @param Closure(Labels): StartReviewAtHead $start
+     */
+    private function queue(WatchedProject $project, OpenChange $green, Closure $start): QueuedRound
     {
-        $labels = $this->labels->steeringOf($project->name, $green);
-        $queued = $this->commands->dispatch($project->startAt($green, $task, $labels))->last(HandledStamp::class)?->getResult();
+        $queued = $this->commands->dispatch($start($this->labels->steeringOf($project->name, $green)))->last(HandledStamp::class)?->getResult();
 
         return $queued instanceof QueuedRound ? $queued : throw new RuntimeException('The review start did not answer the queued round.');
     }

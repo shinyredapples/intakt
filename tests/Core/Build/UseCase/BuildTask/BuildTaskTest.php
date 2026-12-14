@@ -753,7 +753,7 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf($ledger, [$this->taskWithEvidence()])->run($this->request(7, $this->remote->path));
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
-        self::assertSame('the pull request text is sent back to the builder: the pull request text does not reference every top-level Evidence item of the task; missing: E2', $outcome->failure);
+        self::assertSame('the pull request text is sent back to the Developer: the pull request text does not reference every top-level Evidence item of the task; missing: E2', $outcome->failure);
         self::assertSame($outcome->failure, $this->stepsIn($ledger)[5]['failure']);
         self::assertContains(LedgerEventKind::PullRequestTextSentBack, $ledger->kinds());
         self::assertStringNotContainsString('zebracorn', (string) json_encode($ledger->payloads()));
@@ -802,7 +802,7 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf($ledger, [$this->taskWithEvidence()])->run($this->request(7, $this->remote->path));
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
-        self::assertStringStartsWith('the pull request text is sent back to the builder: ', (string) $outcome->failure);
+        self::assertStringStartsWith('the pull request text is sent back to the Developer: ', (string) $outcome->failure);
         self::assertSame($outcome->failure, $this->stepsIn($ledger)[5]['failure']);
         self::assertNull($this->remoteTip());
     }
@@ -827,7 +827,7 @@ final class BuildTaskTest extends TestCase
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
         self::assertSame(BuildStep::PrePushCheck, $outcome->last);
-        self::assertSame('the pull request text is sent back to the builder: the pull request body is over the cap', $outcome->failure);
+        self::assertSame('the pull request text is sent back to the Developer: the pull request body is over the cap', $outcome->failure);
         self::assertNull($this->remoteTip());
     }
 

@@ -136,7 +136,8 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $statusAt = $connection->fetchOne('SELECT published_status_at FROM review_round');
         self::assertIsString($statusAt);
-        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $statusAt, new DateTimeZone('UTC'));
+        // Its second only, because the status time is stored with a fraction (KeptPublication::ownerFindings()).
+        $parsed = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr($statusAt, 0, 19), new DateTimeZone('UTC'));
         self::assertInstanceOf(DateTimeImmutable::class, $parsed);
         $connection->executeStatement('UPDATE review_round SET published_at = ?', [$parsed->modify('-1 second')->format('Y-m-d H:i:s')]);
 
