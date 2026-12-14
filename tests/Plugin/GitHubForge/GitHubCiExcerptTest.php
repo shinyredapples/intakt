@@ -153,7 +153,6 @@ final class GitHubCiExcerptTest extends TestCase
     private int $jobAttempt = 1;
     private ?string $runBase = null;
 
-    /** @var 'one'|'twice'|'with another pull request'|'naming another head' */
     private string $pullEntries = 'one';
     private string $log = '';
     private bool $logReadable = true;
@@ -562,10 +561,10 @@ final class GitHubCiExcerptTest extends TestCase
             'id' => 701, 'workflow_id' => 10, 'run_number' => 8, 'run_attempt' => 1, 'event' => 'pull_request', 'head_sha' => $head,
             'status' => 'completed', 'conclusion' => 'failure', 'created_at' => '2026-11-02T09:00:00Z',
             'pull_requests' => match ($this->pullEntries) {
-                'one' => [$entry],
                 'twice' => [$entry, $entry],
                 'with another pull request' => [$entry, ['number' => 8, 'head' => ['sha' => $this->base], 'base' => ['sha' => $this->base]]],
                 'naming another head' => [['head' => ['sha' => $this->base]] + $entry],
+                default => [$entry],
             },
         ];
     }
