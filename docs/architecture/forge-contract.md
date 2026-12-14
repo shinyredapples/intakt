@@ -236,7 +236,7 @@ A trust check that throws anyway counts as untrusted too: `WatchedProject` logs 
 
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
-`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
+`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy. It reads the pull request's state at the same point, for the same reason ([A closed pull request](review-flow.md#a-closed-pull-request)).
 
 It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
@@ -266,7 +266,7 @@ Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust 
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
-Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none).
+Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none; the pull request's state is read outside the transaction).
 
 Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
 
