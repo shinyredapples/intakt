@@ -50,9 +50,9 @@ final readonly class VerdictForTheLoop
             return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt does not count a replay as a review of this head.', null, $this->tokenOf($round)));
         }
 
-        // Before any vote is read, because the head was refused after the round started (it no longer boots), so an approval queued earlier must never reach the forge as a success; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
+        // Before any vote is read, because the head was refused after the round started (it failed to boot, or its CI turned red or was cancelled), so an approval queued earlier must never reach the forge as a success; the stale mark carries no cause, so the description holds for every one; the withdrawal names no findings, so none stay open for the owner once the forge takes it.
         if ($round->hasStaleVerdicts()) {
-            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.', null, $this->tokenOf($round)));
+            return $this->withoutFindings(new PublishedVerdict($round->identity()->commits->head, HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).', null, $this->tokenOf($round)));
         }
 
         return $this->reviewOf($round);
