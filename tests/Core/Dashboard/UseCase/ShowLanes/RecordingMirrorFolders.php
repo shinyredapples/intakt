@@ -26,4 +26,9 @@ final class RecordingMirrorFolders implements MirrorFolders
 
         return new MirrorPaths(...$this->paths);
     }
+
+    public function mirrorOf(string $project): ?string
+    {
+        return null;
+    }
 }

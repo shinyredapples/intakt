@@ -97,6 +97,20 @@ final class MirrorsOnDiskTest extends TestCase
         self::assertSame([$this->mirrors.'/beta.git'], $this->existing());
     }
 
+    public function testAProjectsMirrorIsFoundByTheProjectsName(): void
+    {
+        $this->bare('alpha.git');
+
+        self::assertSame($this->mirrors.'/alpha.git', $this->onDisk()->mirrorOf('alpha'));
+    }
+
+    public function testAProjectWithoutAValidMirrorHasNone(): void
+    {
+        mkdir($this->mirrors.'/alpha.git', 0o777, true);
+
+        self::assertSame([null, null, null], [$this->onDisk()->mirrorOf('alpha'), $this->onDisk()->mirrorOf('beta'), $this->onDisk()->mirrorOf('../alpha')]);
+    }
+
     public function testAMirrorsFolderThatDoesNotExistListsNothing(): void
     {
         self::assertSame([], $this->existing());
@@ -130,9 +144,14 @@ final class MirrorsOnDiskTest extends TestCase
      */
     private function existing(): array
     {
+        return iterator_to_array($this->onDisk()->existing(), false);
+    }
+
+    private function onDisk(): MirrorsOnDisk
+    {
         $mirrors = new Mirrors($this->mirrors);
         $update = new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), new LockFactory(new InMemoryStore()), $mirrors, self::createStub(DiskSpace::class));
 
-        return iterator_to_array(new MirrorsOnDisk($update, $mirrors)->existing(), false);
+        return new MirrorsOnDisk($update, $mirrors);
     }
 }

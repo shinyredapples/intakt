@@ -12,6 +12,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
+use Intakt\Plugin\Forge\Contract\FailedJobsResult;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Domain\DecidingWorkflowRun;
 use Override;
@@ -28,11 +29,29 @@ final readonly class GitHubFailedJobs implements FailedJobs
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
         private GitHubCiRuns $origins,
+        private GitHubCiExcerpt $excerpts,
     ) {
     }
 
     #[Override]
     public function countOf(string $project, ChangeId $change, CiState $ci): int
+    {
+        return $this->countIn($this->failedJobsOfFailedRuns($project, $change, $ci));
+    }
+
+    // Through the same reads as the count, so the excerpt comes from a job the count holds.
+    #[Override]
+    public function resultOf(string $project, ChangeId $change, CiState $ci): FailedJobsResult
+    {
+        $failed = $this->failedJobsOfFailedRuns($project, $change, $ci);
+
+        return new FailedJobsResult($this->countIn($failed), $this->excerpts->ofFirstFailedJob($project, $change, $failed));
+    }
+
+    /**
+     * @return list<array{run: array<mixed>, jobs: list<array<mixed>>}>
+     */
+    private function failedJobsOfFailedRuns(string $project, ChangeId $change, CiState $ci): array
     {
         $head = $ci->head;
         $repository = $this->repositories->addressOf($project);
@@ -49,7 +68,7 @@ final readonly class GitHubFailedJobs implements FailedJobs
             $this->checkLaneReadTheOrigin($repository, $ci, $run);
         }
 
-        return array_sum(array_map(fn (array $run): int => $this->failedJobsOf($repository, $run, $ci->decidingState()), $failedRuns));
+        return array_values(array_map(fn (array $run): array => ['run' => $run, 'jobs' => $this->failedJobsOf($repository, $run, $ci->decidingState())], $failedRuns));
     }
 
     /**
@@ -135,19 +154,21 @@ final readonly class GitHubFailedJobs implements FailedJobs
 
     /**
      * @param array<mixed> $run
+     *
+     * @return list<array<mixed>>
      */
-    private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): int
+    private function failedJobsOf(RepositoryAddress $repository, array $run, ?CiRunState $headState): array
     {
         $id = $this->positive($run, 'id');
         $jobs = $this->listing->jobsOf($repository, $id);
         // Empty means a rerun began, unless the run was cancelled before any job started.
         if ([] === $jobs) {
-            return self::CANCELLED === $this->text($run, 'conclusion') ? 0 : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
+            return self::CANCELLED === $this->text($run, 'conclusion') ? [] : throw new ForgeReadFailed(sprintf('GitHub listed no jobs for the failed run %d.', $id));
         }
         $this->checkJobsOfTheAttempt($id, $this->positive($run, 'run_attempt'), $jobs);
         $passed = DecidingWorkflowRun::countsCancelledJobs($this->stateOf($run), $headState) ? self::PASSED : [...self::PASSED, self::CANCELLED];
 
-        return count(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
+        return array_values(array_filter($jobs, fn (array $job): bool => $this->failed($job, $passed)));
     }
 
     /**
@@ -230,5 +251,13 @@ final readonly class GitHubFailedJobs implements FailedJobs
     private function createdAt(array $entry): DateTimeImmutable
     {
         return $this->moments->parse($this->text($entry, 'created_at'));
+    }
+
+    /**
+     * @param list<array{run: array<mixed>, jobs: list<array<mixed>>}> $failed
+     */
+    private function countIn(array $failed): int
+    {
+        return array_sum(array_map(static fn (array $entry): int => count($entry['jobs']), $failed));
     }
 }

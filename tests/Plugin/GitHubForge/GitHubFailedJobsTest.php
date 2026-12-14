@@ -411,16 +411,7 @@ final class GitHubFailedJobsTest extends TestCase
 
     private function failedJobs(): GitHubFailedJobs
     {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
-        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
-        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
-        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
-        $readings = FreshReadings::at($clock);
-        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
-        $calls = new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens);
-
-        return new GitHubFailedJobs(new GitHubCiJobs(new PartIssueCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), new GitHubMoments()), new WatchedRepositories(['widget' => ['github' => 'acme/widget']]), new GitHubMoments(), new GitHubCiRuns(new GitHubMoments(), $clock));
+        return new RecordedFailedJobs($this->answer(...), new MockHttpClient(static fn (): never => throw new LogicException('A count downloads no log.')), null)->failedJobs();
     }
 
     private function answer(string $method, string $url): ResponseInterface
