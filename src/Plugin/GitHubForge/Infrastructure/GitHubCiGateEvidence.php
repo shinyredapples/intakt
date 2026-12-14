@@ -142,8 +142,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         return array_values(array_filter($steps, is_array(...)));
     }
 
-    // A later step's failure takes nothing from the pass, because the gate step's own success is the gates' verdict.
-    // Every job's steps are validated before any pass counts, so a malformed listing fails the read whatever order GitHub lists the jobs in.
+    // A later step's failure takes nothing from the pass, and every job's steps are checked first so the job order cannot hide a malformed one.
     /**
      * @param array<mixed> $run
      *
