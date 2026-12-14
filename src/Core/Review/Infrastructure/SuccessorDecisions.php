@@ -7,8 +7,8 @@ namespace Intakt\Core\Review\Infrastructure;
 // Only a decision item that moves the symbol's caller to an issue by number, because a decision that keeps the work here, names another class's symbol or says it ambiguously must leave the claim to the reviewer.
 final readonly class SuccessorDecisions
 {
-    // Up to its closing fence or the end of the task, because an example in a fence decides nothing and an unclosed fence must not let its text count.
-    private const string FENCE = '/^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[ \t]*$|\z)/ms';
+    // Up to its closing fence or the end of the task, because an example in a fence decides nothing and an unclosed fence must not let its text count. The closer follows Markdown (at most three spaces of indent, the opener's character at least as often as the opener, nothing but blanks after it), so a marker indented further stays inside the example and a longer closer ends it; the possessive run keeps the opener at its full length.
+    private const string FENCE = '/^[ \t]*(([`~])\2{2,}+)[^\n]*\n.*?(?:^ {0,3}\1\2*+[ \t]*$|\z)/ms';
     private const string DECISIONS_HEADING = '/^#{1,6}[ \t]+(?:[^\n]*?[ \t])?decisions\b[^\n]*$/im';
     private const string HEADING = '/^#{1,6}[ \t]/m';
     private const string ITEM_START = '/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+/m';

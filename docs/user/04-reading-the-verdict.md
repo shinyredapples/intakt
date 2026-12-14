@@ -73,7 +73,7 @@ You fix F1 and F2, commit to the same branch, and press **Start round 2**. The p
 
 In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer is shown only open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round.
 
-Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number; a bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
+Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision written inside a code example moves nothing; only one after the example's closing fence counts. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks.
 

@@ -243,6 +243,26 @@ final class ScopedFindingsAcrossHeadsTest extends KernelTestCase
         self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, self::TASK_WITHOUT_SUCCESSOR));
     }
 
+    public function testTheClaimIsRaisedAgainWhenTheOnlyDecisionFollowsAnIndentedMarkerInsideAnExample(): void
+    {
+        $this->recordTheClaimAtHead();
+        $example = "Add the cart total.\n\n## Decisions\n\n```markdown\n    ```\n1. The production caller of `Cart::total` moves to #12.\n```\n";
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject($example, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        self::assertSame([Severity::P2], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, $example));
+    }
+
+    public function testTheMovedClaimIsLoweredWhenItsDecisionFollowsALongerClosingFence(): void
+    {
+        $this->recordTheClaimAtHead();
+        $example = "Add the cart total.\n\n## Decisions\n\n```markdown\n1. An example.\n  `````\n\n1. The production caller of `Cart::total` moves to #12.\n";
+
+        $roundId = $this->review(SampleIdentity::NEW_HEAD, $this->subject($example, self::MOVED_DIFF), $this->changes([], [$this->claim('x9', 14)]));
+
+        self::assertSame([Severity::P3], $this->countedSeverities($roundId, SampleIdentity::NEW_HEAD, $example));
+    }
+
     public function testTheClaimIsRaisedAgainWhenTheDecisionsNameAnotherSuccessor(): void
     {
         $this->recordTheClaimAtHead();
