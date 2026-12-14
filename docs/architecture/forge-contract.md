@@ -85,7 +85,11 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it.
+
+### The state of a pull request under review
+
+`Plugin/Forge/Contract/PullRequestStates` is apart from `CiStartNudges`, because a review stops for a merged or closed pull request whether or not the forge starts CI from its events (#5088). `stateOf(project, ChangeId)` returns the `BranchChangeState`, or null for a change that is no pull request address (a local branch); it throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubPullRequestStates` answers it through `GitHubCiStartNudges::stateOf()`. The review start calls it ([A closed pull request](review-flow.md#a-closed-pull-request)); `PullRequestClosed` is the expected stop it throws.
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
 

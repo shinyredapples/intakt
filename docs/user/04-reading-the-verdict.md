@@ -28,6 +28,10 @@ When the reviewers agree, the Code reviewers' verdict step needs no model call: 
 
 So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
 
+## No verdict on a merged pull request
+
+A verdict is only worth posting while someone can still act on it. Intakt checks on GitHub whether the pull request is still open twice: before it reads the change, and again just before it posts the verdict. If the pull request was merged or closed in the meantime, the review stops: no comment, no `intakt/review` status, and a line in the log says the pull request was merged or closed ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+
 ## The list To fix
 
 On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a small symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. A group with nothing in it says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself, so it shows none), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
