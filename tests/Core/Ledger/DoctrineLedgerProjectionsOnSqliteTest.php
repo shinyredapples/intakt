@@ -230,7 +230,7 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
             self::markTestSkipped('The trigger is written in SQLite; the test above forces the same case with two connections on PostgreSQL.');
         }
         $this->storeWithoutTheListener(1, 'first');
-        $this->connection->executeStatement("CREATE TRIGGER refuse_first_position BEFORE INSERT ON ".ProjectionPosition::TABLE." BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: ".ProjectionPosition::TABLE.".name'); END");
+        $this->connection->executeStatement('CREATE TRIGGER refuse_first_position BEFORE INSERT ON '.ProjectionPosition::TABLE." BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: ".ProjectionPosition::TABLE.".name'); END");
 
         try {
             $this->connection->beginTransaction();
