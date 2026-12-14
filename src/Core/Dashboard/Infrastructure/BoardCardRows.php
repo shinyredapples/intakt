@@ -8,6 +8,7 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -36,7 +37,7 @@ final class BoardCardRows
         }
     }
 
-    // In one read by kind from the oldest start among the cards' rounds on, because every reviewer and usage row of a round, a settled call's row naming only its call too, is appended after that start; a search of the payload text for the rounds and calls compared every older row of the ledger as well. The rows of other rounds read with them are kept by round and call, so they change no card and no shown card's cost.
+    // In one read by kind from the oldest start among the cards' rounds on, because every reviewer and usage row of a round, a settled call's row naming only its call too, is appended after that start; a search of the payload text for the rounds and calls compared every older row of the ledger as well.
     /**
      * @param list<Review> $cards
      */
@@ -50,19 +51,45 @@ final class BoardCardRows
             return;
         }
 
-        $this->addHistory($this->ledger->readOfKindsFrom($first, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS));
+        $this->addHistory($this->ledger->readOfKindsFrom($first, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS), array_fill_keys($rounds, true));
     }
 
-    // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed.
-    private function addHistory(RecordedEvents $events): void
+    // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed. Only the rows of the cards' rounds and of their calls, because the read also returns every other round's rows since the oldest start, and pricing goes through every usage row it is given; a call is the cards' when a row names it with one of their rounds, and that row comes before the call's settled row, which names only the call.
+    /**
+     * @param array<string, true> $rounds
+     */
+    private function addHistory(RecordedEvents $events, array $rounds): void
     {
+        $calls = [];
+
         foreach ($events as $recorded) {
             $id = $recorded->id->toRfc4122();
+            [$round, $call] = $this->namesOf($recorded);
+            $ofTheCards = null !== $round && isset($rounds[$round]);
 
-            if (!isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
+            if ($ofTheCards && null !== $call) {
+                $calls[$call] = true;
+            }
+
+            if (($ofTheCards || (null !== $call && isset($calls[$call]))) && !isset($this->historyAdded[$id]) && in_array($recorded->event->kind, [...RoundPayloads::REVIEWER_ROWS, LedgerEventKind::UsageRecorded], true)) {
                 $this->historyAdded[$id] = true;
                 $this->rounds->add($recorded);
             }
         }
+    }
+
+    // Decoded as plain JSON for the two names alone, because turning every other round's row into its payload class cost more than the pricing it spares; a kept row is still read through RoundPayloads, which skips one that does not deserialize.
+    /**
+     * @return array{?string, ?string}
+     */
+    private function namesOf(RecordedEvent $recorded): array
+    {
+        $payload = json_decode($recorded->event->payload, true);
+
+        if (!is_array($payload)) {
+            return [null, null];
+        }
+
+        return [is_string($payload['round'] ?? null) ? $payload['round'] : null, is_string($payload['call'] ?? null) ? $payload['call'] : null];
     }
 }

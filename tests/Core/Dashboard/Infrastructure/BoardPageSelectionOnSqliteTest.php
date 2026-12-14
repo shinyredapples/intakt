@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Budget\Contract\Cost;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -235,6 +236,16 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
             in_array($this->startRows['quiet-4']->toBinary(), $bound, true),
             in_array($this->startRows['quiet-1']->toBinary(), $bound, true),
         ]);
+    }
+
+    // Only the settled row carries the call's tokens and it names the call alone, so the shown card has a cost only when the read follows its call from the row that ties the call to its round.
+    public function testAShownCardIsPricedFromItsCallsSettledRowThatNamesOnlyTheCall(): void
+    {
+        $this->seed();
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertNotEquals(Cost::none(), $this->cardOf($board, 'quiet-4')->latest()->cost);
     }
 
     // The older review's rows come before every shown card's start, so the read must not compare their text at all; a read that searched the payloads for the shown rounds compared each of them (#4859).
