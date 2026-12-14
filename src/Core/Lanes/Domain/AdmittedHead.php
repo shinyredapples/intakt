@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -34,8 +35,9 @@ final readonly class AdmittedHead implements AdmittedReviewHead
         return $this->head->commitId();
     }
 
-    public function admittedOnFinishedCi(): bool
+    // Only a pending look is admitted by age, so every other admission is one on finished CI.
+    public function admittedBy(): AdmittedBy
     {
-        return HeadLook::Finished === $this->look;
+        return HeadLook::Pending === $this->look ? AdmittedBy::Age : AdmittedBy::FinishedCi;
     }
 }

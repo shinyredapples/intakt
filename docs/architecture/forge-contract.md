@@ -240,7 +240,7 @@ The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it as
 
 `RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy. It reads the pull request's state at the same point, for the same reason ([A closed pull request](review-flow.md#a-closed-pull-request)).
 
-It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
+It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
 A failed read of the title and description fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
@@ -378,9 +378,13 @@ It does so on every listing, so a reopening the release before recorded only as 
 
 Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads` gives either decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So such a head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
+A round start on a head the review lane admitted by age is a further case that keeps the pending row. `StartedRounds::readingAgainAt()` keeps the row with its read-again time in the start's transaction, so a later red read withdraws the round's approvals through `StaleVerdicts::noteRefusedHead()`. After a red or cancelled read, by contrast, the row is kept and nothing starts.
+
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a green head starts its round only with its own admission on finished CI ([Lanes](lanes.md#admission-in-the-watchers-tick)). Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
+
+Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
 `WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. A head sent back for a failed boot carries no read-again time and is still removed, because a CI rerun does not change whether it boots. Tests: `WatchPullRequestsHandlerTest`.
 

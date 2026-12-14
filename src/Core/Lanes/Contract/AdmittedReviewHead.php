@@ -16,6 +16,6 @@ interface AdmittedReviewHead
 
     public function commit(): CommitId;
 
-    // False for a head admitted by age while its CI is pending, so a caller that read the same commit finished elsewhere can refuse an admission the lane gave on another reading.
-    public function admittedOnFinishedCi(): bool;
+    // Age for a head admitted while its CI is pending, so a caller that read the same commit otherwise can refuse the admission or keep reading the head's CI.
+    public function admittedBy(): AdmittedBy;
 }

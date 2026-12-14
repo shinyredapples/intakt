@@ -154,7 +154,7 @@ final class PublishVerdictTest extends KernelTestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.SampleIdentity::HEAD;
     private const string COMMENT = 'POST '.self::API.'/issues/7/comments';
     private const string HEADING = '**Review by Intakt** (head aaaaaaaaaaaa)';
-    private const array WITHDRAWN = ['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt withdrew its review: this head does not boot.'];
+    private const array WITHDRAWN = ['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).'];
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
@@ -870,7 +870,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         $this->handlerOver($forge, new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
 
-        self::assertSame([HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.'], array_last($published));
+        self::assertSame([HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).'], array_last($published));
     }
 
     public function testAReturningHeadThatFailsToBootHasItsApprovalWithdrawnThoughARoundOfAnotherHeadWasJudgedMeanwhile(): void
@@ -918,7 +918,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->deliverEach($this->publicationsOf($first), $forge);
         $this->deliverEach($busy, $forge);
 
-        self::assertSame([HeadStatus::Failure, 'Intakt withdrew its review: this head does not boot.'], array_last($published));
+        self::assertSame([HeadStatus::Failure, 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).'], array_last($published));
         self::assertNotSame([], $busy);
     }
 

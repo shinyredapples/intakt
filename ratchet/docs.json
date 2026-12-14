@@ -105,7 +105,6 @@
       "184ab8f41e54ba7a": 711,
       "6f734bc76797dde5": 114,
       "91e1902ad7c13446": 192,
-      "ded0f2b929baeb7a": 137,
       "ffdd859e103a3b56": 400
     },
     "docs/architecture/check-job.md": {
@@ -1349,7 +1348,6 @@
     },
     "docs/guide/the-engine-room.md": {
       "066179d6cd53f168": 376,
-      "087639036206f683": 123,
       "0c80bb3ab5619a92": 167,
       "23239700fa8dab33": 110,
       "26adf27ab5dd8e52": 84,
@@ -1850,9 +1848,9 @@
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2235,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2366,
-    "docs/guide/symfony-in-intakt.md": 2642,
-    "docs/guide/the-engine-room.md": 6119,
+    "docs/guide/steering-intakt.md": 2368,
+    "docs/guide/symfony-in-intakt.md": 2640,
+    "docs/guide/the-engine-room.md": 6118,
     "docs/guide/the-journey-of-a-task.md": 5330,
     "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,

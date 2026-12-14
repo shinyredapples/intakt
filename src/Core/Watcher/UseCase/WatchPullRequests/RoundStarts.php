@@ -45,7 +45,7 @@ final readonly class RoundStarts
     ) {
     }
 
-    // A copy for one head, so the shared service never holds one head's admission for the next; null when the lane did not admit that head on finished CI.
+    // A copy for one head, so the shared service never holds one head's admission for the next; null when the lane did not admit that head on what the watcher read.
     public function admittedAs(?AdmittedReviewHead $admitted): self
     {
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
@@ -71,6 +71,7 @@ final readonly class RoundStarts
         try {
             $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
+                ->readingAgainAt($decision->readAgainAt)
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start)));
         } catch (StartRefused|StaleReviewAdmission|PullRequestClosed) {
             return;
