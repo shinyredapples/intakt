@@ -68,7 +68,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, ['EVENT' => 'pull_request', 'GITHUB_REF' => 'refs/pull/1/merge', 'MAIN' => 'false']);
+        $result = $this->runGates($sandbox, 'pull_request', 'refs/pull/1/merge');
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -82,7 +82,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, ['EVENT' => 'push', 'GITHUB_REF' => 'refs/heads/main', 'MAIN' => 'false']);
+        $result = $this->runGates($sandbox, 'push', 'refs/heads/main');
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -95,7 +95,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, ['EVENT' => 'schedule', 'GITHUB_REF' => 'refs/heads/main', 'MAIN' => 'true']);
+        $result = $this->runGates($sandbox, 'schedule', 'refs/heads/main');
 
         self::assertSame('${{ needs.ref.outputs.main }}', $this->step('Run the gates')['env']['MAIN'] ?? null);
         self::assertTrue($result->succeeded(), $result->errors);
@@ -105,14 +105,13 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertSame(0o777, $this->mode($sandbox));
     }
 
-    /**
-     * @param array{EVENT: string, GITHUB_REF: string, MAIN: string} $run
-     */
-    private function runGates(Sandbox $sandbox, array $run): ProcessResult
+    private function runGates(Sandbox $sandbox, string $event, string $ref): ProcessResult
     {
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
-        $environment = $run + ['BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        // The ref job runs only on nightly and manual runs, so a push or a pull request passes MAIN empty.
+        $environment['MAIN'] = 'schedule' === $event ? 'true' : '';
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);
     }

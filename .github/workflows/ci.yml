@@ -226,10 +226,9 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$DISPOSABLE_RUNNER" = true ]; then apparmor='--security-opt apparmor=unconfined'; fi
           # The home directory (the working copy, vendor/) and /tmp are tmpfs: the copy and the tests' files never touch the
           # runner's disk. Composer's cache (COMPOSER_CACHE_DIR) is the directory restored from GitHub's Actions cache. Only a
-          # push, nightly or manual run on main mounts it writable and saves it afterwards: no locked package carries a
-          # checksum, so an archive a pull request planted would be installed unchecked by a later main run. A pull request
-          # gets it read-only (COMPOSER_CACHE_READ_ONLY) and never saves; GitHub also keeps a pull request's saves out of
-          # main's scope.
+          # main run mounts it writable and saves it afterwards: no locked package carries a checksum, so an archive a
+          # pull request planted would be installed unchecked by a later main run. A pull request gets it read-only
+          # (COMPOSER_CACHE_READ_ONLY) and never saves; GitHub also keeps a pull request's saves out of main's scope.
           cache="$RUNNER_TEMP/composer-cache"
           mkdir -p "$cache"
           cache_mode=:ro read_only=1
