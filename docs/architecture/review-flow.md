@@ -851,7 +851,7 @@ A state other than `Open` logs `The pull request {change} is {state}, so the ver
 
 Tests: `StartReviewAtHeadHandlerTest` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing), `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, an unknown state fails as a write), `RoundStartsTest` and `EscalateRecurringP1Test`.
 
-Over a temporary repository and scripted GitHub answers on SQLite: a temporary repository and scripted GitHub answers on SQLite, `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeItsQueuedStartStopsBeforeItsDiffIsReadAndWritesNoVerdict` and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication).
+Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeItsQueuedStartStopsBeforeItsDiffIsReadAndWritesNoVerdict` and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication).
 
 ## A published verdict
 
