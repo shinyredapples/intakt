@@ -326,9 +326,9 @@
                     // Hide on an open column or the strip of a folded one is found again by its class, so Escape still folds a column opened from its strip after a push.
                     const focusedControl = ['.col-hide', '.col-fold'].find((control) => focused?.matches(control)) ?? null;
                     render(stream);
-                    // The pushed column shows first pages, so on a project's board page the address drops the column's later page and keeps the rest, and a reload shows what the column shows. An address without a project is every project's later page, which the startup above shows as All projects over the stored project, so it stays as it is and a reload keeps All projects.
+                    // The pushed column shows first pages, so on a project's board page the address drops the column's later page and keeps the rest, and a reload shows what the column shows. An address without a project, or with an empty one, is every project's later page, which the startup above shows as All projects over the stored project, so it stays as it is and a reload keeps All projects. The board's resolved scope tells the two apart, not the parameter's presence.
                     const address = new URL(location.href);
-                    if (address.searchParams.has('project') && `col-${address.searchParams.get('column')}` === replaced.id) {
+                    if ((document.querySelector('.board[data-scope]')?.dataset.scope ?? '') !== '' &&`col-${address.searchParams.get('column')}` === replaced.id) {
                         address.searchParams.delete('column');
                         address.searchParams.delete('page');
                         history.replaceState(history.state, '', address);
