@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -42,7 +43,7 @@ final class BoardCardRows
         }
     }
 
-    // In one read by kind from the oldest start among the cards' rounds on, because every reviewer and usage row of a round, a settled call's row naming only its call too, is appended after that start; a search of the payload text for the rounds and calls compared every older row of the ledger as well.
+    // A reviewer's start by its round, the subject it is appended with, so another round's starts are never read; the kinds appended without a subject (the other reviewer rows and usage) by kind from the oldest start among the cards' rounds on, because every row of a round, a settled call's row naming only its call too, is appended after that start, so no older row is read, while a search of the payload text compared every older row as well.
     /**
      * @param list<Review> $cards
      */
@@ -56,20 +57,86 @@ final class BoardCardRows
             return;
         }
 
-        $this->addHistory($this->ledger->readOfKindsFrom($first, LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS), array_fill_keys($rounds, true));
+        $wanted = array_fill_keys($rounds, true);
+        $starts = $this->kept($this->startsOf($rounds), $wanted);
+        $rest = $this->kept($this->ledger->readOfKindsFrom($first, LedgerEventKind::UsageRecorded, ...self::unsubjectedReviewerRows()), $wanted);
+
+        foreach ($this->inAppendOrder($starts, $rest) as $recorded) {
+            $this->addOnce($recorded);
+        }
     }
 
-    // Only reviewer and usage rows, each once, because they are read after the cards were placed, and a judge's call or a close read then would move a card the counts already placed. Only the rows of the cards' rounds and of their calls, because the read also returns every other round's rows since the oldest start, and pricing goes through every usage row it is given; a call is the cards' when a row names it with one of their rounds, and that row comes before the call's settled row, which names only the call.
+    // Every reviewer row but the start, because RoundLedger appends the start with its round as the subject and the others without one.
     /**
-     * @param array<string, true> $rounds
+     * @return list<LedgerEventKind>
      */
-    private function addHistory(RecordedEvents $events, array $rounds): void
+    private static function unsubjectedReviewerRows(): array
     {
+        return array_values(array_filter(RoundPayloads::REVIEWER_ROWS, static fn (LedgerEventKind $kind): bool => LedgerEventKind::ReviewerStarted !== $kind));
+    }
+
+    // Starts stored before the ledger had a subject lack one, as on the review page (LedgerReviewPages::startedReviewerOf()), so that set stops growing at the upgrade and is read whole beside the subject reads.
+    /**
+     * @param list<string> $rounds
+     *
+     * @return list<RecordedEvent>
+     */
+    private function startsOf(array $rounds): array
+    {
+        $about = array_map(fn (string $round): array => [...$this->ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round)], array_values(array_unique($rounds)));
+
+        return array_merge([...$this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted)], ...$about);
+    }
+
+    // Only the rows of the cards' rounds and of their calls, because the read by kind also returns every other round's rows since the oldest start, and pricing goes through every usage row it is given; a call is the cards' when a row names it with one of their rounds, and that row comes before the call's settled row, which names only the call.
+    /**
+     * @param iterable<RecordedEvent> $events
+     * @param array<string, true>     $rounds
+     *
+     * @return list<RecordedEvent>
+     */
+    private function kept(iterable $events, array $rounds): array
+    {
+        $kept = [];
+
         foreach ($events as $recorded) {
             if ($this->isOfTheCards($recorded, $rounds)) {
-                $this->addOnce($recorded);
+                $kept[] = $recorded;
             }
         }
+
+        return $kept;
+    }
+
+    // The starts put back among the other rows by the time and the time-ordered id they were appended with, keeping each read's own order, because a reviewer restarted after a failure must end running, as in the ledger's order; the starts come from other reads, which return rows in their own order only.
+    /**
+     * @param list<RecordedEvent> $starts
+     * @param list<RecordedEvent> $rest
+     *
+     * @return list<RecordedEvent>
+     */
+    private function inAppendOrder(array $starts, array $rest): array
+    {
+        usort($starts, static fn (RecordedEvent $one, RecordedEvent $other): int => self::placeOf($one) <=> self::placeOf($other));
+        $merged = [];
+
+        foreach ($rest as $recorded) {
+            while ([] !== $starts && self::placeOf($starts[0]) < self::placeOf($recorded)) {
+                $merged[] = array_shift($starts);
+            }
+
+            $merged[] = $recorded;
+        }
+
+        return [...$merged, ...$starts];
+    }
+
+    /**
+     * @return array{DateTimeImmutable, string}
+     */
+    private static function placeOf(RecordedEvent $recorded): array
+    {
+        return [$recorded->recordedAt, $recorded->id->toBinary()];
     }
 
     /**

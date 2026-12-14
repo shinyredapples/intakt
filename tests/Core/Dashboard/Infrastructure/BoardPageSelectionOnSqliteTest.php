@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Domain\ReviewerProgress;
 use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRead;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
@@ -272,6 +273,52 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         self::assertSame([Board::PAGE_LIMIT + 1, false, 0], [$page->count, in_array('older', $this->changesOf($page), true), $inspected]);
     }
 
+    // quiet-1 is on no first page, and its reviewers restarted after every shown card's start, so a read of the starts by kind from the oldest shown start would read them too (#4859).
+    public function testTheShownCardsReviewerStartsAreReadByTheirRoundsAloneLeavingAnOffPageReviewsStartsUnread(): void
+    {
+        $this->seed();
+        for ($reviewer = 0; $reviewer < 30; ++$reviewer) {
+            $this->startReviewer($this->rounds['quiet-1'], 'quiet-1-again-'.$reviewer, 'model-a');
+        }
+        $read = $this->pages()->cardRead();
+        $queries = $this->queries();
+        $queries->reset();
+
+        $this->shownFirstPages($read);
+
+        $startReads = array_values(array_filter($this->ledgerReadsIn($queries), static fn (array $query): bool => in_array(LedgerEventKind::ReviewerStarted->value, self::boundIn($query), true)));
+        $bound = array_merge([], ...array_map(self::boundIn(...), $this->ledgerReadsIn($queries)));
+        self::assertSame([[], true, false], [
+            array_filter($startReads, static fn (array $query): bool => !str_contains($query[0], 'subject')),
+            in_array($this->rounds['quiet-4'], $bound, true),
+            in_array($this->rounds['quiet-1'], $bound, true),
+        ]);
+    }
+
+    public function testAShownCardKeepsAReviewerStartStoredBeforeTheLedgerHadASubject(): void
+    {
+        [$round] = $this->start('widgets', 1, 'legacy');
+        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => 'unsubjected', 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-b']);
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        self::assertContains('unsubjected', array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $this->cardOf($board, 'legacy')->latest()->outcomes));
+    }
+
+    // The starts are read by subject and the failure by kind, so the card holds the reviewer's rows in the ledger's order only when the read puts them back in it.
+    public function testAReviewerStartedAgainAfterItsFailureIsRunningOnTheShownCard(): void
+    {
+        [$round] = $this->start('widgets', 1, 'retried');
+        $this->append(LedgerEventKind::ReviewerFailed, ['round' => $round, 'reviewer' => 'retried-reviewer', 'role' => 'correctness', 'tier' => 'standard', 'failure' => 'timeout']);
+        $this->startReviewer($round, 'retried-reviewer', 'model-b');
+
+        $board = $this->shownFirstPages($this->pages()->cardRead());
+
+        $outcome = array_find($this->cardOf($board, 'retried')->latest()->outcomes, static fn (ReviewerOutcome $outcome): bool => 'retried-reviewer' === $outcome->id);
+        self::assertInstanceOf(ReviewerOutcome::class, $outcome);
+        self::assertSame([ReviewerProgress::Running, 'model-b'], [$outcome->progress, $outcome->model]);
+    }
+
     public function testACardOffEveryShownPageIsPlacedWithoutItsReviewers(): void
     {
         $this->seed();
@@ -366,11 +413,27 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
         $call = Uuid::v7()->toRfc4122();
         $this->rounds[$change] = $round;
         $this->startRows[$change] = $this->append(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => $project, 'reviewers' => 2, 'change' => $change, 'number' => 1]);
-        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $change.'-reviewer', 'role' => 'correctness', 'tier' => 'standard', 'model' => 'model-a']);
+        $this->startReviewer($round, $change.'-reviewer', 'model-a');
         $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', 'project' => $project, 'tier' => 'standard', 'round' => $round, 'model' => 'model-a']);
         $this->append(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled', 'usages' => [['model' => 'model-a', 'prompt' => 40, 'completion' => 6, 'total' => 46]]]);
 
         return $round;
+    }
+
+    // With its round as the subject, as RoundLedger appends a start.
+    private function startReviewer(string $round, string $reviewer, string $model, ?string $subject = null): void
+    {
+        $this->append(LedgerEventKind::ReviewerStarted, ['round' => $round, 'reviewer' => $reviewer, 'role' => 'correctness', 'tier' => 'standard', 'model' => $model], $subject ?? $round);
+    }
+
+    /**
+     * @param array{string, list<mixed>} $query
+     *
+     * @return list<mixed>
+     */
+    private static function boundIn(array $query): array
+    {
+        return array_merge([], ...array_map(static fn (mixed $value): array => is_array($value) ? array_values($value) : [$value], $query[1]));
     }
 
     private function pages(): LedgerReviewPages
@@ -432,9 +495,9 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     /**
      * @param array<string, mixed> $payload
      */
-    private function append(LedgerEventKind $kind, array $payload): Uuid
+    private function append(LedgerEventKind $kind, array $payload, ?string $subject = null): Uuid
     {
-        $id = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->id;
+        $id = $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject))->id;
         self::assertInstanceOf(Uuid::class, $id);
 
         return $id;
