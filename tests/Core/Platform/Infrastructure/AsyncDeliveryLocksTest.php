@@ -198,6 +198,41 @@ final class AsyncDeliveryLocksTest extends TestCase
         self::assertFalse($locks->mayKeepAlive($held, $locks->transportAskedAt()));
     }
 
+    // The marker leads its delivered_at by 17 seconds, then the keepalive's own call meets the same canceling steps the other way round: its window checks pass, yet the transport's update lands 5403 seconds after the original delivered_at.
+    public function testAKeepaliveIsRefusedWhereCancelingStepsDuringItsOwnUpdateCouldLandItPastTheRowsTimeout(): void
+    {
+        $monotonicClock = new MockClock('2026-12-12 08:00:00');
+        $locks = new AsyncDeliveryLocks($this->folder.'/locks', $this->clock, 5400, $monotonicClock);
+        $held = $locks->hold('7', $locks->transportAskedAt());
+        $askedAt = $locks->transportAskedAt();
+        $this->clock->modify('-8 seconds');
+        $deliveredAt = $this->clock->now();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $locks->dateWithinTheWindow($held, $askedAt);
+        $this->clock->sleep(5369);
+        $keepaliveAskedAt = $locks->transportAskedAt();
+        $this->clock->modify('+8 seconds');
+        $monotonicClock->sleep(9);
+        $this->clock->sleep(9);
+        $updatedAt = $this->clock->now();
+        $this->clock->modify('-8 seconds');
+        $locks->hold('8', $keepaliveAskedAt);
+        self::assertNotSame('', file_get_contents($this->markerOf('8')));
+        self::assertSame(5403, $updatedAt->getTimestamp() - $deliveredAt->getTimestamp());
+
+        self::assertFalse($locks->mayKeepAlive($held, $keepaliveAskedAt));
+    }
+
+    public function testAKeepaliveStartedJustBeforeTheCutoffIsAllowed(): void
+    {
+        $held = $this->hold('7');
+        $this->clock->sleep(5359.999);
+
+        self::assertTrue($this->locks()->mayKeepAlive($held, $this->locks()->transportAskedAt()));
+    }
+
     public function testAHoldAskedAfterTheClockReadsIsLeftUndated(): void
     {
         $askedAt = new TransportCallStart($this->clock->now()->modify('+1 second'), $this->clock->now());

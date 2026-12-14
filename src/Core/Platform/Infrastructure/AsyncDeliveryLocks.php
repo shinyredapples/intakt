@@ -166,13 +166,13 @@ final readonly class AsyncDeliveryLocks
         return $held;
     }
 
-    // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: two wall-clock steps under the window can cancel between the two wall readings, so the date can be nearly two windows after the row's delivered_at, and the update takes at most one more. Checked on the wall reading the touch window starts with, so no pause between the check and the transport's answer escapes the window.
+    // Refused from the cutoff on, because the update could then land after the row's redeliver timeout: two wall-clock steps under the window can cancel between the two wall readings of a call, so the date can be nearly two windows after the row's delivered_at, and the keepalive's own update, with the same canceling steps, nearly two windows after its check. Checked on the wall reading the touch window starts with, so no pause between the check and the transport's answer escapes the window.
     public function mayKeepAlive(HeldDelivery $held, TransportCallStart $transportAskedAt): bool
     {
         $date = $held->writtenDate();
 
         return $date instanceof DateTimeImmutable
-            && $transportAskedAt->wall < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 3 * self::TOUCH_WINDOW));
+            && $transportAskedAt->wall < $date->modify(sprintf('+%d seconds', $this->redeliverTimeout - 4 * self::TOUCH_WINDOW));
     }
 
     // The date is read after the transport answered, so it is never older than the delivered_at the transport wrote, and before the last monotonic reading, so a process suspended after reading it is caught by the window instead of writing a stale date. A call that took the whole window on either clock empties the marker instead, because the transport may have moved delivered_at into the same second as the date left from before, and that date must not pass for this delivery's. The wall clock is bounded too, because a forward step during the call would put the date further after delivered_at than the monotonic time shows; a backward step only makes the date earlier, which never passes for proof and moves the cutoff earlier.

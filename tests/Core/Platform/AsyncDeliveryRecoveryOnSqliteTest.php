@@ -64,8 +64,8 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     private const string FETCHED_AT = '2026-12-12 10:00:00';
     private const int REDELIVER_TIMEOUT = 5400;
 
-    // The last whole second a keepalive may start, because the cutoff is the redeliver timeout less two touch windows.
-    private const int LAST_KEEPALIVE = 5369;
+    // The last whole second a keepalive may start, because the cutoff is the redeliver timeout less four touch windows.
+    private const int LAST_KEEPALIVE = 5359;
 
     private string $folder;
     private MockClock $clock;
@@ -477,7 +477,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         $receiver->keepalive($envelope);
 
         self::assertGreaterThan(self::DELIVERED_LONG_AGO, $this->deliveredAt($id));
-        self::assertSame('2026-12-12 11:29:29', $this->markerDateOf($id));
+        self::assertSame('2026-12-12 11:29:19', $this->markerDateOf($id));
     }
 
     public function testAKeepaliveAtTheCutoffLeavesTheRowAndItsMarkerAlone(): void
