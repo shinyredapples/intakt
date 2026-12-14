@@ -6,6 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ComparedPaths;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Override;
@@ -36,13 +37,13 @@ final readonly class GitHubComparedPaths implements ComparedPaths
     }
 
     #[Override]
-    public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths
+    public function differingBetween(string $project, CommitRange $commits, Paths $paths): Paths
     {
         $repository = $this->repositories->addressOf($project);
 
         return new Paths(...array_values(array_filter(
             iterator_to_array($paths, false),
-            fn (string $path): bool => $this->blobOf($repository, $path, $base) !== $this->blobOf($repository, $path, $head),
+            fn (string $path): bool => $this->blobOf($repository, $path, $commits->base) !== $this->blobOf($repository, $path, $commits->head),
         )));
     }
 

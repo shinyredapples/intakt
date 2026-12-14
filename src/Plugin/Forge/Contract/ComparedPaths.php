@@ -24,5 +24,5 @@ interface ComparedPaths
      * @throws ForgeRateLimited
      */
     #[NoDiscard('a comparison nobody reads decides nothing')]
-    public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths;
+    public function differingBetween(string $project, CommitRange $commits, Paths $paths): Paths;
 }

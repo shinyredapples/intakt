@@ -262,7 +262,7 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return json_encode(['files' => array_map(static fn (string $path): array => ['filename' => $path, 'status' => 'modified'], $paths)], JSON_THROW_ON_ERROR);
     }
 
-    // The blob hash of composer.lock on main's failing head and on the fix's head, null where the commit holds none.
+    // Null leaves the blob unscripted, because GitHub answers 404 for a path a commit does not hold.
     /**
      * @return array<string, string>
      */
@@ -454,20 +454,20 @@ final class MarkConfirmedBlockerOnSqliteTest extends KernelTestCase
         return new MockResponse($this->answers[$key] ?? throw new LogicException('No scripted answer for '.$key));
     }
 
-    // Not found where no blob is scripted, as GitHub answers for a path the commit does not hold.
-    private function contentsOf(string $path, string $query): MockResponse
-    {
-        parse_str($query, $parameters);
-        $key = $path.'@'.(is_string($parameters['ref'] ?? null) ? $parameters['ref'] : '');
-
-        return $this->requested($key, array_key_exists($key, $this->answers) ? $this->answered($key) : new MockResponse('{"message":"Not Found"}', ['http_code' => 404]));
-    }
-
     private function runsOf(string $query): MockResponse
     {
         parse_str($query, $parameters);
         $head = is_string($parameters['head_sha'] ?? null) ? $parameters['head_sha'] : '';
 
         return $this->requested('runs?head_sha='.$head, $this->answered(self::MAIN_HEAD === $head ? 'runs/'.$head : 'runs?head_sha='.$head));
+    }
+
+    // Not found where no blob is scripted, because that is GitHub's answer for a path the commit does not hold.
+    private function contentsOf(string $path, string $query): MockResponse
+    {
+        parse_str($query, $parameters);
+        $key = $path.'@'.(is_string($parameters['ref'] ?? null) ? $parameters['ref'] : '');
+
+        return $this->requested($key, array_key_exists($key, $this->answers) ? $this->answered($key) : new MockResponse('{"message":"Not Found"}', ['http_code' => 404]));
     }
 }

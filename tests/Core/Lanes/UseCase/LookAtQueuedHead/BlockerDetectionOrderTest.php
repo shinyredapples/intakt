@@ -105,6 +105,11 @@ final class BlockerDetectionOrderTest extends KernelTestCase
         return $this->answeringAfter(static fn (): null => null, $state);
     }
 
+    private function lookWith(HeadChecks $forge): LookAtQueuedHead
+    {
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::asking($this->countingIssues()));
+    }
+
     // Runs the newer look inside the older look's forge read, because that is after the older look took its number and before it writes.
     /**
      * @param callable(): mixed $meanwhile
@@ -120,11 +125,6 @@ final class BlockerDetectionOrderTest extends KernelTestCase
         });
 
         return $forge;
-    }
-
-    private function lookWith(HeadChecks $forge): LookAtQueuedHead
-    {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::asking($this->countingIssues()));
     }
 
     // Answers no issue, so detection stops after counting that a look asked.
@@ -146,13 +146,13 @@ final class BlockerDetectionOrderTest extends KernelTestCase
         };
     }
 
-    private function heads(): ReviewLaneHeads
-    {
-        return new ReviewLaneHeads($this->manager());
-    }
-
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function heads(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->manager());
     }
 }

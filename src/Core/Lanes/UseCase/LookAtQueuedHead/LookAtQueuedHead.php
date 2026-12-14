@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
-use DateTimeImmutable;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -101,7 +100,8 @@ final readonly class LookAtQueuedHead
 
         match ($this->lookOf($ci)) {
             HeadLook::Pending => $this->heads->recordPending($queued, $now, $number),
-            HeadLook::Finished => $ci instanceof CiState ? $this->recordGreen($queued, $now, $number, $ci) : null,
+            // Only the look whose write first finds the head green asks main's CI, so a green head waiting for a review slot costs no forge reads on every turn, and a green look that a newer red look outran marks nothing.
+            HeadLook::Finished => $ci instanceof CiState && $this->heads->recordFinished($queued, $now, $number) ? ($this->blockers)($queued, $ci) : null,
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
             HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
@@ -112,14 +112,6 @@ final readonly class LookAtQueuedHead
     private function lookOf(?CiState $ci): HeadLook
     {
         return $ci instanceof CiState ? HeadLook::of($ci) : HeadLook::Unread;
-    }
-
-    // Only the look whose write first finds the head green asks main's CI, so a green head waiting for a review slot costs no forge reads on every turn, and a green look that a newer red look outran marks nothing.
-    private function recordGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number, CiState $ci): void
-    {
-        if ($this->heads->recordFinished($queued, $now, $number)) {
-            ($this->blockers)($queued, $ci);
-        }
     }
 
     // Marked first, so a send-back that cannot happen now still leaves the head out of the review cap.

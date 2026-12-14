@@ -90,11 +90,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
                 continue;
             }
             [$window, $completedAt] = $gateStep;
-            foreach ($this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $window) as $gate) {
-                // The earliest job that names the gate, because the gate had failed by then.
-                $earlier = $gates[$gate] ?? null;
-                $gates[$gate] = null !== $earlier && $earlier[1] <= $completedAt ? $earlier : [$gate, $completedAt];
-            }
+            $gates = $this->withEarliest($gates, $this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $window), $completedAt);
         }
 
         return array_values($gates);
@@ -134,5 +130,22 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     private function windowOf(LogMoment $started, LogMoment $completed): array
     {
         return [new GateStepWindow($started, $completed), $completed->secondUp()];
+    }
+
+    // The earliest job that names a gate, because the gate had failed by then.
+    /**
+     * @param array<array{string, DateTimeImmutable}> $gates
+     * @param list<string>                            $named
+     *
+     * @return array<array{string, DateTimeImmutable}>
+     */
+    private function withEarliest(array $gates, array $named, DateTimeImmutable $completedAt): array
+    {
+        foreach ($named as $gate) {
+            $earlier = $gates[$gate] ?? null;
+            $gates[$gate] = null !== $earlier && $earlier[1] <= $completedAt ? $earlier : [$gate, $completedAt];
+        }
+
+        return $gates;
     }
 }

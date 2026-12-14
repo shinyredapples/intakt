@@ -16,6 +16,7 @@ use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ComparedPaths;
 use Intakt\Plugin\Forge\Contract\FailedCiGate;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
@@ -133,6 +134,6 @@ final readonly class MarkConfirmedBlocker
         $changed = iterator_to_array($this->compared->changedSince($fix->project, $main->head, $fix->commitId()), false);
         $changedLockFiles = new Paths(...array_values(array_intersect(iterator_to_array($lockFiles, false), $changed)));
 
-        return !$changedLockFiles->isEmpty() && !$this->compared->differingBetween($fix->project, $main->head, $fix->commitId(), $changedLockFiles)->isEmpty();
+        return !$changedLockFiles->isEmpty() && !$this->compared->differingBetween($fix->project, new CommitRange($main->head, $fix->commitId()), $changedLockFiles)->isEmpty();
     }
 }

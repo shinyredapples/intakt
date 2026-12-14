@@ -46,6 +46,6 @@ final readonly class LogMoment
     // Rounded up to the next whole second, so nothing compared with it reads as later than this moment when it was not.
     public function secondUp(): DateTimeImmutable
     {
-        return new DateTimeImmutable('@'.($this->second + (0 === $this->nanosecond ? 0 : 1)));
+        return DateTimeImmutable::createFromTimestamp($this->second + (0 === $this->nanosecond ? 0 : 1));
     }
 }

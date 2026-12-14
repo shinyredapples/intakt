@@ -129,19 +129,15 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
     public function testAGateTwoJobsOfOneRunNameFailedAtTheEarlierCompletionRoundedUpToItsSecond(): void
     {
-        $later = $this->job(9805, 805, 'failure');
-        $later['steps'][0]['completed_at'] = '2026-12-11T09:20:00Z';
-        $earlier = $this->job(9806, 805, 'failure');
-        $earlier['steps'][0]['completed_at'] = '2026-12-11T09:09:00.25Z';
         $this->answers = [
             'runs/'.self::MAIN_HEAD => $this->listing('workflow_runs', [$this->workflowRun(805, self::MAIN_HEAD, 'failure')]),
-            'jobs/805' => $this->listing('jobs', [$later, $earlier]),
+            'jobs/805' => $this->listing('jobs', [$this->failedJobEndingAt(9805, 805, '2026-12-11T09:20:00Z'), $this->failedJobEndingAt(9806, 805, '2026-12-11T09:09:00.25Z')]),
             'log/9805' => $this->fixture('audit_failed.log'),
             'log/9806' => $this->fixture('audit_failed.log'),
         ];
 
         self::assertEquals(
-            [new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null), $this->stepEnd('2026-12-11T09:09:01Z'))],
+            [new FailedCiGate('audit', new CommitId(self::MAIN_HEAD), new CiRunOrigin(self::WORKFLOW, 'push', null), new DateTimeImmutable('2026-12-11T09:09:01Z'))],
             $this->evidence()->failedGatesOnBranch('widget', $this->main(self::MAIN_HEAD)),
         );
     }
@@ -385,9 +381,14 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         return ['id' => $id, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => $conclusion, 'steps' => [$step]];
     }
 
-    private function stepEnd(string $moment = self::GATE_STEP_END): DateTimeImmutable
+    /**
+     * @return array<string, mixed>
+     */
+    private function failedJobEndingAt(int $id, int $run, string $completedAt): array
     {
-        return new DateTimeImmutable($moment);
+        $step = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => $completedAt];
+
+        return [...$this->job($id, $run, 'failure'), 'steps' => [$step]];
     }
 
     private function fixture(string $name): string
@@ -459,6 +460,12 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private function main(string $head): ForgeBranch
     {
         return new ForgeBranch('main', new CommitId($head), true, true, false);
+    }
+
+    // GATE_STEP_END, because the evidence gives the gate step's completion as the moment the gate failed.
+    private function stepEnd(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-11T09:09:00Z');
     }
 
     /**

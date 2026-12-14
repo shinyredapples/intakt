@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\BlockerMarks;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ComparedPaths;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
@@ -64,7 +65,7 @@ final readonly class NoBlockerDetection
                 throw new LogicException('No look about the lane compares heads.');
             }
 
-            public function differingBetween(string $project, CommitId $base, CommitId $head, Paths $paths): Paths
+            public function differingBetween(string $project, CommitRange $commits, Paths $paths): Paths
             {
                 throw new LogicException('No look about the lane compares file contents.');
             }
