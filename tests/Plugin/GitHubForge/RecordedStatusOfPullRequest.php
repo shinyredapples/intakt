@@ -50,7 +50,7 @@ final class RecordedStatusOfPullRequest
     // Through this App, as Intakt posts its verdict comment, because only an approval after the App's own verdict comment counts (GitHubOwnerApprovals); kept apart from the comments the test made the adapter post.
     public function postedByTheApp(string $body): void
     {
-        $this->written[] = ['body' => $body, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];
+        $this->written[] = $this->byTheApp(['body' => $body]);
     }
 
     public function answers(string $path): bool
@@ -119,10 +119,20 @@ final class RecordedStatusOfPullRequest
     {
         $payload = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $this->comments[] = is_string($payload['body'] ?? null) ? $payload['body'] : '';
-        $stored = [...$payload, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];
+        $stored = $this->byTheApp($payload);
         $this->written[] = $stored;
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    /**
+     * @param array<mixed> $payload
+     *
+     * @return array<mixed>
+     */
+    private function byTheApp(array $payload): array
+    {
+        return [...$payload, 'user' => ['login' => $this->own, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => 12345]];
     }
 
     private function addition(string $body): MockResponse
