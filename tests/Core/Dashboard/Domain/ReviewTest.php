@@ -223,6 +223,17 @@ final class ReviewTest extends TestCase
         self::assertSame(BoardColumn::InReview, new Review([$this->round('round-a', 1)], Timeline::Current, ReviewStatus::InReview, ChangeState::Closed)->column());
     }
 
+    public function testAReviewWithItsRoundsPricedAndMarkedKeepsItsStatusAndCloseState(): void
+    {
+        $review = new Review([$this->judged('round-a', 1)], Timeline::Current, ReviewStatus::WaitingOnYou);
+        $closed = new Review([$this->judged('round-b', 1)], Timeline::Current, ReviewStatus::WaitingOnYou, ChangeState::Closed);
+
+        $priced = $review->withRounds([$review->latest()->withCost(Cost::inUsd(0.5))->markedAs(ReplayMark::Replay)]);
+
+        self::assertSame([BoardColumn::WaitingOnYou, 0.5, true], [$priced->column(), $priced->cost()->usd, $priced->latest()->isReplay()]);
+        self::assertSame(BoardColumn::Done, $closed->withRounds($closed->rounds)->column());
+    }
+
     private function round(string $id, ?int $number): ReviewedRound
     {
         return new ReviewedRound(new RoundStart($id, 'alpha', 2), new RoundPlace('feat/thing', $number), new DateTimeImmutable('2026-10-28T11:00:00+00:00'), null);

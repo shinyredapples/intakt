@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Lanes\Contract\LanesServices;
@@ -11,6 +12,7 @@ use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewCycleLimit;
 use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -61,6 +63,27 @@ final readonly class ReviewCycles
         }
     }
 
+    // Counted again when the round starts, because a verdict published after the choice committed and before the start could have used the last cycle. Held through the start's commit, so no verdict lands between this count and the round; not waited for, so an admitted head whose publication is on the way stays queued and a later tick admits and counts it again. A hand-over the guard refused belongs to a replaced, changed or rechosen head, and one the ledger refused leaves the head queued for the next tick.
+    /**
+     * @param Closure(): void $start
+     */
+    public function startWithCyclesLeft(AdmittedHead $admitted, Closure $start, DateTimeImmutable $at): void
+    {
+        $head = $admitted->head;
+        $lock = $this->publications->tryToHold($head->project, $head->change);
+        if (!$lock instanceof LockInterface) {
+            $this->logger->info('A verdict of the change is being published, so its admitted head stays queued and a later tick counts its review cycles again.', ['project' => $head->project, 'change' => $head->change, 'head' => $head->head]);
+
+            return;
+        }
+
+        try {
+            $this->startOrHandOver($admitted, $start, $at);
+        } finally {
+            $lock->release();
+        }
+    }
+
     /**
      * @param list<LookedHead> $candidates
      *
@@ -105,12 +128,11 @@ final readonly class ReviewCycles
     // The hand-over and its record commit together, so a head never leaves the queue without the cause a reader looks for.
     private function handOver(LookedHead $looked, int $cycles, DateTimeImmutable $at): void
     {
-        $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfChoosing($looked, $at) && $this->recorded($looked, $cycles));
+        $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfChoosing($looked, $at) && $this->recorded($looked->head, $cycles));
     }
 
-    private function recorded(LookedHead $looked, int $cycles): bool
+    private function recorded(ReviewLaneHead $head, int $cycles): bool
     {
-        $head = $looked->head;
         $payload = json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, 'cause' => OutcomeCause::ReviewCycles->value, 'cycles' => $cycles], JSON_THROW_ON_ERROR);
         $recorded = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewCyclesHandedOver, $payload, $head->project));
         if (!$recorded->succeeded()) {
@@ -118,5 +140,21 @@ final readonly class ReviewCycles
         }
 
         return $recorded->succeeded();
+    }
+
+    /**
+     * @param Closure(): void $start
+     */
+    private function startOrHandOver(AdmittedHead $admitted, Closure $start, DateTimeImmutable $at): void
+    {
+        $head = $admitted->head;
+        $cycles = $this->requests->completedCycles($head->project, $head->change);
+        if (!$this->limit->hasRunOutAfter($cycles)) {
+            $start();
+
+            return;
+        }
+
+        $this->heads->atomically(fn (): bool => $this->heads->handOverInsteadOfTaking($admitted, $at) && $this->recorded($head, $cycles));
     }
 }

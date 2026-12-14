@@ -204,7 +204,6 @@
       "c4f700a9076d19f5": 179,
       "d843495f28d8a726": 774,
       "d8bd0a97c9687186": 602,
-      "e27cde9c3d41e2a2": 271,
       "e40ee7bb2ef82934": 109,
       "e79aca04c55e7603": 241,
       "f66905b6d9695aa3": 1603,
@@ -1236,7 +1235,6 @@
     },
     "docs/guide/a-tour-of-the-dashboard.md": {
       "08010b156ab9f5ce": 87,
-      "0b34956fe3c88923": 207,
       "0ef563ccf31a9da5": 444,
       "1596914c9bc18029": 104,
       "2aa879fa0e2381d1": 84,
@@ -1859,7 +1857,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14696,
+    "docs/guide/a-tour-of-the-dashboard.md": 14692,
     "docs/guide/accounts-and-costs.md": 2984,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2235,
@@ -1872,7 +1870,7 @@
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1639,
+    "docs/user/06-trends-and-status.md": 1631,
     "docs/user/08-when-something-goes-wrong.md": 2654,
     "docs/user/README.md": 2454
   }
