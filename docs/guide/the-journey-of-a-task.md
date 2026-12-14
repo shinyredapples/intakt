@@ -123,7 +123,7 @@ One special case: if the change edits the **CI setup itself** and the new setup 
 
 ## 5. Reviewing
 
-Once CI passes or has been pending 30 minutes (runner wait included) and the lane admits it, the **Code reviewers** read it: a fixed core panel, plus specialists ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+Once CI passes or is pending 30 minutes and the lane admits it, the **Code reviewers** read it: a core panel, plus specialists ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 
 ```mermaid
 flowchart TD

@@ -3092,19 +3092,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Two recordings of the same commit, one for the watcher and one for the lane right after it, because a CI rerun can land between the two reads.
     private function rerunBetweenTheWatcherAndTheLane(string $watcherReads, string $laneReads, ?string $onlyHead = null): void
     {
-        $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head) use ($watcherReads, $laneReads, $onlyHead): CiState {
-            if (null !== $onlyHead && $head->hash !== $onlyHead) {
-                return $this->checks->ciStateOf($project, $head);
-            }
-
-            $this->checks->recordAgain($head->hash, $watcherReads);
-            $read = $this->checks->ciStateOf($project, $head);
-            $this->checks->recordAgain($head->hash, $laneReads);
-
-            return $read;
-        });
-        $this->watcherChecks = $checks;
+        $this->watcherChecks = new RerunBetweenTheWatcherAndTheLane($this->checks, $watcherReads, $laneReads, $onlyHead);
         $this->handler = $this->handler();
     }
 
