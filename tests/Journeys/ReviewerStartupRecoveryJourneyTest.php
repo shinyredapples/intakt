@@ -232,15 +232,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration(), 'DATABASE_URL' => 'sqlite:///'.$this->directory.'/data.db'];
     }
 
-    // The consumers and the recovery read the instance's own Doctrine queue, as in the container, where the test settings would point them at memory.
-    /**
-     * @return array<string, string>
-     */
-    private function queueEnvironment(): array
-    {
-        return [...$this->environment(), 'MESSENGER_TRANSPORT_DSN' => 'doctrine://default'];
-    }
-
     private function configuration(): string
     {
         return $this->directory.'/intakt.yaml';
@@ -353,6 +344,15 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
         $count = $app->get(Connection::class)->fetchOne('SELECT COUNT(*) FROM messenger_messages WHERE queue_name = ? AND delivered_at IS NOT NULL', ['default']);
 
         return is_numeric($count) ? (int) $count : self::fail('the queue cannot be counted');
+    }
+
+    // The consumers and the recovery read the instance's own Doctrine queue, as in the container, where the test settings would point them at memory.
+    /**
+     * @return array<string, string>
+     */
+    private function queueEnvironment(): array
+    {
+        return [...$this->environment(), 'MESSENGER_TRANSPORT_DSN' => 'doctrine://default'];
     }
 
     private function roundState(TestContainer $app, string $round): ?string

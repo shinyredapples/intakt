@@ -33,7 +33,7 @@ final readonly class AbandonedReviewerHolds implements AbandonedDeliveryHolds
             throw HoldNotOnTheQueue::of($message->reviewerId);
         }
 
-        // Loaded fresh under the row lock, as every other decision about a reviewer; an ended hold counts its worker as stopped at the next delivery, which restarts the reviewer once and blocks it on a second stop.
+        // Loaded fresh under the row lock, because a consumer taking the reviewer at the same time must see either the old hold or the ended one, never a stale row written over it.
         $this->entities->clear();
         $reviewer = $this->entities->find(RoundReviewer::class, Uuid::fromString($message->reviewerId), LockMode::PESSIMISTIC_WRITE);
         $reviewer?->endHoldOf($deliveryId, $this->clock->now());
