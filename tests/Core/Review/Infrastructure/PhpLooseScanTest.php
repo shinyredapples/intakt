@@ -62,6 +62,30 @@ final class PhpLooseScanTest extends TestCase
         );
     }
 
+    #[TestWith(['<?php ; class Cart {}'])]
+    #[TestWith(['<?php declare(strict_types=1); ; class Cart {}'])]
+    #[TestWith(['<?php namespace { ; class Cart {} }'])]
+    public function testAClassAfterATopLevelEmptyStatementIsSeenAndUncertain(string $source): void
+    {
+        self::assertSame([['kind' => 'class', 'name' => 'Cart', 'certain' => false]], $this->scanOf($source)->declarations());
+    }
+
+    #[TestWith(['<?php class Cart {}'])]
+    #[TestWith(["<?php ?>\n<?php class Cart {}"])]
+    #[TestWith(['<?php declare(strict_types=1); use Shop\Money; class Cart {}'])]
+    public function testAClassAfterNothingButEndedStatementsIsCertain(string $source): void
+    {
+        self::assertSame([['kind' => 'class', 'name' => 'Cart', 'certain' => true]], $this->scanOf($source)->declarations());
+    }
+
+    public function testAConstantWhoseClosureEndsInABraceLeavesTheClassAfterItCertain(): void
+    {
+        self::assertSame(
+            [['kind' => 'constant', 'name' => 'BOOT', 'certain' => true], ['kind' => 'class', 'name' => 'Cart', 'certain' => true]],
+            $this->scanOf('<?php const BOOT = static function () { return 1; }; class Cart {}')->declarations(),
+        );
+    }
+
     public function testAClosingTagEndsAnImportAndADeclareLikeASemicolon(): void
     {
         $scan = $this->scanOf("<?php declare(strict_types=1) ?>\n<?php use Shop\\Money ?>\n<?php class Cart {}");
