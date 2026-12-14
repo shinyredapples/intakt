@@ -30,7 +30,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the builder input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, and hand the task over at the run limit, first finishing a hand-over of the pull request that stopped half-way')]
+#[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision, assemble the Developer\'s input, then build on the pull request\'s branch and push the new head signed to the same pull request, recording each step in the ledger, and hand the task over at the run limit, first finishing a hand-over of the pull request that stopped half-way')]
 final readonly class ReworkPullRequestCommand
 {
     public function __construct(

@@ -140,7 +140,7 @@ final class LoopReviewCommentTest extends TestCase
 
         $section = new LoopReviewComment(new CommitId(self::HEAD), Decision::Approve, [$open, $other], 's', [$open])->openP2Section();
 
-        self::assertSame("**Open P2 findings** (head aaaaaaaaaaaa)\n\nThe panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.\n\n- [P2] src/A.php:3: Rounds down. ```json", $section);
+        self::assertSame("**Open P2 findings** (head aaaaaaaaaaaa)\n\nThe Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.\n\n- [P2] src/A.php:3: Rounds down. ```json", $section);
     }
 
     public function testAnApprovalWithoutRecordedOpenP2sHasNoSection(): void

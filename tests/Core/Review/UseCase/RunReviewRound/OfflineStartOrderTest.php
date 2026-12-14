@@ -28,6 +28,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
@@ -139,7 +141,7 @@ final class OfflineStartOrderTest extends KernelTestCase
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class));
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()));
     }
 
     private function watcherLooks(): void

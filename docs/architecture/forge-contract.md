@@ -85,7 +85,13 @@ Tests: `GitHubTaskPartsTest` (a filed part is known by its number in its project
 
 `Plugin/Forge/Contract/CiStartNudges` is apart from `HeadChecks`, because only a forge that starts CI from pull request events can miss a start. `stateOf(project, ChangeId)` returns the pull request's `BranchChangeState` (`open`, `merged` or `closed-unmerged`); `nudge(project, ChangeId)` starts its pull request events again. Both throw `ChangeNotFound` and `ForgeRateLimited`; a failed read is `ForgeReadFailed`, a failed nudge `ForgeWriteFailed`. The review lane calls them ([A missed CI start](lanes.md#a-missed-ci-start)).
 
-`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`.
+`GitHubCiStartNudges` implements it through `PartIssueCalls`, only for a pull request of the project's own repository (else `ChangeNotFound`, nothing sent). The read is `GET /repos/{owner}/{name}/pulls/{number}` without redirects; an answer about another number, or without `state` `open` and `merged` false, or `closed` and a `merged` flag, is `ForgeReadFailed`. `PullRequestAddress::stateIn()` holds that check, so the review's own reads share it; `stateAt(PullRequestAddress)` reads the same way without the check against the project's repository, for the read before a verdict.
+
+### The state of a pull request under review
+
+`Plugin/Forge/Contract/PullRequestStates` is apart from `CiStartNudges`, because a review stops for a merged or closed pull request whether or not the forge starts CI from its events (#5088). `stateOf(project, ChangeId)` returns the `BranchChangeState`, or null for a change that is no pull request address (a local branch); it throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubPullRequestStates` answers it through `GitHubCiStartNudges::stateOf()`.
+
+Only `Plugin/Forge/Contract/ClosedPullRequestStop::readOpen()` calls it, for the watcher before its start transaction and for the review start ([A closed pull request](review-flow.md#a-closed-pull-request)); it answers true for `Open`, false for a local branch, and for a merged or closed pull request logs why and throws `PullRequestClosed`, the expected stop.
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
 
@@ -237,7 +243,7 @@ A trust check that throws anyway counts as untrusted too: `WatchedProject` logs 
 
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
-`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy.
+`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy. It reads the pull request's state at the same point, for the same reason ([A closed pull request](review-flow.md#a-closed-pull-request)).
 
 It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head on finished CI. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
@@ -267,7 +273,7 @@ Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust 
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
-Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none).
+Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none; the pull request's state is read outside the transaction).
 
 Also `WatchTickWithFailedBootTest` (the stored round's `task` column after one tick over the recording: the title then the instruction for a trusted author whose head boots, the instruction alone for an untrusted author, with and without a recorded title) and `WatchTickOverRecordedGitHubTest` (a trusted author's title read through `GitHubChangeReads` from a recorded answer).
 

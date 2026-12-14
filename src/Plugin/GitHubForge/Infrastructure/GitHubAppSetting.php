@@ -32,8 +32,9 @@ final class GitHubAppSetting
         }
     }
 
+    // False without an App, else what the call answers, because a configured forge can still publish nothing (a pull request closed meanwhile).
     /**
-     * @param Closure(): void $call
+     * @param Closure(): bool $call
      */
     public function whenConfigured(Closure $call): bool
     {
@@ -43,9 +44,7 @@ final class GitHubAppSetting
             return false;
         }
 
-        $call();
-
-        return true;
+        return $call();
     }
 
     private function isMissing(): bool

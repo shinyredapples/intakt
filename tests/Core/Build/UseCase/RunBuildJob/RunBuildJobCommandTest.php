@@ -149,7 +149,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of(['build.log' => "log\n", 'usage.log' => $usage]), []);
 
         self::assertStringStartsWith(
-            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content none, 0 failing tests, check running: no\n",
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nDeveloper's figures (untrusted): 2000 tokens, content none, 0 failing tests, check running: no\n",
             $tester->getDisplay(),
         );
     }
@@ -168,7 +168,7 @@ final class RunBuildJobCommandTest extends TestCase
         }
 
         self::assertStringContainsString(
-            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content eb50e85bf30a05d7f86cc091132a0fb2111e62e9946c0679ec2381d7c60d0f44, 0 failing tests, check running: no\n",
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nDeveloper's figures (untrusted): 2000 tokens, content eb50e85bf30a05d7f86cc091132a0fb2111e62e9946c0679ec2381d7c60d0f44, 0 failing tests, check running: no\n",
             $tester->getDisplay(),
         );
     }
@@ -179,7 +179,7 @@ final class RunBuildJobCommandTest extends TestCase
 
         $tester = $this->executed(OutputFiles::of(['build.log' => '{"type":"result","usage":{"input_tokens":1}}'."\n"]), []);
 
-        self::assertStringContainsString("builder's figures (untrusted): tokens not_reported, content none", $tester->getDisplay());
+        self::assertStringContainsString("Developer's figures (untrusted): tokens not_reported, content none", $tester->getDisplay());
     }
 
     public function testARunThatIsNotVerbosePrintsNoFigures(): void

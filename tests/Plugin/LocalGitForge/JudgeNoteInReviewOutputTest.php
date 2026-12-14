@@ -127,7 +127,7 @@ final class JudgeNoteInReviewOutputTest extends KernelTestCase
         self::assertIsInt($at, 'The act list should print '.$finding);
         $next = $lines[$at + 1] ?? '';
 
-        return str_starts_with($next, 'judge: ') ? substr($next, strlen('judge: ')) : null;
+        return str_starts_with($next, 'verdict step: ') ? substr($next, strlen('verdict step: ')) : null;
     }
 
     /**
