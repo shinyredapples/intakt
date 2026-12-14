@@ -36,6 +36,8 @@ final readonly class BootedConsole
 
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
+    private const string NO_LISTED_ROUTES = 'the booted console answered no route list in JSON, so the routes cannot be read';
+
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
@@ -58,6 +60,14 @@ final readonly class BootedConsole
 
         // Because Symfony prints a router whose names are 0, 1, ... as a JSON list, a list is read like an object keyed 0, 1, ..., and the rule refuses those numeric names.
         return $this->routesFrom($listed) ?? self::NO_ROUTE_LIST;
+    }
+
+    // Because a hook that lists the routes the router serves sends that listing as a JSON text of its own, it is read here like the output of debug:router.
+    public function listedRoutesIn(stdClass $answer): RouteCollection|string
+    {
+        $listed = is_string($answer->routes ?? null) ? $this->decoded($answer->routes) : null;
+
+        return is_array($listed) ? $this->routesFrom($listed) ?? self::NO_LISTED_ROUTES : self::NO_LISTED_ROUTES;
     }
 
     /**

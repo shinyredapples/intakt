@@ -10,6 +10,8 @@ use Intakt\Gates\Mode;
 use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 use Symfony\Component\Routing\RouteCollection;
 
 #[CoversClass(BootedConsole::class)]
@@ -80,6 +82,37 @@ final class BootedConsoleTest extends SandboxTestCase
 
         self::assertInstanceOf(RouteCollection::class, $routes);
         self::assertSame('{_controller}', $routes->get('probe')?->getHost());
+    }
+
+    public function testARouteListingAHookAnsweredIsReadLikeTheListingOfTheRouteCommand(): void
+    {
+        $routes = $this->listedRoutesOf((object) ['routes' => '{"0":{"path":"/redirect","host":"ANY","defaults":{"_controller":null}}}']);
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame(['0'], array_map(strval(...), array_keys($routes->all())));
+        self::assertTrue($routes->get('0')?->hasDefault('_controller'));
+    }
+
+    /**
+     * @return iterable<string, array{stdClass}>
+     */
+    public static function answersWithoutARouteListing(): iterable
+    {
+        yield 'no listing' => [new stdClass()];
+        yield 'a listing that is no JSON text' => [(object) ['routes' => ['probe' => ['path' => '/probe', 'defaults' => []]]]];
+        yield 'a listing that is no valid JSON' => [(object) ['routes' => '{"probe":']];
+        yield 'a listing whose route has no path' => [(object) ['routes' => '{"probe":{"defaults":{}}}']];
+    }
+
+    #[DataProvider('answersWithoutARouteListing')]
+    public function testAHookAnswerWithoutAValidRouteListingIsNoRouteList(stdClass $answer): void
+    {
+        self::assertSame('the booted console answered no route list in JSON, so the routes cannot be read', $this->listedRoutesOf($answer));
+    }
+
+    private function listedRoutesOf(stdClass $answer): RouteCollection|string
+    {
+        return $this->consoleOf("<?php\n", static fn (BootedConsole $booted): RouteCollection|string => $booted->listedRoutesIn($answer));
     }
 
     /**
