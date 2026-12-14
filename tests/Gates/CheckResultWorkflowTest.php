@@ -42,7 +42,7 @@ final class CheckResultWorkflowTest extends SandboxTestCase
         preg_match('/name: (check-raw-.+)\n/', $this->file('check-result'), $name);
         preg_match('/run: (bin\/check-result .+)\n/', $this->file('check-result'), $command);
         foreach ($uploads as $attempt => $gate) {
-            if (strtr($name[1] ?? '',['${{ github.event.workflow_run.head_sha }}' => self::SHA, '${{ github.event.workflow_run.run_attempt }}' => 1]) === 'check-raw-'.self::SHA.'-'.$attempt) {
+            if (strtr($name[1] ?? '', ['${{ github.event.workflow_run.head_sha }}' => self::SHA, '${{ github.event.workflow_run.run_attempt }}' => 1]) === 'check-raw-'.self::SHA.'-'.$attempt) {
                 $sandbox->write('raw/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
             }
         }
