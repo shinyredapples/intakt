@@ -697,8 +697,8 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->startTracedEntrypoint(['HEALTH_FAILURES' => '1000', 'HEALTH_LATE_EXIT' => '4', 'INTAKT_PROBE_ATTEMPTS' => '5', 'INTAKT_PROBE_MAX_GAP' => '4']);
         $this->waitForErrorOutputOf('did not report healthy after 5 checks');
 
-        // Asserted first because the old count from the failure line passes its bound of 6 only when the forced late end happened, so the second assertion is known to see it.
-        self::assertGreaterThan(6, $this->pollsFromEachFailureLineToTheNextAttempt()[3] ?? 0, $this->calls());
+        // Keyed by attempt number, since an early attempt can exit before it writes a failure line. Asserted first because the old count from the failure line passes its bound of 6 only when the forced late end happened, so the second assertion is known to see it.
+        self::assertGreaterThan(6, $this->pollsFromEachFailureLineToTheNextAttempt()[4] ?? 0, $this->calls());
         self::assertSame([1, 2, 4, 4], $this->passesFromEachCollectionToTheNextAttempt(), $this->calls());
     }
 
@@ -1091,22 +1091,26 @@ final class EntrypointSampleSeedTest extends TestCase
 
     // The measurement the gap test made before it read the entrypoint's passes: polls counted from the stand-in's failure line, so an attempt that ends after that line widens it.
     /**
-     * @return list<int>
+     * @return array<int, int> the polls by the number of the attempt whose failure line started them
      */
     private function pollsFromEachFailureLineToTheNextAttempt(): array
     {
         $gaps = [];
         $polls = 0;
-        $failed = false;
+        $attempt = 0;
+        $failed = null;
         foreach (explode("\n", $this->calls()) as $line) {
             if ('the poll sleeps' === $line) {
                 ++$polls;
             } elseif ('the health check failed' === $line) {
-                $failed = true;
+                $failed = $attempt;
                 $polls = 0;
-            } elseif ($failed && str_starts_with($line, 'php bin/console intakt:server:health')) {
-                $gaps[] = $polls;
-                $failed = false;
+            } elseif (str_starts_with($line, 'php bin/console intakt:server:health')) {
+                ++$attempt;
+                if (null !== $failed) {
+                    $gaps[$failed] = $polls;
+                    $failed = null;
+                }
             }
         }
 
