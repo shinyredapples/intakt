@@ -53,7 +53,9 @@ It holds those lines until every child has ended and writes them, in the order t
 
 While gates run, `ChildStderr::queue()` only appends the child's raw stderr, behind the byte lengths of its gate name and of itself, to one `php://temp` stream that keeps at most 1 MiB in memory and the rest in a temporary file in the system temp directory (`ChildStderr::MEMORY_BYTES`). So queueing is two writes however many lines the stderr holds.
 
-A run cancelled by a signal can leave that file behind. When the system temp directory lies inside the checked tree, the queue uses a `php://memory` stream instead, so no gate still running scans a spill file of the check itself (`ChildStderr::keptOutside()`, the same rule as for the scratch folder of whole results). Once that stream holds more than 1 MiB, `queue()` writes the queued lines out at once, while gates may still run, and starts an empty queue. Only then can a large stderr come before the line of a gate still running.
+A run cancelled by a signal can leave that file behind. When the system temp directory lies inside the checked tree, the queue uses a `php://memory` stream instead, so no gate still running scans a spill file of the check itself (`ChildStderr::keptOutside()`, the same rule as for the scratch folder of whole results).
+
+Once that `php://memory` stream holds more than 1 MiB, `queue()` writes the queued lines out at once, while gates may still run, and starts an empty queue. Only then can a large stderr come before the line of a gate still running.
 
 The queue bounds the stderr kept across gates, while the parent still reads each child's whole stderr into memory before queueing it.
 
