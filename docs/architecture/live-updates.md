@@ -42,7 +42,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Since #4858 (part 2 of #4837) it reads `LedgerReviewPages::cardRead()` and prices and marks only `Board::pushedCards()`: the cards of `Board::pageOf()` for each of `Board::PUSHED_COLUMNS` (Waiting on you, In review, Done), the pages the stream renders. Working now still lists every review in progress, while a review off a pushed page is neither priced nor marked.
 
-  Since #4859 (part 3 of #4837) that card read places the cards from the placing rows alone (`Ledger::readOfKinds()`), and only the pushed cards and the reviews in progress read their reviewer and usage rows, so a push no longer reads the whole ledger.
+  Since #4859 (part 3 of #4837) that card read places the cards from the placing rows alone (`Ledger::readOfKinds()`), and the reviewer and usage rows of the pushed cards and the reviews in progress are read from the oldest of their starts on (`Ledger::readOfKindsFrom()`), so a push no longer reads the whole ledger.
 
   The board it compares with the last push is that priced board (test `BoardHeadlineLiveUpdatesTest`: 13 open reviews ask 12 replay marks and push 13 Working now cards).
 
