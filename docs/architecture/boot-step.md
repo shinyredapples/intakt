@@ -37,7 +37,7 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 
 ## The gate decision
 
-`BootGate::admit(WatchedProject, HeadDecision)` in `src/Core/Watcher/UseCase/WatchPullRequests/` takes the decision of a head whose CI is green and answers the decision the head gets after its boot. It implements `HeadGate` and is the install's gate (`#[AsAlias(HeadGate::class)]`, [In the watcher](#in-the-watcher)). For every watched project:
+`BootGate::admit(WatchedProject, HeadDecision)` in `src/Core/Watcher/UseCase/WatchPullRequests/` takes the decision of a head whose CI is green, or of a pending head the review lane admitted by age, and answers the decision the head gets after its boot. It implements `HeadGate` and is the install's gate (`#[AsAlias(HeadGate::class)]`, [In the watcher](#in-the-watcher)). For every watched project:
 
 1. it asks `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted()` for the head's change (issue #1975, decision 1), because booting runs the head's code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)). It is not trusted for a person GitHub's steering check calls `NonWriter` or `ForeignBot`, an App whose installation cannot write the repository (#4967), any other author type, a head in a fork (deleted forks included), or a check that fails or cannot answer, which the contract answers `false`.
 
