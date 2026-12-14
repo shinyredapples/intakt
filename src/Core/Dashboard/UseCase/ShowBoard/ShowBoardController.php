@@ -54,7 +54,7 @@ final readonly class ShowBoardController
     ) {
     }
 
-    // One read of the ledger for the cards and the banners, so a line the watcher writes meanwhile cannot show a board from two moments; the pull request banners take only the lines they show from it.
+    // The banners read the whole ledger once until #4835, and the cards are placed from that same read, so a row appended meanwhile cannot show the banners and the cards at two moments; only the shown cards then read their reviewer and usage rows (#4859), the pull request banners taking only the lines they show.
     #[Route('/', name: DashboardRoutes::SHOW_BOARD, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {

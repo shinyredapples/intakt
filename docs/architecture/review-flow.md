@@ -63,7 +63,7 @@ flowchart TD
     verdictStep -->|failed for good| failed[("DispatchOnFailureStamp: RecordFailedVerdictStep, round stays complete")]
     failed --> outFailed["intakt:review ends blocked: the judging failed"]
     wait -->|upper wait passed| outLate["intakt:review ends blocked: no outcome in time"]
-    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App); an approved protected head handed to Intakt is pending and asks the owner"]
+    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved protected head handed to Intakt is pending and asks the owner"]
 ```
 
 A built head reaches this flow only after its hand-back round ([Hand-back checks](hand-back.md#the-round)): `intakt:hand-back:check` checks the bundle and the pull request text, and a refusal goes back to the builder once with its fixed reason (`hand_back_sent_back`) and hands the task over the second time in a row (`hand_back_handed_over`), so no review is spent on it. Today nothing connects the two: the build lane (T56) will run the round, push an accepted head and send the reason to the builder or the hand-over to the maintainer agent. Before a push, `intakt:build:task` updates the project's mirror again, then runs the pre-push [check job](check-job.md) on the head merged into current main whenever main moved since the branch last merged it, with main as the first parent as in CI's merge. Current main is the mirror's `HEAD` when the job clones the mirror: the commit that update fetched, or a newer one when another update of the same mirror ran between that update and the clone. So while main stays at the commit the job cloned, the pre-push check and CI check the same merged tree; main that moves after the clone (while the check runs, or before CI starts) is not in the check, and CI checks the merge with the newer main. A conflict with current main ends the build at that check, and so does a merge that fails without git reporting a conflict, with a reason of its own.
@@ -685,7 +685,7 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 
 It asks `handedOver()` first without locks, then under the round's and the change's locks, and starts the re-review while holding them. The verdict step that writes a hand-over takes the change's lock, so none commits between the second check and the start.
 
-`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
@@ -850,6 +850,30 @@ Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` a
 The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
+
+## A closed pull request
+
+A pull request merged or closed under its review gets no verdict (#5088, part 1 of #4981). The state is read afresh at two points, because the watcher's listing can be stale by the time either runs.
+
+**Before the diff.** `LocalGitForge`'s `StartReviewAtHeadHandler` asks `Forge/Contract/ClosedPullRequestStop::readOpen()` before `LocalChangeReview::startAt()` fetches the head and reads its diff. That one class reads `Forge/Contract/PullRequestStates::stateOf()` and decides for both entry paths: a state other than `Open` logs `The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.` at info and throws `Forge/Contract/PullRequestClosed`. A local branch (state null) starts as before. `HolderReReviews` catches the stop and starts no re-review.
+
+The watcher's `RoundStarts` calls the same `ClosedPullRequestStop::readOpen()` before `StartedRounds::startOnce()` opens its transaction, for a head the lane admitted and without a round yet, because on SQLite that transaction holds the write lock and a GitHub read inside it would keep every other writer waiting. A state other than `Open` logs the same line, dispatches no start and returns: no round is stored and no head failure is counted.
+
+An `Open` read dispatches `StartReviewAtHead::afterAnOpenRead()` (`readOpen` true), and the handler then does not read again; a local branch leaves the read to the handler. A `PullRequestClosed` the handler still throws is caught like `StartRefused`.
+
+**Before the publication.** Inside `VerdictLocks`, `GitHubForge::publishVerdict()` first reads which marked comments are not yet posted, then hands its posts to `VerdictsWhileOpen::postedWhileOpen()`, which reads the pull request through `GitHubCiStartNudges::stateAt()` (`GET /repos/{owner}/{name}/pulls/{number}` without redirects, checked as the CI start read is).
+
+The state is the last read before the first post, so a merge during the read of the comments still stops the verdict; a merge after the state read and before the posts is not caught.
+
+A state other than `Open` logs `The pull request {change} is {state}, so the verdict on {head} is not published.` at info and returns false, so `PublishVerdictHandler` records no publication and moves no label. The check covers every status the forge writes, also an `error` and a withdrawal. A failed read is a `ForgeWriteFailed`, so the worker tries the publication again.
+
+Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop` (a merged and a closed pull request stop before the diff and log why; an open one starts without a log line; a failed read fails before the head is fetched; a start read open by its caller is not read again), `GitHubPullRequestStatesTest` (open, merged and closed read; a local branch reads nothing).
+
+`GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write) and `EscalateRecurringP1Test`.
+
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+
+Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
 
 ## A published verdict
 

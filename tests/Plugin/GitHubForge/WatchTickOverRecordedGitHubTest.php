@@ -27,6 +27,7 @@ use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -93,6 +94,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
+use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -133,6 +135,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -152,6 +155,7 @@ use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -189,6 +193,10 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     private string $repository = 'repo';
 
     private StandingQueryBus $queries;
+
+    private ScriptedGitHub $github;
+
+    private BufferingLogger $startLog;
 
     // Evidence E1 of #3878 over a recorded tick, because a build has no forge access, so this stands in for the live pull request the owner checks after merge.
     public function testAPullRequestsTrustedSteeringLabelsReachTheQueuedRoundWithTheValueAppliedLast(): void
@@ -442,6 +450,54 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
     }
 
+    // Evidence E1 of #5088 on the production path: the recorded listing still names #8 open and green, and it is merged before the tick's own state read, so the tick dispatches no start, which is the only step that reads a diff.
+    public function testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict(): void
+    {
+        $checkout = $this->checkout();
+        $commands = new RecordingCommandBus();
+        $this->github->pullState = 'closed';
+        $this->github->pullMerged = true;
+
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+        } finally {
+            $checkout->remove();
+        }
+
+        self::assertSame([], $commands->started);
+        self::assertSame([['info', 'The pull request {change} of {project} is {state}, so its review at {head} stops before its diff is read.', ['change' => self::GREEN_PULL, 'project' => 'alpha', 'state' => 'merged', 'head' => self::GREEN]]], $this->startLog->cleanLogs());
+        self::assertSame([[], 0], [$this->github->writes, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round')]);
+    }
+
+    // Evidence E1 of #5088 in a forced order, because repeated runs prove no interleaving: #8 is open when its start reads it, its round is judged, and it is merged before the publication, which then posts neither the verdict comment nor the intakt/review status.
+    public function testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus(): void
+    {
+        // Built first, because the fixture empties the database.
+        $fixture = new RoundFixture(self::getContainer());
+        $checkout = $this->checkout();
+        $head = $checkout->commitFile('src/Part.php', "<?php\n");
+        $commands = new RecordingCommandBus();
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('start')->willReturnCallback(static fn (ChangeReviewRequest $request): string => $fixture->startFor($request->round->change, $fixture->bus, 2));
+
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+            $queued = $this->startRoundOf($commands->started, $head, $reviews);
+            new LocalGitForge(LocalRepository::existingAt($checkout->path, 'main'), new NameStatusParser())->removeSnapshot($queued->checkoutRoot);
+        } finally {
+            $checkout->remove();
+        }
+
+        $this->judge($fixture);
+        $this->github->pullState = 'closed';
+        $this->github->pullMerged = true;
+        $this->publicationHandler($fixture)(new PublishVerdict($queued->roundId));
+
+        self::assertSame([], $this->startLog->cleanLogs());
+        self::assertSame([['info', 'The pull request {change} is {state}, so the verdict on {head} is not published.', ['change' => self::GREEN_PULL, 'state' => 'merged', 'head' => SampleIdentity::HEAD]]], $this->github->log->cleanLogs());
+        self::assertSame([[], null], [$this->github->writes, $fixture->transactions()->stored($queued->roundId)->publishedAt()]);
+    }
+
     public function testATickQueuesTheRoundOfAHeadWhoseQueuedRunANewerGreenRunOfTheSameOriginReplaced(): void
     {
         $this->firstHeadRuns = 'runs_queued_and_newer_green.json';
@@ -543,6 +599,19 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->entities = $entities;
         EmptyDatabase::rowsIn(self::getContainer());
         $this->status = new RecordedStatusOfPullRequest('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
+        $this->github = new ScriptedGitHub();
+        $this->startLog = new BufferingLogger();
+    }
+
+    // A clone with a branch beside main, watched as the project's repository, so the start fetches and diffs nothing it did not make.
+    private function checkout(): TemporaryRepository
+    {
+        $checkout = new TemporaryRepository();
+        $checkout->commitFile('README.md', "base\n");
+        $checkout->checkoutNewBranch('feature');
+        $this->repository = $checkout->path;
+
+        return $checkout;
     }
 
     // The real read of the labels over the recorded pull request, so the permission answer and the family rule decide what reaches the round; the permissions are the ones recorded for `acme/widget`, because the listing's fixtures name `acme/widgets`.
@@ -597,7 +666,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $lane = new ReviewLaneOverRecordedCi($reads, $this->entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $reads);
         $admission = $lane->admission();
         $queue = $lane->queue();
-        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue);
+        $starts = new RoundStarts($commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of(new FlippableOutageStatus(), $clock), $admission, $queue, $this->closedStop());
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat('f', 40)), new CommitId(self::GREEN)), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $queries = new StandingQueryBus($recorded, $this->entities);
         $this->queries = $queries;
@@ -675,6 +744,11 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             str_contains($url, '/actions/runs') => new MockResponse($this->fixture($this->firstHeadRuns)),
             default => new MockResponse($this->fixture('suites_none.json')),
         };
+    }
+
+    private function closedStop(): ClosedPullRequestStop
+    {
+        return new ClosedPullRequestStop($this->github->pullRequestStates(), $this->startLog);
     }
 
     private function panel(): Panel
@@ -768,7 +842,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $mirror = $this->recordedMirror($fixture);
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
-        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), new ScriptedGitHub()->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
+        return new PublishVerdictHandler($fixture->transactions(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed, $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), $this->github->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher());
     }
 
     // From the listing's fixture, so the confirming read sees what the tick listed.
@@ -787,15 +861,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     /**
      * @param list<StartReviewAtHead> $started
      */
-    private function startRoundOf(array $started, string $head): QueuedRound
+    private function startRoundOf(array $started, string $head, ?ChangeReviews $reviews = null): QueuedRound
     {
         self::assertCount(1, $started);
-        $reviews = self::getContainer()->get(ChangeReviews::class);
+        $reviews ??= self::getContainer()->get(ChangeReviews::class);
         self::assertInstanceOf(ChangeReviews::class, $reviews);
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn($this->panel());
 
-        return new StartReviewAtHeadHandler(new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head)));
+        // Only the head is replaced, so the start reads the pull request again exactly when the watcher's command asks it to.
+        return new StartReviewAtHeadHandler($this->closedStop(), new LocalChangeReview($panels, $reviews))(new StartReviewAtHead($started[0]->start, new CommitId($head), $started[0]->readOpen));
     }
 
     private function fixture(string $name): string

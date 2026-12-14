@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Ledger\Contract;
 
 use NoDiscard;
+use Symfony\Component\Uid\Uuid;
 
 interface Ledger
 {
@@ -14,6 +15,12 @@ interface Ledger
     public function readInOrder(): RecordedEvents;
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents;
+
+    // Several kinds in one read and in append order, because a reader that compares rows of different kinds by their place (a close after a start) must not read every other line; no kind reads nothing.
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents;
+
+    // From the event with that id on, so a caller that needs only the rows of recent events reads them by the kind and place index instead of comparing the text of every older row; only the rows appended about one of the subjects or without one, so a later row about another subject is never loaded; one query, so the rows come from one state of the ledger in its order; no kind, or an id the ledger does not hold, reads nothing.
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents;
 
     // Matched on the subject the event was appended with, exactly, so an event appended without one is never read here.
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents;

@@ -140,6 +140,10 @@ A column with more than 12 cards shows its newest 12 and a **Show 12 more** link
 
 The counts and Working now still include every card, also those on a later page; a card's cost and **Replay** mark are worked out only for the cards a column shows.
 
+Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version. The banners and the project filter still read the whole history.
+
+Opening any card, also an older one, shows its whole review.
+
 With a project chosen, the column shows that project's newest 12 and its own **Show more**, which keeps the project, also when other projects have many newer cards; choosing another project or **All projects** switches the page without reloading.
 
 When a column changes while the board is open (a review starts or is judged), the live update brings its newest 12 cards across every project and each project's newest 12, so with a project chosen the column shows that project's newest 12 and its own **Show more** link, as on a loaded board. A column showing a later page shows its first page again.
@@ -1680,6 +1684,14 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   GitHub cannot update the text conditionally, so an edit made in the moment between Intakt's read of the text and its write can be lost. Right after the write Intakt reads the pull request again: after a push it leaves the text alone, and when the text on the same head no longer holds the section, the publication fails and is tried again later, which writes the section again.
 
 Without a GitHub App, that is with `GITHUB_APP_ID` empty as in the demo, Intakt publishes nothing to GitHub and does not try again; the review page and the MCP tools show the verdict, and Intakt notes this once per start at info level, below the warnings and errors the service output shows by default (see [The log](#the-log)).
+
+A pull request that was merged or closed gets no verdict. Intakt reads the pull request's state from GitHub twice: when a round is about to start, before it fetches the head or reads the diff, and again right before it writes the verdict.
+
+If the first read finds the pull request merged or closed, the round does not start: nothing is stored, the head is not counted as failed, and the log says at info level `The pull request <address> of <project> is merged, so its review at <head> stops before its diff is read.` (or `closed-unmerged`).
+
+If the pull request was open at the start but is merged or closed by the time the verdict is ready, Intakt writes no comment, no `intakt/review` status and no open P2 section, records no publication and logs `The pull request <address> is merged, so the verdict on <head> is not published.` The same goes for an `error` status and for a withdrawal.
+
+When GitHub cannot be read at that moment, the publication fails and is tried again later, as with any other refused write.
 
 The status and the comment always tell the same verdict, as the loop reads it. The loop counts an open P1 or P2 as changes, so an approval whose act list still holds a P1 (for example from the reviewer who was outvoted) is published as changes, with `failure` and `"verdict":"changes"`.
 

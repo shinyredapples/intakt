@@ -62,6 +62,7 @@ final class ShowServerErrorTest extends WebTestCase
     {
         $failing = self::createStub(Ledger::class);
         $failing->method('readInOrder')->willThrowException(new RuntimeException('the ledger is gone'));
+        $failing->method('readOfKinds')->willThrowException(new RuntimeException('the ledger is gone'));
         self::getContainer()->set(Ledger::class, $failing);
 
         $crawler = $this->browser->request('GET', '/');
@@ -79,6 +80,7 @@ final class ShowServerErrorTest extends WebTestCase
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('readInOrder')->willReturn(new RecordedEvents([]));
+        $ledger->method('readOfKinds')->willReturn(new RecordedEvents([]));
         self::getContainer()->set(Ledger::class, $ledger);
         $twig = self::createStub(Environment::class);
         $twig->method('render')->willThrowException(new RuntimeException('the templates are gone'));
@@ -111,17 +113,20 @@ final class ShowServerErrorTest extends WebTestCase
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
     }
 
+    // One count over both reads, because the board's first read is its card read by kind and the error page's is a read in order.
     private function readsFailOnce(): void
     {
         $reads = 0;
-        $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturnCallback(static function () use (&$reads): RecordedEvents {
+        $read = static function () use (&$reads): RecordedEvents {
             if (1 === ++$reads) {
                 throw new RuntimeException('the ledger is gone');
             }
 
             return new RecordedEvents([]);
-        });
+        };
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readInOrder')->willReturnCallback($read);
+        $ledger->method('readOfKinds')->willReturnCallback($read);
         self::getContainer()->set(Ledger::class, $ledger);
     }
 

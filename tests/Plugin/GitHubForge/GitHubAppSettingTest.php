@@ -38,8 +38,7 @@ final class GitHubAppSettingTest extends TestCase
         $setting = new GitHubAppSetting('', $log);
 
         $setting->onWorkerStarted();
-        $setting->whenConfigured(static function (): void {
-        });
+        $setting->whenConfigured(static fn (): bool => true);
 
         self::assertSame([['info', self::NOTICE, []]], $log->cleanLogs());
     }
@@ -48,19 +47,28 @@ final class GitHubAppSettingTest extends TestCase
     {
         $ran = false;
 
-        new GitHubAppSetting('12345', new BufferingLogger())->whenConfigured(static function () use (&$ran): void {
+        new GitHubAppSetting('12345', new BufferingLogger())->whenConfigured(static function () use (&$ran): bool {
             $ran = true;
+
+            return true;
         });
 
         self::assertTrue($ran);
+    }
+
+    public function testACallWhenConfiguredAnswersWhatTheCallAnswered(): void
+    {
+        self::assertFalse(new GitHubAppSetting('12345', new BufferingLogger())->whenConfigured(static fn (): bool => false));
     }
 
     public function testACallWhenConfiguredIsSkippedWithoutAnApp(): void
     {
         $ran = false;
 
-        new GitHubAppSetting('', new BufferingLogger())->whenConfigured(static function () use (&$ran): void {
+        new GitHubAppSetting('', new BufferingLogger())->whenConfigured(static function () use (&$ran): bool {
             $ran = true;
+
+            return true;
         });
 
         self::assertFalse($ran);

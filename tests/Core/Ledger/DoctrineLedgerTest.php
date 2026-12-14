@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
@@ -26,6 +27,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
 #[Group('persistence')]
@@ -33,6 +35,7 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(AppendResult::class)]
 #[CoversClass(RecordedEvents::class)]
 #[CoversClass(RefuseChangesToStoredEvents::class)]
+#[CoversClass(Subjects::class)]
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
@@ -184,6 +187,101 @@ final class DoctrineLedgerTest extends KernelTestCase
         $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKind(LedgerEventKind::VerdictReceived)));
 
         self::assertSame(['first', 'second'], $payloads);
+    }
+
+    public function testAReadOfSeveralKindsReturnsOnlyTheEventsOfThoseKindsInTheOrderTheyWereAppended(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+
+        foreach ([[LedgerEventKind::HeadForgotten, 'closed'], [LedgerEventKind::VerdictReceived, 'other'], [LedgerEventKind::ReviewStarted, 'started'], [LedgerEventKind::HeadForgotten, 'closed again']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
+        }
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKinds(LedgerEventKind::ReviewStarted, LedgerEventKind::HeadForgotten)));
+
+        self::assertSame(['closed', 'started', 'closed again'], $payloads);
+    }
+
+    public function testAReadOfNoKindReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"r-1"}'))->succeeded());
+
+        self::assertSame([], iterator_to_array($ledger->readOfKinds()));
+    }
+
+    public function testAReadOfOneKindRepeatedBindsTheKindOnce(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::JudgeDone, '{"round":"r-1"}'))->succeeded());
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $events = $ledger->readOfKinds(...array_fill(0, 1000, LedgerEventKind::JudgeDone));
+
+        $bound = array_merge(...array_map(static fn (array $query): array => array_values((array) $query['params']), array_merge(...array_values($queries->getData()))));
+        self::assertSame([1, 1], [count(iterator_to_array($events)), count(array_keys($bound, LedgerEventKind::JudgeDone->value, true))]);
+    }
+
+    public function testAReadOfKindsFromAnEventReturnsThatEventAndTheLaterOnesOfThoseKindsInOrder(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'before'))->succeeded());
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, 'first'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+
+        foreach ([[LedgerEventKind::JudgeDone, 'other kind'], [LedgerEventKind::ReviewerStarted, 'later'], [LedgerEventKind::ReviewStarted, 'last']] as [$kind, $payload]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, $payload))->succeeded());
+        }
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects(), LedgerEventKind::ReviewStarted, LedgerEventKind::ReviewerStarted)));
+
+        self::assertSame(['first', 'later', 'last'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnEventKeepsTheRowsAboutTheGivenSubjectsAndThoseWithoutOneInOrder(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, 'start', 'r-1'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+
+        foreach ([['other round', 'r-2'], ['no subject', null], ['shown round', 'r-1'], ['second shown round', 'r-3']] as [$payload, $subject]) {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewerFailed, $payload, $subject))->succeeded());
+        }
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects('r-1', 'r-3'), LedgerEventKind::ReviewerStarted, LedgerEventKind::ReviewerFailed)));
+
+        self::assertSame(['start', 'no subject', 'shown round', 'second shown round'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnEventWithoutSubjectsKeepsOnlyTheRowsWithoutOne(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'no subject'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::UsageRecorded, 'about r-1', 'r-1'))->succeeded());
+
+        $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKindsFrom($first, new Subjects(), LedgerEventKind::UsageRecorded)));
+
+        self::assertSame(['no subject'], $payloads);
+    }
+
+    public function testAReadOfKindsFromAnIdTheLedgerDoesNotHoldReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->succeeded());
+
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom(Uuid::v7(), new Subjects(), LedgerEventKind::ReviewStarted)));
+    }
+
+    public function testAReadOfNoKindFromAnEventReadsNothing(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'UTC');
+        $first = $ledger->append(new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r-1"}'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+
+        self::assertSame([], iterator_to_array($ledger->readOfKindsFrom($first, new Subjects('r-1'))));
     }
 
     public function testAReadByTextReturnsTheEventsWhosePayloadNamesAnyOfTheTextsInTheOrderTheyWereAppended(): void
