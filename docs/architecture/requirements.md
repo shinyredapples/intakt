@@ -132,7 +132,9 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 | the escalation review of a recurring P1 | `strong` (`EscalationReviews::TIER`) | always in Intakt's own process |
 | a Code reviewer (the core panel, a rule's reviewers, the technical writer, and every tier a `model:` label can move it to, which is any tier mapped to its own provider) | its tier | in a review job when `INTAKT_CONTAINER_ENGINE` names an engine and the provider is one `JobRoute` sends to a job (`claude_code` and `codex`), whose image ships both CLIs ([below](#called-in-a-review-job-on-an-install-with-a-container-engine)); otherwise in Intakt's own process |
 
-A tier's substitutes count with it, because a call reaches them when its own provider has no free account. Only the in-process calls are checked at start; a tier used only by review jobs is not, so a `codex` tier of reviewers boots on an image without `codex`. A failed check prints one line per call, naming the project, the tier key, the provider, the caller and the CLI, and the entrypoint then ends the start. Commands the owner runs by hand (`intakt:build:size` on the `standard` tier, `intakt:vendor:probe`, `intakt:codex:probe`) also call in the process, but are not checked at start: they fail at once with the bridge's own error.
+A tier's substitutes count with it, because a call reaches them when its own provider has no free account. Only the in-process calls are checked at start; a tier used only by review jobs is not, so a `codex` tier of reviewers boots on an image without `codex`.
+
+A failed check prints one line per call, naming the project, the tier key, the provider, the caller and the CLI, and the entrypoint then ends the start. Commands the owner runs by hand (`intakt:build:size` on the `standard` tier, `intakt:vendor:probe`, `intakt:codex:probe`) also call in the process, but are not checked at start: they fail at once with the bridge's own error.
 
 ## Called when a tier maps to `codex`, and by `intakt:codex:probe`
 
