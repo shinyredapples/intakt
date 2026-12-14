@@ -61,7 +61,7 @@ final class CheckResultWorkflowTest extends TestCase
     public function testTheJobPublishesOnlyWhenTheCheckJobOfTheAttemptFailed(string $jobs, string $failed): void
     {
         self::assertSame(1, preg_match("/--jq '([^']+)'/", $this->step('check-result', 'publish', 'Look up the failed check job of this attempt')['run'] ?? '', $filter));
-        $jq = new Process(['jq', '-r', $filter[1]], null, null, $jobs);
+        $jq = new Process(['jq', '-r', $filter[1] ?? ''], null, null, $jobs);
 
         self::assertSame($failed, trim($jq->mustRun()->getOutput()));
     }
@@ -85,7 +85,7 @@ final class CheckResultWorkflowTest extends TestCase
         $steps = array_filter($this->workflow($workflow)['jobs'][$job]['steps'] ?? [], static fn (array $step): bool => $name === ($step['name'] ?? null));
         self::assertCount(1, $steps, $name);
 
-        return array_first($steps);
+        return array_first($steps) ?? [];
     }
 
     /**
