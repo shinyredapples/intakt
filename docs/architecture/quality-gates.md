@@ -51,6 +51,8 @@ The parent passes each ended child's stderr on to its own stderr with every line
 
 It holds those lines until every child has ended and writes them, in the order the children ended, just before the result line (`ChildStderr::writeAll()`). In a log that merges stdout and stderr into one pipe, such as the check job's, a large stderr therefore cannot fill the pipe while gates still run and hold back their lines. A run cancelled before every child has ended shows no child's stderr.
 
+The held lines go to one `php://temp` stream that keeps at most 1 MiB in memory and the rest in a temporary file (`ChildStderr::MEMORY_BYTES`), so a large stderr does not grow the parent's heap; `writeAll()` rewinds it and copies it to stderr.
+
 The children run at the same time, at most N at once (`GateSlots`). N is the number of processors `bin/check` may use (`Processors`: the affinity list, capped by the cgroup v2 CPU quota `cpu.max` of its own cgroup, the same count the `tests` gate starts from).
 
 N is also capped by the lowest cgroup v2 memory limit of its own cgroup, every parent cgroup and the root of its cgroup namespace (`memory.max` and `memory.high`, read through `OwnCgroup::fileAndAncestors()`). That walks from the own path in `/proc/self/cgroup` up to and including `/`, so a process at the root of a private cgroup namespace, `0::/`, reads its container's own limits there, and `cpu.max` too.
