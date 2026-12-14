@@ -181,7 +181,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     {
         $left = $this->deliveredRows($app);
 
-        $output = $this->console(['intakt:messenger:recover-async-deliveries'], $this->environment());
+        $output = $this->console(['intakt:messenger:recover-async-deliveries'], $this->queueEnvironment());
 
         self::assertGreaterThanOrEqual(1, $left);
         self::assertStringContainsString(sprintf('Deliveries given back to the async queue: %d.', $left), $output);
@@ -205,7 +205,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
             $deliveredAt = $this->deliveredAt($app, $deliveryId);
 
             foreach (['first', 'second'] as $run) {
-                $output = $this->console(['intakt:messenger:recover-async-deliveries'], $this->environment());
+                $output = $this->console(['intakt:messenger:recover-async-deliveries'], $this->queueEnvironment());
 
                 self::assertStringContainsString('Deliveries given back to the async queue: 0.', $output, sprintf('the %s recovery beside the replacement gave a delivery back', $run));
                 self::assertSame([ReviewerState::Running->value, null], $this->holdOf($app, $deliveryId), sprintf('the %s recovery changed the replacement\'s hold', $run));
@@ -230,6 +230,15 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     private function environment(): array
     {
         return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration(), 'DATABASE_URL' => 'sqlite:///'.$this->directory.'/data.db'];
+    }
+
+    // The consumers and the recovery read the instance's own Doctrine queue, as in the container, where the test settings would point them at memory.
+    /**
+     * @return array<string, string>
+     */
+    private function queueEnvironment(): array
+    {
+        return [...$this->environment(), 'MESSENGER_TRANSPORT_DSN' => 'doctrine://default'];
     }
 
     private function configuration(): string
@@ -261,8 +270,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     {
         $server = $this->server ?? self::fail('the review server did not start');
         $consumer = ConsumerProcess::startedIn(self::ROOT, ConsumerProcess::command(self::CONCURRENCY), [
-            ...$this->environment(),
-            'MESSENGER_TRANSPORT_DSN' => 'doctrine://default',
+            ...$this->queueEnvironment(),
             'INTAKT_JOURNEY_SCRIPTS' => $this->directory.'/scripts',
             'REVIEW_MCP_BASE_URL' => $server->address(),
         ]);
