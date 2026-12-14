@@ -931,7 +931,7 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
     {
         $filesystem = new Filesystem();
 
-        // The kernel's share directory is APP_SHARE_DIR followed by its environment.
+        // Under test/, because the kernel's share directory is APP_SHARE_DIR followed by its environment.
         if (!is_link($this->folder.'/share/test/locks/async-deliveries')) {
             $filesystem->mkdir([$this->folder.'/locks', $this->folder.'/share/test/locks']);
             $filesystem->symlink($this->folder.'/locks', $this->folder.'/share/test/locks/async-deliveries');
