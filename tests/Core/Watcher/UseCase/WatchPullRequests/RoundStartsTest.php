@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
@@ -89,6 +90,7 @@ final class RoundStartsTest extends KernelTestCase
 
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
+        $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
 
         return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class));
     }

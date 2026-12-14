@@ -11,6 +11,9 @@ final readonly class Board
     // Twelve, because DESIGN.md's crowded column shows 12 cards before "Show n more".
     public const int PAGE_LIMIT = 12;
 
+    // The columns a round moves between, kept in one place because the stream template renders them and LiveBoardHeadline prices their cards.
+    public const array PUSHED_COLUMNS = [BoardColumn::WaitingOnYou, BoardColumn::InReview, BoardColumn::Done];
+
     /** @var list<Review> */
     private array $cards;
 
@@ -60,6 +63,15 @@ final readonly class Board
             $project ?? '',
             [] === $requested ? 1 : $page,
         );
+    }
+
+    // Every card a push shows with its cost and mark, the first pages the stream renders for each pushed column, so the push prices and marks no other card (#4858).
+    /**
+     * @return list<Review>
+     */
+    public function pushedCards(): array
+    {
+        return array_merge([], ...array_map(fn (BoardColumn $column): array => $this->pageOf($column)->cards, self::PUSHED_COLUMNS));
     }
 
     // Longest running first, because that is the order of "Meanwhile" in docs/design/mocks/waiting.html.

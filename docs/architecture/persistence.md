@@ -1,8 +1,10 @@
 ## Persistence
 
-SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is one job with a service container per engine, its data directory on a tmpfs, and one step that runs the three engines at once through `.github/ci/persistence-engines.sh`, each reached by its service name `mysql`, `mariadb` or `postgresql`, no password.
+SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence-engine` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is a matrix of one job per engine, each with only its own service container, its data directory on a tmpfs, reached by the service name `database`, no password; one step runs the engine through `.github/ci/persistence-engines.sh`.
 
-It is one job instead of a three-entry matrix because each job costs an ephemeral runner a full reset. The test environment appends `_test` to the database name, so the URL names `intakt` and the service creates `intakt_test`. On a pull request the engines run only when the `changes` job finds the change touches persistence.
+The `persistence` job is the one required status and fails when any engine job does not succeed.
+
+It is a matrix because the engines competed for one runner when one job ran all three at once (run 48974588347: MySQL 11:05, PostgreSQL 10:54, MariaDB 6:35). The test environment appends `_test` to the database name, so the URL names `intakt` and the service creates `intakt_test`. On a pull request the engines run only when the `changes` job finds the change touches persistence.
 
 That is a path under `src/Core/Ledger/`, `src/Core/Platform/` (the database platform and server version), `migrations/`, `tests/Core/Ledger/`, `tests/Core/Platform/`, Doctrine's configuration, the Composer files, `phpunit.dist.xml`, `tests/Application/MigrationsMatchMappingTest.php`, the test SQLite middleware (`tests/Support/UnsyncedSqlite.php`, `tests/Support/UnsyncedSqliteDriver.php` and `tests/Support/services.yaml`, which tags it for every engine), `.github/workflows/` or `.github/ci/`, an added line naming Doctrine in `src/`, or a test it adds, removes or edits in the `persistence` group (a changed line or file under `tests/` naming `Group('persistence')`).
 

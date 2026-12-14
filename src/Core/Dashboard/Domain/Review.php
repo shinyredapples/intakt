@@ -22,6 +22,15 @@ final readonly class Review
         $this->change = $rounds[0]->change;
     }
 
+    // The timeline, status and close state stay, because a board card is placed before its rounds are priced and marked, and pricing must never move it.
+    /**
+     * @param non-empty-list<ReviewedRound> $rounds
+     */
+    public function withRounds(array $rounds): self
+    {
+        return clone ($this, ['rounds' => $rounds]);
+    }
+
     // Derived from the rounds and never stored, because one live round means some verdict of the change was given on it.
     public function everyRoundIsAReplay(): bool
     {

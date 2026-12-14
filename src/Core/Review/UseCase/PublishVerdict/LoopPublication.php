@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\PublishVerdict;
+
+use Intakt\Core\Review\Domain\OwnerFindings;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+
+// The owner findings beside the verdict and not in it, because the forge contract carries only what the forge shows, while the owner findings stay with the Review module's record of the publication.
+final readonly class LoopPublication
+{
+    public function __construct(
+        public PublishedVerdict $verdict,
+        public OwnerFindings $ownerFindings,
+    ) {
+    }
+}

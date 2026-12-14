@@ -10,6 +10,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredHeadActList;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -78,7 +79,7 @@ final class StoredHeadActListTest extends KernelTestCase
         $this->judgedUnpublishedAt($head, $verdict);
         $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, $head);
         self::assertInstanceOf(ReviewRound::class, $round);
-        $this->fixture->transactions()->recordPublication($round, Decision::Approve === $verdict->verdict ? HeadStatus::Success : HeadStatus::Failure);
+        $this->fixture->transactions()->recordPublication($round, Decision::Approve === $verdict->verdict ? HeadStatus::Success : HeadStatus::Failure, OwnerFindings::None);
     }
 
     private function judgedUnpublishedAt(string $head, Verdict $verdict): void

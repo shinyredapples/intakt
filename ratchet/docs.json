@@ -144,18 +144,14 @@
     },
     "docs/architecture/ci.md": {
       "05f21a16821ed862": 248,
-      "1a6978172e99f057": 148,
       "3f68320326ed09c4": 344,
       "46bed9dc2b2cccc3": 197,
-      "476179e2d389f3e3": 129,
       "48c63b7016174f39": 95,
       "4da4fdde48ef1f0f": 185,
       "4f813fa4476751de": 112,
       "6a23ce8eb618046a": 145,
       "7797d6b181f30ba2": 109,
-      "7d9a9fd1a5d0c694": 230,
       "8334304f8cf4175b": 175,
-      "d6e28cbc9207b06d": 97,
       "f3e4860303f126d9": 329
     },
     "docs/architecture/container-image.md": {
@@ -208,7 +204,6 @@
       "c4f700a9076d19f5": 179,
       "d843495f28d8a726": 774,
       "d8bd0a97c9687186": 602,
-      "e27cde9c3d41e2a2": 271,
       "e40ee7bb2ef82934": 109,
       "e79aca04c55e7603": 241,
       "f66905b6d9695aa3": 1603,
@@ -299,7 +294,6 @@
       "2eddd8f3704a321f": 3377,
       "35d0282e0854a5c7": 151,
       "37cf952ffcd075d0": 156,
-      "3acc7c6056c02dc6": 1304,
       "47d8b364c6e7b8a0": 220,
       "498aa8eff774367a": 456,
       "57d406052864d7bd": 693,
@@ -943,7 +937,6 @@
       "c49995710d625478": 104,
       "ca04292d274d34e7": 180,
       "cb6d73cf0d5fce45": 95,
-      "d30398d137020a80": 208,
       "d3b1c60ca460aa8c": 142,
       "daff647a61ac7efb": 291,
       "ddb9648c4f0aa26d": 147,
@@ -987,7 +980,6 @@
       "853872e8c94ab595": 462,
       "879d26b69f6797f1": 147,
       "8865123cb24cd747": 97,
-      "99ddc1d82bf044b0": 501,
       "9af142fbed52b9c6": 101,
       "a708a1d95191b48a": 83,
       "a75c4b9e27f131e0": 93,
@@ -1243,7 +1235,6 @@
     },
     "docs/guide/a-tour-of-the-dashboard.md": {
       "08010b156ab9f5ce": 87,
-      "0b34956fe3c88923": 207,
       "0ef563ccf31a9da5": 444,
       "1596914c9bc18029": 104,
       "2aa879fa0e2381d1": 84,
@@ -1379,7 +1370,6 @@
       "d8f5047cad8b2d19": 95,
       "dacc37811bd6ca28": 208,
       "df52f38b5c20f7bd": 257,
-      "e4b1fed578e82a74": 130,
       "eed008aad6ef17da": 96,
       "f0ed9135674b48bf": 107
     },
@@ -1497,7 +1487,6 @@
       "46eaf2153a3253ba": 277,
       "47ab395f61be1a22": 162,
       "47bb51e1606716e8": 112,
-      "482f53dbf1fd197b": 314,
       "498341fb90234181": 200,
       "4a0ad59f880c6fb9": 245,
       "4b1a84e2652574ed": 113,
@@ -1581,7 +1570,6 @@
       "191723406048e7cd": 192,
       "6d5ea9c7df228eda": 195,
       "7a5d75512209bcd9": 99,
-      "a41e7435a3a9ccd8": 128,
       "c6a9e2d05c6f104f": 84
     },
     "docs/reference/takeover.md": {
@@ -1637,7 +1625,6 @@
       "2a68b7a71ee7d31c": 102,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
-      "2bfa2ffc36e99a7d": 237,
       "2cb7b5619c47bd12": 86,
       "2ee1b7d8838456db": 156,
       "2f876a890af38a25": 133,
@@ -1670,7 +1657,6 @@
       "4f079c710a5947b5": 3203,
       "4f448f416a6b4edc": 581,
       "5045b70156379110": 511,
-      "51759d7cb9736059": 285,
       "524d6e6b56a16d0e": 106,
       "53b06af023549146": 172,
       "53d2237a608ed47b": 184,
@@ -1854,8 +1840,7 @@
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
-      "b515b3c2bb734f0d": 111,
-      "c067e011bb02e2f1": 278
+      "b515b3c2bb734f0d": 111
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
@@ -1871,20 +1856,20 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14698,
+    "docs/guide/a-tour-of-the-dashboard.md": 14692,
     "docs/guide/accounts-and-costs.md": 2984,
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2235,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2368,
     "docs/guide/symfony-in-intakt.md": 2642,
-    "docs/guide/the-engine-room.md": 6125,
-    "docs/guide/the-journey-of-a-task.md": 5343,
-    "docs/guide/why-isnt-anything-happening.md": 2933,
+    "docs/guide/the-engine-room.md": 6122,
+    "docs/guide/the-journey-of-a-task.md": 5330,
+    "docs/guide/why-isnt-anything-happening.md": 2926,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4953,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
-    "docs/user/06-trends-and-status.md": 1649,
+    "docs/user/06-trends-and-status.md": 1631,
     "docs/user/08-when-something-goes-wrong.md": 2654,
     "docs/user/README.md": 2454
   }

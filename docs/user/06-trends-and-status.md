@@ -49,23 +49,23 @@ Trends stays current: **Up next** as rounds open and reviewers start, **Passes**
 
 Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
 
-Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint.
+Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column. A secret never shows, only its fingerprint.
 
 Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
 
 Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
 
-While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
+While the page is open, each new change appears at the top of the table. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. The keyboard focus stays.
 
-A change the page missed shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
+A change the page misses shows when you reload. Without live updates, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
+Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working".
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A small map above a wide board names the columns in view; click one to jump to it. A phone shows one column: tap its name above, or swipe. **Show more** opens the next page of the chosen project, or of all projects.
+A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects. Working now and the counts include every page. A live update sends Waiting on you, In review and Done back to the first page of that choice, keeping **Show more** where another page exists.
 
 1. Click the status line.
 2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
@@ -73,19 +73,18 @@ A small map above a wide board names the columns in view; click one to jump to i
 
 When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
 
-A "waits for its head" banner means a pull request waits for a fetch from its origin. Nothing failed. These banners read only each pull request's latest lines.
-
+"Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused
 
-When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder you keep inside the mirrors folder is not measured.
+When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.
 
 To clear it:
 
 1. Free space on that disk.
 2. Reload the Status page: the line is gone.
-3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
+3. Rerun any mirror update or build step refused meanwhile: it does not start by itself.
 
-When the free space cannot be read, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
+When the free space cannot be read, the page shows a red "Free disk space unknown" line, and a mirror update or build clone fails until it can be.
 
 ## Projects: every project at a glance
 

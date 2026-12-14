@@ -10,8 +10,14 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 
 // The one reading of main's boot lines, because the board shows its banner from it and the watcher compares a stored result with it: two readings would let the banner and the gate disagree.
+/**
+ * @phpstan-type Result array{pair: array{string, string, string}, reason: string|null, booted: bool, from_store: bool}
+ */
 final readonly class FailingMains
 {
+    private const array KINDS = [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed];
+
+    // The failing and seen maps are kept in this loop and never handed to a helper, because a map that grows with the history and is passed by value would be copied on every line.
     /**
      * @return list<FailingMain>
      */
@@ -23,20 +29,37 @@ final readonly class FailingMains
         $seen = [];
 
         foreach ($events as $recorded) {
-            [$failing, $seen] = $this->settled($failing, $seen, $recorded);
+            $result = $this->resultOf($recorded);
+
+            if (null === $result) {
+                continue;
+            }
+
+            [$project, $main, $tools] = $result['pair'];
+
+            if (null !== $result['reason']) {
+                $failing[$project] = new FailingMain($project, $main, $tools, $result['reason']);
+            } elseif ($result['booted'] && ($result['from_store'] || !isset($seen[$project][$main][$tools]))) {
+                // A computed booted or failed line marks its pair as seen, but only a booted line can clear. Otherwise only a main commit or tool fingerprint the project has not booted or failed before clears it: a computed booted line of a pair already seen is a worker that lost the store, could not read the cache or finished late, not a recovery.
+                unset($failing[$project]);
+            }
+
+            $seen[$project][$main][$tools] = true;
         }
 
         return array_values($failing);
     }
 
     /**
-     * @param array<string, FailingMain>                        $failing
-     * @param array<string, array<string, array<string, true>>> $seen
-     *
-     * @return array{array<string, FailingMain>, array<string, array<string, array<string, true>>>}
+     * @return Result|null
      */
-    private function settled(array $failing, array $seen, RecordedEvent $recorded): array
+    private function resultOf(RecordedEvent $recorded): ?array
     {
+        // Judged by its kind before its payload is decoded, because the board walks every line of the ledger and only these kinds raise or clear a banner.
+        if (!in_array($recorded->event->kind, self::KINDS, true)) {
+            return null;
+        }
+
         $payload = PayloadFields::of($recorded);
         $pair = $this->pairOf($payload);
         $reason = $this->failureReasonOf($recorded, $payload);
@@ -44,21 +67,10 @@ final readonly class FailingMains
 
         // A crash is no result of the pair, because the boot is tried again after its backoff, so a later booted line of the pair is still its first result.
         if (null === $pair || null === $reason && !in_array($state, ['booted', 'failed'], true)) {
-            return [$failing, $seen];
+            return null;
         }
 
-        [$project, $main, $tools] = $pair;
-
-        if (null !== $reason) {
-            $failing[$project] = new FailingMain($project, $main, $tools, $reason);
-        } elseif ('booted' === $state && ($this->readFromStore($payload) || !isset($seen[$project][$main][$tools]))) {
-            // A computed booted or failed line marks its pair as seen, but only a booted line can clear. Otherwise only a main commit or tool fingerprint the project has not booted or failed before clears it: a computed booted line of a pair already seen is a worker that lost the store, could not read the cache or finished late, not a recovery.
-            unset($failing[$project]);
-        }
-
-        $seen[$project][$main][$tools] = true;
-
-        return [$failing, $seen];
+        return ['pair' => $pair, 'reason' => $reason, 'booted' => 'booted' === $state, 'from_store' => $this->readFromStore($payload)];
     }
 
     /**

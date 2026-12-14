@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\AdmitToReviewLane;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
@@ -78,11 +79,15 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
     #[NoDiscard]
     public function takeAdmitted(AdmittedReviewHead $admitted): bool
     {
-        if (!$admitted instanceof AdmittedHead || !isset($this->issued[$admitted])) {
-            throw AdmittedHeadMustComeFromTheLane::of($admitted);
-        }
+        return $this->heads->takeAdmitted($this->issuedAs($admitted));
+    }
 
-        return $this->heads->takeAdmitted($admitted);
+    /**
+     * @param Closure(): void $start
+     */
+    public function startWithCyclesLeft(AdmittedReviewHead $admitted, Closure $start): void
+    {
+        $this->cycles->startWithCyclesLeft($this->issuedAs($admitted), $start, $this->clock->now());
     }
 
     #[NoDiscard]
@@ -188,5 +193,14 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         } finally {
             $lock->release();
         }
+    }
+
+    private function issuedAs(AdmittedReviewHead $admitted): AdmittedHead
+    {
+        if (!$admitted instanceof AdmittedHead || !isset($this->issued[$admitted])) {
+            throw AdmittedHeadMustComeFromTheLane::of($admitted);
+        }
+
+        return $admitted;
     }
 }

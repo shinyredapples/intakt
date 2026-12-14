@@ -13,7 +13,7 @@ Worth knowing:
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
-- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code, with no model call, and the round records `judge_done` with `path` set to `plain_code`.
+- `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
 - Otherwise the shared blocking findings are `act` in plain code. One model call gets only the other findings the quote check kept (P3 findings and unshared ones); with none left, no call runs. Both sets of marks form one `VerdictStepCall`, which keeps the fallback flag of the model's answer and records `path` `model`, because a model call ended the step; with no call, it records `plain_code`. A row without `path` reads as `model`.
 - Plain code links shared findings of one hunk: `ReviewersAgree::sameCauses()` gives each later one the nearest earlier one with its severity, file and words as `same_cause_as` (a tie goes to panel order); `CausesInOneHunk` and `OnePerPlace` keep links at most five lines apart.
 - A mark the model returns for a finding it was not asked about is ignored, and so is its link to one.
@@ -328,7 +328,40 @@ When the diff changes that boundary (it does part of the moved work, adds the pr
 
 From round two, an open finding only about moved work goes under `resolved` with the same note while the boundary holds; an open finding about a defect stays open until the code is fixed.
 
-Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Plain code does not parse them, so no decision of the round depends on them. Matching a repeated finding across heads by claim and symbol, and suppressing a blocking repeat, are part 2 of #4935. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+Nothing new is stored: the decisions reach the reviewer only as part of the task text, inside its one task fence, and the reviewer reads them as data. Test: `tests/Core/Review/Infrastructure/ReviewerPromptDecisionsTest.php`.
+
+### A repeated claim on a new head
+
+Plain code keeps a moved missing-caller claim from blocking again (#4991, part 2 of #4935). `ReviewWithReviewerHandler` reads every finding the change's ledger recorded before the round, open or resolved (`ReviewRounds::recordedFindingsBefore()`), and `ScopedFindings::outOfScope()` keeps those whose claim stays out of scope, judged on the round's whole diff on both lanes. The result goes into `ReviewBrief::$scoped`.
+
+A recorded finding stays out of scope when all four hold:
+
+1. `MissingCallerClaims::keyOf()` reads it as a missing-caller claim: requirement No overengineering, a symbol, no risk tag, a kind other than `logic`, and a finding text that is one whole sentence of a few fixed forms with the symbol right beside the absence: "nothing calls Cart::total" (or "no production code calls"), "no production caller of Cart::total", "Cart::total has no production caller", "Cart::total is never called", "Cart::total is unused", followed by nothing but "in production", "at line 14" or "yet".
+2. `SuccessorDecisions::successorsOf()` names an issue: an item of a section whose heading names Decisions (`## Decisions`, `## Maintainer decisions`), outside fenced code blocks, has one sentence "The caller of `Cart::total` moves to #12" ("is deferred to #12", "goes to #12") that ends there. The item holds no word that keeps the work (not, never, keep, stays, here, this change).
+3. That issue number is the one the latest earlier round's task named for the symbol, when it named any (`ScopedFindings::previousOf()`), so a decision that changes `#12` to `#13` ends the exception.
+4. `ProductionCallers::addedFor()`: no hunk that adds code outside the root `tests/` and `docs/` folders, `*Test.php` and `.md` files mentions the symbol's last part, in any letter case, once comments and its own declaration are cut out. The whole new side of the hunk counts, context lines too, so an added receiver whose `->total()` is on a context line is a caller; a same-name method that forwards to it is one too.
+
+   In a `.php` file, PHP's tokenizer reads each hunk's new side as a whole, so a `#` inside a string starts no comment, a docblock line counts as a comment only where the hunk shows its opener, and a block comment the hunk leaves open counts as code. In any other file every added line is code.
+
+Any other wording keeps the reviewer's severity. A second sentence ("Nothing calls Cart::total. It also drops the discount."), "Nothing uses Cart::total", "Cart::total output is never used", "The result of Cart::total is unused" and "nothing calls Invoice::total" are no such claim.
+
+In the decisions, `Invoice::total`, a bare `total()`, "Wiring `Cart::total` into checkout goes to #12", "`Cart::total`'s caller moves to #12", a sentence inside a code fence, `Sales\Cart::total` for a claim on `Billing\Cart::total` or on a `Cart::total` without a namespace, and "The caller of Cart::total is required now, but rounding moves to #12." move nothing.
+
+`ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
+
+A `repeat` of an open id counts only when the open finding under that id has the same claim key, so a reviewer that repeats an open defect's id in a moved claim's words leaves the defect open and blocking. Such a repeat of an open finding stored at P1 or P2 becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it.
+
+A repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+
+The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
+
+The verdict step goes by the same rule: `DecideRoundHandler` marks `defer` every P3 of the round with the claim key of a finding still out of scope (`DecidedRounds::movedClaimIdsOf()`, `ScopedFindings::movedClaimIdsOf()`), whatever the model or the agreeing reviewers marked. So the claim is a follow-up, never on the act list, and a `changes` vote of only such P3s counts as approval.
+
+A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
+
+`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewBefore()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
+
+A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 whose first round is no longer stored keeps it. A P3 a reviewer gave by itself on a round the scope also held reads as lowered: nothing stored tells the two apart, and that reading only lets the claim block again once the scope ended (maintainer decision on #4991). Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 
@@ -802,7 +835,7 @@ Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` a
 
 The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
-The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
+The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
 ## A published verdict
 
@@ -812,13 +845,21 @@ An `Error` status is still published but carries no verdict, so it is never reco
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment, and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
-A later write for the same round, such as a stale mark's withdrawal, sets all three again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one; nothing rebuilds it.
+<a id="published-owner-findings"></a>The same record sets `published_owner_findings_at` to the same moment as `published_status_at`, and `published_owner_findings` (issue #5045, part 1 of #5038; migration `Version20261213100000`, both nullable, with no backfill) to the `Domain\OwnerFindings` case of the published act list. `VerdictForTheLoop::publicationOf()` returns it beside the `PublishedVerdict` as a `LoopPublication`, from `LoopReviewComment::ownerFindings()` over the same merged entries the comment lists.
 
-The three columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before this migration updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
+It is `open` when an entry routed `owner` is a P1 or P2, whatever the verdict, so a split approval that leaves an owner-only P2 open records `success` with `open`. An owner P3 alone, a developer finding and a withdrawal record `none`. An owner ask's `pending` keeps the owner findings of the verdict it replaces.
+
+A later write for the same round, such as a stale mark's withdrawal, sets all five again. Rounds decided before the first migration read as not published. A round published before the second migration has no stored status until its next publication records one, and one published before `Version20261213100000` reads its owner findings as unknown (`ReviewRound::publishedOwnerFindings()` is null); nothing rebuilds either.
+
+The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
+
+`KeptPublication::ownerFindings()` also needs `published_owner_findings_at` to equal `published_status_at` to the second. The release before `Version20261213100000` writes the marker, the status and a new `published_status_at` when it publishes a round again, but not the two owner-findings columns, so after its write the owner findings read as unknown (test `OwnerFindingsAfterRollbackTest`). That release publishes only after a rollback, so never in the second this release published.
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
-A round whose `verdicts_stale` is set keeps its stored status until the withdrawal is published, because the forge still shows that status until then; the withdrawal's publication stores `failure` in its place. So a published owner ask stays waiting on the owner, and an approval stays approved, while the withdrawal is queued or refused (test `StoredLatestRoundStatusTest`).
+A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testANewlyPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
+
+Nothing reads the owner findings yet: the status, the label and the board place a round by its stored status alone.
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -852,7 +893,13 @@ Both call the non-throwing `reconcile()`, so a label costs neither the round nor
 
 Tests: `tests/Core/Review/UseCase/RunReviewRound/RoundOpeningStatusLabelTest.php`: the handled `RoundOpened` adds `status:in-review`; a round opened inside an enclosing transaction writes no label before it commits, and none when it rolls back.
 
-`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took; a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
+`tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group): a published verdict records the clock's time and the status the forge took.
+
+In the same test, a split approval that leaves an owner-only P2 open and an owner P1 record `open` owner findings, an owner P3 the judge kept on the act list (`ActOnEveryFindingStep`) and a developer P1 record `none`, and a stale mark and a refused withdrawal leave `success` with `open` until the accepted withdrawal records `failure` with `none`.
+
+`tests/Core/Review/UseCase/RunReviewRound/OwnerFindingsAfterRollbackTest.php` (`persistence` group): a withdrawal the release before writes over this release's publication leaves the owner findings unknown.
+
+In `PublishVerdictTest`, a published approval and a published request for changes keep `status:in-review`, and an owner ask on a protected head moves it to `status:waiting-on-you`.
 
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
@@ -880,7 +927,7 @@ Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending r
 
 `Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
 
-An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit ([The review cycle limit](lanes.md#the-review-cycle-limit), issue #4590); the rework run limit still counts its own runs.
+An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
 
 ## A rate-limited demo reviewer
 

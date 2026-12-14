@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Engines run at once because one after another took 13.6 minutes, the longest CI job (docs/architecture/README.md).
+# Takes several engines, run at once, because PersistenceEnginesTest checks that one failing engine waits for the others.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -9,7 +9,7 @@ fi
 
 out=$(mktemp -d)
 
-# Composer's cache, restored from the Actions cache by the step before. All three engines read the one copy; mounted
+# Composer's cache, restored from the Actions cache by the step before. Every engine given reads the one copy; mounted
 # read-only (COMPOSER_CACHE_READ_ONLY, without which Composer ignores a cache it cannot write), so none writes to it.
 # Readable by the containers' uid 1000; Composer downloads what it lacks.
 cache=${COMPOSER_CACHE:?COMPOSER_CACHE must name the restored Composer cache directory}
@@ -30,7 +30,7 @@ run_engine() {
   echo "$status" > "$out/$name.status"
 }
 
-# Keyed by the service name, because an image reference may hold a registry path (a /) that is no file name.
+# Keyed by the engine name, because an image reference may hold a registry path (a /) that is no file name.
 names=()
 declare -A images
 for engine in "$@"; do

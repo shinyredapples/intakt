@@ -34,14 +34,14 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         ], $restore['with'] ?? null);
     }
 
-    public function testThePersistenceJobRestoresTheCheckJobsCacheAndNeverSavesIt(): void
+    public function testThePersistenceEngineJobRestoresTheCheckJobsCacheAndNeverSavesIt(): void
     {
-        $restore = $this->step("Restore Composer's cache", 'persistence');
+        $restore = $this->step("Restore Composer's cache", 'persistence-engine');
 
         self::assertSame('actions/cache/restore', strstr($restore['uses'] ?? '', '@', true));
         self::assertSame($this->step("Restore Composer's cache")['with'] ?? null, $restore['with'] ?? null);
-        self::assertSame([], array_values(array_filter($this->steps('persistence'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), 'The persistence job must restore only; the check job of a push to main saves.');
-        self::assertSame('${{ runner.temp }}/composer-cache', $this->step('Run the persistence group on each database image', 'persistence')['env']['COMPOSER_CACHE'] ?? null);
+        self::assertSame([], array_values(array_filter($this->steps('persistence-engine'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), 'The persistence engine job must restore only; the check job of a push to main saves.');
+        self::assertSame('${{ runner.temp }}/composer-cache', $this->step("Run the persistence group on the engine's database image", 'persistence-engine')['env']['COMPOSER_CACHE'] ?? null);
     }
 
     public function testOnlyAPushToMainSavesComposersCache(): void
