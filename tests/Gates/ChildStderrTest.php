@@ -121,6 +121,35 @@ final class ChildStderrTest extends TestCase
         }
     }
 
+    public function testWithTheTempDirectoryInsideTheCheckedTreeMegabytesOfStderrUnderALowMemoryLimitComeOutWholeAndInOrder(): void
+    {
+        $tree = Sandbox::empty();
+
+        try {
+            $queue = 'use '.ChildStderr::class.'; require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).';'
+                .' $stderr = ChildStderr::keptOutside('.var_export($tree->root, true).', STDOUT);'
+                .' for ($batch = 0; $batch < 8; ++$batch) { $errors = ""; for ($n = 0; $n < 100000; ++$n) { $errors .= "diagnostic $batch-$n\n"; } $stderr->queue("cs", $errors); }'
+                .' $stderr->writeAll();';
+            $child = new Process([PHP_BINARY, '-d', 'memory_limit=16M', '-d', 'sys_temp_dir='.$tree->root, '-d', 'display_errors=stderr', '-r', $queue], timeout: 30);
+            $child->run();
+        } finally {
+            $tree->remove();
+        }
+
+        $expected = '';
+
+        for ($batch = 0; $batch < 8; ++$batch) {
+            for ($n = 0; $n < 100_000; ++$n) {
+                $expected .= '[cs] diagnostic '.$batch.'-'.$n."\n";
+            }
+        }
+
+        self::assertSame('', $child->getErrorOutput());
+        self::assertSame(0, $child->getExitCode());
+        self::assertGreaterThan(16 * 1024 * 1024, strlen($expected));
+        self::assertTrue($expected === $child->getOutput(), 'The child wrote other stderr than every queued line, tagged and in order.');
+    }
+
     public function testATempDirectoryOutsideTheCheckedTreeTakesTheSpillFile(): void
     {
         $tree = Sandbox::empty();

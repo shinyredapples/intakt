@@ -14,7 +14,7 @@ final class ChildStderr
 
     private const string SPILLING = 'php://temp/maxmemory:'.self::MEMORY_BYTES;
 
-    // Because gates scan every file under the checked tree, a temp directory there leaves only memory, without the bound.
+    // Because gates scan every file under the checked tree, a temp directory there leaves only memory, so past the bound the queue is written out early instead of spilling.
     private const string IN_MEMORY = 'php://memory';
 
     // Because the lines are tagged only while they are written out, a single huge line or millions of short ones cost one read of this size at a time.
@@ -56,6 +56,11 @@ final class ChildStderr
 
         $this->keep(pack('NJ', strlen($gate), strlen($errors)).$gate);
         $this->keep($errors);
+
+        // Because a queue without a spill file would otherwise hold every gate's stderr in the parent's heap, it goes out while gates still run once it passes the bound.
+        if (self::IN_MEMORY === $this->spool && ftell($this->pending()) > self::MEMORY_BYTES) {
+            $this->writeAll();
+        }
     }
 
     // Because the change's own code writes to a gate's stderr, each line names its gate and ends in a newline, so it can never pass for a gate line or run into the next one.
