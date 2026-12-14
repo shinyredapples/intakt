@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Domain\Review;
-use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -49,7 +48,7 @@ final class BoardCardRows
      */
     public function readHistoryOf(array $cards): void
     {
-        $rounds = array_values(array_unique(array_merge([], ...array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards))));
+        $rounds = $this->roundsOf($cards);
         $first = $this->rounds->firstStartRowOf($rounds);
 
         // A board with no card shown and nobody working has no history to read, so it sends no query.
@@ -57,9 +56,29 @@ final class BoardCardRows
             return;
         }
 
-        foreach ($this->kept($this->ledger->readOfKindsFrom($first, new Subjects(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS), array_fill_keys($rounds, true)) as $recorded) {
+        $history = $this->ledger->readOfKindsFrom($first, new Subjects(...$rounds), LedgerEventKind::UsageRecorded, ...RoundPayloads::REVIEWER_ROWS);
+
+        foreach ($this->kept($history, array_fill_keys($rounds, true)) as $recorded) {
             $this->addOnce($recorded);
         }
+    }
+
+    /**
+     * @param list<Review> $cards
+     *
+     * @return list<string>
+     */
+    private function roundsOf(array $cards): array
+    {
+        $rounds = [];
+
+        foreach ($cards as $card) {
+            foreach ($card->rounds as $round) {
+                $rounds[$round->round] = true;
+            }
+        }
+
+        return array_map(strval(...), array_keys($rounds));
     }
 
     // Only the rows of the cards' rounds and of their calls, because the rows without a subject since the oldest start are every other round's too, and pricing goes through every usage row it is given; a call is the cards' when a row names it with one of their rounds, and that row comes before the call's settled row, which names only the call.
