@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-// Fenced examples are cut out up to their closing fence or the end of the task, because an example decides nothing and an unclosed fence must not let its text count. Indents are measured from the enclosing list item's content column, as Markdown does, so an example under a numbered or nested item is still a fence.
+// Fenced examples are cut out up to their closing fence, the end of their list item or the end of the task, because an example decides nothing and an unclosed fence must not let its text count. Indents are measured from the enclosing list item's content column, as Markdown does, so an example under a numbered or nested item is still a fence.
 final readonly class ExampleFences
 {
     private const string LIST_MARKER = '/^(?:\d{1,9}[.)]|[-*+])( *)/';
@@ -31,10 +31,10 @@ final readonly class ExampleFences
     }
 
     /**
-     * @param list<int>                                          $columns
+     * @param list<array{column: int, empty: bool}>              $columns
      * @param array{character: string, run: int, base: int}|null $fence
      *
-     * @return array{list<int>, array{character: string, run: int, base: int}|null, bool}
+     * @return array{list<array{column: int, empty: bool}>, array{character: string, run: int, base: int}|null, bool}
      */
     private function read(string $line, array $columns, ?array $fence): array
     {
@@ -65,26 +65,37 @@ final readonly class ExampleFences
     }
 
     /**
-     * @param list<int> $columns
+     * @param list<array{column: int, empty: bool}> $columns
      *
-     * @return array{list<int>, array{character: string, run: int, base: int}|null}
+     * @return array{list<array{column: int, empty: bool}>, array{character: string, run: int, base: int}|null}
      */
     private function readOutside(string $line, array $columns): array
     {
         $indent = strspn($line, ' ');
         $text = substr($line, $indent);
 
-        while ([] !== $columns && '' !== trim($text) && array_last($columns) > $indent) {
+        // Markdown ends an item that starts with a blank line, so a later fence is no longer measured from its column.
+        if ('' === trim($text)) {
+            if ([] !== $columns && array_last($columns)['empty']) {
+                array_pop($columns);
+            }
+
+            return [$columns, null];
+        }
+
+        while ([] !== $columns && array_last($columns)['column'] > $indent) {
             array_pop($columns);
         }
 
-        $base = array_last($columns) ?? 0;
+        $columns = array_map(static fn (array $item): array => ['column' => $item['column'], 'empty' => false], $columns);
+        $base = array_last($columns)['column'] ?? 0;
         $opens = $indent - $base <= self::MOST_INDENT;
         $at = $indent;
 
         // Markdown lets nested items start on one line, so each marker opens its own content column.
         while ($opens && null !== ($item = $this->itemColumn($text, $at))) {
-            $columns[] = $base = $at = $item[0];
+            $columns[] = $item[0];
+            $base = $at = $item[0]['column'];
             $text = $item[1];
             $opens = $item[2];
         }
@@ -96,7 +107,7 @@ final readonly class ExampleFences
 
     // A marker followed by more than four spaces starts its content one space after it, so a fence there is indented code.
     /**
-     * @return array{int, string, bool}|null
+     * @return array{array{column: int, empty: bool}, string, bool}|null
      */
     private function itemColumn(string $text, int $indent): ?array
     {
@@ -110,7 +121,7 @@ final readonly class ExampleFences
         $empty = '' === trim(substr($rest, strlen($marker[0])));
         $gap = 0 === $spaces || $spaces > 4 || $empty ? 1 : $spaces;
 
-        return [$indent + strlen($marker[0]) - $spaces + $gap, ltrim(substr($text, strlen($marker[0]))), $spaces <= 4];
+        return [['column' => $indent + strlen($marker[0]) - $spaces + $gap, 'empty' => $empty], ltrim(substr($text, strlen($marker[0]))), $spaces <= 4];
     }
 
     /**
