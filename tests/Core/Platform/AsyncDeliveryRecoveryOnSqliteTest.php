@@ -698,6 +698,52 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertNull($this->deliveredAt($id));
     }
 
+    public function testTheCommandTheContainerStartRunsGivesBackAKilledConsumersDeliveryBeforeItsRedeliveryTimeout(): void
+    {
+        $id = $this->queued();
+        $this->killedConsumer();
+
+        $output = $this->recoveryTheContainerStartRuns();
+
+        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $output);
+        self::assertNull($this->deliveredAt($id));
+        self::assertCount(1, $this->receiverOnTheSystemClock()->get());
+    }
+
+    // The live consumer stays blocked after its fetch through both runs, as a consumer of the same start would be while a second container on the volume starts.
+    public function testTheCommandTheContainerStartRunsTwiceLeavesALiveConsumersDeliveryAndLockAlone(): void
+    {
+        $abandoned = $this->queued();
+        $this->killedConsumer();
+        $live = $this->queued();
+        $consumer = SecondProcess::forked(function (SecondProcess $consumer): string {
+            $held = $this->receiverOnTheSystemClock()->get();
+            $consumer->mark('fetched');
+            $consumer->waitFor('recovered twice');
+
+            return count($held).' held';
+        });
+        $consumer->waitFor('fetched');
+        $deliveredAt = $this->deliveredAt($live);
+
+        try {
+            $first = $this->recoveryTheContainerStartRuns();
+            $afterTheFirst = [$this->deliveredAt($live), $this->heldElsewhere($live)];
+            $second = $this->recoveryTheContainerStartRuns();
+            $afterTheSecond = [$this->deliveredAt($live), $this->heldElsewhere($live)];
+        } finally {
+            $consumer->mark('recovered twice');
+        }
+
+        self::assertSame('1 held', $consumer->outcome());
+        self::assertStringContainsString('Deliveries given back to the async queue: 1.', $first);
+        self::assertStringContainsString('Deliveries given back to the async queue: 0.', $second);
+        self::assertNull($this->deliveredAt($abandoned));
+        self::assertNotNull($deliveredAt);
+        self::assertSame([$deliveredAt, true], $afterTheFirst);
+        self::assertSame([$deliveredAt, true], $afterTheSecond);
+    }
+
     public function testRecoveryLeavesAReviewerDeliveryAloneThoughItsLockProvesItAbandoned(): void
     {
         $sent = $this->transport(new PhpSerializer())->send(new Envelope(new ReviewWithReviewer('reviewer-1')));
@@ -878,6 +924,36 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
             new AsyncDeliveryLocks($directory, $clock, self::REDELIVER_TIMEOUT, $clock),
             ReviewWithReviewer::class,
         );
+    }
+
+    // The command docker/entrypoint.sh runs, in a kernel of its own on this queue; the test kernel keeps its delivery locks under its share directory, so that place is linked to the directory every receiver here uses.
+    private function recoveryTheContainerStartRuns(): string
+    {
+        $filesystem = new Filesystem();
+
+        // The kernel's share directory is APP_SHARE_DIR followed by its environment.
+        if (!is_link($this->folder.'/share/test/locks/async-deliveries')) {
+            $filesystem->mkdir([$this->folder.'/locks', $this->folder.'/share/test/locks']);
+            $filesystem->symlink($this->folder.'/locks', $this->folder.'/share/test/locks/async-deliveries');
+        }
+
+        $recovery = new Process([PHP_BINARY, 'bin/console', 'intakt:messenger:recover-async-deliveries', '--no-interaction'], dirname(__DIR__, 3), [
+            'APP_ENV' => 'test',
+            'DATABASE_URL' => 'sqlite:///'.$this->folder.'/queue.db',
+            'MESSENGER_TRANSPORT_DSN' => 'doctrine://default',
+            'APP_SHARE_DIR' => $this->folder.'/share',
+            // Its own, because the compiled container keeps the share directory it was built with.
+            'APP_CACHE_DIR' => $this->folder.'/cache',
+            'APP_LOG_DIR' => $this->folder.'/log',
+            // Cleared, because Dotenv lets its files override every variable this list names, and the runner's own Dotenv may have named the ones above.
+            'SYMFONY_DOTENV_VARS' => false,
+        ]);
+        $recovery->setTimeout(120);
+        $recovery->run();
+
+        self::assertTrue($recovery->isSuccessful(), $recovery->getErrorOutput().$recovery->getOutput());
+
+        return $recovery->getOutput();
     }
 
     private function recoveryOutcome(): string
