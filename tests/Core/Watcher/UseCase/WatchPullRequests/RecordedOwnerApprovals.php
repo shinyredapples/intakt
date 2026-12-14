@@ -12,7 +12,7 @@ use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 // The owner's answer per pull request, so a test approves one and makes the read of another fail as GitHub's does; a pull request without an answer is not approved.
 final class RecordedOwnerApprovals implements OwnerApprovals
 {
-    /** @var array<string, true> */
+    /** @var list<string> */
     public array $approved = [];
 
     /** @var list<string> */
@@ -24,6 +24,6 @@ final class RecordedOwnerApprovals implements OwnerApprovals
             throw new ForgeReadFailed('The comments of '.$change->value.' could not be read.');
         }
 
-        return $this->approved[$change->value] ?? false;
+        return in_array($change->value, $this->approved, true);
     }
 }

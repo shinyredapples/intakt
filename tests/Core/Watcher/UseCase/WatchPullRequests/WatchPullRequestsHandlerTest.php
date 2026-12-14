@@ -950,7 +950,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
         $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
-        $this->ownerApprovals->approved = ['7' => true];
+        $this->ownerApprovals->approved = ['7'];
 
         $this->tick();
 
@@ -963,7 +963,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->ownerFindingsWaitAt('7', 'round-of-pull-request-7');
         $this->ownerFindingsWaitAt('8', 'round-of-pull-request-8');
         $this->ownerApprovals->unreadable = ['7'];
-        $this->ownerApprovals->approved = ['8' => true];
+        $this->ownerApprovals->approved = ['8'];
 
         $this->tickFailingWith('The comments of 7 could not be read.');
 
@@ -978,7 +978,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->ownerFindingsWaitAt('8', 'round-of-pull-request-8');
         $this->statusLabels->readsToFail = 1;
         $this->ownerApprovals->unreadable = ['8'];
-        $this->ownerApprovals->approved = ['7' => true];
+        $this->ownerApprovals->approved = ['7'];
 
         $this->tickFailingWith('The labels of 7 could not be read.');
 
