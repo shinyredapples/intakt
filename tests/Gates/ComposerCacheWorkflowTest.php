@@ -40,16 +40,16 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
 
         self::assertSame('actions/cache/restore', strstr($restore['uses'] ?? '', '@', true));
         self::assertSame($this->step("Restore Composer's cache")['with'] ?? null, $restore['with'] ?? null);
-        self::assertSame([], array_values(array_filter($this->steps('persistence-engine'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), 'The persistence engine job must restore only; the check job of a push to main saves.');
+        self::assertSame([], array_values(array_filter($this->steps('persistence-engine'), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@') || str_starts_with($step['uses'] ?? '', 'actions/cache/save@'))), "The persistence engine job must restore only; the check job of main's runs saves.");
         self::assertSame('${{ runner.temp }}/composer-cache', $this->step("Run the persistence group on the engine's database image", 'persistence-engine')['env']['COMPOSER_CACHE'] ?? null);
     }
 
-    public function testOnlyAPushToMainSavesComposersCache(): void
+    public function testOnlyAPushOrANightlyOrManualRunOnMainSavesComposersCache(): void
     {
         $save = $this->step("Save Composer's cache");
 
         self::assertSame('actions/cache/save', strstr($save['uses'] ?? '', '@', true));
-        self::assertSame("github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
+        self::assertSame("((github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
         self::assertSame('${{ steps.composer-cache.outputs.cache-primary-key }}', $save['with']['key'] ?? null);
         self::assertSame([], array_values(array_filter($this->steps(), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@'))), 'The check job must not use actions/cache, which saves on every event.');
     }
@@ -91,11 +91,25 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertSame(0o777, $this->mode($sandbox));
     }
 
-    private function runGates(Sandbox $sandbox, string $event, string $ref): ProcessResult
+    public function testANightlyRunOnMainGetsComposersCacheWritableByTheContainersUser(): void
+    {
+        $sandbox = $this->emptySandbox();
+
+        $result = $this->runGates($sandbox, 'schedule', 'refs/heads/main', 'true');
+
+        self::assertSame('${{ needs.ref.outputs.main }}', $this->step('Run the gates')['env']['MAIN'] ?? null);
+        self::assertTrue($result->succeeded(), $result->errors);
+        $arguments = $this->dockerArguments($sandbox);
+        self::assertContains($sandbox->root.'/temp/composer-cache:/composer-cache', $arguments);
+        self::assertContains('COMPOSER_CACHE_READ_ONLY=0', $arguments);
+        self::assertSame(0o777, $this->mode($sandbox));
+    }
+
+    private function runGates(Sandbox $sandbox, string $event, string $ref, string $main = 'false'): ProcessResult
     {
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
-        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'MAIN' => $main,'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
 
         return $sandbox->runScript('chmod +x bin/docker; PATH="$PWD/bin:$PATH"; umask 077; bash run-the-gates.sh', $environment);
     }
