@@ -49,6 +49,12 @@ GitHub also runs the install check every day with the `install-check` workflow, 
 
 The technical side is in [Journeys](../architecture/journeys.md).
 
+## What failed in a red pull request check
+
+Automation cannot read the `check` job's log. When it fails on a pull request, the `check-result` workflow publishes the artifact `check-result-<head commit>` (30 days) and a summary table. It holds the run and attempt, the head commit and its tree (not GitHub's test merge), up to 5 failed gates main knows, up to 20 test ids (`Class::method`), and the flags `truncated` and `unparsed` ([details](../architecture/quality-gates.md#the-check-result-for-ci)). Never log lines, messages, file contents, links or other text.
+
+It always runs main's copy, so a pull request cannot change it. Its one zizmor warning, about this trigger, is switched off with the reason: no pull request code, no secrets, read-only.
+
 ## Journeys in a real browser
 
 A second kind of journey check clicks through a dashboard that is already running, in a real browser without a window:
