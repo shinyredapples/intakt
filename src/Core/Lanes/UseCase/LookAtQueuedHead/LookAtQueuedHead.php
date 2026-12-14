@@ -113,7 +113,7 @@ final readonly class LookAtQueuedHead
             // Only red clears the mark, because a failed read or a running rerun is no proof that a head an earlier look found green turned red.
             HeadLook::Failed => $ci instanceof CiState ? $this->sendBackRed($queued, $number, $ci) : null,
             HeadLook::NoRuns => ($this->missedStart)(new NoRunsLook($queued, $number, $now)),
-            HeadLook::Finished, HeadLook::Unread => null,
+            HeadLook::Unread => null,
         };
 
         return null;
