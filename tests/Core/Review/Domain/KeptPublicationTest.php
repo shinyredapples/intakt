@@ -36,7 +36,18 @@ final class KeptPublicationTest extends TestCase
 
     public function testOwnerFindingsAnOlderReleasePublishedOverDoNotCount(): void
     {
-        self::assertNull(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open)->ownerFindings());
+        self::assertNull(new KeptPublication(new DateTimeImmutable('2026-12-12 10:00:01'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+    }
+
+    // The marker and a later status time, because the release before writes both when the forge takes its withdrawal after a rollback.
+    public function testOwnerFindingsAnOlderReleaseWithdrewOverWithTheMarkerDoNotCount(): void
+    {
+        self::assertNull(new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Failure, new DateTimeImmutable('2026-12-12 10:00:01'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
+    }
+
+    public function testOwnerFindingsReadBackBesideTheirStatusTimeCount(): void
+    {
+        self::assertSame(OwnerFindings::Open, new KeptPublication(new DateTimeImmutable('1970-01-01 00:00:00'), HeadStatus::Success, new DateTimeImmutable('2026-12-12 10:00:00'), OwnerFindings::Open, new DateTimeImmutable('2026-12-12 10:00:00'))->ownerFindings());
     }
 
     public function testAStatusReadBackFromTheColumnsCounts(): void

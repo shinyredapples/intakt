@@ -22,8 +22,9 @@ final class Version20261213100000 extends AbstractMigration
     {
         $table = $schema->getTable('review_round');
         $ownerFindings = Column::editor()->setUnquotedName('published_owner_findings')->setTypeName(Types::STRING)->setLength(8)->setNotNull(false)->create();
+        $ownerFindingsAt = Column::editor()->setUnquotedName('published_owner_findings_at')->setTypeName(Types::DATETIME_IMMUTABLE)->setNotNull(false)->create();
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$ownerFindings])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, addedColumns: [$ownerFindings, $ownerFindingsAt])) as $sql) {
             $this->addSql($sql);
         }
     }
@@ -32,7 +33,7 @@ final class Version20261213100000 extends AbstractMigration
     {
         $table = $schema->getTable('review_round');
 
-        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_owner_findings')])) as $sql) {
+        foreach ($this->platform->getAlterTableSQL(new TableDiff($table, droppedColumns: [$table->getColumn('published_owner_findings'), $table->getColumn('published_owner_findings_at')])) as $sql) {
             $this->addSql($sql);
         }
     }
