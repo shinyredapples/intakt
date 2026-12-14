@@ -697,7 +697,7 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->startTracedEntrypoint(['HEALTH_FAILURES' => '1000', 'HEALTH_LATE_EXIT' => '4', 'INTAKT_PROBE_ATTEMPTS' => '5', 'INTAKT_PROBE_MAX_GAP' => '4']);
         $this->waitForErrorOutputOf('did not report healthy after 5 checks');
 
-        // Counted from its failure line, the fourth attempt's gap passes the cap of 4 plus the two polls an attempt may take to be collected: the forced late end happened.
+        // Asserted first because the old count from the failure line passes its bound of 6 only when the forced late end happened, so the second assertion is known to see it.
         self::assertGreaterThan(6, $this->pollsFromEachFailureLineToTheNextAttempt()[3] ?? 0, $this->calls());
         self::assertSame([1, 2, 4, 4], $this->passesFromEachCollectionToTheNextAttempt(), $this->calls());
     }
