@@ -150,7 +150,7 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
 - **The pass is the gate step's own success.** A completed `Run the gates` step with conclusion `success` in a job of the run's listed attempt is the pass, and a later step's failure takes nothing from it.
 - **What a pass does not prove.** A pull request that changes `.github/workflows/ci.yml` itself also controls the step that passed, and that trust question belongs to #4880. For an advisory, the passed audit on the fix's head after main's failure stands in for proof that this advisory is fixed.
 - **Owners.** The Security engineer owns an advisory blocker from the audit finding to the merge ([Reviews](07-reviews.md#the-security-engineer)). The Maintainer owns the stall check of every blocker ([The Maintainer](09-maintainer-agent.md)).
-- **Built so far.** Only the forge's gate evidence reads: the failed gates of a head (#4891, part 1 of #4882) and whether a candidate fix's head passed the gate step (#5093, part 1 of #5000). Nothing calls them yet.
+- **Built so far.** Only the forge's gate evidence reads: the failed gates of a head (#4891, part 1 of #4882) and whether a candidate fix's head passed the gate step (#5093, part 1 of #5000). Nothing calls them yet: their production caller comes with marking in part 2 of #5000.
 - **Planned.** Marking from main's CI (part 2 of #5000) and from heads that leave the gate's inputs untouched (part 3 of #4882), the blockers' review and merge priority, rework suppression and CI retry for heads a blocker holds red, and the Maintainer's stall check are planned parts of #4880.
 
 ## Hands-off and take-over
