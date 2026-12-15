@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\UseCase\ReviewChange;
 
 use Closure;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
@@ -22,6 +23,7 @@ use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalGitForgeServices;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Contract\RepositoryNotFound;
@@ -82,7 +84,18 @@ final readonly class LocalChangeReview
     {
         $forge = $this->forgeFor($input);
 
-        return $this->start($forge, $input, $forge->changeAt(new ChangeId($input->change), $head));
+        $change = $forge->changeAt(new ChangeId($input->change), $head);
+        $this->refuseEmptyPullRequest($input, $change);
+
+        return $this->start($forge, $input, $change);
+    }
+
+    // An open pull request with no diff has nothing to review: that is a fault of the review's input, so it fails the start instead of reaching a panel that would judge the empty patch.
+    private function refuseEmptyPullRequest(ReviewChangeInput $input, Change $change): void
+    {
+        if (null !== ChangeAddress::pullRequestNumber($input->change) && '' === trim($change->diff->patch)) {
+            throw new ForgeReadFailed(\sprintf('The review input is empty: the diff of %s at %s has no changes to review.', $input->change, $change->commits->head->hash));
+        }
     }
 
     public function identityAt(ReviewChangeInput $input, CommitId $head, CommitId $reviewed): HeadIdentity

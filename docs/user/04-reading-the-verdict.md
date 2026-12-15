@@ -32,6 +32,10 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 A pull request merged or closed before the review reads it or posts its verdict gets no comment or `intakt/review` status; the log says why ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
+## No verdict on an empty pull request
+
+An open pull request whose diff is empty (its head holds the same files as its base) gets no verdict either: no reviewer sees it, so no finding is raised against the change. Intakt records the head as failed with the cause `the review input is empty`, which is a problem with what was given to review, not with the change. Push a commit that changes something, or close the pull request ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+
 ## The list To fix
 
 On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a small symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. A group with nothing in it says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself, so it shows none), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.

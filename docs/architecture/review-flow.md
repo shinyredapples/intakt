@@ -899,6 +899,8 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 `RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
 
+**An empty diff (#5089, part 2 of #4981).** After the state read, `LocalChangeReview::startAt()` reads the change at the pinned head and, when `ChangeAddress::pullRequestNumber()` names a pull request and the patch is empty after trimming, throws the reportable `Forge\Contract\ForgeReadFailed` (`The review input is empty: ...`) before `panelFor()` and before `keepSnapshotOf()`, so no snapshot is kept and no round is stored. `StartedRounds`/`HeadBackOff` take the failure through the same path as any failed start and write it as `head_failed`; no verdict, status or comment follows. A patch with a binary or mode-only change is not empty. A local branch (no pull request address) keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding` (an empty commit on an open pull request: `head_failed` names the empty input, no round row, no forge write).
+
 Over a temporary repository and scripted GitHub answers on SQLite: `WatchTickOverRecordedGitHubTest::testAPullRequestMergedBeforeTheTickReadsItQueuesNoStartReadsNoDiffAndWritesNoVerdict` (the listing still names it open; the tick's own read stops it) and `testAPullRequestOpenAtItsStartAndMergedBeforeItsPublicationGetsNoVerdictCommentOrStatus` (forced order: open at the start, merged before the publication; the start keeps the watcher's `readOpen`).
 
 ## A published verdict
