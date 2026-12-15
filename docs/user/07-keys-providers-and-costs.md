@@ -114,16 +114,6 @@ A subscription reviewer's approval counts only when it shows it read the change 
 
 Which plans may be used this way is the vendor's decision: read its terms, and use an API key when in doubt.
 
-## When Intakt refuses to start over a missing tool
-
-You map a tier to `codex`, restart, and Intakt stops at once. The log names the project, the tier and `codex`.
-
-The judge, sizing and the escalation review each run inside Intakt itself, one on each tier. So a tier on `claude_code` or `codex` needs its tool where Intakt runs, and Intakt checks it at every start.
-
-1. Read the log line: it names the project, the tier and the missing tool.
-2. The image ships `claude`, not `codex`. Install the missing one there, or map the tier to another provider.
-3. Run `php bin/console intakt:ai:check-startup-clis` to check again without a restart.
-
 The [complete reference](../reference/user-manual.md#configuring-providers-and-api-keys) has every variable, several accounts per provider, substitutes and subscription limits.
 
 Next: [When something goes wrong](08-when-something-goes-wrong.md)

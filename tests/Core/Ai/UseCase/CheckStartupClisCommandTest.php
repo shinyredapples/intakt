@@ -73,13 +73,13 @@ final class CheckStartupClisCommandTest extends TestCase
 
     public function testTheCheckedCliGetsAnEmptyHomeOfItsOwnThatIsRemovedAfterwards(): void
     {
-        $this->cli('claude', 'echo "$HOME" > "${0%/*}/home"; ls -A "$HOME" > "${0%/*}/home-contents"; touch "$HOME/.written"');
+        $this->cli('claude', 'echo "$HOME" > "${0%/*}/probe-folder"; ls -A "$HOME" > "${0%/*}/probe-folder-contents"; touch "$HOME/.written"');
 
         $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
 
-        $home = trim((string) file_get_contents($this->clis.'/home'));
+        $home = trim((string) file_get_contents($this->clis.'/probe-folder'));
         self::assertNotSame(getenv('HOME'), $home);
-        self::assertSame('', file_get_contents($this->clis.'/home-contents'));
+        self::assertSame('', file_get_contents($this->clis.'/probe-folder-contents'));
         self::assertDirectoryDoesNotExist($home);
     }
 
