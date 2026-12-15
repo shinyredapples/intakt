@@ -84,7 +84,10 @@ services:
 
     # In the share directory, because every process of one install shares it (APP_SHARE_DIR) and clearing the cache must not drop a running deploy's lock file.
     Intakt\Core\Budget\Infrastructure\DeployOwnership:
-        arguments: ['%kernel.share_dir%/deploy']
+        arguments: [&deploy_directory '%kernel.share_dir%/deploy']
+    # Beside the deploy lock, because every process of the install that starts a review round reads it, and a cleared cache must not reopen admission during a deploy.
+    Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark:
+        arguments: { $directory: *deploy_directory }
 
     # Semaphores over file locks, because every worker runs on this host; Symfony's other semaphore store needs Redis.
     Symfony\Component\Lock\Store\FlockStore:

@@ -40,6 +40,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -186,7 +187,7 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
             $handedToIntakt,
             new QueuePushedHead(new ReviewLaneHeads($this->entities), $clock, $logger),
             $cleanup ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger),
-            new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()),
+            new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()),
             $this->events,
         );
     }

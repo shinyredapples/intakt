@@ -18,4 +18,9 @@ final class NoFreeReviewSlot extends RuntimeException
     {
         return new self('Another round start is counting the review slots, so this one starts no round now.');
     }
+
+    public static function whileADeployRuns(): self
+    {
+        return new self('A deploy found the install idle and holds new review rounds back until its drain is lifted, so no round starts now.');
+    }
 }

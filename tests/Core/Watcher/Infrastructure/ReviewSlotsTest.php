@@ -36,6 +36,8 @@ final class ReviewSlotsTest extends KernelTestCase
 
     private StalledRounds $stalls;
 
+    private DeployAdmission $deploy;
+
     public function testTheReviewSlotsFollowTheBuildSlotsWhenTheInstallLeavesThemOut(): void
     {
         $container = self::getContainer();
@@ -48,7 +50,7 @@ final class ReviewSlotsTest extends KernelTestCase
     {
         $this->expectExceptionObject(ReviewSlotsMustBePositive::given($slots));
 
-        new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls);
+        new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls, $this->deploy);
     }
 
     /**
@@ -159,6 +161,23 @@ final class ReviewSlotsTest extends KernelTestCase
         }
     }
 
+    public function testAStartWhileADeployHoldsReviewAdmissionClosedIsRefusedRunsNothingAndFreesTheLock(): void
+    {
+        $this->deploy->close();
+        $ran = false;
+
+        try {
+            $this->slots(2)->startInAFreeSlot(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::fail('A start ran while a deploy held review admission closed.');
+        } catch (NoFreeReviewSlot $held) {
+            self::assertSame([false, 'A deploy found the install idle and holds new review rounds back until its drain is lifted, so no round starts now.'], [$ran, $held->getMessage()]);
+        }
+
+        self::assertTrue($this->locks->createLock(ReviewSlots::START_LOCK)->acquire(false));
+    }
+
     public function testAStartInAFreeSlotRunsAndReleasesTheLockForTheNextStart(): void
     {
         $runs = 0;
@@ -204,11 +223,12 @@ final class ReviewSlotsTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
         $this->stalls = new StalledRounds();
+        $this->deploy = new DeployAdmission();
     }
 
     private function slots(int $slots): ReviewSlots
     {
-        return new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls);
+        return new ReviewSlots($this->entities, $this->locks, $slots, $this->stalls, $this->deploy);
     }
 
     private function started(string $change, string $head, string $roundId): void

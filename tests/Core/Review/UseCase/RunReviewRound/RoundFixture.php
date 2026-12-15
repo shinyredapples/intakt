@@ -111,6 +111,7 @@ use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
@@ -461,7 +462,7 @@ final readonly class RoundFixture
     // The watcher's own end of a round, so a judging frees the review slot of the started round that names it.
     public function reviewSlots(): ReviewSlots
     {
-        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds());
+        return new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 1, new StalledRounds(), new DeployAdmission());
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler

@@ -55,6 +55,18 @@ final readonly class OwnerHolds
         ) > 0;
     }
 
+    // The hold's row as stored, its placement and end in a JSON list, so the boundary between the two is unambiguous and a placement that moved either one compares unequal.
+    public function placementOf(SharedHold $hold): ?string
+    {
+        $row = $this->connection->fetchAssociative(
+            'SELECT placed_at, until FROM '.self::TABLE.' WHERE hold = ? AND until > ?',
+            [$hold->value, $this->clock->now()],
+            [ParameterType::STRING, self::AT],
+        );
+
+        return false === $row ? null : json_encode([$row['placed_at'], $row['until']], JSON_THROW_ON_ERROR);
+    }
+
     private function moveEnd(SharedHold $hold, DateTimeImmutable $until): int
     {
         return (int) $this->connection->update(

@@ -4,22 +4,47 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
+use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\TableNotFoundException;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
+use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
+use Intakt\Core\Budget\UseCase\Drain\IdleWaitEnd;
 use Intakt\Core\Build\Contract\RunningBuildClaims;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(DeployIdle::class)]
+#[CoversClass(IdleWaitEnd::class)]
 #[UsesClass(SlotClaim::class)]
-final class DeployIdleTest extends TestCase
+#[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(OwnerHolds::class)]
+#[UsesClass(SharedHold::class)]
+final class DeployIdleTest extends KernelTestCase
 {
+    private const int SECONDS = 60;
+
+    private MockClock $clock;
+
+    private LockFactory $locks;
+
+    private DeployReviewAdmissionMark $admission;
+
+    private string $directory;
+
     public function testAnInstallWithNoHeldClaimIsIdle(): void
     {
         self::assertTrue($this->deployIdle([], [])->isIdle());
@@ -35,34 +60,98 @@ final class DeployIdleTest extends TestCase
         self::assertFalse($this->deployIdle([$this->parked(), $this->running()], [false, true])->isIdle());
     }
 
-    public function testTheWaitReadsAgainUntilTheLastRunningBuildHasStopped(): void
+    public function testTheWaitReadsAgainUntilTheLastRunningBuildHasStoppedAndThenClosesReviewAdmission(): void
     {
-        $clock = new MockClock('2026-12-15T10:00:00Z');
-        $idle = $this->deployIdle([$this->running()], [true, true, false], $clock);
+        $idle = $this->deployIdle([$this->running()], [true, true, false]);
 
-        $idle->waitUntilIdle();
+        $end = $idle->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
 
-        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $clock->now());
+        self::assertSame(IdleWaitEnd::Idle, $end);
+        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $this->clock->now());
+        self::assertTrue($this->admission->closedByADeploy());
     }
 
     public function testTheWaitOfAnIdleInstallEndsWithoutASleep(): void
     {
-        $clock = new MockClock('2026-12-15T10:00:00Z');
+        $end = $this->deployIdle([$this->parked()], [false])->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
 
-        $this->deployIdle([$this->parked()], [false], $clock)->waitUntilIdle();
-
-        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:00Z'), $clock->now());
+        self::assertSame(IdleWaitEnd::Idle, $end);
+        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:00Z'), $this->clock->now());
     }
 
-    public function testAHeldClaimsReadThatFailsEndsTheWaitWithItsFailure(): void
+    public function testTheWaitEndsAtItsDeadlineWhileABuildStillRuns(): void
+    {
+        $end = $this->deployIdle([$this->running()], [true, true, true])->closeReviewAdmissionOnceIdle(2, $this->noStop());
+
+        self::assertSame(IdleWaitEnd::DeadlinePassed, $end);
+        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $this->clock->now());
+        self::assertFalse($this->admission->closedByADeploy());
+    }
+
+    public function testADeadlineReachedDuringTheIdleReadWinsOverIdleAndLeavesReviewAdmissionOpen(): void
+    {
+        $claims = self::createStub(CurrentBuildClaims::class);
+        $claims->method('held')->willReturnCallback(function (): array {
+            $this->clock->sleep(self::SECONDS);
+
+            return [];
+        });
+
+        $end = $this->idleOver($claims, self::createStub(RunningBuildClaims::class))->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
+
+        self::assertSame(IdleWaitEnd::DeadlinePassed, $end);
+        self::assertFalse($this->admission->closedByADeploy());
+    }
+
+    public function testAStopAskedDuringTheIdleReadWinsOverIdleAndLeavesReviewAdmissionOpen(): void
+    {
+        $stopped = false;
+        $claims = self::createStub(CurrentBuildClaims::class);
+        $claims->method('held')->willReturnCallback(static function () use (&$stopped): array {
+            $stopped = true;
+
+            return [];
+        });
+
+        $end = $this->idleOver($claims, self::createStub(RunningBuildClaims::class))->closeReviewAdmissionOnceIdle(
+            self::SECONDS,
+            static function () use (&$stopped): bool {
+                return $stopped;
+            },
+        );
+
+        self::assertSame(IdleWaitEnd::Stopped, $end);
+        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:00Z'), $this->clock->now());
+        self::assertFalse($this->admission->closedByADeploy());
+    }
+
+    public function testARoundStartHoldingItsLockKeepsTheDeployFromClosingAdmissionUntilTheDeadline(): void
+    {
+        $roundStart = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        self::assertTrue($roundStart->acquire(false));
+
+        $end = $this->deployIdle([], [])->closeReviewAdmissionOnceIdle(3, $this->noStop());
+
+        self::assertSame(IdleWaitEnd::DeadlinePassed, $end);
+        self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:03Z'), $this->clock->now());
+        self::assertFalse($this->admission->closedByADeploy());
+    }
+
+    public function testAHeldClaimsReadThatFailsEndsTheWaitWithItsFailureAndGivesTheRoundStartLockBack(): void
     {
         $claims = self::createStub(CurrentBuildClaims::class);
         $claims->method('held')->willThrowException(self::createStub(TableNotFoundException::class));
-        $running = self::createStub(RunningBuildClaims::class);
+        $failed = false;
 
-        $this->expectException(TableNotFoundException::class);
+        try {
+            (void) $this->idleOver($claims, self::createStub(RunningBuildClaims::class))->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
+        } catch (TableNotFoundException) {
+            $failed = true;
+        }
 
-        new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
+        self::assertTrue($failed);
+        self::assertTrue($this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
+        self::assertFalse($this->admission->closedByADeploy());
     }
 
     public function testARunningCheckThatFailsEndsTheWaitWithItsFailure(): void
@@ -75,7 +164,7 @@ final class DeployIdleTest extends TestCase
 
         $this->expectExceptionObject($failure);
 
-        new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
+        (void) $this->idleOver($claims, $running)->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
     }
 
     public function testALaterClaimsFailingCheckEndsTheWaitWhileAnEarlierBuildStillRuns(): void
@@ -90,21 +179,54 @@ final class DeployIdleTest extends TestCase
 
         $this->expectExceptionObject($failure);
 
-        new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
+        (void) $this->idleOver($claims, $running)->closeReviewAdmissionOnceIdle(self::SECONDS, $this->noStop());
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::rowsIn(self::getContainer());
+        $connection = self::getContainer()->get(Connection::class);
+        self::assertInstanceOf(Connection::class, $connection);
+        $wall = new MockClock('2026-12-15T10:00:00Z');
+        $holds = new OwnerHolds($connection, $wall);
+        $holds->place(SharedHold::Drain, $wall->now()->modify('+2 hours'));
+        $this->directory = sys_get_temp_dir().'/intakt-deploy-idle-'.bin2hex(random_bytes(6));
+        $this->admission = new DeployReviewAdmissionMark($this->directory, $holds);
+        $this->clock = new MockClock('2026-12-15T10:00:00Z');
+        $this->locks = new LockFactory(new InMemoryStore());
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
+        parent::tearDown();
     }
 
     /**
      * @param list<SlotClaim> $held
      * @param list<bool>      $answers
      */
-    private function deployIdle(array $held, array $answers, MockClock $clock = new MockClock()): DeployIdle
+    private function deployIdle(array $held, array $answers): DeployIdle
     {
         $claims = self::createStub(CurrentBuildClaims::class);
         $claims->method('held')->willReturn($held);
         $running = self::createStub(RunningBuildClaims::class);
         $running->method('isRunning')->willReturnOnConsecutiveCalls(...$answers);
 
-        return new DeployIdle($claims, $running, $clock);
+        return $this->idleOver($claims, $running);
+    }
+
+    private function idleOver(CurrentBuildClaims $claims, RunningBuildClaims $running): DeployIdle
+    {
+        return new DeployIdle($claims, $running, $this->locks, $this->admission, $this->clock);
+    }
+
+    /**
+     * @return Closure(): bool
+     */
+    private function noStop(): Closure
+    {
+        return static fn (): bool => false;
     }
 
     private function parked(): SlotClaim
