@@ -8,9 +8,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start, and it changes nothing that stays.
-2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready to take a request), the server metrics (its figures can be read), the Mercure hub (live updates work), the workers (the background workers that move reviews and builds run) and the forge (the GitHub App works). Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. The forge line also fails when you cleared only `GITHUB_APP_ID`: to run without a GitHub App, empty all three App settings.
-3. With job containers, one `job mount` line per job folder says whether Docker can see it. A `fail` means Docker cannot find that folder at the same path: mount it into Intakt's container from the same path on the host. Without job containers this is one `skip` line.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
+2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
+3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
 4. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
