@@ -11,6 +11,8 @@ use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
@@ -19,10 +21,12 @@ use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
@@ -216,6 +220,91 @@ if (in_array('--measure-build-steps', (array) ($_SERVER['argv'] ?? []), true)) {
     }
 }
 
+// Opt-in and after the measurement: the same light and heavy build workloads, stored straight into the ledger as rows from before the kept state, so the state's first read applies them; then every task and its active flag compared with the board's build input. Each workload is rolled back with the state it wrote, and the default fixture and the empty state compared with before, so the review-card measurements keep their baseline.
+if (in_array('--verify-build-state', (array) ($_SERVER['argv'] ?? []), true)) {
+    $before = defaultFixture($seed, $pages, $ledger).', '.keptBuildState($seed);
+    printf("default fixture: %s\n", $before);
+
+    foreach (OLD_BUILD_RUNS as $oldRuns) {
+        $connection->beginTransaction();
+
+        try {
+            $seed->buildHistory($oldRuns);
+            printf("build history: %d older runs per task, build steps %d\n", $oldRuns, $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'"));
+            $current = new CurrentBuildTasks($connection, new DoctrineLedgerProjections($connection), new CurrentBuildState($connection));
+            printf("  backfilled: %s\n", buildState($pages, $ledger->readInOrder(), $current));
+            // An ended task starts again through the ledger's own append, so the state the append's flush writes is compared too.
+            $restarted = ['project' => 'widgets', 'task' => (string) (5000 + 2 * BUILD_TASKS), 'run' => Uuid::v7()->toRfc4122(), 'step' => BuildStep::Task->value, 'outcome' => BuildStepOutcome::Passed->value, 'failure' => null];
+            $appended = $ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($restarted, JSON_THROW_ON_ERROR)));
+
+            if (!$appended->succeeded()) {
+                throw new RuntimeException(sprintf('The append failed: %s', $appended->failure));
+            }
+
+            printf("  appended, stored by the append's own flush: %s\n", storedByTheAppend($seed, $restarted['task']));
+            printf("  appended: %s\n", buildState($pages, $ledger->readInOrder(), $current));
+            printf("  %s\n", keptBuildState($seed));
+        } finally {
+            $connection->rollBack();
+        }
+
+        $after = defaultFixture($seed, $pages, $ledger).', '.keptBuildState($seed);
+
+        if ($after !== $before) {
+            throw new RuntimeException(sprintf('The rollback changed the default fixture: %s', $after));
+        }
+
+        printf("  rolled back, default fixture unchanged: %s\n", $after);
+    }
+}
+
+// The first read timed apart, because it applies every stored step, while the later reads find the state caught up and read it alone.
+function buildState(LedgerReviewPages $pages, RecordedEvents $events, CurrentBuildTasks $current): string
+{
+    $started = hrtime(true);
+    $kept = $current->all();
+    $firstRead = (hrtime(true) - $started) / 1e6;
+    $read = new ReflectionMethod($pages, 'tasks')->invoke($pages, $events);
+    assert(is_array($read));
+    $board = array_map(describedTask(...), $read);
+    $state = array_map(describedTask(...), $kept);
+
+    if ($state !== $board) {
+        throw new RuntimeException(sprintf("The kept build state differs from the board's build input:\n  kept:  %s\n  board: %s", implode(', ', $state), implode(', ', $board)));
+    }
+
+    $active = count(array_filter($kept, static fn (BuildTask $task): bool => $task->inFlight));
+
+    return sprintf('kept state agrees with the board build input on %d tasks in order (%d active, %d ended), first read %.1f ms, caught-up read median %.1f ms', count($kept), $active, count($kept) - $active, $firstRead, median($current->all(...)));
+}
+
+// Mixed, because the board's read is reached by reflection, so a value that is no task shows its type and fails the comparison.
+function describedTask(mixed $task): string
+{
+    return $task instanceof BuildTask ? sprintf('%s/%s %s', $task->project, $task->task, $task->inFlight ? 'active' : 'ended') : get_debug_type($task);
+}
+
+// Read before any catch-up, because a read through CurrentBuildTasks::all() would apply a row the append's flush missed: the position and count must already include the new row, so the comparison after it reads only what the append stored.
+function storedByTheAppend(LedgerSeed $seed, string $task): string
+{
+    $newest = $seed->number("SELECT MAX(position) FROM ledger_event WHERE kind = 'build_step_ended'");
+    $rows = $seed->number("SELECT COUNT(*) FROM ledger_event WHERE kind = 'build_step_ended'");
+    $applied = $seed->number('SELECT position FROM ledger_projection WHERE name = ?', [CurrentBuildState::class]);
+    $appliedRows = $seed->number('SELECT applied_rows FROM ledger_projection WHERE name = ?', [CurrentBuildState::class]);
+    $shown = $seed->number(sprintf("SELECT shown_last FROM dashboard_build_task WHERE project = 'widgets' AND task = '%s' AND in_flight = TRUE", $task));
+
+    if ($applied !== $newest || $appliedRows !== $rows || $shown !== $newest) {
+        throw new RuntimeException(sprintf('The append did not update the kept state: applied %d of %d (%d of %d rows), task shown at %d', $applied, $newest, $appliedRows, $rows, $shown));
+    }
+
+    return sprintf('applied up to position %d (%d rows), task %s active at %d', $applied, $appliedRows, $task, $shown);
+}
+
+function keptBuildState(LedgerSeed $seed): string
+{
+    return sprintf('kept build tasks %d, projection positions %d', $seed->number('SELECT COUNT(*) FROM dashboard_build_task'), $seed->number('SELECT COUNT(*) FROM ledger_projection'));
+}
+
 // The counts and the Done page's cards, because those are what the review-card measurements compare.
 function defaultFixture(LedgerSeed $seed, LedgerReviewPages $pages, Ledger $ledger): string
 {
@@ -404,9 +493,12 @@ final class LedgerSeed
         $this->at = new DateTimeImmutable('2026-12-01 08:00:00', new DateTimeZone('UTC'));
     }
 
-    public function number(string $sql): int
+    /**
+     * @param list<string> $parameters
+     */
+    public function number(string $sql, array $parameters = []): int
     {
-        $number = $this->connection->fetchOne($sql);
+        $number = $this->connection->fetchOne($sql, $parameters);
 
         return is_numeric($number) ? (int) $number : 0;
     }

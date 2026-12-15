@@ -193,6 +193,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   For each workload it prints the sizes, the board's status and median render time, and the median time of `LedgerReviewPages::tasks()` (the board's build input through `LedgerBuildSteps::in()`, by reflection) on one ledger read, and stops unless that read finds 25 active and 25 ended tasks. After each rollback it compares the event, build-step and stored-round counts, every column's card count and the Done page's cards with their state before, and stops if any differ.
 
+  With `--verify-build-state` (#5084), it stores the same two workloads straight into `ledger_event`, as rows from before the kept build state, each inside a transaction it rolls back. `CurrentBuildTasks::all()` then applies them on its first read, and the script stops unless every task, its active flag and the order equal `LedgerReviewPages::tasks()` (by reflection).
+
+  It then appends one more `task` step of an ended task through the ledger and stops if the append fails. Before any catch-up it checks that `ledger_projection` already holds the new position and row count, and that the task's kept row shows it active at that position, so only the append's own flush can have written it.
+
+  Then it compares again and prints the kept rows. After each rollback it also compares the row counts of `dashboard_build_task` and `ledger_projection` with their counts before (0 on the default fixture).
+
   With `--measure-main-banners`, it adds 10,004 boot lines in a transaction of its own that it rolls back, so the head banner seed keeps its baseline: 2,000 settled cycles of `widgets` (a `main_boot_failed`, a computed failure, a crash, a computed and a stored `booted` line), then a failing `widgets` main with a late computed `booted` line of an old pair, and a stored failure of `gadgets`.
 
   It times `FailingMains::in()` over the whole ledger and prints the banners of a board request.
@@ -248,6 +254,24 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `LedgerReviewPages::boardOf()` and `cardReadOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
+
+  The same build input is also kept as each step is stored (#5084, part 1 of #5054; the board still reads it from the whole ledger until part 2 moves it over).
+
+  `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task). Outside SQLite, a step stored before the projection's first catch-up is applied by that catch-up instead ([Projections](ledger.md)).
+
+  The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
+
+  `BuildTaskRuns` holds the run rules in `startedBy()` (the first row of a named run) and `continuedBy()` (every other row); `placed()` picks one from the kept set, and `LatestBuildRun::of()` tells it from one set of its own while it folds a task's rows, so the replay copies no set per run and the replay and the kept state share one implementation.
+
+  The row also holds `in_flight` (`Infrastructure/BuildTaskOfStep::of()`, the rule `LedgerReviewPages` maps with) and the first and last position of a row equal to the shown step.
+
+  For steps without a run it also keeps the first position of each distinct step (`firsts`), because a legacy retry in the same second can repeat an earlier step exactly and `LedgerBuildSteps::in()` places the project by the first equal row. Legacy rows are no longer written, so this map does not grow with new runs.
+
+  `apply()` reads the task's row with `SELECT ... FOR UPDATE` outside SQLite, so a stale snapshot cannot overwrite another writer's update. Because `BuildTaskRuns` shares the run rules, a late step of an older run, a second row of a step, a malformed first row of a new run and legacy rows without a run give the same task, state and order as `LedgerBuildSteps::in()`.
+
+  `Infrastructure/CurrentBuildTasks::all()` catches the projection up, then returns one `BuildTask` per task with a shown step, active and ended alike (so an ended build's project stays in `Board::idleProjects()`), projects ordered by their first shown position and tasks newest first.
+
+  A row with `in_flight` and both positions null is a task whose latest run shows no step and is left out; a kept row missing only some of them, or without a text project and task, fails the read with a `LogicException` instead of guessing a task. Test: `CurrentBuildTasksOnSqliteTest` compares it with `LedgerBuildSteps::in()` case by case.
 
   `Board::mascot()` is `MascotPose::Waiting` on the first day, `MascotPose::Asleep` while no task is in flight and every card is in Done (idle as `docs/design/05-architecture/08-merge.md`, Adaptive intervals, defines it: no build or review job running, so a running build keeps the octopus awake), and null otherwise; `Board::idleProjects()` lists the projects of the cards and tasks that have no card outside Done and no task in flight (#2732). Tests: `BoardTest`, `BoardColumnTest`, `LedgerReviewPagesTest`.
 - **Reviewer lanes (#1705, part 1 of #1698, decisions D1 and D4 in part):** `Board::whoIsWorking()` returns the `Domain/WhoIsWorking` the board builds once from its cards, newest review first, and the time it was read. `LedgerReviewPages` passes its `ClockInterface`'s `now()` into `Board`. Neither object keeps the time, so the live board's serialized signature only changes when the lanes do.
@@ -331,6 +355,12 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   Two more triggers push the board (#4933): `BoardHeadlineRoundUpdates::verdictPublished()` listens for `Review\Contract\VerdictPublished`, which `PublishVerdictHandler` dispatches after the publication's record committed, and `Infrastructure/BoardWatcherUpdates` calls `publishTheBoard()` once the worker is done with a watch tick that wrote a watcher state line (`WatcherLines::ALL`), as `ProjectCardsWatcherUpdates` does for the project cards.
 
   Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line).
+
+  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
+
+  `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
+
+  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
 
   A pushed column is rendered from `Board::pageOf(column)` (#4862, part 2 of #4857): the stream passes that page and `pushed: true` (which only keeps the start fold). The column holds the first `Board::PAGE_LIMIT` (12) across every project and each project's own first 12, deduplicated, newest first, each card with its scopes, so a quieter project keeps its cards. No diff is loaded.
 
