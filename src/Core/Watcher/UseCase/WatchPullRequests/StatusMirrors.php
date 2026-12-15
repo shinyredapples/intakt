@@ -77,7 +77,7 @@ final readonly class StatusMirrors
         $approval = $this->recordOwnerApprovalOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
 
-        return $label ?? $approval;
+        return $approval ?? $label;
     }
 
     private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable

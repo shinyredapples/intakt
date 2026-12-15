@@ -1744,7 +1744,7 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
 
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your `approve <sha>` comment naming that version, after the review's comment, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
