@@ -50,6 +50,6 @@ final class ReadingsInMemory implements MeasuredUse
 
     private function aged(?WindowUse $kept, DateTimeImmutable $at): ?WindowUse
     {
-        return null === $kept ? null : new WindowUse($kept->usage, $kept->takenAt, $at->getTimestamp() - $kept->takenAt->getTimestamp());
+        return $kept instanceof WindowUse ? new WindowUse($kept->usage, $kept->takenAt, $at->getTimestamp() - $kept->takenAt->getTimestamp()) : null;
     }
 }
