@@ -53,7 +53,7 @@ final class StoredParkedQuestionsTest extends TestCase
 
     public function testAReworkQuestionGivesThePullRequestAndHeadItWasParkedOn(): void
     {
-        $this->park('alpha', 7, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}', new PullRequestHead(new ChangeId(self::CHANGE), new CommitId(self::HEAD)));
+        $this->parkOnTheHead();
 
         $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
 
@@ -167,9 +167,19 @@ final class StoredParkedQuestionsTest extends TestCase
         return '"'.str_repeat('x', $bytes).'"';
     }
 
-    private function park(string $project, int $task, string $question, ?PullRequestHead $pullRequestHead = null): void
+    private function park(string $project, int $task, string $question): void
     {
-        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, $pullRequestHead);
+        $this->store(new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, null));
+    }
+
+    private function parkOnTheHead(): void
+    {
+        $head = new PullRequestHead(new ChangeId(self::CHANGE), new CommitId(self::HEAD));
+        $this->store(new ParkedTaskRecord('alpha', 7, BuildQuestion::fromHandedBack('{"question":"Keep?","choices":["a","b"],"recommendation":"a"}'), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN, $head));
+    }
+
+    private function store(ParkedTaskRecord $record): void
+    {
         $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
     }
 }

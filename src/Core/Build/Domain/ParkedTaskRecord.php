@@ -46,7 +46,7 @@ final readonly class ParkedTaskRecord
         // Nullable for good, because a row parked before the column existed names no run and a rollback keeps the database.
         #[ORM\Column(length: 36, nullable: true)]
         private ?string $run,
-        ?PullRequestHead $pullRequestHead,
+        ?PullRequestHead $pullRequestHead = null,
     ) {
         $this->question = $question->question;
         $this->choices = $question->choices;

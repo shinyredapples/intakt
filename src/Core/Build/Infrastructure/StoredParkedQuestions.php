@@ -81,6 +81,12 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         return new ParkedQuestion($question->question, $this->choicesOf($question), $question->recommendation, $parkedAt, $run, $pullRequestHead);
     }
 
+    // Decoded to objects and not with the connection's json type, because an associative decoding turns {"0":"a"} into a list and so an object into choices.
+    private function decoded(mixed $text): mixed
+    {
+        return is_string($text) ? json_decode($text, false, 8) : null;
+    }
+
     // Null when neither column is set, as for a first build or a row parked before them; false for only one of them or a value no forge id takes, because such a row is outside the shape the parking writes.
     /**
      * @param array<string, mixed> $row
@@ -103,12 +109,6 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         } catch (ChangeIdEmpty|CommitIdMalformed) {
             return false;
         }
-    }
-
-    // Decoded to objects and not with the connection's json type, because an associative decoding turns {"0":"a"} into a list and so an object into choices.
-    private function decoded(mixed $text): mixed
-    {
-        return is_string($text) ? json_decode($text, false, 8) : null;
     }
 
     /**
