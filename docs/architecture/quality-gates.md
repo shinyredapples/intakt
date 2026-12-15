@@ -471,9 +471,13 @@ The hook boots the kernel untouched (it never calls `preBoot()`). When the route
 
 When the kernel's own `boot()` already loaded a collection, the hook keeps that collection, drops it from the router and loads the routes once more, through the wrapped loaders. Only then does it load twice, so a PHP route file that declares a function or class fails that second load, and the gate fails with its read error (a known limit).
 
-The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names. Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
+The gate runs this hook twice, in a plain load and a following load (the hook's second name, `plain` or `follow`). The plain load records the routes and checks them by recorded name alone, as the gate did before final names.
 
-Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count. Each load also answers a SHA-256 digest of the reloaded routes (listing, priorities and alias names, the hook's own aliases removed). When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
+Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
+
+Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
+
+Each load also answers a SHA-256 digest of the reloaded routes (listing, priorities and alias names, the hook's own aliases removed). When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
 
 Each wrapped load records its route names, these route objects (held until the end) and its class, from the `ReflectionClassResource` Symfony's loader adds.
 
@@ -487,7 +491,9 @@ The imported classes are those whose `ReflectionClassResource` both a wrapped lo
 
 Because a config route could replace such a route under a name no wrapped load recorded, the hook also answers each class whose `ReflectionClassResource` the final collection holds but no wrapped load recorded. The gate refuses each with `Routes of <class> were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.`
 
-A final route whose object is none of the recorded ones replaces an attribute route when it stands under a name a wrapped load recorded (the check by recorded name, which config cannot move, since it reads no alias) or under an attribute route's final name. It replaces it whatever controller it has, or none. The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
+A final route whose object is none of the recorded ones replaces an attribute route when it stands under a name a wrapped load recorded (the check by recorded name, which config cannot move, since it reads no alias) or under an attribute route's final name. It replaces it whatever controller it has, or none.
+
+The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
 
 ```
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
