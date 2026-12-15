@@ -98,8 +98,8 @@ final readonly class CeilingStartGuard
     {
         $uses = [];
         foreach (UsageWindow::cases() as $window) {
-            $use = $this->measured->of($account, $window, $at);
-            if ($use instanceof WindowUse && (UsageWindow::Weekly !== $window || $use->takenAt <= $at)) {
+            $use = UsageWindow::Weekly === $window ? $this->measured->asOf($account, $window, $at) : $this->measured->of($account, $window, $at);
+            if ($use instanceof WindowUse) {
                 $uses[$window->value] = $use;
             }
         }

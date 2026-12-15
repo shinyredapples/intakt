@@ -34,6 +34,14 @@ final class ReadingsInMemory implements MeasuredUse
     }
 
     #[Override]
+    public function asOf(Account $account, UsageWindow $window, DateTimeImmutable $at): ?WindowUse
+    {
+        $use = $this->of($account, $window, $at);
+
+        return $use instanceof WindowUse && $use->takenAt->getTimestamp() <= $at->getTimestamp() + self::WRITER_CLOCK_SKEW_SECONDS ? $use : null;
+    }
+
+    #[Override]
     public function of(Account $account, UsageWindow $window, ?DateTimeImmutable $at = null): ?WindowUse
     {
         $kept = $this->readings[$account->key()][$window->value] ?? null;

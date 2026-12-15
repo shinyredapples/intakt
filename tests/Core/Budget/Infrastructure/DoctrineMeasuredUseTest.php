@@ -75,6 +75,40 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertSame(30, $this->measured->of($this->claude('main'), UsageWindow::FiveHour, $decided)?->ageInSeconds);
     }
 
+    public function testTheReadingAsOfAMomentSkipsALaterOneAndKeepsTheEarlierOne(): void
+    {
+        $this->store(UsageWindow::Weekly, 40.0, '07:55');
+        $this->store(UsageWindow::Weekly, 90.0, '10:00');
+
+        $use = $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'));
+
+        self::assertSame(40.0, $use?->usage->usedPercent);
+        self::assertSame(300, $use->ageInSeconds);
+    }
+
+    public function testNoReadingIsFoundAsOfAMomentBeforeTheFirstOne(): void
+    {
+        $this->store(UsageWindow::Weekly, 90.0, '10:00');
+
+        self::assertNull($this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z')));
+    }
+
+    public function testAReadingTakenWithinTheWriterClockSkewAfterTheMomentStillCounts(): void
+    {
+        $this->store(UsageWindow::Weekly, 40.0, '07:55');
+        $this->store(UsageWindow::Weekly, 90.0, '08:00:05');
+
+        self::assertSame(90.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
+    }
+
+    public function testAReadingTakenJustPastTheWriterClockSkewDoesNotCount(): void
+    {
+        $this->store(UsageWindow::Weekly, 40.0, '07:55');
+        $this->store(UsageWindow::Weekly, 90.0, '08:00:06');
+
+        self::assertSame(40.0, $this->measured->asOf($this->claude('main'), UsageWindow::Weekly, new DateTimeImmutable('2026-11-01T08:00:00Z'))?->usage->usedPercent);
+    }
+
     public function testAWindowWithoutAReadingHasNoMeasuredUse(): void
     {
         self::assertNull($this->measured->of($this->claude('main'), UsageWindow::Weekly));
@@ -493,6 +527,12 @@ final class DoctrineMeasuredUseTest extends KernelTestCase
         self::assertInstanceOf(DateTimeImmutable::class, $moment);
 
         return new WindowReading($this->claude('main'), UsageWindow::Weekly, new Usage($usedPercent, $moment));
+    }
+
+    private function store(UsageWindow $window, float $usedPercent, string $takenAt): void
+    {
+        $this->entities->persist(new WindowReadingRecord($this->reading($this->claude('main'), $window, $usedPercent), new DateTimeImmutable('2026-11-01T'.$takenAt.'Z')));
+        $this->entities->flush();
     }
 
     private function record(WindowReading $reading): void

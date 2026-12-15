@@ -72,6 +72,30 @@ final readonly class DoctrineMeasuredUse implements MeasuredUse
         return new WindowUse($latest->usage(), $latest->takenAt, max(0, $age));
     }
 
+    #[Override]
+    public function asOf(Account $account, UsageWindow $window, DateTimeImmutable $at): ?WindowUse
+    {
+        /** @var WindowReadingRecord|null $latest */
+        $latest = $this->entities->createQueryBuilder()
+            ->select('reading')
+            ->from(WindowReadingRecord::class, 'reading')
+            ->where('reading.provider = :provider')
+            ->andWhere('reading.account = :account')
+            ->andWhere('reading.usageWindow = :window')
+            ->andWhere('reading.takenAt <= :cutoff')
+            ->orderBy('reading.takenAt', 'DESC')
+            ->addOrderBy('reading.position', 'DESC')
+            ->setMaxResults(1)
+            ->setParameter('provider', $account->provider)
+            ->setParameter('account', $account->name)
+            ->setParameter('window', $window)
+            ->setParameter('cutoff', $at->modify(sprintf('+%d seconds', self::WRITER_CLOCK_SKEW_SECONDS)), 'utc_datetime_immutable')
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null === $latest ? null : new WindowUse($latest->usage(), $latest->takenAt, max(0, $at->getTimestamp() - $latest->takenAt->getTimestamp()));
+    }
+
     // The room left at the weekly reset as a fraction of the week, or null when unknown; one read of the kept rows, so a reading committed meanwhile never pairs an old baseline with a new latest one.
     public function weeklyRoomOf(Account $account): ?float
     {

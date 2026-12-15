@@ -76,7 +76,7 @@ When every account is left out, no call starts: the reviewer moves to a substitu
 
 The weekly pace looks at all your accounts together, so a five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 
-To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
+To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). Each step sees the week readings taken up to its own timestamp and ignores later ones, so a reading stored after that moment cannot change an earlier decision. When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
 
 Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
 
