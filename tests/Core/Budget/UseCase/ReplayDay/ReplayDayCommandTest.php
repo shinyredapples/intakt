@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\ReplayDay;
 
 use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
@@ -363,7 +365,9 @@ final class ReplayDayCommandTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $entities->persist(new WindowReadingRecord(new WindowReading(new Account(Provider::ClaudeCode, $owner), UsageWindow::Weekly, new Usage(80.0, new DateTimeImmutable('2026-11-07T05:00Z'))), new DateTimeImmutable($takenAt)));
+        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $takenAt, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+        $entities->persist(new WindowReadingRecord(new WindowReading(new Account(Provider::ClaudeCode, $owner), UsageWindow::Weekly, new Usage(80.0, new DateTimeImmutable('2026-11-07T05:00Z'))), $moment));
         $entities->flush();
         $replay = new RolledBackReplay($entities, new LockFactory(new InMemoryStore()), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts(['claude_code' => ['main', 'team']]));
         $lines = [];
