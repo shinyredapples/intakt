@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
@@ -51,12 +52,10 @@ final readonly class LookAtQueuedHead
         // A look without a number found its entry replaced or taken, so it has nothing to write.
         $firstGreenAt = null !== $number ? $this->record($queued, $ci, $number) : null;
 
-        // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again.
-        if ($firstGreenAt instanceof DateTimeImmutable) {
-            ($this->blockers)($queued);
-        }
+        // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again and goes first by the recorded mark.
+        $confirmed = $firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued);
 
-        return new LookedHead($queued, $this->lookOf($ci), $firstGreenAt);
+        return new LookedHead($queued, $this->lookOf($ci), $firstGreenAt, $queued->blocker || $confirmed);
     }
 
     private function read(ReviewLaneHead $queued): ?CiState
@@ -128,6 +127,25 @@ final readonly class LookAtQueuedHead
     private function firstGreen(ReviewLaneHead $queued, DateTimeImmutable $now, int $number): ?DateTimeImmutable
     {
         return $this->heads->recordFinished($queued, $now, $number) ? $now : null;
+    }
+
+    // Recorded only after the marks are written, so a head goes first only while people can see why.
+    private function confirmedBlocker(ReviewLaneHead $queued): bool
+    {
+        if (!($this->blockers)($queued)) {
+            return false;
+        }
+
+        try {
+            $this->heads->recordBlocker($queued);
+        } catch (Exception $failure) {
+            // The first green is already written, so a thrown write would stop the project's admission and no later look would ask again; the head keeps its ordinary place instead.
+            $this->logger->error('Could not record a confirmed blocker in the review lane, so it goes in ordinary order.', ['project' => $queued->project, 'change' => $queued->change, 'head' => $queued->head, 'exception' => $failure]);
+
+            return false;
+        }
+
+        return true;
     }
 
     private function lookOf(?CiState $ci): HeadLook

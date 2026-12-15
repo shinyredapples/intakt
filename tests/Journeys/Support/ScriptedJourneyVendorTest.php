@@ -59,11 +59,11 @@ final class ScriptedJourneyVendorTest extends TestCase
     {
         $judgement = new VerdictStepCall([]);
         $wrapped = self::createStub(Vendor::class);
-        $wrapped->method('judge')->willReturn($judgement);
+        $wrapped->method('verdictStep')->willReturn($judgement);
 
         $vendor = new ScriptedJourneyVendor(static fn (): Vendor => $wrapped, new JourneyVendor(), '/scripts');
 
-        self::assertSame($judgement, $vendor->judge('sample', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths())));
+        self::assertSame($judgement, $vendor->verdictStep('sample', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths())));
     }
 
     public function testWithAScriptDirectoryTheWrappedVendorTellsWhetherATierIsMapped(): void

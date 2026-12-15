@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -124,6 +125,16 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertSame(self::WRITES, $this->writes);
         self::assertSame([4870 => ['intakt', 'priority:high', 'blocker'], 4871 => ['intakt', 'blocker'], 4872 => ['intakt'], 4873 => ['intakt']], $this->labels);
+        self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+    }
+
+    public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $look->lookedAt($this->queuedFix());
+
+        self::assertTrue($look->lookedAt($this->queuedFix())->blocker);
     }
 
     public function testAnAuditFailingOnlyOnAPullRequestsHeadLeavesTheIssueAndThePullRequestUnmarked(): void
@@ -215,7 +226,25 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame([self::WRITES[0]], $this->writes);
+        self::assertSame([false, false], [$looked->blocker, $this->queuedFix()->blocker], 'A half-written mark gives no review priority.');
         self::assertLoggedError('warning', 'Could not decide or mark a blocker from main\'s own CI or other heads: '.self::REJECTED_WRITE);
+    }
+
+    public function testAFailedWriteOfTheRecordedMarkIsLoggedAndTheHeadGoesInOrdinaryOrder(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        $entityManager->getConnection()->executeStatement("CREATE TEMP TRIGGER refuse_blocker BEFORE UPDATE OF blocker ON review_lane_head BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        $looked = $look->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertNotNull($looked->firstGreenAt);
+        self::assertSame(self::WRITES, $this->writes);
+        self::assertSame([false, false], [$looked->blocker, $this->queuedFix()->blocker]);
+        self::assertLoggedError('error', 'Could not record a confirmed blocker in the review lane, so it goes in ordinary order.');
     }
 
     public function testAPullRequestNoBuildOfThisInstallOpenedIsNotMarkedAndNothingIsRead(): void
