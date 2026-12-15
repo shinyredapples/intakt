@@ -209,7 +209,7 @@ Intakt starts a 15-minute failure back-off itself only for a problem no single p
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
-`intakt:pause` holds builds and reviews, `intakt:drain` new builds (running builds finish, reviews go on; holding merges is planned); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
+`intakt:pause` holds builds and reviews, `intakt:drain` new builds (running builds finish, reviews continue; merge holds planned); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
 
 Three rules, the first two planned. An extra Developer starts only while your accounts would still have more than one build's worth of the week left when they refill, and no reviewing AI company is about to use up its week.
 

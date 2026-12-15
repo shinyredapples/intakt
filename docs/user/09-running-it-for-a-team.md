@@ -102,7 +102,7 @@ A [runbook](../reference/takeover.md) moves a project from an earlier build loop
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds new builds, letting running builds finish (holding merges is planned). `intakt:resume`, `intakt:undrain` end each. While a deploy holds the deploy lock, `intakt:drain` is refused and `intakt:undrain` keeps its drain ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds only new builds (holding merges is planned). `intakt:resume`, `intakt:undrain` end each. While a deploy holds the deploy lock, `intakt:drain` is refused and `intakt:undrain` keeps its drain ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
