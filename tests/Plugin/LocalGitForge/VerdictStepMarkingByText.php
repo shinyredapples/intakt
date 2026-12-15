@@ -34,7 +34,7 @@ final readonly class VerdictStepMarkingByText implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         $named = array_filter($request->findings, fn (Finding $finding): bool => array_key_exists($finding->text, $this->marks));
 

@@ -59,7 +59,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
 - Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task stays taken, also after its build (see [Running a build](#running-a-build)).
-- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: finished CI first, then one pending for 30 minutes.
+- A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: a marked blocker first (see [The blocker label](#the-blocker-label)), then finished CI, then one pending for 30 minutes.
 
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
 
@@ -1681,6 +1681,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The `json` block also holds `findings`, one entry per finding line in the same order (`[]` when there are none), for example `"findings":[{"id":"F1","severity":"P1","fixable_by":"owner"}]`. `id` is the finding's id on the act list, `severity` is `P1`, `P2` or `P3`, and `fixable_by` is `developer` when a rework can fix it or `owner` when only the owner settles it (for example an approval the dependency policy asks for).
 
+  It also holds `reviewers`, one entry per reviewer of the round in the round's order, for example `"reviewers":[{"lane":"code","tier":"standard","verdict":"changes","highest":"P2"}]`. `lane` is `code` or `docs` and `tier` is the reviewer's tier.
+
+  `verdict` is the reviewer's own vote as Intakt counted it (`approve`, `changes`, or `blocked` for a reviewer that gave no verdict), and `highest` is the most severe of that reviewer's own findings (`P1`, `P2` or `P3`, `null` when it listed none), even when the findings list above merged or left out that finding. No provider, model or finding text is in an entry. The panel `verdict` keeps its meaning, so a loop can apply its own rule per reviewer.
+
   A finding line can stand for several findings at one place; it is `owner` only when no P1 or P2 among them is a developer's, so a mixed line never reads as owner-only. The verdict does not change for an owner finding: an open P1 still makes it `changes`, and it is up to the loop to tell whether the owner's approval of the head settles it.
 
   Once the forge takes a `success`, `failure` or `pending` status, Intakt records with it whether the finding lines leave an owner finding open: a line marked `owner` at P1 or P2, also under an approval on a split vote. An owner P3 alone records none. A withdrawal records none once the forge takes it; until then the record stays as published, also after the head failed to boot. The label and the board do not read this record yet.
@@ -1780,9 +1784,13 @@ When main's own CI shows no audit failure, Intakt also marks such a head that ch
 
 A run GitHub also lists for a pull request into another base does not count, because it cannot show which merge it tested, and two pull requests on one commit count once.
 
-Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue. The label is a note for people: nothing in Intakt acts on it yet.
+Only pull requests a build of this install opened are marked, because Intakt's record of that build names the issue.
 
-Planned: marking for other gates, the Security engineer owning an advisory blocker from the audit finding to the merge, and the Maintainer checking every blocker for a stall.
+Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
+
+Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes nothing, and a new push of the pull request is reviewed first only once it is marked again.
+
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 
 ### Project mode
 
@@ -3114,7 +3122,7 @@ The push never forces: a branch that moved since the clone is refused and keeps 
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. A run counts also when its build fails. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
-Before the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
+Before `nothing_to_rework` and the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run, also when a later round approved that head and its CI is green. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
 
 Each refusal at the limit or the round budget then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 

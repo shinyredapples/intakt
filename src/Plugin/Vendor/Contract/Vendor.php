@@ -15,7 +15,7 @@ use NoDiscard;
 interface Vendor
 {
     // The light tier, because sorting findings is a small job; one home, so the check before a round asks for the tier the judge calls.
-    public const Tier JUDGE_TIER = Tier::Light;
+    public const Tier VERDICT_STEP_TIER = Tier::Light;
 
     /**
      * @throws UsageNotRecorded
@@ -40,7 +40,7 @@ interface Vendor
      * @throws ProviderUnreachable
      */
     #[NoDiscard('a judgement that is not read decides nothing')]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall;
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall;
 
     // Asked before a round starts, so a tier the project maps no model to refuses the round instead of failing a call later.
     /**
