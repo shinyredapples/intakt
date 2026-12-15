@@ -179,6 +179,7 @@ final class ProjectModeRoundTest extends KernelTestCase
             new FailureInWords(),
             $vendor,
             $this->fixture->noFailedJudgings(),
+            $this->fixture->deployAdmission,
         );
     }
 

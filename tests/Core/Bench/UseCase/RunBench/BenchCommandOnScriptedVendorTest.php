@@ -247,6 +247,7 @@ final class BenchCommandOnScriptedVendorTest extends KernelTestCase
             new FailureInWords(),
             $vendor,
             $this->fixture->noFailedJudgings(),
+            $this->fixture->deployAdmission,
         );
     }
 }
