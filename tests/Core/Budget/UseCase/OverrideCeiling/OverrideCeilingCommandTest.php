@@ -7,8 +7,10 @@ namespace Intakt\Tests\Core\Budget\UseCase\OverrideCeiling;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
@@ -19,9 +21,11 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideAccountTooLong;
+use Intakt\Core\Budget\Domain\CeilingOverrides;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
@@ -178,6 +182,54 @@ final class OverrideCeilingCommandTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $status);
         self::assertSame([[95.0, '2026-12-08 10:00:00'], [91.0, '2026-12-08 10:00:01']], array_map(static fn (array $row): array => [$row['ceiling'], $row['placed_at']], $this->storedRows()));
+    }
+
+    // The decision reads the measured use and the store reads its clock inside the transaction just before the commit, so each read probes the account's lock there.
+    public function testTheCommandHoldsTheAccountsLockThroughTheDecisionAndTheCommitAndReleasesItAfter(): void
+    {
+        $this->readMainAt(92.0);
+        $this->backOff(SharedHold::BudgetBackOff);
+        $services = self::getContainer();
+        $lock = $services->get(AccountReadingLock::class);
+        $measured = $services->get(MeasuredUse::class);
+        $overrides = $services->get(CeilingOverrides::class);
+        $pool = $services->get(EnabledAccounts::class);
+        $ceilings = $services->getParameter(BudgetServices::CEILINGS);
+        self::assertInstanceOf(AccountReadingLock::class, $lock);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        self::assertInstanceOf(CeilingOverrides::class, $overrides);
+        self::assertInstanceOf(EnabledAccounts::class, $pool);
+        self::assertIsArray($ceilings);
+        $free = [];
+        $probe = function (string $moment) use ($lock, &$free): void {
+            $attempt = $lock->of($this->main());
+            if ($attempt->acquire(false)) {
+                $attempt->release();
+                $free[$moment] = true;
+            }
+            $free[$moment] ??= false;
+        };
+        $probingUse = self::createStub(MeasuredUse::class);
+        $probingUse->method('of')->willReturnCallback(static function (Account $account, UsageWindow $window, ?DateTimeImmutable $at = null) use ($measured, $probe): ?WindowUse {
+            $probe('decision');
+
+            return $measured->of($account, $window, $at);
+        });
+        $probingClock = self::createStub(ClockInterface::class);
+        $probingClock->method('now')->willReturnCallback(function () use ($probe): DateTimeImmutable {
+            $probe('commit');
+
+            return $this->clock->now();
+        });
+        /** @var array<string, float> $ceilings */
+        $command = new OverrideCeilingCommand(new DoctrineCeilingOverrides($this->entities, $probingClock), $this->clock, new CeilingStartGuard($probingUse, $this->clock, $ceilings, $overrides, $pool), $lock);
+
+        $status = $command(new SymfonyStyle(new ArrayInput([]), new BufferedOutput()), $this->input('95'));
+        $probe('after');
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertSame(['decision' => false, 'commit' => false, 'after' => true], $free);
+        self::assertSame([], $this->holds()->sharedInEffect());
     }
 
     public function testARelievingOverrideEndsTheBudgetBackOffAndKeepsACrashBackOff(): void
