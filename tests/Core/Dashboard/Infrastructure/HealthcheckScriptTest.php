@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Infrastructure\DashboardHost;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Mercure\Authorization;
+use Symfony\Component\Mercure\Hub;
+use Symfony\Component\Mercure\HubRegistry;
+use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Symfony\Component\Mercure\Jwt\TokenFactoryInterface;
 use Symfony\Component\Process\Process;
 
 // Runs the image's health script with a stand-in for php, and for curl except against a loopback dashboard that answers late or never, because what is proven here is when the container is called healthy, not the server's answer (CheckServerHealthCommandTest proves the server's health).
@@ -203,9 +210,71 @@ final class HealthcheckScriptTest extends TestCase
         yield 'an empty public hub URL' => [''];
         yield 'the default public hub URL' => ['http://localhost:7781/.well-known/mercure'];
         yield 'a hub on localhost without a port' => ['http://localhost/.well-known/mercure'];
-        yield 'a hub on the IPv4 loopback address' => ['http://127.0.0.1:7781/.well-known/mercure'];
-        yield 'a hub on the IPv6 loopback address' => ['http://[::1]:7781/.well-known/mercure'];
+        yield 'a hub on localhost in capitals' => ['http://LOCALHOST:7781/.well-known/mercure'];
         yield 'a URL without a host' => ['/.well-known/mercure'];
+    }
+
+    // The dashboard must also answer the request, or the check turns red; a hub on another host is listed in DASHBOARD_HOSTS, as a reverse proxy needs anyway.
+    #[DataProvider('publicHubs')]
+    public function testTheHubGrantsItsCookieToTheBoardRequestOfTheHealthCheck(false|string $publicHub, string $listedHost): void
+    {
+        $process = $this->check(['DASHBOARD_PORT' => self::PUBLISHED_PORT, 'MERCURE_PUBLIC_URL' => $publicHub]);
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertSame(1, preg_match('/-H Host: (\S+) http:/', (string) file_get_contents($this->directory.'/calls'), $sent));
+        $request = Request::create('http://'.$sent[1].'/');
+        $tokens = self::createStub(TokenFactoryInterface::class);
+        $tokens->method('create')->willReturn('token');
+        $hub = new Hub('http://localhost:7781/.well-known/mercure', new StaticTokenProvider('token'), $tokens, false === $publicHub ? null : $publicHub, cookieName: 'mercure_access_token');
+
+        $cookie = new Authorization(new HubRegistry($hub))->createCookie($request);
+
+        self::assertSame('token', $cookie->getValue());
+        self::assertTrue(new DashboardHost((int) self::PUBLISHED_PORT, [$listedHost])->isNamedBy($request), $sent[1]);
+    }
+
+    /**
+     * @return iterable<string, array{false|string, string}>
+     */
+    public static function publicHubs(): iterable
+    {
+        yield 'no public hub URL' => [false, ''];
+        yield 'the default public hub URL' => ['http://localhost:'.self::PUBLISHED_PORT.'/.well-known/mercure', ''];
+        yield 'a hub on another host' => ['http://intakt.example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub on another host and port' => ['https://intakt.example:8443/.well-known/mercure?x=1', 'intakt.example:8443'];
+        yield 'a hub on another host in capitals' => ['HTTP://Intakt.Example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub with user info' => ['http://user@intakt.example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub without a scheme' => ['//intakt.example/.well-known/mercure', 'intakt.example'];
+        yield 'a hub on the IPv4 loopback address' => ['http://127.0.0.1:7781/.well-known/mercure', ''];
+        yield 'a hub on the IPv6 loopback address' => ['http://[::1]:7781/.well-known/mercure', ''];
+        yield 'a hub on another IPv6 address without a port' => ['http://[2001:db8::1]/.well-known/mercure', '[2001:db8::1]'];
+        yield 'a URL without a host' => ['/.well-known/mercure', ''];
+    }
+
+    public function testTheBoardRequestNamesTheHostOfAPublicHubWithoutAScheme(): void
+    {
+        $process = $this->check(['MERCURE_PUBLIC_URL' => '//intakt.example/.well-known/mercure']);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: intakt.example http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
+    #[DataProvider('publicHubsOnALoopbackAddress')]
+    public function testTheBoardRequestNamesTheLoopbackAddressOfThePublicHubOnThePublishedPort(string $publicHub, string $expected): void
+    {
+        $process = $this->check(['DASHBOARD_PORT' => self::PUBLISHED_PORT, 'MERCURE_PUBLIC_URL' => $publicHub]);
+
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('-H Host: '.$expected.' http://localhost:7781/', (string) file_get_contents($this->directory.'/calls'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function publicHubsOnALoopbackAddress(): iterable
+    {
+        yield 'the IPv4 loopback address' => ['http://127.0.0.1:'.self::PUBLISHED_PORT.'/.well-known/mercure', '127.0.0.1:'.self::PUBLISHED_PORT];
+        yield 'the IPv4 loopback address on another port' => ['http://127.0.0.1:9000/.well-known/mercure', '127.0.0.1:'.self::PUBLISHED_PORT];
+        yield 'the IPv6 loopback address without a port' => ['http://[::1]/.well-known/mercure', '[::1]:'.self::PUBLISHED_PORT];
     }
 
     public function testAHubOnLocalhostFollowsThePublishedDashboardPort(): void

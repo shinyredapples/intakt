@@ -711,7 +711,7 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 
   The image sets PHP's own `memory_limit` to 512M, above the ceiling, so a worker past the ceiling finishes its message before it ends. Keep the ceiling below that limit if you raise it; the smoke test fails when it is not.
 - Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
-- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy. It asks for `localhost:<DASHBOARD_PORT>`, or for the host and port in `MERCURE_PUBLIC_URL` when that names another host ([Behind a reverse proxy](#behind-a-reverse-proxy)); in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
+- The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy. It asks for `localhost:<DASHBOARD_PORT>`, or for the host and port in `MERCURE_PUBLIC_URL` when that names a host (a loopback name with `DASHBOARD_PORT`; [Behind a reverse proxy](#behind-a-reverse-proxy)); in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
 
 ### Behind a reverse proxy
 
@@ -816,7 +816,7 @@ Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts
 
 The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
 
-The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it. When `MERCURE_PUBLIC_URL` names another host than `localhost`, `127.0.0.1` or `[::1]`, it names that host and port instead, as a reverse proxy does.
+The container's health check sends the same `Host` header, but asks `/` instead of `/status` and waits up to 10 seconds, so a slow board does not fail it. When `MERCURE_PUBLIC_URL` names a host, it names that host and port instead, as a reverse proxy does; for `localhost`, `127.0.0.1` or `[::1]` it keeps the name with `DASHBOARD_PORT`, the only port the dashboard answers it on.
 
 Its fix says to set both where your install gets its environment: `.env.local`, or the env file or variables you give the container (`intakt.env` in the `docker run` example).
 

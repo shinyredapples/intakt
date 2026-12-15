@@ -101,6 +101,17 @@ final class HealthcheckHubTest extends TestCase
         }
     }
 
+    // Removed once per class, not per test, so the tests of one process share the copy that ProjectCopy::refresh only updates.
+    public static function tearDownAfterClass(): void
+    {
+        new Filesystem()->remove(self::projectCopy());
+    }
+
+    private static function projectCopy(): string
+    {
+        return sys_get_temp_dir().'/intakt-healthcheck-hub-project-'.getmypid();
+    }
+
     /**
      * @param array<string, string> $settings
      */
@@ -130,7 +141,7 @@ final class HealthcheckHubTest extends TestCase
     // A copy, because the board renders its import map only with the scripts importmap:install downloads (which needs the network), and empty stand-ins in the checkout's assets/vendor would reach every other test's asset mapper.
     private function copyTheProjectWithTheDownloadedScripts(): void
     {
-        $this->project = sys_get_temp_dir().'/intakt-healthcheck-hub-project-'.getmypid();
+        $this->project = self::projectCopy();
         $filesystem = new Filesystem();
         $filesystem->mkdir($this->project);
         ProjectCopy::refresh(dirname(__DIR__, 4), $this->project, 'assets', 'bin', 'config', 'migrations', 'public', 'src', 'templates', 'composer.json', 'importmap.php', 'Caddyfile', '.env', '.env.test');
