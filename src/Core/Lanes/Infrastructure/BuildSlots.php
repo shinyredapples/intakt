@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -146,6 +148,17 @@ final readonly class BuildSlots
         );
     }
 
+    // A slot without a claim moment is left out, because its claim predates claim moments and holdsClaim() never lets a build of it start.
+    /**
+     * @return list<SlotClaim>
+     */
+    public function claims(): array
+    {
+        $rows = $this->connection->fetchAllAssociative('SELECT b.number, l.project, l.task, b.claimed_at FROM build_slot b JOIN lane_task l ON l.id = b.task WHERE b.claimed_at IS NOT NULL ORDER BY b.number');
+
+        return array_map($this->claimOf(...), $rows);
+    }
+
     public function holding(string $project, int $task): ?int
     {
         $number = $this->connection->fetchOne(
@@ -195,6 +208,21 @@ final readonly class BuildSlots
     private function microsecondsOf(SlotClaim $claim): int
     {
         return (int) $claim->claimedAt->format('Uu');
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function claimOf(array $row): SlotClaim
+    {
+        $moment = is_numeric($row['claimed_at']) ? (int) $row['claimed_at'] : 0;
+
+        return new SlotClaim(
+            is_scalar($row['project']) ? (string) $row['project'] : '',
+            is_numeric($row['task']) ? (int) $row['task'] : 0,
+            is_numeric($row['number']) ? (int) $row['number'] : 0,
+            new DateTimeImmutable('@0')->setTimestamp(intdiv($moment, 1_000_000))->setMicrosecond($moment % 1_000_000)->setTimezone(new DateTimeZone('UTC')),
+        );
     }
 
     // Byte for byte, because a collation that ignores case (MySQL's default does) would count a claim for a project that differs only in case as one for the marked project and end its mark. Chosen by platform, because the supported engines have no common spelling of a byte comparison; MySQL converts both sides to utf8mb4 first, because a column may store another character set.

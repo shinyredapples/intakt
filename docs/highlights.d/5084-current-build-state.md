@@ -1,0 +1,2 @@
+## Symfony components
+| Doctrine bridge `#[AsDoctrineListener]` on `postPersist`, with DependencyInjection `#[AutoconfigureTag]` and `#[AutowireIterator]` | each tagged ledger projection applies a stored ledger row inside the flush that inserts it, so the board's current build state commits or rolls back with the build step | in progress | #5084 (part 1 of #5054), `src/Core/Ledger/Infrastructure/ProjectStoredEvents.php`, `src/Core/Dashboard/Infrastructure/CurrentBuildState.php` |
