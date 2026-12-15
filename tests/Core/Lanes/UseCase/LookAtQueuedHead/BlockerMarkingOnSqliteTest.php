@@ -64,7 +64,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string PULL_4871 = 'https://github.com/acme/widget/pull/4871';
     private const string LOGS = 'https://logs.example.test/job/';
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
-    // Main's audit step ran from BEFORE_MAIN_FAILED to MAIN_FAILED; a fix's pass counts only when its gate step started in a later second.
+    // Named apart, because a fix's pass counts only when its gate step started in a later second than main's audit step (BEFORE_MAIN_FAILED to MAIN_FAILED) completed.
     private const string BEFORE_MAIN_FAILED = '2026-12-11T08:59:00Z';
     private const string MAIN_FAILED = '2026-12-11T09:09:00Z';
     private const string AFTER_MAIN_FAILED = '2026-12-11T09:09:01Z';
@@ -92,7 +92,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
     private ?RecordedTrust $trust = null;
 
-    // The issue whose label write GitHub refuses, as when the installation lacks issues:write.
+    // Refused by number, because an installation without issues:write fails the issue's write before the pull request's.
     private ?int $rejected = null;
 
     public function testAnAdvisoryFixWhoseAuditFailsOnMainsOwnHeadIsMarkedWithItsIssueAtItsFirstGreenLook(): void

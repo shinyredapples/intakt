@@ -46,7 +46,7 @@ final class NoBlockerDetection
                 throw new LogicException('No gate evidence is read without an issue.');
             }
 
-            public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool
+            public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
             {
                 throw new LogicException('No gate evidence is read without an issue.');
             }

@@ -66,7 +66,10 @@ final readonly class MarkConfirmedBlocker
         $main = null === $issue ? null : $this->mainOf($fix->project);
         $failedAt = $main instanceof ForgeBranch ? $this->auditFailureOf($fix->project, $main) : null;
 
-        if (null === $issue || !$main instanceof ForgeBranch || !$failedAt instanceof DateTimeImmutable || !$this->evidence->gatePassesOfChange($fix->project, $change, $fix->commitId(), $failedAt)) {
+        $passedAt = $failedAt instanceof DateTimeImmutable ? $this->evidence->gatePassStartedAt($fix->project, $change, $fix->commitId()) : null;
+
+        // Only a pass started in a later second than main's failure counts, because a pass from before a new advisory leaves the same dependencies affected.
+        if (null === $issue || !$main instanceof ForgeBranch || !$failedAt instanceof DateTimeImmutable || !$passedAt instanceof DateTimeImmutable || $passedAt <= $failedAt) {
             return;
         }
 

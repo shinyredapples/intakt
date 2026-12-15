@@ -43,7 +43,9 @@ final readonly class LogMoment
     // Whole seconds only, because moments of different runs are compared and GitHub gives a step's moment in whole seconds.
     public function second(): DateTimeImmutable
     {
-        return DateTimeImmutable::createFromFormat('U', (string) $this->second, new DateTimeZone('UTC')) ?: throw new LogicException(sprintf('The second %d is no moment.', $this->second));
+        $moment = DateTimeImmutable::createFromFormat('U', (string) $this->second, new DateTimeZone('UTC'));
+
+        return false === $moment ? throw new LogicException(sprintf('The second %d is no moment.', $this->second)) : $moment;
     }
 
     public function isBeforeTheSecondOf(self $other): bool

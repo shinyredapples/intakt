@@ -315,38 +315,22 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             ]]]),
         ];
 
-        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/901'], $this->requests);
     }
 
-    public function testAGateStepThatPassedBeforeTheGivenMomentIsNoPass(): void
+    public function testPassesOnTwoEventsAnswerTheLaterStart(): void
     {
         $this->answers = [
-            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(991, 'success')]),
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [
+                $this->candidateRun(991, 'success'),
+                [...$this->candidateRun(992, 'success'), 'event' => 'pull_request_target', 'run_number' => 192, 'created_at' => '2026-12-11T09:30:00Z'],
+            ]),
             'jobs/991' => $this->listing('jobs', [$this->job(9991, 991, 'success')]),
+            'jobs/992' => $this->listing('jobs', [[...$this->job(9992, 992, 'success'), 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:31:00.000Z']]]]),
         ];
 
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::gateStepEnd()));
-    }
-
-    public function testAGateStepThatStartedInTheSecondOfTheGivenMomentIsNoPass(): void
-    {
-        $this->answers = [
-            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(992, 'success')]),
-            'jobs/992' => $this->listing('jobs', [$this->job(9992, 992, 'success')]),
-        ];
-
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), new DateTimeImmutable(self::GATE_STEP_START)));
-    }
-
-    public function testAGateStepThatStartedInTheSecondAfterTheGivenMomentIsAPass(): void
-    {
-        $this->answers = [
-            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun(993, 'success')]),
-            'jobs/993' => $this->listing('jobs', [$this->job(9993, 993, 'success')]),
-        ];
-
-        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), new DateTimeImmutable('2026-12-11T08:58:59Z')));
+        self::assertEquals(new DateTimeImmutable('2026-12-11T09:31:00Z'), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
     public function testAPassedGateStepListedWithoutItsStartFailsThePassRead(): void
@@ -360,7 +344,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a passed gate step without its start.'));
 
-        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+        (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     public function testAGateFailingInTwoJobsOfARunIsNamedOnceWithTheLaterCompletion(): void
@@ -388,7 +372,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/911' => $this->listing('jobs', [$this->job(9911, 911, 'success')]),
         ];
 
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS], $this->requests);
     }
 
@@ -403,7 +387,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/922' => $this->listing('jobs', [$this->job(9922, 922, 'success')]),
         ];
 
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS], $this->requests);
     }
 
@@ -418,7 +402,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/932' => $this->listing('jobs', [[...$this->job(9932, 932, 'failure'), 'steps' => [$this->gateStep('skipped')]]]),
         ];
 
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/932'], $this->requests);
     }
 
@@ -433,7 +417,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/981' => $this->listing('jobs', [$this->job(9981, 981, 'success')]),
         ];
 
-        self::assertTrue($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/982', 'jobs/981'], $this->requests);
     }
 
@@ -444,7 +428,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/941' => $this->listing('jobs', [[...$this->job(9941, 941, 'success'), 'steps' => [[...$this->gateStep('success'), 'status' => 'in_progress']]]]),
         ];
 
-        self::assertFalse($this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep()));
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
     public function testARerunStartedBetweenListingTheRunsAndItsJobsSuppliesNoPassForTheListedAttempt(): void
@@ -456,7 +440,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a job of another attempt than 1 for run 951.'));
 
-        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+        (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     public function testARunListedWithoutItsWorkflowPathFailsThePassRead(): void
@@ -467,7 +451,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub answered without "path".'));
 
-        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+        (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     public function testAJobListedWithoutItsStepsFailsThePassRead(): void
@@ -481,7 +465,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed the job 9971 without its steps.'));
 
-        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+        (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     public function testAJobWithoutStepsListedAfterAPassingJobStillFailsThePassRead(): void
@@ -501,7 +485,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     public function testAPassReadForAPullRequestOfAnotherRepositoryIsNotFoundWithoutARead(): void
     {
         try {
-            (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+            (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId('https://github.com/acme/gadget/pull/4871'), new CommitId(self::SHARED_HEAD));
             self::fail('The pull request is not in the project\'s repository.');
         } catch (ChangeNotFound) {
             self::assertSame([], $this->requests);
@@ -570,17 +554,6 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => self::GATE_STEP_END];
     }
 
-    private static function gateStepEnd(): DateTimeImmutable
-    {
-        return new DateTimeImmutable(self::GATE_STEP_END);
-    }
-
-    // Earlier than every scripted gate step, so the pass reads that are not about the moment count each scripted pass.
-    private static function beforeTheGateStep(): DateTimeImmutable
-    {
-        return new DateTimeImmutable('2026-12-11T08:00:00Z');
-    }
-
     /**
      * @param list<array<mixed>> $entries
      */
@@ -609,7 +582,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/973' => $this->listing('jobs', $order($this->job(9972, 973, 'success'), $stepless)),
         ];
 
-        (void) $this->evidence()->gatePassesOfChange('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD), self::beforeTheGateStep());
+        (void) $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD));
     }
 
     private function fixture(string $name): string
@@ -683,6 +656,12 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         return new ForgeBranch('main', new CommitId($head), true, true, false);
     }
 
+    // Literal, because the step moments are texts GitHub sends and the moment they name must not depend on the parser under test.
+    private static function gateStepEnd(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-11T09:09:00Z');
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -713,5 +692,10 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
             'jobs/851' => $this->listing('jobs', [$this->job(9851, 851, 'failure')]),
             'log/9851' => $log,
         ];
+    }
+
+    private static function gateStepStart(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-11T08:59:00Z');
     }
 }

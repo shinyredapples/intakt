@@ -49,12 +49,13 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     #[Override]
-    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool
+    public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
     {
         $repository = $this->repositories->addressOf($project);
         $gateRuns = array_values(array_filter($this->ci->runsOfChange($repository, $change, $head), fn (array $run): bool => self::GATE_WORKFLOW === $this->ci->workflowPathOf($run)));
+        $starts = array_merge(...array_map(fn (array $run): array => $this->passStartsIn($repository, $run), $this->ci->newest($gateRuns)));
 
-        return array_any($this->ci->newest($gateRuns), fn (array $run): bool => $this->gateStepPassedIn($repository, $run, $startedAfter));
+        return [] === $starts ? null : max($starts);
     }
 
     /**
@@ -80,7 +81,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         foreach ($gatesByRun as $run => $gates) {
             $origin = $this->ci->originOf($run, $change);
             foreach ($gates as $gate => $failedAt) {
-                $evidence[] = new FailedCiGate((string) $gate, $head, $origin, $failedAt);
+                $evidence[] = new FailedCiGate($gate, $head, $origin, $failedAt);
             }
         }
 
@@ -150,14 +151,16 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     /**
      * @param array<mixed> $run
      *
+     * @return list<DateTimeImmutable>
+     *
      * @throws ForgeReadFailed
      */
-    private function gateStepPassedIn(RepositoryAddress $repository, array $run, DateTimeImmutable $startedAfter): bool
+    private function passStartsIn(RepositoryAddress $repository, array $run): array
     {
         $steps = array_merge(...array_map($this->stepsOf(...), $this->ci->jobsOfListedAttempt($repository, $run)));
         $passes = array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
 
-        return array_any($passes, fn (array $step): bool => $this->startSecondOf($step) > $startedAfter);
+        return array_values(array_map($this->startSecondOf(...), $passes));
     }
 
     /**

@@ -492,7 +492,7 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 1. The Build contract `IssueOfChange::issueOf(project, ChangeId)` names the issue: the newest passed `pull_request` build step in the ledger that opened this pull request (`TaskOfChange` implements it). A pull request no build of this install opened stops here, before any forge read.
 2. The project's forge lists its default branch (`ProjectForgeBranches`, pinned to the head it lists).
 3. `CiGateEvidence::failedGatesOnBranch()` names the `audit` gate failing at exactly that head, from a run that is not a pull request's.
-4. `CiGateEvidence::gatePassesOfChange()` says the queued head's own `ci.yml` gate step passed, in a step that started in a later second than the latest of those audit failures' `failedAt`, so a pass from before a new advisory appeared marks nothing.
+4. `CiGateEvidence::gatePassStartedAt()` says the queued head's own `ci.yml` gate step passed in a step that started in a later second than the latest of those audit failures' `failedAt`, so a pass from before a new advisory appeared, or from that same second, marks nothing.
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged. The `blocker` label is a mirror for people; nothing in Intakt reads it yet.
 

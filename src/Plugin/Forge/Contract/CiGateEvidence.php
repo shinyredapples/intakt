@@ -31,12 +31,12 @@ interface CiGateEvidence
     #[NoDiscard('evidence nobody reads leaves a gate failing on the head unseen')]
     public function failedGatesOfChange(string $project, ChangeId $change, CommitId $head): array;
 
-    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it; only a gate step started in a later second than `startedAfter` counts, because a pass from before a failure elsewhere may predate what made it fail (a new advisory).
+    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it. The answer is the whole second the latest passing gate step started (null without a pass), because a pass from before a failure elsewhere may predate what made it fail (a new advisory).
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
     #[NoDiscard('a pass nobody reads leaves a blocker fix unrecognized')]
-    public function gatePassesOfChange(string $project, ChangeId $change, CommitId $head, DateTimeImmutable $startedAfter): bool;
+    public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable;
 }
