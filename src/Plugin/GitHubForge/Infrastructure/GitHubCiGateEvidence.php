@@ -85,7 +85,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
 
     /**
      * @param iterable<array<mixed>, array<string, DateTimeImmutable>> $gatesByRun
-     * @param ?Closure(array<mixed>): ?TestedBase $baseOf
+     * @param ?Closure(array<mixed>): ?TestedBase                      $baseOf
      *
      * @return list<FailedCiGate>
      */
