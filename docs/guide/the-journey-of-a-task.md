@@ -128,8 +128,9 @@ Once CI passes or is pending 30 minutes and the lane admits it, the **Code revie
 ```mermaid
 flowchart TD
   pr[Pull request, CI green or pending 30 minutes,<br/>let in by the review lane] --> panel[Each reviewer reads it,<br/>on its own]
-  panel --> probes[Planned: reviewers may run small tests<br/>in a sealed sandbox]
-  probes --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
+  panel --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
+  verdicts -. a finding may carry .-> probes[Evidence: a small test's file<br/>and the output it gave]
+  probes -.-> judge
   verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]
   judge --> count[Plain code counts the votes]
   count -- enough reviewers approve --> pass[The Code reviewers approve]
@@ -145,7 +146,7 @@ flowchart TD
 - **Reviews end:** a version sent back at the budget (three reviewed versions, five if risky) hands a proven marked P1 to the Maintainer; any other still goes back (planned: merged).
 - **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
 - **All reviewers at once:** the core panel reads the same version together.
-- **Evidence beats opinion:** a reviewer will be able to run a small test against the change and attach the result (planned: today reviewers run nothing).
+- **Evidence beats opinion:** a finding can carry a small test's file (a probe) and the output it gave against the change. The Developer gets both with the finding, and only a marked P1 with them counts as proven at the review budget. The sealed sandbox for probes already runs Intakt's own probe after a version boots; a tool for reviewers to run their own there is planned (today their tools read, list and search, and run nothing).
 - **Second chances, but not endless ones:** if the same serious problem comes back twice, a stronger model builds the fix (planned: today it only changes what `intakt:build:tier` and `intakt:build:model` choose); a third time, the Maintainer decides (planned).
 - **Re-planned:** if a task keeps getting sent back, it is re-planned rather than handed to you: split into smaller tasks, or, the first time it reaches the Maintainer, also made clearer or tried once more with a stronger model. Planned: from the third send-back, once per task, it is split instead of tried again.
 - **When you are asked:** only in four cases: a product choice is needed, the reviewers disagree about what the task asks for, a serious problem touches security, secrets or data integrity, or the task cannot be split and either still fails after its last try with a stronger model or has reached the Maintainer a second time (planned).
