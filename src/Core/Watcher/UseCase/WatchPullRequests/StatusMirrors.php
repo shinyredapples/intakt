@@ -71,11 +71,11 @@ final readonly class StatusMirrors
         }
     }
 
-    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round.
+    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round. The approval first, so the label written after it already shows the status moving on, at the same head and in the same pass.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
     {
-        $label = $this->reconcileLabelOf($project, $change);
         $approval = $this->recordOwnerApprovalOf($project, $change);
+        $label = $this->reconcileLabelOf($project, $change);
 
         return $label ?? $approval;
     }

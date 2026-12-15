@@ -16,9 +16,15 @@ use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\FailedBoot;
+use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -33,9 +39,14 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewStatus::class)]
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(ListedHeads::class)]
+#[UsesClass(SeenChange::class)]
+#[UsesClass(WatcherLedger::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
     private RoundFixture $fixture;
 
@@ -427,9 +438,165 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    public function testAnOpenOwnerFindingUnderAnApprovalOnTheListedHeadIsWaitingOnYou(): void
+    {
+        $roundId = $this->ownerRound(HeadStatus::Success);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->latestStatus()->of('alpha', self::PULL), $this->latestStatus()->ofRound('alpha', self::PULL, $roundId)]);
+    }
+
+    public function testAnOpenOwnerFloorUnderARequestForChangesOnTheListedHeadIsWaitingOnYou(): void
+    {
+        $this->ownerRound(HeadStatus::Failure);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testTheOwnersApprovalOfTheRoundAtTheSameHeadMovesTheApprovalOn(): void
+    {
+        $roundId = $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+
+        $this->ownerApproved(self::HEAD_A, $roundId);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testTheOwnersApprovalOfTheRoundAtTheSameHeadHandsARequestForChangesToTheBuilder(): void
+    {
+        $roundId = $this->ownerRound(HeadStatus::Failure);
+        $this->listedAt(self::HEAD_A);
+
+        $this->ownerApproved(self::HEAD_A, $roundId);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    // Listed only, with no CI or queue line of the new head, because a head waiting for a lane has none yet (maintainer decision 4).
+    public function testAReplacementHeadListedBeforeAnyCiLineEndsTheWait(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAHeadListedAgainAfterAPendingLineOfTheHeadBetweenIsWaitingOnYouAgain(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+        $this->listedAt(self::HEAD_B);
+        $this->watcherLine(LedgerEventKind::HeadPending, self::PULL, ['head' => self::HEAD_B]);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testOpenOwnerFindingsOfAPullRequestNoListingHoldsWaitOnNobody(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAListingThatSpellsThePullRequestAnotherWayCounts(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+
+        $this->listedAt(self::HEAD_A, 'https://github.com/Acme/Widgets/pull/7/');
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAListingOfPullRequest70LeavesPullRequest7Approved(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+
+        $this->listedAt(self::HEAD_A, self::PULL.'0');
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAListingOfAnotherProjectLeavesTheApproval(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+
+        $this->listedAt(self::HEAD_A, project: 'beta');
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    // Because the board asks for every card, so only a card whose publication left owner findings open pays for the listing read.
+    public function testAPublicationWithoutOpenOwnerFindingsReadsNoListing(): void
+    {
+        $this->publishedRound(HeadStatus::Success, [], self::PULL);
+        $this->listedAt(self::HEAD_A);
+        $queries = $this->resetQueries();
+
+        $status = $this->latestStatus()->of('alpha', self::PULL);
+
+        self::assertSame([ReviewStatus::Approved, []], [$status, array_values(array_filter($this->sqlIn($queries), static fn (string $sql): bool => str_contains($sql, 'watcher_seen_change')))]);
+    }
+
+    public function testRedCiOnTheHeadOfAnOpenOwnerFindingSendsItToTheBuilder(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_A]);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // Judged at head A, as a round the watcher queued for the pull request, and published with an owner-only finding open.
+    private function ownerRound(HeadStatus $status): string
+    {
+        $vendor = new VerdictPerRole([]);
+        $sent = count($this->fixture->bus->messages);
+        $judged = count($this->fixture->judgings());
+        $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), $status, OwnerFindings::Open);
+
+        return $roundId;
+    }
+
+    // As the watcher's listing records it, one row per pull request that a newer listing moves to its new head.
+    private function listedAt(string $head, string $change = self::PULL, string $project = 'alpha'): void
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        $open = new OpenChange(new ChangeId($change), new CommitId($head), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')));
+        $seen = $entities->find(SeenChange::class, ['project' => $project, 'change' => $change]);
+
+        if (null === $seen) {
+            $entities->persist(new SeenChange($project, $change, $open));
+        }
+
+        $seen?->see($open);
+        $entities->flush();
+    }
+
+    private function ownerApproved(string $head, string $roundId): void
+    {
+        new WatcherLedger($this->fixture->ledger())->ownerApprovedHead('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC'))), $roundId);
     }
 
     // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.
@@ -479,16 +646,17 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
      */
     private function roundReadsIn(DebugDataHolder $queries): array
     {
+        return array_values(array_filter($this->sqlIn($queries), static fn (string $sql): bool => str_contains($sql, 'review_round')));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sqlIn(DebugDataHolder $queries): array
+    {
         $logged = array_merge(...array_values(array_filter($queries->getData(), is_array(...))));
-        $reads = [];
 
-        foreach (array_map(static fn (mixed $query): mixed => is_array($query) ? $query['sql'] ?? null : null, $logged) as $sql) {
-            if (is_string($sql) && str_contains($sql, 'review_round')) {
-                $reads[] = $sql;
-            }
-        }
-
-        return $reads;
+        return array_values(array_filter(array_map(static fn (mixed $query): mixed => is_array($query) ? $query['sql'] ?? null : null, $logged), is_string(...)));
     }
 
     /**

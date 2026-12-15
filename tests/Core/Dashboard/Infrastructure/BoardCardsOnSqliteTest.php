@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -32,9 +34,15 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -62,6 +70,10 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(Review::class)]
 #[UsesClass(StoredLatestRoundStatus::class)]
 #[UsesClass(WatchedHeads::class)]
+#[UsesClass(ListedHeads::class)]
+#[UsesClass(SeenListings::class)]
+#[UsesClass(SeenChange::class)]
+#[UsesClass(WatcherLedger::class)]
 #[UsesClass(RoundStatusMirror::class)]
 #[UsesClass(RoundStatusLabel::class)]
 #[UsesClass(ReviewStatus::class)]
@@ -69,9 +81,11 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
-    // Exactly the replay mark's one column, or the status read's six, so a wildcard, the diff or another column fails.
+    // Exactly the replay mark's one column, or the status read's eight, so a wildcard, the diff or another column fails.
     private const string REPLAY_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/';
-    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5 FROM review_round \w+ WHERE /';
+    private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5, \w+\.published_owner_findings AS published_owner_findings_6, \w+\.published_owner_findings_at AS published_owner_findings_at_7 FROM review_round \w+ WHERE /';
+    private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
     public function testTheBoardCardsReadTheirStoredRoundsWithoutTheirDiffs(): void
     {
@@ -171,6 +185,77 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
 
         self::assertSame([['status:waiting-on-you'], 1], [$recorded->labels, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)]);
+    }
+
+    // Through the one shared status, so the label and the column cannot disagree, for an owner-only finding beside an approval and an owner floor finding beside a request for changes.
+    #[DataProvider('ownerFindingKinds')]
+    public function testAnOpenOwnerFindingOnTheListedHeadGivesTheWaitingOnYouLabelAndColumn(HeadStatus $published): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->ownerRound($fixture, $published);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame([['status:waiting-on-you'], 1], $this->labelAndWaitingCards($fixture));
+    }
+
+    /**
+     * @param list<string> $labels
+     */
+    #[DataProvider('ownerFindingsSettled')]
+    public function testTheOwnersApprovalAtTheSameHeadMovesTheLabelAndTheColumnOn(HeadStatus $published, array $labels, BoardColumn $column): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $roundId = $this->ownerRound($fixture, $published);
+        $this->listedAt(self::HEAD_A);
+
+        new WatcherLedger($fixture->ledger())->ownerApprovedHead('alpha', $this->openAt(self::HEAD_A), $roundId);
+
+        self::assertSame([$labels, 0], $this->labelAndWaitingCards($fixture));
+        self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf($column));
+    }
+
+    // Listed only, with no watcher state line, because a replacement head waiting for a lane has none yet.
+    public function testAReplacementHeadListedWithoutAStateLineEndsTheWaitForTheLabelAndTheColumn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->ownerRound($fixture, HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame([['status:in-review'], 0], $this->labelAndWaitingCards($fixture));
+    }
+
+    public function testAHeadListedAgainAfterAPendingLineOfTheHeadBetweenWaitsOnYouAgain(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->ownerRound($fixture, HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+        $this->listedAt(self::HEAD_B);
+        self::assertTrue($fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD_B], JSON_THROW_ON_ERROR), 'watch:alpha'))->succeeded());
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame([['status:waiting-on-you'], 1], $this->labelAndWaitingCards($fixture));
+    }
+
+    /**
+     * @return iterable<string, array{HeadStatus}>
+     */
+    public static function ownerFindingKinds(): iterable
+    {
+        yield 'owner-only finding under an approval' => [HeadStatus::Success];
+        yield 'owner floor finding under a request for changes' => [HeadStatus::Failure];
+    }
+
+    /**
+     * @return iterable<string, array{HeadStatus, list<string>, BoardColumn}>
+     */
+    public static function ownerFindingsSettled(): iterable
+    {
+        yield 'owner-only finding under an approval' => [HeadStatus::Success, ['status:in-review'], BoardColumn::Done];
+        yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, ['status:in-review'], BoardColumn::InReview];
     }
 
     // Placed by the judge's call, as before the upgrade, until its next publication keeps the status.
@@ -339,6 +424,46 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
             $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
             $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
         };
+    }
+
+    // Judged at head A and published with an owner-only finding open, as the publication records it.
+    private function ownerRound(RoundFixture $fixture, HeadStatus $published): string
+    {
+        $vendor = new VerdictPerRole([]);
+        $roundId = $fixture->startAtHead(self::PULL, self::HEAD_A);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
+        foreach ($fixture->judgings() as $judging) {
+            $fixture->judge($vendor)($judging);
+        }
+        $rounds = $fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), $published, OwnerFindings::Open);
+
+        return $roundId;
+    }
+
+    // As the watcher's listing records it, so a later listing moves the pull request to its new head.
+    private function listedAt(string $head): void
+    {
+        new SeenListings(self::getContainer()->get(EntityManagerInterface::class), new LockFactory(new InMemoryStore()))->record('alpha', [$this->openAt($head)], null);
+    }
+
+    private function openAt(string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')));
+    }
+
+    // The label as the watcher's pass reconciles it and the Waiting on you count of the board, both read after the same state.
+    /**
+     * @return array{list<string>, int}
+     */
+    private function labelAndWaitingCards(RoundFixture $fixture): array
+    {
+        $recorded = new RecordingStatusLabels(['status:in-review']);
+        new RoundStatusMirror($fixture->latestStatus(), new LockFactory(new InMemoryStore()), new NullLogger(), $recorded)->reconcile('alpha', new ChangeId(self::PULL));
+
+        return [$recorded->labels, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou)];
     }
 
     // Shaped as the watcher writes what CI said of the head, because WatchedHeads reads the project and the pull request from the payload.

@@ -195,6 +195,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private bool $appAuthored = false;
 
+    private bool $ownerApproves = false;
+
     private string $repository = 'repo';
 
     private StandingQueryBus $queries;
@@ -400,6 +402,36 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         yield 'request for changes, then closed' => [['Look at part 1.' => new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Thing.php', 3, null, 'The thing breaks on an empty list.', FixableBy::Builder, false, null, null)], [], [])], null, BoardColumn::InReview];
         // Pending, because only an owner ask on an approved protected head publishes it.
         yield 'owner ask, then merged' => [[], HeadStatus::Pending, BoardColumn::WaitingOnYou];
+    }
+
+    // Evidence E1 of #5128 over the recorded listing and the real label adapter, because a build has no forge access: the label and the board read one status, and the owner's approval moves both on in the pass that reads it, at the same head.
+    #[DataProvider('ownerFindingsSettled')]
+    public function testAnOpenOwnerFindingOnTheListedHeadWaitsOnYouUntilThePassThatReadsTheOwnersApprovalAtTheSameHead(HeadStatus $published, BoardColumn $settled): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->ownerRoundAtTheGreenHead($fixture, $published);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
+        $this->ownerApproves = true;
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $board = $this->pages()->cardRead()->board();
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1, []], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf($settled), $this->status->comments]);
+    }
+
+    /**
+     * @return iterable<string, array{HeadStatus, BoardColumn}>
+     */
+    public static function ownerFindingsSettled(): iterable
+    {
+        // A split approval, which publishes success beside an owner-only finding.
+        yield 'owner-only finding under an approval' => [HeadStatus::Success, BoardColumn::Done];
+        // An owner floor finding beside the builder's findings, whose request for changes the builder takes over once the owner settled the floor.
+        yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, BoardColumn::InReview];
     }
 
     public function testATickOverTwoRecordedPullRequestsRecordsOnePendingHeadAndQueuesOneRound(): void
@@ -687,7 +719,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $latest = self::createStub(LatestRoundStatus::class);
             $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         }
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), $logger);
+        $approvals = self::createStub(OwnerApprovals::class);
+        $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online);
     }
@@ -710,6 +744,15 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $round = $rounds->stored($roundId);
         $verdictsForTheLoop = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
         $rounds->recordPublication($round, $status ?? $verdictsForTheLoop->of($round)->status, OwnerFindings::None);
+    }
+
+    // At the head the recorded listing holds for #8, so the owner findings it publishes are open at the pull request's current head.
+    private function ownerRoundAtTheGreenHead(RoundFixture $fixture, HeadStatus $published): void
+    {
+        $roundId = $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
+        $this->judge($fixture);
+        $rounds = $fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), $published, OwnerFindings::Open);
     }
 
     private function pages(): LedgerReviewPages
