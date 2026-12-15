@@ -81,7 +81,7 @@ A round that never reaches `judge` still gets a status: when a `DecideRound` mes
 
 A round whose reviewer messages are parked usually reaches `judge` anyway: before Messenger parks a reviewer message in the failure transport, `BlockReviewerOfFailedMessage` blocks its reviewer and completes the round once every reviewer is in. It blocks no one when the message names no reviewer id (a body written by an older release) or when `ReviewerLeases::recordBlocked()` throws. Then it only logs: the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round.
 
-`PublishVerdictHandler` reads the round and the project's mode at that moment. It returns for any mode but `reviewer-for-loop` unless the round's change is handed to Intakt (`Watcher/Contract/HandedOverChanges`, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`PublishVerdictHandler` reads the round and the project's mode at that moment. It returns for any mode but `reviewer-for-loop` unless the round's change is handed to Intakt (`Watcher/Contract/PublishedReviews` over `HandedOverChanges`, see [Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 It also returns when a later round of the change that reviewed the same head commit is already decided (`ReviewRounds::judgedAfter()`). That check and the forge write run under the change's publication lock `ChangePublications`, and a round marked stale publishes a withdrawal (see [Review flow](review-flow.md#a-round-marked-stale)). The marks of the round's `verdict_received` rows are not read, so a round reviewed before the project was switched to `reviewer-for-loop` publishes its verdict like any other.
 
