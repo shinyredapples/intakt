@@ -273,14 +273,17 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
 
         $owner = SecondProcess::forked(function () use ($params, $configuration): string {
             $database = DriverManager::getConnection($params, $configuration);
+            $until = $this->later('+3 hours');
+            $clock = $this->clock;
             $dying = self::createStub(Connection::class);
-            $dying->method('update')->willReturnCallback(static function (mixed ...$arguments) use ($database): int {
-                $database->update(...$arguments);
+            // The drain lands and then the process is killed, as a stop between the drain and the mark would leave it.
+            $dying->method('update')->willReturnCallback(static function () use ($database, $clock, $until): int {
+                new OwnerHolds($database, $clock)->place(SharedHold::Drain, $until);
                 posix_kill(posix_getpid(), SIGKILL);
 
                 return 1;
             });
-            $this->markOver(new OwnerHolds($dying, $this->clock))->placeAnOwnersDrain($this->later('+3 hours'));
+            $this->markOver(new OwnerHolds($dying, $this->clock))->placeAnOwnersDrain($until);
 
             return 'the owner\'s drain finished';
         });
