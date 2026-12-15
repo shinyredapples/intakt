@@ -3210,11 +3210,13 @@ During an update, a worker of this release and a worker of an earlier release th
 
 `php bin/console intakt:messenger:recover-async-deliveries` hands a killed worker's messages back to the queue at once, instead of after the 90-minute wait, and prints how many it gave back. Running it while workers run is safe: a message whose worker is alive, or that was taken again since, stays where it is, also when you run the command twice.
 
-Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. When it fails, the start prints its reason and starts nothing. Reviewer messages still wait the 90 minutes.
+Every start of the Docker image runs it once, after the job sweep, where that sweep runs, and before any worker starts, so the messages a restart, an update or a host reboot interrupted run again at once. A reviewer the killed worker was running starts again at once too, as after any stopped worker: once in a new conversation, and a second stop blocks it. When it fails, the start prints its reason and starts nothing.
+
+A reviewer a worker of an earlier release was running still waits out its one-hour hold, because that worker did not record which message it took. When that worker's release did not date its locks either, its message also waits for the 90-minute wait, because the start cannot tell that the worker was killed.
 
 It gives a message back only when its worker left a free lock with a mark dated within 10 seconds of the message's latest delivery time. Every worker and the recovery command must share one lock directory on one host (`var/data/locks/async-deliveries`, on the volume); a worker on another host is not supported.
 
-These messages still wait for the 90-minute wait: a reviewer message, a message whose worker was killed before it took its lock or during a keepalive, and a message an earlier-release worker was handling. When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
+These messages still wait for the 90-minute wait: a message whose worker was killed before it took its lock or during a keepalive, and a message a worker of an earlier release that did not date its locks was handling (see the paragraph above). When the lock directory cannot be reached or a worker holds the fetch claim for 5 seconds, the command gives nothing back, prints the reason and exits with 1.
 
 A build can run longer than that wait, so its message may be fetched again while it runs. A worker skips such a copy while the worker running the build is still alive, and skips a message that was finished while it fetched it. A copy that still gets through finds the build's lock held and comes back ten minutes later, and a copy handed out after the build ended builds nothing.
 

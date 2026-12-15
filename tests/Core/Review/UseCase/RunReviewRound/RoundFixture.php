@@ -366,6 +366,12 @@ final readonly class RoundFixture
         return $this->leases($this->entities)->take($message->reviewerId);
     }
 
+    // As a consumer of the Doctrine queue takes it, so the hold names the queue row a startup recovery may prove abandoned.
+    public function takeAsDeliveryAndStop(ReviewWithReviewer $message, string $deliveryId): RoundReviewer
+    {
+        return $this->leases($this->entities)->take($message->reviewerId, $deliveryId);
+    }
+
     public function judge(Vendor $vendor): DecideRoundHandler
     {
         return $this->judgeSettlingOn($vendor, $this->settlements);
