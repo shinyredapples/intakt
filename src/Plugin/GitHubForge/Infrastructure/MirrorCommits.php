@@ -78,6 +78,34 @@ final readonly class MirrorCommits
         return $listed;
     }
 
+    // Every stored commit, unreachable ones too, because a merge no ref names any longer could still be the one a run checked out.
+    /**
+     * @return list<string>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function mergesOf(string $repository, CommitId $base, CommitId $head): array
+    {
+        $repository = $this->absolute($repository);
+        $commits = $this->storedCommitsOf($repository);
+        $listed = $this->run($repository, ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], implode("\n", $commits)."\n");
+        $lines = array_values(array_filter(explode("\n", $listed->getOutput()), static fn (string $line): bool => '' !== $line));
+        $parentsOf = [];
+        foreach ($lines as $line) {
+            $parents = explode(' ', $line);
+            $parentsOf[array_shift($parents)] = $parents;
+        }
+
+        $read = array_keys($parentsOf);
+        sort($read);
+        if (!$listed->isSuccessful() || $read !== $commits) {
+            throw CommitNotRead::because('git rev-list did not list the parents of every stored commit');
+        }
+
+        return array_keys(array_filter($parentsOf, static fn (array $parents): bool => in_array($base->hash, $parents, true) && in_array($head->hash, $parents, true)));
+    }
+
     /**
      * @throws CommitNotRead
      */
@@ -98,17 +126,49 @@ final readonly class MirrorCommits
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function run(string $repository, array $arguments): Process
+    public function run(string $repository, array $arguments, ?string $input = null): Process
     {
         // Because a git that cannot start or runs out of time is a read that failed, which callers answer, not a crash.
         try {
             $call = $this->hardened->callInBareRepository($repository, ...$arguments);
-            $process = new Process([...$call->command], $call->directory, [...$call->environment]);
+            $process = new Process([...$call->command], $call->directory, [...$call->environment], $input);
             $process->run();
         } catch (RuntimeException $failure) {
             throw CommitNotRead::because(sprintf('git %s did not run: %s', $arguments[0] ?? '', $failure->getMessage()));
         }
 
         return $process;
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function storedCommitsOf(string $repository): array
+    {
+        // Because a shallow boundary commit lists no parents, which would hide a merge sitting on it.
+        $shallow = $this->run($repository, ['rev-parse', '--is-shallow-repository']);
+        if (!$shallow->isSuccessful() || 'false' !== trim($shallow->getOutput())) {
+            throw CommitNotRead::because('the repository is shallow or its depth is unknown, so not every commit lists its parents');
+        }
+
+        $objects = $this->run($repository, ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)']);
+        if (!$objects->isSuccessful()) {
+            throw CommitNotRead::because('git cat-file did not list the stored objects');
+        }
+
+        $commits = [];
+        foreach (explode("\n", $objects->getOutput()) as $line) {
+            if (str_starts_with($line, 'commit ')) {
+                $commits[] = substr($line, strlen('commit '));
+            }
+        }
+
+        $commits = array_values(array_unique($commits));
+        sort($commits);
+
+        return $commits;
     }
 }

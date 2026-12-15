@@ -83,6 +83,52 @@ final class MirrorCommitsTest extends TestCase
         new MirrorCommits(new HardenedGit())->exact($this->repository()->path.'/missing', new CommitId(str_repeat('0', 40)));
     }
 
+    public function testEveryStoredMergeOfTheBaseAndHeadIsListedThoughNoRefNamesIt(): void
+    {
+        $repository = $this->repository();
+        $base = $repository->commitFile('a.txt', "a\n");
+        $repository->checkoutNewBranch('head');
+        $head = $repository->commitFile('b.txt', "b\n");
+        $repository->checkoutDetached($base);
+        $merged = $repository->merge($head);
+        $repository->checkoutDetached($base);
+        $crafted = $repository->craftMerge($head, 'c.txt', "c\n");
+        $repository->checkout('main');
+        $expected = [$merged, $crafted];
+        sort($expected);
+
+        $merges = $this->mergesOf($base, $head);
+        sort($merges);
+
+        self::assertSame($expected, $merges);
+    }
+
+    public function testAMergeOfTheHeadIntoAnotherBaseIsNotListed(): void
+    {
+        $repository = $this->repository();
+        $older = $repository->commitFile('a.txt', "a\n");
+        $base = $repository->commitFile('a.txt', "aa\n");
+        $repository->checkoutNewBranch('head');
+        $head = $repository->commitFile('b.txt', "b\n");
+        $repository->checkoutDetached($older);
+        $repository->merge($head);
+        $repository->checkout('main');
+
+        self::assertSame([], $this->mergesOf($base, $head));
+    }
+
+    public function testAShallowRepositoryIsRefusedBecauseItsBoundaryCommitsListNoParents(): void
+    {
+        $repository = $this->repository();
+        $base = $repository->commitFile('a.txt', "a\n");
+        $head = $repository->commitFile('b.txt', "b\n");
+        file_put_contents($repository->path.'/.git/shallow', $base."\n");
+
+        $this->expectException(CommitNotRead::class);
+
+        $this->mergesOf($base, $head);
+    }
+
     protected function tearDown(): void
     {
         $this->repository?->remove();
@@ -96,5 +142,13 @@ final class MirrorCommitsTest extends TestCase
     private function exact(string $commit): CommitId
     {
         return new MirrorCommits(new HardenedGit())->exact($this->repository()->path.'/.git', new CommitId($commit));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function mergesOf(string $base, string $head): array
+    {
+        return new MirrorCommits(new HardenedGit())->mergesOf($this->repository()->path.'/.git', new CommitId($base), new CommitId($head));
     }
 }

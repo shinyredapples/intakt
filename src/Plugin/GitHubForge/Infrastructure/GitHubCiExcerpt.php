@@ -67,8 +67,13 @@ final readonly class GitHubCiExcerpt
         $mirror = $this->checkouts->mirrorOf($project);
         $named = $this->merges->idsIn($lines, $head, $base);
         $merge = $named instanceof LogCommitIds ? $this->merges->of($mirror, $named, $head) : null;
+        if (null === $merge) {
+            return null;
+        }
 
-        return null !== $merge && $this->eligibility->allowsAnExcerptOfRun($mirror, new CiRunRevisions($head->hash, $base->hash, $merge))
+        $run = new CiRunRevisions($head->hash, $base->hash, $merge);
+
+        return $this->merges->isTheOnlyMergeOf($mirror, $run) && $this->eligibility->allowsAnExcerptOfRun($mirror, $run)
             ? new EligibleJobLog($candidate['job'], $lines)
             : null;
     }
