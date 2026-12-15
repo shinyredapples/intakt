@@ -42,7 +42,7 @@ final readonly class UsageRecordingVendor implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         return VerdictStepCall::everyBlockingFindingActs($request->findings);
     }

@@ -791,7 +791,7 @@ In the same test, spellings that would collide keep their rows, the new round co
 
 ## Refused before it starts
 
-`ReviewChange::start()`, which `review()` calls too, so the console, the MCP tool and the dashboard button all pass through it, first collects the tiers the round needs: each panel reviewer's `ReviewerModel::$tier` and the verdict step's tier, `Plugin/Vendor/Contract/Vendor::JUDGE_TIER` (the light tier, on which the verdict step calls `judge()`). For each, in that order, it asks `Vendor::mapsAModelTo(project, tier)`.
+`ReviewChange::start()`, which `review()` calls too, so the console, the MCP tool and the dashboard button all pass through it, first collects the tiers the round needs: each panel reviewer's `ReviewerModel::$tier` and the verdict step's tier, `Plugin/Vendor/Contract/Vendor::VERDICT_STEP_TIER` (the light tier, on which the verdict step calls `judge()`). For each, in that order, it asks `Vendor::mapsAModelTo(project, tier)`.
 
 The first tier answered false throws `Review/Contract/RoundTierNotMapped` (a `ReportableFailure`, declared on `ChangeReviews::start()` and `review()`) with the message `Project "<project>" maps no model to the "<tier>" tier, which this round needs: map a model to it in the project's tiers and review again.`
 
