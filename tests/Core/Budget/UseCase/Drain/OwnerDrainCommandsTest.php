@@ -20,6 +20,9 @@ use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
+use Intakt\Core\Budget\Infrastructure\DeployMark;
+use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
@@ -40,6 +43,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[Group('persistence')]
 #[CoversClass(DrainCommand::class)]
@@ -49,6 +53,9 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 #[UsesClass(PauseCommand::class)]
 #[UsesClass(ResumeCommand::class)]
 #[UsesClass(OwnerHolds::class)]
+#[UsesClass(DeployOwnership::class)]
+#[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(DeployMark::class)]
 #[UsesClass(OwnerHoldRecord::class)]
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]
@@ -157,6 +164,71 @@ final class OwnerDrainCommandsTest extends KernelTestCase
 
         $undrain->assertCommandIsSuccessful();
         self::assertStringContainsString('No owner drain was in effect', $undrain->getDisplay());
+    }
+
+    public function testTheUndrainCommandRemovesTheDeploysReviewAdmissionMarkWithTheDrain(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+        new Filesystem()->dumpFile($mark, '{"drain":null,"closed":true}');
+
+        try {
+            $this->console('intakt:undrain', [])->assertCommandIsSuccessful();
+
+            self::assertFileDoesNotExist($mark);
+        } finally {
+            new Filesystem()->remove($mark);
+        }
+    }
+
+    // A folder at the mark's path fails the read for every user, root too, so the failure does not depend on who runs the test.
+    public function testTheUndrainCommandReportsAMarkItCannotReadAndKeepsTheDrainAndWhatStandsAtItsPath(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        $files = new Filesystem();
+        $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+        $files->dumpFile($mark.'/inside', 'the owner\'s file');
+
+        try {
+            $undrain = $this->console('intakt:undrain', []);
+
+            self::assertSame([Command::FAILURE, StartDecision::Draining], [$undrain->getStatusCode(), $this->decide()]);
+            self::assertStringContainsString('(it is not a regular file), so no review round starts', preg_replace('/\s+/', ' ', $undrain->getDisplay()) ?? '');
+            self::assertStringEqualsFile($mark.'/inside', 'the owner\'s file');
+        } finally {
+            $files->remove($mark);
+        }
+    }
+
+    public function testTheDrainCommandReportsAMarkItCannotReadAndKeepsWhatStandsAtItsPath(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        $files = new Filesystem();
+        $files->dumpFile($mark.'/inside', 'the owner\'s file');
+
+        try {
+            $drain = $this->console('intakt:drain', ['until' => '+2 hours']);
+
+            self::assertSame(Command::FAILURE, $drain->getStatusCode());
+            self::assertStringContainsString('(it is not a regular file)', preg_replace('/\s+/', ' ', $drain->getDisplay()) ?? '');
+            self::assertStringEqualsFile($mark.'/inside', 'the owner\'s file');
+        } finally {
+            $files->remove($mark);
+        }
+    }
+
+    public function testTheDrainCommandMakesADeploysMarkNoLongerNameTheDeploysDrain(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        new Filesystem()->dumpFile($mark, '{"drain":"the-deploys-token","closed":true}');
+
+        try {
+            $this->console('intakt:drain', ['until' => '+2 hours'])->assertCommandIsSuccessful();
+
+            self::assertStringEqualsFile($mark, '{"drain":null,"closed":true}');
+        } finally {
+            new Filesystem()->remove($mark);
+        }
     }
 
     protected function setUp(): void

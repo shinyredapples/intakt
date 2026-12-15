@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\UseCase\Undrain;
 
-use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
+use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
-use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -18,8 +19,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final readonly class UndrainCommand
 {
     public function __construct(
-        private OwnerHolds $holds,
         private DeployOwnership $deploys,
+        private DeployReviewAdmissionMark $admission,
     ) {
     }
 
@@ -27,9 +28,13 @@ final readonly class UndrainCommand
     public function __invoke(SymfonyStyle $io): int
     {
         try {
-            $lifted = $this->deploys->whileOwned(fn (): bool => $this->holds->lift(SharedHold::Drain));
+            $lifted = $this->deploys->whileOwned($this->liftTheDrain(...));
         } catch (DeployInProgress|DeployLockUnreadable $refused) {
-            $io->error(OutputFormatter::escape($refused->getMessage()));
+            $lifted = $refused;
+        }
+
+        if ($lifted instanceof RuntimeException) {
+            $io->error(OutputFormatter::escape($lifted->getMessage()));
 
             return Command::FAILURE;
         }
@@ -43,5 +48,15 @@ final readonly class UndrainCommand
         $io->note('No owner drain was in effect; nothing changed.');
 
         return Command::SUCCESS;
+    }
+
+    // Anything but a mark Intakt wrote at its path is reported before the delete, with the drain still in effect; the mark goes after the delete, so a mark that cannot be removed is reported with the drain already lifted and rounds still held back, as its message says.
+    private function liftTheDrain(): bool|DeployMarkUnusable
+    {
+        try {
+            return $this->admission->liftTheDrain();
+        } catch (DeployMarkUnusable $unusable) {
+            return $unusable;
+        }
     }
 }

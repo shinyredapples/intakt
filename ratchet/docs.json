@@ -1314,7 +1314,6 @@
     },
     "docs/guide/setting-up-intakt.md": {
       "56c77452647b529e": 205,
-      "6e418305ccf99b53": 95,
       "7e116ff873b141ff": 81,
       "934aeead49e7a3d2": 114,
       "a9b140878968a3d1": 83
@@ -1634,7 +1633,6 @@
       "4691ff8422153eed": 109,
       "48b75e3c848400d6": 89,
       "48c0d3474965cd74": 304,
-      "491dc8011becffaa": 117,
       "497273cdcbcbfb45": 96,
       "4a312a9ac75b65ef": 283,
       "4a4382e5f6d65124": 89,
@@ -1815,7 +1813,6 @@
       "07eaddf29f8b7a51": 165
     },
     "docs/user/08-when-something-goes-wrong.md": {
-      "647c71ec8c7c930c": 91,
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
@@ -1839,7 +1836,7 @@
     "docs/guide/demo-walkthrough.md": 1980,
     "docs/guide/glossary.md": 2234,
     "docs/guide/how-intakt-works.md": 4437,
-    "docs/guide/steering-intakt.md": 2364,
+    "docs/guide/steering-intakt.md": 2362,
     "docs/guide/symfony-in-intakt.md": 2640,
     "docs/guide/the-engine-room.md": 6104,
     "docs/guide/the-journey-of-a-task.md": 5320,
@@ -1848,7 +1845,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1513,
     "docs/user/06-trends-and-status.md": 1607,
-    "docs/user/08-when-something-goes-wrong.md": 2653,
+    "docs/user/08-when-something-goes-wrong.md": 2646,
     "docs/user/README.md": 2453
   }
 }

@@ -55,6 +55,15 @@ final readonly class OwnerHolds
         ) > 0;
     }
 
+    public function inEffect(SharedHold $hold): bool
+    {
+        return false !== $this->connection->fetchOne(
+            'SELECT 1 FROM '.self::TABLE.' WHERE hold = ? AND until > ?',
+            [$hold->value, $this->clock->now()],
+            [ParameterType::STRING, self::AT],
+        );
+    }
+
     private function moveEnd(SharedHold $hold, DateTimeImmutable $until): int
     {
         return (int) $this->connection->update(
