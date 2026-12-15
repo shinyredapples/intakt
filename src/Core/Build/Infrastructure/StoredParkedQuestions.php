@@ -121,7 +121,7 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         return array_map(static fn (string $choice): ParkedChoice => new ParkedChoice($choice), $question->choices);
     }
 
-    // Only rows the readers can vouch for, as of() reads them, keyed by the run that parked each.
+    // Only rows of() would give, because a question no reader can vouch for must not hold up a head either; keyed by run, because the parking lines name the run.
     /**
      * @return array<string, int>
      */

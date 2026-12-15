@@ -748,7 +748,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $roundId;
     }
 
-    // A request for changes at the listed head whose rework run asked the owner instead of building, parked through the real store as the rework writes it.
+    // Parked through the real store, because the status must read the row and the parking line exactly as a rework run that asked instead of building writes them.
     private function questionedRound(): string
     {
         $roundId = $this->ownerRound(HeadStatus::Failure, self::HEAD_A, OwnerFindings::None);
@@ -758,17 +758,17 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $roundId;
     }
 
-    private function reworkRun(): BuildRun
-    {
-        return new BuildRun('alpha', 12, self::REWORK_RUN, new Rework([], null, ''), new ChangeId(self::PULL), self::HEAD_A);
-    }
-
     private function parkedTasks(): ParkedTasks
     {
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
 
         return new ParkedTasks(self::getContainer()->get(EntityManagerInterface::class)->getConnection(), $this->fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00'));
+    }
+
+    private function reworkRun(): BuildRun
+    {
+        return new BuildRun('alpha', 12, self::REWORK_RUN, new Rework([], null, ''), new ChangeId(self::PULL), self::HEAD_A);
     }
 
     private function ownerApproved(string $head, string $roundId): void

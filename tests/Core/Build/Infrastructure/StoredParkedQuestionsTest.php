@@ -159,7 +159,7 @@ final class StoredParkedQuestionsTest extends TestCase
 
     public function testAParkingLineOfARunWhoseQuestionWasReplacedHoldsUpNoHead(): void
     {
-        $this->park('alpha', 7, self::KEEP, self::NEWER_RUN);
+        $this->parkByTheNewerRun();
 
         self::assertSame([], $this->questions($this->parkedOnThePull())->headsHeldUpOn('alpha', self::PULL));
     }
@@ -203,9 +203,15 @@ final class StoredParkedQuestionsTest extends TestCase
         return '"'.str_repeat('x', $bytes).'"';
     }
 
-    private function park(string $project, int $task, string $question, string $run = self::RUN): void
+    private function park(string $project, int $task, string $question): void
     {
-        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), $run);
+        $record = new ParkedTaskRecord($project, $task, BuildQuestion::fromHandedBack($question), new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN);
+        $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
+    }
+
+    private function parkByTheNewerRun(): void
+    {
+        $record = new ParkedTaskRecord('alpha', 7, BuildQuestion::fromHandedBack(self::KEEP), new DateTimeImmutable('2026-11-20 10:00:00'), self::NEWER_RUN);
         $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
     }
 

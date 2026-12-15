@@ -11,11 +11,8 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineInstallWideFailures;
-use Intakt\Core\Build\Contract\QuestionedHead;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildQuestion;
-use Intakt\Core\Build\Domain\ParkedTaskRecord;
-use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
@@ -177,13 +174,6 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // One tick over recorded GitHub answers for two pull requests, because the ledger of a real tick is the evidence: #7 with CI still running, #8 with CI finished and green.
 #[CoversNothing]
-#[UsesClass(StoredParkedQuestions::class)]
-#[UsesClass(QuestionedHead::class)]
-#[UsesClass(ParkedTasks::class)]
-#[UsesClass(ParkedTaskRecord::class)]
-#[UsesClass(BuildRun::class)]
-#[UsesClass(BuildQuestion::class)]
-#[UsesClass(Rework::class)]
 #[Group('persistence')]
 final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 {
@@ -942,7 +932,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->recordTheAskAtTheGreenHead($fixture, $roundId);
     }
 
-    // A request for changes at the head the recorded listing holds for #8, whose rework run asked the owner instead of building, parked through the real store as the rework writes it.
+    // At the head the recorded listing holds for #8 and parked through the real store, because the status must read the row and the parking line exactly as a rework run that asked instead of building writes them.
     private function questionedRoundAtTheGreenHead(RoundFixture $fixture): void
     {
         $roundId = $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
@@ -952,17 +942,17 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->parkedTasks($fixture)->park($this->reworkOfTheGreenHead(), BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}'), null);
     }
 
-    private function reworkOfTheGreenHead(): BuildRun
-    {
-        return new BuildRun('alpha', 12, '5e0c1d2a-3b4f-4a6e-9c8d-7f1a2b3c4d5e', new Rework([], null, ''), new ChangeId(self::GREEN_PULL), self::GREEN);
-    }
-
     private function parkedTasks(RoundFixture $fixture): ParkedTasks
     {
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
 
         return new ParkedTasks($fixture->entities->getConnection(), $fixture->ledger(), $doctrine, new MockClock('2026-12-15 12:00:00'));
+    }
+
+    private function reworkOfTheGreenHead(): BuildRun
+    {
+        return new BuildRun('alpha', 12, '5e0c1d2a-3b4f-4a6e-9c8d-7f1a2b3c4d5e', new Rework([], null, ''), new ChangeId(self::GREEN_PULL), self::GREEN);
     }
 
     private function judge(RoundFixture $fixture): void
