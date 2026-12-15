@@ -112,6 +112,7 @@ use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -220,6 +221,9 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[UsesClass(TaskNotHandedOver::class)]
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(KeyedComment::class)]
+#[UsesClass(EscalationsOfChange::class)]
+#[UsesClass(Verdict::class)]
+#[UsesClass(Evidence::class)]
 // On the install's SQLite ledger, so each decision and opening is read back as the next run of the command reads it.
 final class ReworkPullRequestCommandTest extends KernelTestCase
 {
@@ -1290,7 +1294,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Five heads each rejected by a checkout-proven tagged P1 with a probe, judged on the review lane's real rounds; the finding differs on each head so the recurring-P1 route stays out of the way.
+    // A new finding on each head keeps the recurring-P1 route out of the way.
     private function fifthReviewedHeadRejected(): string
     {
         $fixture = new RoundFixture(self::getContainer());
