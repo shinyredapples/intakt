@@ -54,6 +54,16 @@ enum Provider: string
         return in_array($this, [self::Anthropic, self::ClaudeCode], true);
     }
 
+    // The name the subscription CLI's bridge starts from PATH; null for an API provider, which runs no CLI.
+    public function cliCommand(): ?string
+    {
+        return match ($this) {
+            self::ClaudeCode => 'claude',
+            self::Codex => 'codex',
+            default => null,
+        };
+    }
+
     public function disabledMessage(EnvironmentVariables $missing): string
     {
         return 'Provider "'.$this->value.'" is disabled: set '.implode(' and ', [...$missing]).' to enable it.';

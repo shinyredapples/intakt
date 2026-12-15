@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Ai\UseCase;
+
+use Intakt\Core\Ai\Contract\CliCallLocation;
+use Intakt\Core\Ai\Contract\CliCallSite;
+use Intakt\Core\Ai\Contract\CliCallSites;
+use Intakt\Core\Ai\Contract\ProjectNames;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Ai\UseCase\CheckStartupClis\CheckStartupClisCommand;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+
+#[CoversClass(CheckStartupClisCommand::class)]
+#[UsesClass(CliCallSite::class)]
+#[UsesClass(CliCallLocation::class)]
+#[UsesClass(ProjectNames::class)]
+#[UsesClass(Provider::class)]
+#[UsesClass(ResolvedModel::class)]
+#[UsesClass(Tier::class)]
+final class CheckStartupClisCommandTest extends TestCase
+{
+    private string $clis;
+
+    private string|false $path;
+
+    public function testAnInProcessTierWhoseCliIsMissingFailsAndNamesTheProjectTierAndCli(): void
+    {
+        $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI cannot run in Intakt\'s container (not found on PATH); its callers in Intakt\'s own process: judge.', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testAnInProcessTierWhoseCliRunsPasses(): void
+    {
+        $this->cli('claude', 'echo "2.1.330 (Claude Code)"');
+
+        $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        self::assertSame(0, $tester->getStatusCode());
+        self::assertStringContainsString('Project "alpha", tier "light": the claude CLI runs in Intakt\'s container.', $tester->getDisplay());
+    }
+
+    public function testACliThatExitsWithAnErrorFailsWithItsStatus(): void
+    {
+        $this->cli('codex', 'exit 3');
+
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('sizing', CliCallLocation::InProcess)]);
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('the codex CLI cannot run in Intakt\'s container ("codex --version" exited with 3); its callers in Intakt\'s own process: sizing.', $this->flat($tester->getErrorOutput()));
+    }
+
+    public function testACodexTierUsedOnlyByReviewersInReviewJobsPassesWithoutCodex(): void
+    {
+        $tester = $this->execute(Provider::Codex, [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)]);
+
+        self::assertSame(0, $tester->getStatusCode());
+        self::assertSame('', $tester->getErrorOutput());
+    }
+
+    public function testAReviewerRefusedForItsEngineDoesNotStopTheStart(): void
+    {
+        $tester = $this->execute(Provider::ClaudeCode, [new CliCallSite('reviewer docs', CliCallLocation::Refused)]);
+
+        self::assertSame(0, $tester->getStatusCode());
+    }
+
+    protected function setUp(): void
+    {
+        $this->clis = sys_get_temp_dir().'/intakt-startup-clis-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->clis);
+        $this->path = getenv('PATH');
+        // Only the fixtures, so a CLI installed on the machine running the tests cannot stand in for a missing one.
+        putenv('PATH='.$this->clis);
+    }
+
+    protected function tearDown(): void
+    {
+        putenv(false === $this->path ? 'PATH' : 'PATH='.$this->path);
+        new Filesystem()->remove($this->clis);
+    }
+
+    private function cli(string $name, string $body): void
+    {
+        new Filesystem()->dumpFile($this->clis.'/'.$name, "#!/bin/sh\n".$body."\n");
+        new Filesystem()->chmod($this->clis.'/'.$name, 0o755);
+    }
+
+    /**
+     * @param list<CliCallSite> $sites
+     */
+    private function execute(Provider $provider, array $sites): CommandTester
+    {
+        $resolver = self::createStub(TierResolver::class);
+        $resolver->method('projects')->willReturn(new ProjectNames('alpha'));
+        $resolver->method('configured')->willReturn(new ResolvedModel($provider, 'm'));
+        $callSites = self::createStub(CliCallSites::class);
+        $callSites->method('of')->willReturnCallback(static fn (string $project, Tier $tier): array => Tier::Light === $tier ? $sites : []);
+
+        $application = new Application();
+        $application->addCommand(new CheckStartupClisCommand($resolver, $callSites));
+        $tester = new CommandTester($application->find('intakt:ai:check-startup-clis'));
+        $tester->execute([], ['capture_stderr_separately' => true]);
+
+        return $tester;
+    }
+
+    // The error block wraps its text at the terminal width.
+    private function flat(string $output): string
+    {
+        return (string) preg_replace('/\s*\n\s*(?:!\s+)?/', ' ', $output);
+    }
+}
