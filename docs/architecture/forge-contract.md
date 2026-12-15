@@ -173,7 +173,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 `Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether and when a candidate fix's head passed the gate step (issue #5093, part 1 of #5000; the moment since #5108). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
 
-Its production caller is the lane's blocker detection (#5108, part 2 of #5094): at a queued head's first green look it reads `failedGatesOnBranch` for main and `gatePassStartedAt` for the head, then calls [marking a blocker pair](#marking-a-blocker-pair) (see [Review lane](lanes.md)). `failedGatesOfChange` has no production caller yet.
+Its production caller is the lane's blocker detection (#5108, part 2 of #5094): at a queued head's first green look it reads `failedGatesOnBranch` for main and `gatePassStartedAt` for the head, then calls [marking a blocker pair](#marking-a-blocker-pair) (see [Review lane](lanes.md)). When main shows no audit failure, the same detection reads `failedGatesOfChange` for other open pull requests whose heads hold the audit's inputs as main does (#4893, part 3 of #4882; see [Changed files between two commits](#changed-files-between-two-commits)).
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
 - **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
@@ -198,15 +198,22 @@ Its production caller is the lane's blocker detection (#5108, part 2 of #5094): 
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
-On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
+On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and the caller decides how much weight evidence from a pull request's head gets: the lane's blocker detection counts it only for heads that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
 
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
 
+### Changed files between two commits
+
+`Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
+
+- **GitHub:** `GitHubForge` asks `GET /repos/<owner>/<repo>/compare/<base>...<head>` of the project's watched repository and maps the files as `change()` does: a rename is a deletion of its old path and an addition of its new one.
+- **Incomplete:** a comparison without `files`, or with 300 files or more (GitHub's cap), is null. No comparison (404) is `ForgeReadFailed`.
+
 ### Marking a blocker pair
 
-`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing; its caller is the lane's blocker detection from main's own CI (#5108, see [Review lane](lanes.md)).
+`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing; its caller is the lane's blocker detection from main's own CI or from other heads (#5108 and #4893, see [Review lane](lanes.md)).
 
 - **GitHub:** `Infrastructure/GitHubBlockerMarks` adds the label `blocker` through `GitHubLabelWrites`: `POST /repos/<owner>/<repo>/issues/<issue>/labels`, then the same call on the pull request's issue number, each with `max_retries: 0`. Adding a label keeps the object's other labels.
 - **Permission:** the issue's write needs the installation's `issues:write` permission, the one filing a part needs; the pull request's write needs only `pull_requests:write`. The first caller, the lane's blocker detection (#5108), needs `issues:write`; granting it on a real installation is set-up outside the repository, and without it the issue's write fails and the lane logs a warning.
