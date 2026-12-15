@@ -41,6 +41,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Console\Tester\CommandTester;
 
 #[Group('persistence')]
@@ -71,7 +74,7 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $override = $this->override('claude_code.main', 'five-hour', '95', '2026-12-09T08:00:00Z');
 
         $override->assertCommandIsSuccessful();
-        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling. It ended no budget back-off: an override ends one in effect only when it lifts the ceiling holding the account and runs for at least 5 minutes. A crash back-off can still hold the account until it ends.', $this->flat($override));
+        self::assertStringContainsString('Recorded a five-hour ceiling of 95% for claude_code.main until 2026-12-09 08:00:00 UTC. Start decisions and the account ranking use it until then, and from then on an older override still in force or else the configured ceiling. It ended no budget back-off. An override ends a budget back-off in effect only when it lifts the ceiling holding the account and runs for at least 5 minutes. A crash back-off can still hold the account until it ends.', $this->flat($override));
         self::assertSame([[
             'provider' => 'claude_code',
             'account' => 'main',
@@ -143,8 +146,38 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         $admitted = $this->startGuard()->decide($this->main(), 0);
         $this->clock->pinAt('2026-12-08T10:05:00Z');
 
-        self::assertStringContainsString('It lifts the ceiling that held the account, so it ended the budget back-off. A crash back-off can still hold the account until it ends.', $this->flat($override));
+        self::assertStringContainsString('It ended the budget back-off. An override ends a budget back-off in effect only when it lifts the ceiling holding the account and runs for at least 5 minutes. A crash back-off can still hold the account until it ends.', $this->flat($override));
         self::assertSame([StartDecision::Start, StartDecision::AtCeiling], [$admitted, $this->startGuard()->decide($this->main(), 0)]);
+    }
+
+    // The competing command runs at the first command's clock read when the account's lock is free then, as it could on another worker; when the lock is held it has to wait and runs after.
+    public function testAnOverrideCommittedByACompetingCommandIsAlwaysPlacedBeforeTheCommandThatWaitedForIt(): void
+    {
+        $this->readMainAt(92.0);
+        $this->backOff(SharedHold::BudgetBackOff);
+        $lock = self::getContainer()->get(AccountReadingLock::class);
+        self::assertInstanceOf(AccountReadingLock::class, $lock);
+        $competed = false;
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(function () use ($lock, &$competed): DateTimeImmutable {
+            $placement = $this->clock->now();
+            $probe = $lock->of($this->main());
+            if ($probe->acquire(false)) {
+                $probe->release();
+                $this->competeAt('2026-12-08T10:00:01Z');
+                $competed = true;
+            }
+
+            return $placement;
+        });
+
+        $status = $this->command($clock)(new SymfonyStyle(new ArrayInput([]), new BufferedOutput()), $this->input('95'));
+        if (!$competed) {
+            $this->competeAt('2026-12-08T10:00:01Z');
+        }
+
+        self::assertSame(Command::SUCCESS, $status);
+        self::assertSame([['95', '2026-12-08 10:00:00'], ['91', '2026-12-08 10:00:01']], array_map(static fn (array $row): array => [(string) $row['ceiling'], $row['placed_at']], $this->storedRows()));
     }
 
     public function testARelievingOverrideEndsTheBudgetBackOffAndKeepsACrashBackOff(): void
@@ -304,6 +337,37 @@ final class OverrideCeilingCommandTest extends KernelTestCase
         self::assertInstanceOf(MeasuredUse::class, $measured);
         $measured->record(new WindowReading($this->main(), UsageWindow::FiveHour, new Usage($fiveHour, new DateTimeImmutable('2026-12-08T12:00:00Z'))));
         $measured->record(new WindowReading($this->main(), UsageWindow::Weekly, new Usage(10.0, new DateTimeImmutable('2026-12-14T08:00:00Z'))));
+    }
+
+    // A ceiling that still holds the account at its reading of 92, so the competing override ends no back-off.
+    private function competeAt(string $now): void
+    {
+        $this->clock->pinAt($now);
+        $this->override('claude_code.main', 'five-hour', '91', '2026-12-08T11:00:00Z')->assertCommandIsSuccessful();
+    }
+
+    private function command(ClockInterface $clock): OverrideCeilingCommand
+    {
+        $services = self::getContainer();
+        $overrides = $services->get(DoctrineCeilingOverrides::class);
+        $guard = $services->get(CeilingStartGuard::class);
+        $lock = $services->get(AccountReadingLock::class);
+        self::assertInstanceOf(DoctrineCeilingOverrides::class, $overrides);
+        self::assertInstanceOf(CeilingStartGuard::class, $guard);
+        self::assertInstanceOf(AccountReadingLock::class, $lock);
+
+        return new OverrideCeilingCommand($overrides, $clock, $guard, $lock);
+    }
+
+    private function input(string $ceiling): OverrideCeilingInput
+    {
+        $input = new OverrideCeilingInput();
+        $input->account = 'claude_code.main';
+        $input->window = 'five-hour';
+        $input->ceiling = $ceiling;
+        $input->until = '2026-12-08T11:00:00Z';
+
+        return $input;
     }
 
     private function backOff(SharedHold $hold): void
