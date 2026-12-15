@@ -32,7 +32,7 @@ final class PushApprovalTest extends TestCase
         self::assertFalse($this->given(new IssueComment('owner', true, false, false, 'approve 1123456789abcdef0123456789abcdef01234567', self::POSTED)));
     }
 
-    public function testAShortCommitIdDoesNotCountBecauseABuilderCanMatchIt(): void
+    public function testAShortCommitIdDoesNotCountBecauseADeveloperCanMatchIt(): void
     {
         self::assertFalse($this->given(new IssueComment('owner', true, false, false, 'approve 0123456', self::POSTED)));
     }

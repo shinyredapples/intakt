@@ -26,8 +26,8 @@ final readonly class WorkersOnSleep implements ClockInterface
         private InMemoryTransport $queue,
         #[Autowire(service: 'intakt.test.mcp.reviewer_worker')]
         private ReviewWithReviewerHandler $reviewer,
-        #[Autowire(service: 'intakt.test.mcp.judge_worker')]
-        private DecideRoundHandler $judge,
+        #[Autowire(service: 'intakt.test.mcp.verdict_step_worker')]
+        private DecideRoundHandler $verdictStep,
     ) {
         $this->clock = new MockClock('2026-11-01 12:00:00', 'UTC');
     }
@@ -59,7 +59,7 @@ final readonly class WorkersOnSleep implements ClockInterface
     {
         match (true) {
             $message instanceof ReviewWithReviewer => ($this->reviewer)($message),
-            $message instanceof DecideRound => ($this->judge)($message),
+            $message instanceof DecideRound => ($this->verdictStep)($message),
             default => null,
         };
     }

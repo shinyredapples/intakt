@@ -131,7 +131,7 @@ final class PrecheckScriptTest extends TestCase
         self::assertSame("precheck clean\n", $run->getOutput());
     }
 
-    public function testNamesTheBuilderChoseNeverReachThePrecheckOutput(): void
+    public function testNamesTheDeveloperChoseNeverReachThePrecheckOutput(): void
     {
         $this->history->startBranch('side-PLANT', $this->base);
         $this->history->commitFile('PLANT-file.txt', "PLANT\n", 'feat: PLANT-message');
