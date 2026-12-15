@@ -51,18 +51,6 @@ final readonly class OwnerApprovedHeads
         }
     }
 
-    /**
-     * @throws ChangeNotFound
-     * @throws ForgeRateLimited
-     * @throws ForgeReadFailed
-     */
-    private function recordIfApproved(string $project, OpenChange $change, string $round): void
-    {
-        if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
-            $this->recordUnderThePublicationLock($project, $change, $round);
-        }
-    }
-
     // The round of the open owner findings and the round of the protected ask, which are two rounds when a later round of the head found owner-only findings, because the owner approves each verdict they were shown.
     /**
      * @return list<string>
@@ -76,6 +64,18 @@ final readonly class OwnerApprovedHeads
         ];
 
         return array_values(array_unique(array_filter($rounds, static fn (?string $round): bool => null !== $round)));
+    }
+
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    private function recordIfApproved(string $project, OpenChange $change, string $round): void
+    {
+        if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
+            $this->recordUnderThePublicationLock($project, $change, $round);
+        }
     }
 
     // Under the lock a publication of the change holds through its record, and read again there, because a pass that overlaps this one may have recorded the same approval, and a publication may have replaced the round, since the forge read; a busy lock leaves the approval to the next pass, which reads it again.
