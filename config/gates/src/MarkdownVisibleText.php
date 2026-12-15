@@ -96,8 +96,8 @@ final readonly class MarkdownVisibleText
     }
 
     /**
-     * @param list<int>                 $numbers
-     * @param list<string>              $lines
+     * @param list<int>                $numbers
+     * @param list<string>             $lines
      * @param array<int, list<string>> $comments
      *
      * @return array<int, array{string, list<string>}>
