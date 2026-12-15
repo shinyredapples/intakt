@@ -36,13 +36,13 @@ final readonly class SettleHead
 
         // Recorded before the stale check, because that check reads the new head from the repository and a commit not fetched yet must not keep a pending head from waiting its interval.
         $this->withoutRound->record($project->name, $decision);
+        // Right after the head's line and before the stale check, because that check keeps throwing while the repository cannot be read, and a cancelled head must not stay pending behind it; a refused status is logged, not thrown, so it skips nothing below.
+        $this->cancelled->publishFor($project->name, $decision);
         // Withdrawn before the stale check, because that check throws when the repository cannot be read and the head's next boot may pass or crash, so a withdrawal not owed by then would never be sent.
         $this->stale->noteRefusedHead($project, $decision);
         $this->stale->noteMovedHead($project, $decision->change, $task);
         // Settled only after the stale check, because an unchanged listing never names the head again, so a failed check must leave it queued.
         $this->withoutRound->settled($project->name, $decision);
-        // Last, because a refused status must not keep the head's line, its withdrawal or its lane mark from being written; a cancelled head is read again every interval, which sends it again.
-        $this->cancelled->publishFor($project->name, $decision);
     }
 
     public function retryOwed(WatchedProject $project, OpenChange $head): void

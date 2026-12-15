@@ -1917,6 +1917,19 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
     }
 
+    public function testACancelledHeadWhoseStaleCheckThrowsStillGetsExactlyOneStatus(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->queries->fetched = false;
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T10:05:00Z'));
+
+        $this->tick();
+
+        self::assertSame([['7', str_repeat(self::RED, 40), HeadStatus::Failure, 'The CI run was cancelled and no newer run replaced it.']], $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadRed, LedgerEventKind::HeadFailed], $this->ledger->kinds(), 'The stale check threw after the status was taken.');
+    }
+
     public function testACancelledRunThatANewerRunOfTheSameOriginReplacedPublishesNoStatus(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('5', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
