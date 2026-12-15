@@ -51,4 +51,19 @@ final class ContainerEngineTest extends TestCase
             self::assertStringStartsWith('INTAKT_CONTAINER_ENGINE is "'.$configured.'"', $refused->getMessage());
         }
     }
+
+    #[TestWith(['podman'])]
+    #[TestWith(['Docker'])]
+    public function testAValueTheEngineRefusesIsReportedAsRefusedWithoutThrowing(string $configured): void
+    {
+        self::assertTrue(new ContainerEngine($configured)->isRefused());
+    }
+
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith(['docker'])]
+    public function testAnEmptyOrDockerValueIsNotRefused(?string $configured): void
+    {
+        self::assertFalse(new ContainerEngine($configured)->isRefused());
+    }
 }

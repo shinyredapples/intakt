@@ -204,18 +204,70 @@ final readonly class ReviewRounds
      */
     public function laterOnItsHead(ReviewRound $round): array
     {
-        $later = [
-            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
-            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
-        ];
-
-        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later)));
+        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $this->laterRoundsOnItsHead($round))));
     }
 
-    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
+    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile; the owner findings' ledger line in the same transaction, so no approval is read against a publication that rolled back.
     public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
+        $this->withLockedRound($round->id(), function (ReviewRound $locked) use ($status, $ownerFindings): void {
+            $before = $locked->publishedOwnerFindings();
+            $locked->recordPublication($this->clock->now(), $status, $ownerFindings);
+            $this->ledger->ownerFindingsPublished($locked, $before);
+        });
+    }
+
+    // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
+    /**
+     * @return list<Uuid>
+     */
+    public function idsPublishedBeforeOwnerFindingsWereKept(): array
+    {
+        /** @var list<array{id: Uuid}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT r.id AS id FROM %s r WHERE r.publication.at IS NOT NULL AND r.publication.status IS NOT NULL AND r.publication.ownerFindings IS NULL AND r.publication.ownerFindingsAt IS NULL ORDER BY r.id', ReviewRound::class))
+            ->getArrayResult();
+
+        return array_column($rows, 'id');
+    }
+
+    // Checked again under the round's row lock, which a publication's record takes too, so a withdrawal recorded since keeps its own owner findings instead of the recovered ones.
+    public function recoverOwnerFindings(Uuid $roundId, OwnerFindings $ownerFindings): bool
+    {
+        $recovered = false;
+        $this->withLockedRound($roundId, function (ReviewRound $locked) use ($ownerFindings, &$recovered): void {
+            if ($locked->publishedBeforeOwnerFindingsWereKept()) {
+                $locked->recoverOwnerFindings($ownerFindings);
+                $this->recordRecoveredPublication($locked);
+                $recovered = true;
+            }
+        });
+
+        return $recovered;
+    }
+
+    // Narrowed by the columns only, because whether the round's ledger line is missing is read from the ledger (RoundLedger::listsOwnerFindingsOf()).
+    /**
+     * @return list<Uuid>
+     */
+    public function idsPublishedWithOpenOwnerFindings(): array
+    {
+        /** @var list<array{id: Uuid}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT r.id AS id FROM %s r WHERE r.publication.ownerFindings = :open ORDER BY r.id', ReviewRound::class))
+            ->setParameter('open', OwnerFindings::Open->value)
+            ->getArrayResult();
+
+        return array_column($rows, 'id');
+    }
+
+    // Under the round's row lock, and only while its kept owner findings are still open, because a publication recorded since replaced them and wrote its own line.
+    public function listUnlistedOwnerFindings(Uuid $roundId): bool
+    {
+        $listed = false;
+        $this->withLockedRound($roundId, function (ReviewRound $locked) use (&$listed): void {
+            $listed = OwnerFindings::Open === $locked->publishedOwnerFindings() && $this->recordRecoveredPublication($locked);
+        });
+
+        return $listed;
     }
 
     /**
@@ -278,6 +330,29 @@ final readonly class ReviewRounds
         }
 
         return $changes;
+    }
+
+    // Skipped once a later round of the head was published, because the watcher takes the head's newest publication line as the one in force, and a recovered older round appended after it would replace the newer round's findings with obsolete ones; the later round's own line, or its own recovery, speaks for the head. The check holds only because the caller (OwnerFindingsRecovery) holds the change's publication lock, which a publication of any round of the change holds through its record; this round's row lock alone does not stop another round's publication. For a round left under an old spelling, the later rounds include the canonical sequence's (laterRoundsOnItsHead()), because those are stored canonically and come after it.
+    private function recordRecoveredPublication(ReviewRound $locked): bool
+    {
+        if (array_any($this->laterRoundsOnItsHead($locked), static fn (ReviewRound $other): bool => $other->publishedAt() instanceof DateTimeImmutable)) {
+            return false;
+        }
+
+        $this->ledger->ownerFindingsPublished($locked, null);
+
+        return true;
+    }
+
+    /**
+     * @return list<ReviewRound>
+     */
+    private function laterRoundsOnItsHead(ReviewRound $round): array
+    {
+        return [
+            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
+            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
+        ];
     }
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.

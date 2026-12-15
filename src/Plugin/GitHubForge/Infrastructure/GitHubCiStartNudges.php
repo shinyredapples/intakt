@@ -26,27 +26,25 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
     #[Override]
     public function stateOf(string $project, ChangeId $change): BranchChangeState
     {
-        $number = $this->numberIn($project, $change);
-        $pull = $this->decoded($this->calls->readInPlace($this->pathOf($project, $number), [])->body);
+        $address = $this->addressIn($project, $change);
 
-        // Checked, because the answer is untrusted, and anything but this pull request's state is no read.
-        if ($number !== ($pull['number'] ?? null)) {
-            throw new ForgeReadFailed(sprintf('GitHub answered the read of pull request #%d with another one.', $number));
-        }
+        return $address->stateIn($this->decoded($this->calls->readInPlace($this->pathOf($project, $address->number), [])->body));
+    }
 
-        return match ([$pull['state'] ?? null, $pull['merged'] ?? null]) {
-            ['open', false] => BranchChangeState::Open,
-            ['closed', true] => BranchChangeState::Merged,
-            ['closed', false] => BranchChangeState::ClosedUnmerged,
-            default => throw new ForgeReadFailed(sprintf('GitHub answered the read of pull request #%d without a known state.', $number)),
-        };
+    // Without the check against the project's repository, because a verdict goes to the pull request its round names, as the post that follows it does.
+    /**
+     * @throws ForgeReadFailed
+     */
+    public function stateAt(PullRequestAddress $address): BranchChangeState
+    {
+        return $address->stateIn($this->decoded($this->calls->readInPlace($address->pullRequestPath(), [])->body));
     }
 
     // Closed and reopened, because GitHub sends a reopened event that starts the pull request's workflows, and nothing else of the pull request changes. The reopen is sent also when the close failed, because GitHub may have closed it anyway, and a pull request left closed would never be reviewed.
     #[Override]
     public function nudge(string $project, ChangeId $change): void
     {
-        $number = $this->numberIn($project, $change);
+        $number = $this->addressIn($project, $change)->number;
         try {
             $this->moveTo($project, $number, 'closed');
         } finally {
@@ -58,11 +56,11 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
     /**
      * @throws ChangeNotFound
      */
-    private function numberIn(string $project, ChangeId $change): int
+    private function addressIn(string $project, ChangeId $change): PullRequestAddress
     {
         $address = PullRequestAddress::of($change);
 
-        return $address->isIn($this->repositories->addressOf($project)) ? $address->number : throw ChangeNotFound::named($change);
+        return $address->isIn($this->repositories->addressOf($project)) ? $address : throw ChangeNotFound::named($change);
     }
 
     private function pathOf(string $project, int $number): string

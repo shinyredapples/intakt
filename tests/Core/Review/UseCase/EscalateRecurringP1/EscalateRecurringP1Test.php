@@ -63,7 +63,10 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalationHandler
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\TransientEscalationFailures;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -722,6 +725,17 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->escalateQueued($this->rejecting());
 
         self::assertEquals([new StartReviewAtHead(new StartReview('alpha', RoundFixture::TASK, new RequestedRound(self::CHANGE, 3, new ChangeSource('/repos/alpha', 'main'))), new CommitId(self::HEAD_B))], $this->fixture->reviewStarts->starts);
+    }
+
+    // The start of the re-review found the pull request merged, so the rejection is settled with no round started and no failure to retry.
+    public function testARejectionWhoseReReviewStopsForAMergedPullRequestSettlesWithoutStartingARound(): void
+    {
+        $this->recurredFromARepository();
+        $this->fixture->reviewStarts->failure = PullRequestClosed::before(new ChangeId(self::CHANGE), BranchChangeState::Merged);
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertSame([null, []], [$this->fixture->reviewStarts->failure, $this->fixture->reviewStarts->starts]);
     }
 
     public function testAConfirmationAndAFailedEscalationStartNoRound(): void

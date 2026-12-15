@@ -40,7 +40,8 @@ final readonly class GitHubForge implements Forge, ForgeWrites
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
-    private const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
+    // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
+    public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
     private const string STATUS_CONTEXT = 'intakt/review';
     private const string JSON = 'application/vnd.github+json';
@@ -57,6 +58,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         private VerdictLocks $verdictLocks,
         private GitHubAppSetting $app,
         private PullRequestOpenFindings $openFindings,
+        private VerdictsWhileOpen $whileOpen,
     ) {
     }
 
@@ -135,12 +137,11 @@ final readonly class GitHubForge implements Forge, ForgeWrites
     // No stale check, because the status and the comment name the head they judge, so a head that moved on keeps its own verdict.
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool
     {
-        return $this->app->whenConfigured(fn () => $this->publishAsTheApp($change, $verdict));
+        return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
     }
 
-    private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): void
+    private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
     {
-        $address = PullRequestAddress::of($change);
         $comments = [...$verdict->comments()];
         // The asks scanned as GitHub shows them, without tags and entities, because a file name in an ask is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules.
         $rendered = array_map(static fn (string $ask): string => html_entity_decode(strip_tags($ask), ENT_QUOTES | ENT_HTML5, 'UTF-8'), [...$verdict->ownerAsks]);
@@ -149,29 +150,11 @@ final readonly class GitHubForge implements Forge, ForgeWrites
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
-        // Held from the read of the comments to the last post, because the read decides whether the comment is posted.
-        $this->verdictLocks->whileHeld($verdict->token, fn () => $this->postVerdict($address, $verdict, $comments));
-    }
-
-    /**
-     * @param list<string> $comments
-     */
-    private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $comments): void
-    {
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
         $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
-        foreach ($this->comments->bodiesNotYetPosted($address, $marked) as $body) {
-            $this->post($address->issuePath().'/comments', ['body' => $body]);
-        }
 
-        // Before the status, so a head never shows the approval without the findings it leaves open.
-        $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
-
-        $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, [
-            'state' => $verdict->status->value,
-            'context' => self::STATUS_CONTEXT,
-            'description' => $verdict->description,
-        ]);
+        // Held from the read of the comments and the pull request to the last post, because those reads decide whether anything is posted.
+        return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
     }
 
     // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; the marker names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
@@ -185,6 +168,37 @@ final readonly class GitHubForge implements Forge, ForgeWrites
         $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
 
         return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
+    }
+
+    // The comments are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
+    /**
+     * @param array<string, list<string>> $marked
+     */
+    private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
+    {
+        $address = PullRequestAddress::of($change);
+        $bodies = $this->comments->bodiesNotYetPosted($address, $marked);
+
+        return $this->whileOpen->postedWhileOpen($change, $verdict->head, fn () => $this->postVerdict($address, $verdict, $bodies));
+    }
+
+    /**
+     * @param list<string> $bodies
+     */
+    private function postVerdict(PullRequestAddress $address, PublishedVerdict $verdict, array $bodies): void
+    {
+        foreach ($bodies as $body) {
+            $this->post($address->issuePath().'/comments', ['body' => $body]);
+        }
+
+        // Before the status, so a head never shows the approval without the findings it leaves open.
+        $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
+
+        $this->post($address->repositoryPath().'/statuses/'.$verdict->head->hash, [
+            'state' => $verdict->status->value,
+            'context' => self::STATUS_CONTEXT,
+            'description' => $verdict->description,
+        ]);
     }
 
     private function isStale(Change $change): bool

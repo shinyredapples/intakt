@@ -1,0 +1,1 @@
+{"url":"https://api.github.com/repos/acme/widget/pulls/24","html_url":"https://github.com/acme/widget/pull/24","number":24,"state":"open","user":{"login":"acme-builder[bot]","id":207,"type":"Bot"},"head":{"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","sha":"4444444444444444444444444444444444444444"}}

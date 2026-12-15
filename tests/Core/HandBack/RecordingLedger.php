@@ -13,6 +13,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Tests\Support\EventsReadFrom;
 use LogicException;
 use Override;
 use Symfony\Component\Uid\Uuid;
@@ -88,6 +90,18 @@ final class RecordingLedger implements Ledger
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
+    }
+
+    #[Override]
+    public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+    }
+
+    #[Override]
+    public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return new EventsReadFrom($this->recorded)->read($first, $subjects, ...$kinds);
     }
 
     #[Override]

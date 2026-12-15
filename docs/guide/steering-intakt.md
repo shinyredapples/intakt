@@ -43,7 +43,7 @@ Every issue or pull request has one driver: Intakt or you. Two labels switch it 
 
 Until `take-over` is built, outside work is handled this way ([contributor guide](../../CONTRIBUTING.md#how-your-issue-or-pull-request-is-handled)):
 - An issue from someone without write access is not built as it stands. A maintainer opens a task of their own from it, with the issue's text copied between `<!-- external -->` and `<!-- /external -->`.
-- A pull request from someone without write access, in a repository Intakt watches, is reviewed once CI on its head is green and the review lane admits it, with no label. When that repository's CI skips its jobs on a fork's pull request, the skipped jobs count as green, so the review follows the approved run. The review only reads it (its code is never started), and a maintainer merges it by hand.
+- A pull request from someone without write access, in a repository Intakt watches, is reviewed once the review lane admits its head (CI finished or pending 30 minutes), with no label. When that repository's CI skips its jobs on a fork's pull request, the skipped jobs count as green, so the review follows the approved run. The review only reads it (its code is never started), and a maintainer merges it by hand.
 
 The Technical writer has its own trigger, the label `review:technical_writer` on a pull request: with it, the writer also reads changed reference and technical pages, not only the user guide, these guides and the README. A change with no changed page under `docs/` and no README still gets no writer, label or not, and `review:full` does not add it.
 
@@ -81,11 +81,12 @@ When a Developer needs a decision the task doesn't cover, it doesn't guess: it e
 
 ## Approving
 
-When something needs you, the dashboard's "Waiting on you" column says exactly what to do. You are asked only about a version that has passed review and CI; one that reviewers sent back reaches you again once its fix has passed, as a new version to approve. (Planned:) A decision only you can make, such as a new package from an outside company, is asked as soon as it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
+When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked only about a version that passed review and CI; one sent back reaches you again as a new version once its fix passed. (Planned:) A decision only you can make, such as a new outside package, is asked once it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
 
 | What | How |
 |---|---|
 | merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
+| an owner finding *(planned)* | `approve <sha>` after its review's comment |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 

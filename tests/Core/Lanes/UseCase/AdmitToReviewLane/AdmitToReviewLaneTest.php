@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
@@ -620,10 +621,29 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->queueChange('widgets', '8', self::REPLACEMENT);
         $this->issuer = $this->lane($this->recordedPerCommit([self::HEAD => self::GREEN, self::REPLACEMENT => self::GREEN]));
 
-        $admitted = $this->issuer->admit('widgets', [new ChangeId('7')]);
+        $admitted = $this->issuer->admit('widgets', [new ChangeId('7')], 2);
 
         $other = $this->heads()->queued('widgets', new ChangeId('8'));
         self::assertSame([[['widgets', '7', self::HEAD]], '10:00:00', 0], [$this->identitiesOf($admitted), $other?->lookAgainAt->format('H:i:s'), $other?->looks]);
+    }
+
+    public function testAProjectAdmissionWithNoFreeReviewSlotAdmitsNoFinishedHeadAndLeavesItDue(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+
+        $admitted = $this->admitIn('widgets', [self::HEAD => self::GREEN], 0);
+
+        self::assertSame([[], '10:00:00'], [$admitted, $this->queued('widgets')->lookAgainAt->format('H:i:s')]);
+    }
+
+    public function testAProjectAdmissionWithOneFreeReviewSlotAdmitsOneOfTwoFinishedHeads(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        $this->queueChange('widgets', '8', self::REPLACEMENT);
+
+        $admitted = $this->admitIn('widgets', [self::HEAD => self::GREEN, self::REPLACEMENT => self::GREEN], 1);
+
+        self::assertCount(1, $admitted);
     }
 
     public function testAProjectWithoutADueHeadAdmitsNothingAndReadsNoCi(): void
@@ -784,9 +804,9 @@ final class AdmitToReviewLaneTest extends KernelTestCase
                 return new CommitId(AdmitToReviewLaneTest::HEAD);
             }
 
-            public function admittedOnFinishedCi(): bool
+            public function admittedBy(): AdmittedBy
             {
-                return true;
+                return AdmittedBy::FinishedCi;
             }
         };
 
@@ -1008,11 +1028,11 @@ final class AdmitToReviewLaneTest extends KernelTestCase
      *
      * @return list<AdmittedReviewHead>
      */
-    private function admitIn(string $project, array $answers): array
+    private function admitIn(string $project, array $answers, int $freeSlots = 2): array
     {
         $this->issuer = $this->lane($this->recordedPerCommit($answers));
 
-        return $this->issuer->admit($project, [new ChangeId('7'), new ChangeId('8')]);
+        return $this->issuer->admit($project, [new ChangeId('7'), new ChangeId('8')], $freeSlots);
     }
 
     // Keyed by commit, because one project's changes differ only by their heads; the recorded runs belong to HEAD, so the answer is mapped for HEAD and handed back as the asked head's. Each read's project is kept, so a test sees which projects' CI was read.

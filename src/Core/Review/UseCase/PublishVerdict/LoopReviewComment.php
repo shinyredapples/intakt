@@ -22,7 +22,7 @@ final readonly class LoopReviewComment
     private const int SHORT_HEAD = 12;
     private const string COMMENT_OPENER = '<!--';
     private const string OPEN_P2S_HEADING = '**Open P2 findings** (head %s)';
-    private const string OPEN_P2S_INTRO = 'The panel approved this head on a split vote: one Code reviewer asked for changes with only these P2 findings, so they are still open.';
+    private const string OPEN_P2S_INTRO = 'The Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.';
 
     /**
      * @param list<Finding> $findings

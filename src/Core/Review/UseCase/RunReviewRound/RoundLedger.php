@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -42,6 +43,7 @@ use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
 use Intakt\Core\Review\Contract\VerdictStepFailed;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\OnePerPlace;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
@@ -84,10 +86,31 @@ final readonly class RoundLedger
         ));
     }
 
-    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it; the round is the subject, because the starts of one round are then read through the index without reading every other round's.
+    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it.
     public function reviewerStarted(RoundReviewer $reviewer): void
     {
-        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $reviewer->round()->id()->toRfc4122());
+        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $this->subjectOf($reviewer));
+    }
+
+    // Only when the stored owner findings change, so a publication taken again (a retry, an owner ask) keeps the moment an approval is counted from; skipped for a round whose head cannot be read, which no owner can approve.
+    public function ownerFindingsPublished(ReviewRound $round, ?OwnerFindings $before): void
+    {
+        $now = $round->publishedOwnerFindings();
+        $head = $round->headHash();
+
+        if ($before === $now || !$now instanceof OwnerFindings || null === $head) {
+            return;
+        }
+
+        $this->append(LedgerEventKind::OwnerFindingsPublished, new OwnerFindingsPublished($round->id()->toRfc4122(), $round->project(), $round->change(), $head, $now->value));
+    }
+
+    // By the round's id as the payload stores it, because a release before this line existed published rounds without one, and the watcher awaits no approval of a round without its line.
+    public function listsOwnerFindingsOf(ReviewRound $round): bool
+    {
+        $mention = new Mentions('"round":'.json_encode($round->id()->toRfc4122(), JSON_THROW_ON_ERROR));
+
+        return [] !== iterator_to_array($this->ledger->readOfKindsMentioning($mention, LedgerEventKind::OwnerFindingsPublished), false);
     }
 
     // The mode goes with each verdict, because the mode of its moment is lost once the project is switched; so does a pinned fallback, because no catch-up row names the router provider that answered.
@@ -103,7 +126,7 @@ final readonly class RoundLedger
             fallbackModel: $review->fallbackModel,
             fallbackFor: $review->fallbackFor,
             proof: $verdict->proof(),
-        ));
+        ), $this->subjectOf($reviewer));
     }
 
     // Under the ids of the change's finding ledger, because those are the ids the act list and the judge's merges name, so the dashboard can tell which reviewers reported an act entry.
@@ -124,23 +147,23 @@ final readonly class RoundLedger
             ...$this->identify($reviewer),
             substitute: $substitute,
             model: $model ?? $this->substituteModelOf($reviewer, $substitute),
-        ));
+        ), $this->subjectOf($reviewer));
     }
 
     public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
     {
-        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure));
+        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure), $this->subjectOf($reviewer));
     }
 
     public function reviewerBlocked(RoundReviewer $reviewer, string $reason): void
     {
-        $this->append(LedgerEventKind::ReviewerBlocked, new ReviewerBlocked(...$this->identify($reviewer), reason: $reason));
+        $this->append(LedgerEventKind::ReviewerBlocked, new ReviewerBlocked(...$this->identify($reviewer), reason: $reason), $this->subjectOf($reviewer));
     }
 
     // Answers every stop request of this reviewer recorded before it, because the ledger orders them by place.
     public function reviewerStopped(RoundReviewer $reviewer): void
     {
-        $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)));
+        $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)), $this->subjectOf($reviewer));
     }
 
     // Both rows for each interrupted step, because the outage is told only by the step that met it; the round is the subject, so a round's rows are read through the index.
@@ -308,7 +331,13 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    // Every row of a reviewer is appended about its round, because the board then reads the rows of the rounds it shows through the subject index without loading any other round's (#4859).
+    private function subjectOf(RoundReviewer $reviewer): string
+    {
+        return $reviewer->round()->id()->toRfc4122();
+    }
+
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

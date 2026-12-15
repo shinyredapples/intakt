@@ -19,7 +19,10 @@ final readonly class VerdictLocks
     }
 
     // Not waited for, because the busy delivery fails, is retried and then finds the comment the other one posted.
-    public function whileHeld(ReviewToken $round, Closure $publish): void
+    /**
+     * @param Closure(): bool $publish
+     */
+    public function whileHeld(ReviewToken $round, Closure $publish): bool
     {
         $lock = $this->locks->createLock(GitHubForgeServices::VERDICT_LOCK_PREFIX.$round->value);
         if (!$lock->acquire()) {
@@ -27,7 +30,7 @@ final readonly class VerdictLocks
         }
 
         try {
-            $publish();
+            return $publish();
         } finally {
             $lock->release();
         }

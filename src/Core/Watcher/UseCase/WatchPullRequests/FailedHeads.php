@@ -12,6 +12,7 @@ use Intakt\Core\Budget\Contract\InstallWideFailures;
 use Intakt\Core\Disk\Contract\NewWorkHeld;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Watcher\Domain\HeadFailure;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -39,6 +40,7 @@ final readonly class FailedHeads
         private InstallWideFailures $installWide,
         private LoggerInterface $logger,
         private ManagerRegistry $doctrine,
+        private ReviewSlots $slots,
     ) {
     }
 
@@ -186,6 +188,8 @@ final readonly class FailedHeads
     {
         if (self::HAND_OVER_AFTER === $failures) {
             $this->ledger->headHandedOver($failure, $failures, $retryAt);
+            // A round of the handed-over head is abandoned, so its review slot is free once the hand-over commits.
+            $this->slots->endHandedOver($failure->project, $failure->head);
 
             return;
         }

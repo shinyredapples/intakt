@@ -24,6 +24,8 @@ final class PhpLooseScan
     private bool $lateImport = false;
     // The closer of the top-level attribute being read, because its arguments may hold a closure that declares something, and the declaration after it still starts at the top level.
     private ?int $attributeEnd = null;
+    // The terminator of the last constant statement, because it ends a statement the scan already read even where a closing brace in the initializer made it look like a new one.
+    private ?int $constantEnd = null;
     private int $namespaces = 0;
     private string $namespace = '';
     private PhpImports $imports;
@@ -83,13 +85,7 @@ final class PhpLooseScan
         $this->atStart = false;
 
         if ($this->tokens->isStatementEnd($i)) {
-            if ($this->isEmptyStatement($i)) {
-                $this->markCode();
-            }
-
-            $this->blocks->forgetExpectedBody();
-
-            return $this->startStatement($i);
+            return $this->statementEnd($i);
         }
 
         if ($this->tokens->is($i, ['}'])) {
@@ -101,12 +97,16 @@ final class PhpLooseScan
         return $this->atTopLevelStart ? $this->topLevel($i) : $this->code($i);
     }
 
-    // An empty statement is a top-level statement of its own, so the one rule (only a namespace, declare, import or declaration before a proof) holds without exceptions. A `;` after a `}` is left alone, because it may end an expression that holds a closure (`const BOOT = static function () {};`).
-    private function isEmptyStatement(int $i): bool
+    // A lone `;` at the start of a top-level statement counts as code, because an empty statement is no namespace, declare, import or declaration; a constant's terminator is exempt, because a brace in its initializer also puts it there.
+    private function statementEnd(int $i): int
     {
-        $before = $this->tokens->previous($i);
+        $this->blocks->forgetExpectedBody();
 
-        return $this->atTopLevelStart && $this->tokens->is($i, [';']) && (null === $before || $this->tokens->is($before, [';', '{', T_CLOSE_TAG, T_INLINE_HTML]));
+        if ($this->atTopLevelStart && $this->tokens->is($i, [';']) && $i !== $this->constantEnd) {
+            $this->markCode();
+        }
+
+        return $this->startStatement($i);
     }
 
     private function markCode(): void
@@ -206,8 +206,9 @@ final class PhpLooseScan
     private function constants(int $i, array $owner): int
     {
         $this->statementBefore = $this->statementBefore || $this->atTopLevelStart;
+        $this->constantEnd = $this->tokens->statementEnd($i);
 
-        foreach ($this->tokens->constantNamesBetween($i, $this->tokens->statementEnd($i)) as $name) {
+        foreach ($this->tokens->constantNamesBetween($i, $this->constantEnd) as $name) {
             $this->record(['kind' => 'constant', 'name' => $owner['name'].$name, 'certain' => $owner['certain']]);
         }
 

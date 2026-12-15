@@ -90,4 +90,6 @@ enum LedgerEventKind: string
     case ReviewCyclesHandedOver = 'review_cycles_handed_over';
     case RedCiSentBack = 'red_ci_sent_back';
     case HeadReopened = 'head_reopened';
+    case OwnerFindingsPublished = 'owner_findings_published';
+    case OwnerApprovedHead = 'owner_approved_head';
 }

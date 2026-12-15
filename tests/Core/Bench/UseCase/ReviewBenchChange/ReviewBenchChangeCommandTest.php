@@ -111,7 +111,7 @@ final class ReviewBenchChangeCommandTest extends TestCase
         $display = $tester->getDisplay();
         self::assertStringContainsString('change: free-shipping', $display);
         self::assertStringContainsString('reviewer prompt: '.new HashedReviewPrompts()->hashes()->reviewer, $display);
-        self::assertStringContainsString('judge prompt: '.hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $display);
+        self::assertStringContainsString('verdict step prompt: '.hash('sha256', VerdictStepPrompt::INSTRUCTIONS), $display);
         self::assertStringContainsString("reviewer role-1 (standard)\n  caught: free-shipping-boundary\n  missed: \n  false alarms: 0\n  harness failure: -\n  tokens: 500 in, 40 out, 1 calls\n  time: 3000 ms", $display);
         self::assertStringContainsString('act: F1 src/shipping.js:', $display);
     }
@@ -178,7 +178,7 @@ final class ReviewBenchChangeCommandTest extends TestCase
 
     private function review(): ChangeReview
     {
-        $finding = new Finding('F1', Severity::P1, 'src/shipping.js', $this->plantedLine(), null, 'Off by one.', FixableBy::Builder, false, null, null);
+        $finding = new Finding('F1', Severity::P1, 'src/shipping.js', $this->plantedLine(), null, 'Off by one.', FixableBy::Developer, false, null, null);
         $reviewer = new ReviewerOutcome('role-1', Tier::Standard, new Verdict(Decision::Changes, [$finding], [], []), null, new RoundTokens(1, 500, 0, 0, 0, 40, 540), 3000, new ModelNames());
 
         return new ChangeReview('round', 1, Decision::Changes, [], [$finding], new RoundTokens(1, 500, 0, 0, 0, 40, 540), Cost::none(), new BlockReasons(), reviewers: [$reviewer]);

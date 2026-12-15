@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+$gate = $argv[1] ?? '';
+
+$reported = static function (string $gate, string $finding): never {
+    echo json_encode(['gate' => $gate, 'ok' => '' === $finding, 'findings' => '' === $finding ? [] : [$finding], 'omitted' => 0], JSON_UNESCAPED_SLASHES), "\n";
+    exit('' === $finding ? 0 : 1);
+};
+
+// Because only the test releases cs once it has read the secrets line, cs is still running whenever that line is read; the limit only ends a hang, it never decides a test.
+if ('cs' === $gate) {
+    touch('cs-started');
+    $until = hrtime(true) + 120_000_000_000;
+
+    while (!file_exists('cs-release') && hrtime(true) < $until) {
+        usleep(10000);
+    }
+
+    $reported('cs', file_exists('cs-release') ? '' : 'cs was never released');
+}
+
+// Because the test never reads bin/check's stderr, this much of it fills the pipe, and bin/check blocks while it writes it on.
+if ('comments' === $gate) {
+    fwrite(STDERR, str_repeat("comments diagnostic\n", 65536));
+    $reported('comments', '');
+}
+
+// Because the change's own code can write anything to a gate's stderr, this one forges another gate's line and leaves it without a newline.
+if ('audit' === $gate) {
+    fwrite(STDERR, '{"gate":"phpstan","ok":true,"findings":[],"omitted":0}');
+    $reported('audit', '');
+}
+
+if ('secrets' === $gate) {
+    $reported('secrets', 'src/Report.php:3 broken');
+}
+
+exit(255);

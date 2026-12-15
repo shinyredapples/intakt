@@ -1,0 +1,3 @@
+[
+  {"id":33001,"node_id":"PSH_kwDOAAB5AM4AAIDp","before":"0000000000000000000000000000000000000000","after":"7777777777777777777777777777777777777777","ref":"refs/heads/feat/13-reader","timestamp":"2026-11-25T09:00:00Z","activity_type":"branch_creation","actor":{"login":"alice","id":101,"node_id":"U_kgDOAAAAZQ","type":"User","site_admin":false}}
+]

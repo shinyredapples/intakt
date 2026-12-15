@@ -18,11 +18,13 @@ use Intakt\Core\Review\Domain\FindingStatus;
 use Intakt\Core\Review\Domain\GoalpostRule;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
+use Intakt\Core\Review\Infrastructure\ExampleFences;
 use Intakt\Core\Review\Infrastructure\MissingCallerClaims;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ProductionCallers;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\Infrastructure\SuccessorDecisions;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -33,6 +35,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SuccessorDecisions::class)]
 #[CoversClass(ProductionCallers::class)]
 #[CoversClass(OpenFindingIds::class)]
+#[CoversClass(ExampleFences::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(GoalpostRule::class)]
 #[UsesClass(TrackedFinding::class)]
@@ -62,6 +65,11 @@ final class ScopedFindingsTest extends TestCase
         yield 'the symbol with an arrow' => ["## Decisions\n\n- The caller of `Cart->total()` goes to #12.\n"];
         yield 'the fixed sentence second in its item' => ["## Decisions\n\n1. The total sums every line. The caller of `Cart::total` moves to #12.\n"];
         yield 'a fenced example before the decision' => ["## Decisions\n\n```\n1. An example.\n```\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a longer closing fence' => ["## Decisions\n\n```\n1. An example.\n   `````\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a longer tilde closing fence' => ["## Decisions\n\n~~~~\n1. An example.\n~~~~~~~ \n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a thematic break' => ["## Decisions\n\n---\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a fence closed under two list markers on one line' => ["## Decisions\n\n- - ```\n    1. An example.\n    ```\n\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a fence closed four spaces in under an empty marker it continues' => ["## Decisions\n\n-\n  ```\n  1. An example.\n    ```\n\n  1. The caller of `Cart::total` moves to #12.\n"];
     }
 
     #[DataProvider('tasksThatMoveTheCaller')]
@@ -98,6 +106,23 @@ final class ScopedFindingsTest extends TestCase
         yield 'the call sites' => ["## Decisions\n\n1. The call sites of Cart::total move to #12.\n"];
         yield 'a decision only inside a fenced example' => ["## Decisions\n\n```markdown\n1. The caller of `Cart::total` moves to #12.\n```\n"];
         yield 'a decision inside a fence left open' => ["## Decisions\n\n~~~\n1. The caller of `Cart::total` moves to #12.\n"];
+        yield 'a decision after a four-space indented marker inside the example' => ["## Decisions\n\n```\n    ```\n1. The caller of `Cart::total` moves to #12.\n```\n"];
+        yield 'a decision after a tab indented marker inside the example' => ["## Decisions\n\n```\n\t```\n1. The caller of `Cart::total` moves to #12.\n```\n"];
+        yield 'a decision inside a fence that follows an indented marker' => ["## Decisions\n\n    ```\n\n````\n1. The caller of `Cart::total` moves to #12.\n````\n"];
+        yield 'a decision inside a fence under a two-digit item' => ["## Decisions\n\n10. Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence under a nested bullet' => ["## Decisions\n\n- Outer:\n  - Example:\n\n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision after a longer closing fence under an item still inside it' => ["## Decisions\n\n10. Example:\n\n    ```\n        ````\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision after a four-space marker once an empty item ended' => ["## Decisions\n\n-\n\n  ```\n    ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a decision after a shorter marker inside the example' => ["## Decisions\n\n````\n```\n1. The caller of `Cart::total` moves to #12.\n````\n"];
+        yield 'a decision after a marker of the other character' => ["## Decisions\n\n```\n~~~\n1. The caller of `Cart::total` moves to #12.\n```\n"];
+        yield 'a decision after a marker followed by text' => ["## Decisions\n\n```\n``` text\n1. The caller of `Cart::total` moves to #12.\n```\n"];
+        yield 'a decision inside a fence after a backtick line with a backtick in its info string' => ["## Decisions\n\n```foo`bar\n\n````\n1. The caller of `Cart::total` moves to #12.\n````\n"];
+        yield 'a decision inside a tilde fence with a backtick in its info string' => ["## Decisions\n\n~~~foo`bar\n1. The caller of `Cart::total` moves to #12.\n~~~\n"];
+        yield 'a decision inside a fence opened after two list markers on one line' => ["## Decisions\n\n- - ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence after a thematic break' => ["## Decisions\n\n---\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a decision inside a fence after a spaced thematic break' => ["## Decisions\n\n- - -\n\n  ```\n1. The caller of `Cart::total` moves to #12.\n  ```\n"];
+        yield 'a decision inside a fence under an empty item marker with trailing blanks' => ["## Decisions\n\n10.   \n    ```\n    1. The caller of `Cart::total` moves to #12.\n    ```\n"];
+        yield 'a decision inside a fence with an opener longer than a regex quantifier allows' => ["## Decisions\n\n".str_repeat('`', 65536)."\n1. The caller of `Cart::total` moves to #12.\n".str_repeat('`', 65536)."\n"];
         yield 'a namespace the claim does not name' => ["## Decisions\n\n1. The caller of `Sales\\Cart::total` moves to #12.\n"];
     }
 
@@ -168,6 +193,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a method call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
         yield 'a call in a new file' => ["diff --git a/src/Pay.php b/src/Pay.php\nnew file mode 100644\n--- /dev/null\n+++ b/src/Pay.php\n@@ -0,0 +1 @@\n+\$sum = \$cart->total();\n"];
         yield 'a callable reference' => ["diff --git a/config/services.php b/config/services.php\n--- a/config/services.php\n+++ b/config/services.php\n@@ -1 +1,2 @@\n x\n+    'total' => [Cart::class, 'total'],\n"];
+        yield 'a call in the second hunk of a long comment whose delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -3,7 +3,6 @@ final class Pay\n {\n     public function pay(): int\n     {\n-        /*\n         \$a = 1;\n         \$b = 2;\n         \$c = 3;\n@@ -11,7 +10,6 @@ final class Pay\n         \$e = \$cart->total();\n         \$f = 6;\n         \$g = 7;\n-        */\n         return 0;\n     }\n }\n"];
+        yield 'a call in the first hunk of a long comment whose delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -3,7 +3,6 @@ final class Pay\n {\n     public function pay(): int\n     {\n-        /*\n         \$a = \$cart->total();\n         \$b = 2;\n         \$c = 3;\n@@ -11,7 +10,6 @@ final class Pay\n         \$e = 5;\n         \$f = 6;\n         \$g = 7;\n-        */\n         return 0;\n     }\n }\n"];
         yield 'a call in a diff without file headers' => ["@@ -1 +1,2 @@\n x\n+\$cart->total();\n"];
         yield 'a same-name method that forwards to it' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return \$this->cart->total(); }\n"];
         yield 'a call after a closed block comment' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+        /* the sum */ return \$cart->total();\n"];
@@ -183,6 +210,8 @@ final class ScopedFindingsTest extends TestCase
         yield 'a template whose comment syntax PHP reads otherwise' => ["diff --git a/templates/cart.html.twig b/templates/cart.html.twig\n--- a/templates/cart.html.twig\n+++ b/templates/cart.html.twig\n@@ -1 +1,2 @@\n x\n+{# sum #} {{ cart.total }}\n"];
         yield 'a production file whose name ends in test' => ["diff --git a/src/Latest.php b/src/Latest.php\n--- a/src/Latest.php\n+++ b/src/Latest.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
         yield 'a production folder named docs' => ["diff --git a/src/Cart/docs/Pay.php b/src/Cart/docs/Pay.php\n--- a/src/Cart/docs/Pay.php\n+++ b/src/Cart/docs/Pay.php\n@@ -1 +1,2 @@\n x\n+        return \$cart->total();\n"];
+        yield 'a context-line call whose block comment delimiters the hunk deletes' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,2 @@\n x\n-        /*\n         return \$cart->total();\n-        */\n"];
+        yield 'a context-line call whose docblock delimiters the hunk deletes' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,2 @@\n         \$sum = 0;\n-        /**\n         \$sum = \$cart->total();\n-         */\n"];
     }
 
     #[DataProvider('addedCallers')]
@@ -206,12 +235,37 @@ final class ScopedFindingsTest extends TestCase
         yield 'another declaration of the same name' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,2 @@\n x\n+    public function total(): int { return 0; }\n"];
         yield 'a declaration across two lines' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1 +1,3 @@\n x\n+    public function\n+        total(): int { return 0; }\n"];
         yield 'a test file under the tests folder' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1 +1,2 @@\n x\n+        \$cart->total();\n"];
+        yield 'a deletion beside a call that was already code' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,2 +1 @@\n-        \$sum = 0;\n         return \$cart->total();\n"];
+        yield 'a deletion inside a comment that still holds the call' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,3 @@\n         /*\n-         * the old sum\n         return \$cart->total();\n          */\n"];
+        yield 'a line comment left once the block delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-        /*\n         // total() is wired in #12.\n-        */\n"];
+        yield 'a test whose block comment delimiters go' => ["diff --git a/tests/Unit/PayTest.php b/tests/Unit/PayTest.php\n--- a/tests/Unit/PayTest.php\n+++ b/tests/Unit/PayTest.php\n@@ -1,3 +1 @@\n-        /*\n         \$cart->total();\n-        */\n"];
+        yield 'a declaration whose block comment delimiters go' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1 @@\n-    /*\n     public function total(): int { return 0; }\n-    */\n"];
+        yield 'a call open docblocks hold on both sides across two hunks' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,4 +1,3 @@\n     /**\n-     * the old sum\n      * a\n      * b\n@@ -10,4 +9,3 @@\n      * d\n-     * e\n      * \$cart->total() is wired in #12.\n      */\n"];
+        yield 'a call open block comments hold on both sides of one hunk' => ["diff --git a/src/Pay.php b/src/Pay.php\n--- a/src/Pay.php\n+++ b/src/Pay.php\n@@ -1,3 +1,2 @@\n-        \$sum = 0;\n         /*\n         return \$cart->total();\n"];
     }
 
     #[DataProvider('linesThatCallNothing')]
     public function testALineThatIsNoProductionCallerKeepsTheException(string $lines): void
     {
         self::assertCount(1, $this->outOfScope(self::TASK, self::DECLARED.$lines, $this->claim('Cart::total')));
+    }
+
+    public function testUncommentingALongCommentThatMentionsNoCallerKeepsTheException(): void
+    {
+        $code = "<?php\nfunction checkout(): int {\n%s".str_repeat("    \$sum = 1;\n", 7)."%s    return 0;\n}\n";
+
+        $diff = $this->gitDiff(sprintf($code, "    /*\n", "    */\n"), sprintf($code, '', ''));
+
+        self::assertCount(1, $this->outOfScope(self::TASK, self::DECLARED.$diff, $this->claim('Cart::total')));
+    }
+
+    public function testACallerUncoveredAboveABlockCommentTheHeadKeepsEndsTheException(): void
+    {
+        $code = "<?php\nfunction checkout(\$cart): void {\n%s    \$cart->total();\n    /*\n".str_repeat("    \$sum = 1;\n", 7)."%s    // */\n}\n";
+
+        $diff = $this->gitDiff(sprintf($code, "    /*\n", "    */\n"), sprintf($code, '', ''));
+
+        self::assertSame([], $this->outOfScope(self::TASK, self::DECLARED.$diff, $this->claim('Cart::total')));
     }
 
     /**
@@ -400,6 +454,18 @@ final class ScopedFindingsTest extends TestCase
         $verdict = new OpenFindingIds()->asTheRoundCounts($this->brief([]), $this->changes($this->claim('Cart::total')));
 
         self::assertSame(Severity::P2, $verdict->findings[0]->severity);
+    }
+
+    // From git itself, so a long comment's deleted delimiters land in the two hunks git really writes.
+    private function gitDiff(string $base, string $head): string
+    {
+        $repository = new TemporaryRepository();
+
+        try {
+            return $repository->diff($repository->commitFile('src/Checkout.php', $base), $repository->commitFile('src/Checkout.php', $head));
+        } finally {
+            $repository->remove();
+        }
     }
 
     private function tracked(string $id, Severity $severity, int $round): TrackedFinding

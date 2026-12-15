@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
@@ -23,6 +24,7 @@ final readonly class StartedRounds
         private PendingHeads $pending,
         private DiscardedRounds $discarded,
         private ?Closure $take = null,
+        private ?DateTimeImmutable $readAgainAt = null,
     ) {
     }
 
@@ -32,7 +34,13 @@ final readonly class StartedRounds
      */
     public function takingAfterStart(Closure $take): self
     {
-        return new self($this->entities, $this->pending, $this->discarded, $take);
+        return new self($this->entities, $this->pending, $this->discarded, $take, $this->readAgainAt);
+    }
+
+    // The head's next CI read, kept by the start in place of the end of its wait, so a round started by age leaves its head read like a pending one.
+    public function readingAgainAt(?DateTimeImmutable $readAgainAt): self
+    {
+        return new self($this->entities, $this->pending, $this->discarded, $this->take, $readAgainAt);
     }
 
     // One transaction for the round, its record and the end of the wait, so a crash or a failed start leaves the head due and nothing half done; a round queued before the rollback is discarded even when the rollback fails, because its checkout lives outside the database.
@@ -249,6 +257,13 @@ final readonly class StartedRounds
     private function endTheWait(string $project, OpenChange $change, ?StartedRound $stored): void
     {
         if ($stored instanceof StartedRound && $this->awaitsReplacement($stored)) {
+            return;
+        }
+
+        // Kept in the same transaction instead, because the CI of a head started by age may still turn red and must then withdraw the round's approvals.
+        if ($this->readAgainAt instanceof DateTimeImmutable) {
+            $this->pending->waitUntil($project, $change, $this->readAgainAt);
+
             return;
         }
 

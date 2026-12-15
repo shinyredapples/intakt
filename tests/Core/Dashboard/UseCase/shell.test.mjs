@@ -890,6 +890,18 @@ test('a pushed column drops its later page from the address and keeps the projec
     assert.deepEqual([browser.address, page.history.state], ['http://localhost/?board=1&project=alpha#col-done', { turbo: { restorationIdentifier: 'visit' } }]);
 });
 
+test('a pushed column leaves an empty project address as it is and a reload keeps All projects', () => {
+    const address = 'http://localhost/?board=1&project=&column=done&page=2#col-done';
+    const browser = new Browser('light', { address });
+    browser.storage.set('intakt-project', 'alpha');
+    const page = browser.open();
+
+    page.pushColumn('col-done');
+    const reloaded = browser.open();
+
+    assert.deepEqual([browser.address, page.projectFilter.value, reloaded.projectFilter.value], [address, '', '']);
+});
+
 test('a pushed column leaves the later page of the other column in the address', () => {
     const browser = new Browser('light', { address: 'http://localhost/?board=1&project=alpha&column=done&page=2#col-done' });
     const page = browser.open();

@@ -458,6 +458,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame([], $this->cardNumbersIn($page, 'Done'));
     }
 
+    // Forced in just before the banners' whole-ledger read, because the cards must be placed from that same read, so the banners and the cards never show two moments of the ledger.
+    public function testTheCardsArePlacedFromTheSameLedgerReadAsTheBanners(): void
+    {
+        $this->ledger->startRoundOf('41', 'round-1', 1);
+        $this->ledger->beforeTheNextFullRead(static fn (DashboardLedger $ledger) => $ledger->startRoundOf('42', 'round-2', 1));
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertSame(['#41', '#42'], $this->cardNumbersIn($page, 'In review'));
+    }
+
     public function testAReviewWhoseLatestRoundIsJudgedIsACardInDone(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);

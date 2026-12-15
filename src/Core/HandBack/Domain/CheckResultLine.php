@@ -9,9 +9,14 @@ use stdClass;
 // Read from the check's log, which the code under test can write, so a line is read only when every part has the shape bin/check prints.
 final readonly class CheckResultLine
 {
-    private const string GATE_NAME = '/\A[a-z][a-z0-9-]{0,63}\z/D';
+    private const string NAME = '[a-z][a-z0-9-]{0,63}';
+
+    private const string GATE_NAME = '/\A'.self::NAME.'\z/D';
 
     private const string CUT_SHORT = '/\A\{"(?:result|gate)"/';
+
+    // Because bin/check writes its children's stderr, each line tagged with its gate, between its last gate line and its result line, such a line leaves the run standing.
+    private const string CHILD_STDERR = '/\A\['.self::NAME.'\] /';
 
     /**
      * @param list<string> $passedGates
@@ -22,22 +27,26 @@ final readonly class CheckResultLine
     ) {
     }
 
-    // The last result line with the unbroken run of gate lines right before it, because bin/check prints its gate lines and then its result line with nothing between them, and a run may print more than one.
+    // The last result line with the unbroken run of gate lines right before it, because bin/check prints its gate lines and then its result line with only its children's tagged stderr between them, and a run may print more than one.
     public static function in(string $stepOutput): ?self
     {
         $gates = [];
         $read = null;
 
         foreach (explode("\n", $stepOutput) as $line) {
-            $fields = self::fieldsOf($line);
+            if (1 === preg_match(self::CHILD_STDERR, $line)) {
+                continue;
+            }
 
-            if (null !== $fields && array_key_exists('gate', $fields)) {
+            $fields = self::fieldsOf($line) ?? [];
+
+            if (array_key_exists('gate', $fields)) {
                 $gates[] = $fields;
 
                 continue;
             }
 
-            $read = null !== $fields && array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
+            $read = array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
             $gates = [];
         }
 
