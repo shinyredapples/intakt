@@ -57,7 +57,17 @@ Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` h
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
-The published verdict is the only thing it writes: nothing calls `ForgeWrites::postReview()`, and `PublishVerdictHandler` is the only caller of `publishVerdict()`, so Intakt never merges, pushes, labels or approves a protected head in this mode (D2).
+The published verdict is the only thing it writes: nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has two callers, `PublishVerdictHandler` and the watcher's `CancelledHeadStatus` (below), so Intakt never merges, pushes, labels or approves a protected head in this mode (D2).
+
+**A cancelled head** (#4793, part 2 of #4748). A head whose CI run was cancelled and not replaced gets no round, so no verdict names it. `Watcher/UseCase/WatchPullRequests/CancelledHeadStatus` publishes one for it, through `SettleHead`, under the head's watcher lock.
+
+It publishes only for a `CiCancelled` decision, by `PublishVerdictHandler`'s rule: the project is `reviewer-for-loop`, or `HandedOverChanges` names the change. It sends `HeadStatus::Failure` on the decided head with the description `The CI run was cancelled and no newer run replaced it.` (`WatcherLedger::CI_CANCELLED_REASON`, the `head_red` line's `reason` too) and no comment.
+
+The `ReviewToken` is `ci-cancelled-` and the SHA-256 of the JSON list of project, change and head. It runs before `HeadsWithoutRound::record()` and only while `WatcherLedger::stillRed()` finds no `head_red` line of that head with `cause` `ci_cancelled` that no later state line followed.
+
+So a write GitHub refuses (`ForgeWriteFailed`) writes no line: the head backs off and the next tick tries again, also over an unchanged listing. Once the line stands, the reads of the head every minute (#4780) post nothing more. A head whose cancelled line an earlier release wrote gets no status.
+
+A cancelled run a newer run of the same origin replaced, and a head a push moved on before its confirmation, decide no `CiCancelled`, so they get no status. The status stays on the head it names after a later push. Tests: `CancelledHeadStatusTest`, `WatchPullRequestsHandlerTest` and `WatchTickOverRecordedGitHubTest`.
 
 **Publishing the verdict** (issue #1251, part 2, D1). The `judge` transition of the `review_round` workflow runs inside the transaction of `DecidedRounds::record()`, once per round. `Review/UseCase/PublishVerdict/QueuePublicationOfDecidedRound` (`#[AsCompletedListener]` on `judge`) dispatches `PublishVerdict(roundId)` there, routed to the `async` transport, so a decided round is queued once with its decision record and a redelivered verdict step queues nothing.
 
