@@ -66,7 +66,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
             self::assertSame(self::REDELIVER_TIMEOUT, $app->getParameter(PlatformServices::ASYNC_REDELIVER_TIMEOUT));
         });
         $this->step('start the review server', $this->startTheReviewServer(...));
-        [$round, $killed] = $this->step('a consumer is killed with its workers while a reviewer call runs', fn (): array => $this->killAConsumerDuringAReview($app, $scripts));
+        [$round, $killed] = $this->step('one plain consumer is killed with SIGKILL while a reviewer call runs', fn (): array => $this->killAConsumerDuringAReview($app, $scripts));
         $this->step('the startup recovery gives back its deliveries and ends the hold', function () use ($app, $killed): void {
             $this->recoverAsTheEntrypointDoes($app, $killed);
         });

@@ -8,6 +8,7 @@ use Closure;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Platform\Contract\AbandonedDeliveryHolds;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
@@ -16,6 +17,7 @@ use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Intakt\Core\Platform\Infrastructure\TrackedAsyncReceiver;
 use Intakt\Core\Platform\Infrastructure\TransportCallStart;
 use Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries\AbandonedAsyncDeliveries;
+use Intakt\Core\Review\UseCase\RunReviewRound\AbandonedReviewerHolds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
@@ -27,6 +29,7 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
+use ReflectionClass;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Clock\ClockInterface;
@@ -59,6 +62,7 @@ use Throwable;
 #[CoversClass(AbandonedAsyncDeliveries::class)]
 #[UsesClass(DeliveryLockFailed::class)]
 #[UsesClass(ReviewWithReviewer::class)]
+#[UsesClass(AbandonedReviewerHolds::class)]
 final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 {
     private const string DELIVERED_LONG_AGO = '2026-01-01 00:00:00';
@@ -794,6 +798,21 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
         self::assertSame($deliveredAt, $this->deliveredAt($id));
     }
 
+    // Built without its constructor, as a body written by a release whose class had another shape decodes with no reviewer id.
+    public function testARecoveryGivesBackAReviewerDeliveryWithoutAReviewerIdAndTheAbandonedDeliveryAfterIt(): void
+    {
+        $withoutAnId = $this->queuedEnvelope(new Envelope(new ReflectionClass(ReviewWithReviewer::class)->newInstanceWithoutConstructor()));
+        $after = $this->queued();
+        $this->killedConsumer();
+        $this->killedConsumer();
+        $holds = new AbandonedReviewerHolds(self::createStub(EntityManagerInterface::class), $this->clock);
+
+        $givenBack = $this->recoveryIn($this->folder.'/locks', holds: $holds)->giveBack();
+
+        self::assertSame(2, $givenBack);
+        self::assertSame([null, null], [$this->deliveredAt($withoutAnId), $this->deliveredAt($after)]);
+    }
+
     public function testRecoveryLeavesARowWhoseBodyDoesNotDecodeAloneWithItsFiles(): void
     {
         $id = $this->queued();
@@ -1015,7 +1034,12 @@ final class AsyncDeliveryRecoveryOnSqliteTest extends TestCase
 
     private function queued(): string
     {
-        $sent = $this->transport(new PhpSerializer())->send(new Envelope(new stdClass()));
+        return $this->queuedEnvelope(new Envelope(new stdClass()));
+    }
+
+    private function queuedEnvelope(Envelope $envelope): string
+    {
+        $sent = $this->transport(new PhpSerializer())->send($envelope);
 
         $id = $sent->last(TransportMessageIdStamp::class)?->getId();
         self::assertIsNumeric($id);

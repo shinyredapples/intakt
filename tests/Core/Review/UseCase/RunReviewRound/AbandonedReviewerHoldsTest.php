@@ -24,6 +24,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ReflectionClass;
 use stdClass;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\UuidV7;
@@ -208,6 +209,19 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
 
         $this->endHoldsOf(new stdClass(), '7');
         $this->endHoldsOf(new ReviewWithReviewer('not a reviewer id'), '7');
+
+        $this->expectException(ReviewerStillHeld::class);
+        $this->fixture->deliver($message, new VerdictPerRole());
+    }
+
+    // Built without its constructor, as a body written by a release whose class had another shape decodes with no reviewer id.
+    public function testAReviewerMessageWhoseIdWasNeverSetEndsNoHoldAndDoesNotThrow(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+
+        $this->endHoldsOf(new ReflectionClass(ReviewWithReviewer::class)->newInstanceWithoutConstructor(), '7');
 
         $this->expectException(ReviewerStillHeld::class);
         $this->fixture->deliver($message, new VerdictPerRole());

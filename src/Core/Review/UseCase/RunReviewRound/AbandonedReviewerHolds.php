@@ -23,8 +23,8 @@ final readonly class AbandonedReviewerHolds implements AbandonedDeliveryHolds
 
     public function endHoldsOf(object $message, string $deliveryId, Connection $queue): void
     {
-        // Left alone, because an id that names no reviewer holds nothing, and its handler fails on it as it always did.
-        if (!$message instanceof ReviewWithReviewer || !Uuid::isValid($message->reviewerId)) {
+        // Left alone, because an id that names no reviewer holds nothing, and its handler fails on it as it always did; checked with isset first, because a body written by a release whose class had another shape decodes without the id, and reading it would stop the whole recovery.
+        if (!$message instanceof ReviewWithReviewer || !isset($message->reviewerId) || !Uuid::isValid($message->reviewerId)) {
             return;
         }
 
