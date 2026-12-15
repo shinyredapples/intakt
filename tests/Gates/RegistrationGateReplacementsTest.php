@@ -10,6 +10,7 @@ use Intakt\Gates\Registration\CommandDefinitions;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\RegistrationGate;
+use Intakt\Gates\Routing\RouteLoads;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
+#[CoversClass(RouteLoads::class)]
 #[UsesClass(CommandsRegisteredByAttribute::class)]
 #[UsesClass(CommandDefinitions::class)]
 #[UsesClass(CommandsUseTheirAttribute::class)]
