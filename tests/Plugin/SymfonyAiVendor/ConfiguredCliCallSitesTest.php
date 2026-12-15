@@ -71,14 +71,14 @@ final class ConfiguredCliCallSitesTest extends TestCase
         self::assertContains('reviewer docs: review job', $this->labels('docker', Tier::Standard));
     }
 
-    public function testTheVerdictStepSizingAndEscalationStayInTheProcessWithAnEngine(): void
+    public function testTheJudgeSizingAndEscalationStayInTheProcessWithAnEngine(): void
     {
         self::assertContains('judge: in process', $this->labels('docker', Tier::Light));
         self::assertContains('sizing: in process', $this->labels('docker', Tier::Standard));
         self::assertContains('escalation review: in process', $this->labels('docker', Tier::Strong));
     }
 
-    public function testATierSharedByAReviewerAndTheVerdictStepListsBothLocations(): void
+    public function testATierSharedByAReviewerAndTheJudgeListsBothLocations(): void
     {
         $labels = $this->labels('docker', Tier::Light);
 

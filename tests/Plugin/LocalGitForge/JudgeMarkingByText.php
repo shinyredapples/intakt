@@ -16,7 +16,7 @@ use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 
 // Answers the judge by a finding's text, because the round gives the findings their ids only after the reviewers answered; a finding it does not name gets no judge answer at all.
-final readonly class VerdictStepMarkingByText implements Vendor
+final readonly class JudgeMarkingByText implements Vendor
 {
     /**
      * @param array<string, array{Mark, string}> $marks

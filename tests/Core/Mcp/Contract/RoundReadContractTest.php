@@ -76,7 +76,7 @@ final class RoundReadContractTest extends KernelTestCase
         self::assertSame('changes', McpServerClient::at($result, 'structuredContent', 'verdicts', '0', 'verdict', 'verdict'));
     }
 
-    public function testTheActListToolAnswersWithTheFindingsTheVerdictStepMarkedAct(): void
+    public function testTheActListToolAnswersWithTheFindingsTheJudgeMarkedAct(): void
     {
         $result = $this->callTool('review_act_list');
 

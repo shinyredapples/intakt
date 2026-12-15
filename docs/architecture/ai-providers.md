@@ -29,7 +29,7 @@ The CLI holds its answer to that schema and returns it in the result event's `st
 
 The verdict step's call on `claude_code` (the `light` tier, for example `haiku`) takes the same path. `VerdictStepAgent` sets `VerdictStepCall::class` as the response format, so the CLI gets that schema as `--json-schema`, and the `VerdictStepCall` is read from its structured output. An answer that maps to no `VerdictStepCall` gives `VerdictStepCall::everyBlockingFindingActs()`. The call carries no `ReviewServerAccess::OPTION`, so the CLI gets the no-tool prompt line and no `--mcp-config`.
 
-`tests/Plugin/SymfonyAiVendor/ClaudeCodeVerdictStepTest.php` replays the recordings `judgement-structured`, `judgement-structured-not-a-judgement` and `judgement-structured-only-f1` through `SymfonyAiVendor::judge()`. It checks the marks read, the schema passed and the usage settled once. An answer that cannot be mapped to a `VerdictStepCall` or leaves out a finding makes every blocking finding act.
+`tests/Plugin/SymfonyAiVendor/ClaudeCodeJudgeTest.php` replays the recordings `judgement-structured`, `judgement-structured-not-a-judgement` and `judgement-structured-only-f1` through `SymfonyAiVendor::judge()`. It checks the marks read, the schema passed and the usage settled once. An answer that cannot be mapped to a `VerdictStepCall` or leaves out a finding makes every blocking finding act.
 
 `SymfonyAiVendor` sets that option on every call of a `claude_code` review whose conversation has a round, from `Review\Contract\ReviewServerAccesses` (`IssuedReviewServerAccesses`: the address, the parameter `ReviewServices::MCP_URL` set in `config/packages/mcp.yaml`, the round's `ReviewCredential` bearer and the names of the three read-only tools, read from their `#[McpTool]` attributes).
 

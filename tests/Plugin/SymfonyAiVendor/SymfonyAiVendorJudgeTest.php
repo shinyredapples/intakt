@@ -93,11 +93,11 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(LedgerEventKind::class)]
 #[UsesClass(AppendResult::class)]
-final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
+final class SymfonyAiVendorJudgeTest extends KernelTestCase
 {
     private const string ROUND = '0192a000-0000-7000-8000-000000000001';
 
-    public function testTheVendorVerdictStepsOnTheLightTierAndReturnsTheMarks(): void
+    public function testTheVendorJudgesOnTheLightTierAndReturnsTheMarks(): void
     {
         $models = [];
         $answer = static function (Model $model) use (&$models): string {
@@ -122,7 +122,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
         self::assertSame('light', $ledger->payloads()[0]['tier']);
     }
 
-    public function testTheVerdictStepCallIsRecordedWithTheRoundItVerdictSteps(): void
+    public function testTheJudgeCallIsRecordedWithTheRoundItJudges(): void
     {
         $ledger = new InMemoryLedger();
 
@@ -143,7 +143,7 @@ final class SymfonyAiVendorVerdictStepTest extends KernelTestCase
         self::assertSame(IncompleteStreamException::class, $ledger->payloads()[1]['failure']);
     }
 
-    public function testAFailedVerdictStepCallIsATypedProviderErrorAndLeftUnsettled(): void
+    public function testAFailedJudgeCallIsATypedProviderErrorAndLeftUnsettled(): void
     {
         $ledger = new InMemoryLedger();
         $limited = static fn (): never => throw new RateLimitExceededException(30);

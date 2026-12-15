@@ -44,7 +44,7 @@ final class StartReviewHandlerTest extends TestCase
 {
     private TemporaryRepository $repository;
 
-    public function testStartingAReviewQueuesARoundAndReturnsItsIdWithoutWaitingForTheVerdictStep(): void
+    public function testStartingAReviewQueuesARoundAndReturnsItsIdWithoutWaitingForTheJudge(): void
     {
         $seen = null;
         $reviews = self::createStub(ChangeReviews::class);

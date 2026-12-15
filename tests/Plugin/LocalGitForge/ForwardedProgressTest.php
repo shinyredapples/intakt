@@ -32,7 +32,7 @@ final class ForwardedProgressTest extends TestCase
         self::assertSame([0.0, 1.0], $sent);
     }
 
-    public function testTheVerdictStepCountsAsTheStepAfterTheReviewers(): void
+    public function testTheJudgeCountsAsTheStepAfterTheReviewers(): void
     {
         $sent = [];
         $client = $this->createMock(ClientGateway::class);
@@ -45,7 +45,7 @@ final class ForwardedProgressTest extends TestCase
         self::assertSame([3.0, 3.0, 'The verdict step has decided the round.'], $sent);
     }
 
-    public function testAStartedReviewerDoesNotAddAStepBecauseOnlyFinishedReviewersAndTheVerdictStepDo(): void
+    public function testAStartedReviewerDoesNotAddAStepBecauseOnlyFinishedReviewersAndTheJudgeDo(): void
     {
         $sent = [];
         $client = $this->createMock(ClientGateway::class);

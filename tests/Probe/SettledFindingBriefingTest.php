@@ -67,7 +67,7 @@ final class SettledFindingBriefingTest extends KernelTestCase
 
     private string $checkout;
 
-    public function testTheNextRoundsReviewerIsBriefedOnTheFindingTheVerdictStepRejected(): void
+    public function testTheNextRoundsReviewerIsBriefedOnTheFindingTheJudgeRejected(): void
     {
         $fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->checkout);
         $first = $this->roundReporting($fixture, new Finding('A', Severity::P3, self::FILE, 2, null, 'run() catches every Throwable.', FixableBy::Developer, false, null, null));

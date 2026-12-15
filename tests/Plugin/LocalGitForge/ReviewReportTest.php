@@ -75,28 +75,28 @@ final class ReviewReportTest extends TestCase
         self::assertContains('F1+F2+F4 P1 src/Feature.php:3: Missing check.', $lines);
     }
 
-    public function testAnActEntryWithAVerdictStepsNotePrintsTheNoteOnTheLineAfterIt(): void
+    public function testAnActEntryWithAJudgesNotePrintsTheNoteOnTheLineAfterIt(): void
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted('Rejected: unreachable.')));
 
         self::assertSame(['F1 P1 src/Feature.php:3: Missing check.', 'verdict step: Rejected: unreachable.'], array_slice($lines, 5, 2));
     }
 
-    public function testAnActEntryWithoutAVerdictStepsNotePrintsNoVerdictStepLine(): void
+    public function testAnActEntryWithoutAJudgesNotePrintsNoJudgeLine(): void
     {
         $lines = $this->report()->asLines($this->review(Decision::Changes));
 
         self::assertSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'verdict step:')));
     }
 
-    public function testTheVerdictStepsNoteIsPrintedWithItsControlBytesVisible(): void
+    public function testTheJudgesNoteIsPrintedWithItsControlBytesVisible(): void
     {
         $lines = $this->report()->asLines($this->reviewOf($this->noted("Rejected.\e[2J<info>")));
 
         self::assertContains('verdict step: Rejected.\x1b[2J\<info\>', $lines);
     }
 
-    public function testTheJsonActListRowCarriesTheVerdictStepsNoteAndValidatesAgainstTheDocumentedSchema(): void
+    public function testTheJsonActListRowCarriesTheJudgesNoteAndValidatesAgainstTheDocumentedSchema(): void
     {
         $review = $this->reviewOf($this->noted('Deferred: belongs to the retry task.'));
 
@@ -104,14 +104,14 @@ final class ReviewReportTest extends TestCase
         self::assertSame([], $this->schemaErrors($this->report()->asJson($review)));
     }
 
-    public function testAJsonActListRowWithoutAVerdictStepsNoteHasNoVerdictStepNoteKey(): void
+    public function testAJsonActListRowWithoutAJudgesNoteHasNoJudgeNoteKey(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
 
         self::assertArrayNotHasKey('verdict_note', $document['act_list'][0]);
     }
 
-    public function testTheSchemaRefusesAnEmptyVerdictStepsNote(): void
+    public function testTheSchemaRefusesAnEmptyJudgesNote(): void
     {
         $document = $this->rowsOf($this->review(Decision::Changes));
         $document['act_list'][0]['verdict_note'] = '';

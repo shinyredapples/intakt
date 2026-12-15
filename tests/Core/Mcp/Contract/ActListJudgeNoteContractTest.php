@@ -26,13 +26,13 @@ use PHPUnit\Framework\Attributes\Group;
 // Covers nothing because the contract is the act list answer as an agent meets it through the running server, after a round the scripted judge answered.
 #[Group('persistence')]
 #[CoversNothing]
-final class ActListVerdictStepNoteContractTest extends KernelTestCase
+final class ActListJudgeNoteContractTest extends KernelTestCase
 {
     private McpServerClient $client;
 
     private string $roundId;
 
-    public function testARejectedP1StaysOnTheActListWithTheVerdictStepsNoteFenced(): void
+    public function testARejectedP1StaysOnTheActListWithTheJudgesNoteFenced(): void
     {
         $act = $this->actList();
 
@@ -42,7 +42,7 @@ final class ActListVerdictStepNoteContractTest extends KernelTestCase
         self::assertSame('The discount is applied in Checkout before the total is read.', new Fence()->contentOf(UntrustedSource::ActList, $note));
     }
 
-    public function testAnEntryTheVerdictStepMarkedActHasNoNote(): void
+    public function testAnEntryTheJudgeMarkedActHasNoNote(): void
     {
         $act = $this->actList();
 

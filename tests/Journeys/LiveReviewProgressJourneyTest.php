@@ -32,7 +32,7 @@ final class LiveReviewProgressJourneyTest extends JourneyTestCase
 
     private string $directory = '';
 
-    public function testTheDashboardShowsAReviewRoundsProgressLiveUntilTheVerdictStepHasRuled(): void
+    public function testTheDashboardShowsAReviewRoundsProgressLiveUntilTheJudgeHasRuled(): void
     {
         $this->step('create the database', $this->createTheDatabase(...));
         $this->step('seed the sample project', $this->seedTheSampleProject(...));

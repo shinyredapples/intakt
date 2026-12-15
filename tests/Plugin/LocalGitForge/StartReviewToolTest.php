@@ -73,7 +73,7 @@ final class StartReviewToolTest extends TestCase
     }
 
     // Through json_encode, because that is how the MCP SDK writes a tool's answer.
-    public function testTheAnswerShowsTheVerdictStepsNoteOfAnActEntryFenced(): void
+    public function testTheAnswerShowsTheJudgesNoteOfAnActEntryFenced(): void
     {
         $finding = new Finding('F1', Severity::P1, 'src/Feature.php', 1, null, 'Broken.', FixableBy::Developer, false, null, null);
         $answer = StartedReview::of(new ChangeReview('0192a000-0000-7000-8000-000000000000', 1, Decision::Changes, [], [$finding->withJudgeNote('Rejected: unreachable.')], new RoundTokens(0, 0, 0, 0, 0, 0, 0), Cost::none()));

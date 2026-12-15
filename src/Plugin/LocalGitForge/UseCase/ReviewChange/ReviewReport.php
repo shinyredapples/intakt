@@ -58,9 +58,9 @@ final readonly class ReviewReport
         foreach ($review->actList as $finding) {
             // The merged ids join the entry's id, so each finding the entry stands for stays traceable from the command's output in one line; the review page names them below the entry's id instead.
             $lines[] = sprintf('%s %s %s: %s', $this->text->of(implode('+', [$finding->id, ...$finding->merged])), $finding->severity->value, $this->place($finding), $this->text->of($finding->text));
-            $verdictStepLine = $this->verdictStepLine($finding);
-            if (null !== $verdictStepLine) {
-                $lines[] = $verdictStepLine;
+            $judgeLine = $this->judgeLine($finding);
+            if (null !== $judgeLine) {
+                $lines[] = $judgeLine;
             }
         }
 
@@ -91,7 +91,7 @@ final readonly class ReviewReport
     }
 
     // Only an entry the judge gave a note, so a P1 or P2 the judge did not argue with reads as before the note existed.
-    private function verdictStepLine(Finding $finding): ?string
+    private function judgeLine(Finding $finding): ?string
     {
         $note = $finding->judgeNote();
         if (null === $note) {
