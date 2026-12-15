@@ -27,7 +27,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         use Symfony\Component\Routing\Router as BaseRouter;
 
         register_shutdown_function(static function (): void {
-            [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            [$kernelClass] = $names;
+            $follow = 'follow' === ($names[1] ?? null);
             $kernel = new $kernelClass(%3$s, false);
             $kernel->boot();
             $router = $kernel->getContainer()->get('router');
@@ -48,7 +50,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $shipped = false === $shipped ? false : realpath($shipped);
                 $package = false === $shipped ? null : dirname($shipped, 2).DIRECTORY_SEPARATOR;
                 $exposed = new ArrayObject();
-                $followed = new class('/') extends Route {
+                // Because PHP tells a copy of an object only to the __clone() of the copy's own class, a Route subclass is the only way to see a loader copy a route; since config may tell the subclass from Route, it is used only in the following load, which the gate runs beside a plain one.
+                $followed = !$follow ? null : new class('/') extends Route {
                     private ?int $load = null;
                     private ?ArrayObject $exposed = null;
 
@@ -71,7 +74,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                         return $inner;
                     }
                     $wrappers[$inner] ??= new class($inner, $loads, $mark, $followed, $exposed) extends AttributeClassLoader {
-                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads, private readonly string $mark, private readonly Route $followed, private readonly ArrayObject $exposed)
+                        public function __construct(private readonly AttributeClassLoader $inner, private readonly ArrayObject $loads, private readonly string $mark, private readonly ?Route $followed, private readonly ArrayObject $exposed)
                         {
                             parent::__construct();
                         }
@@ -81,7 +84,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                             $routes = $this->inner->load($class, $type);
                             $load = count($this->loads);
                             // Because a loader may copy the routes of a collection into another one under other names, which leaves the aliases behind while the collection itself still ends in the final one with its aliases, each route is swapped for an exact copy that records every clone made of it, so a load whose routes were copied is known even when config displaced the copy.
-                            foreach ($routes->all() as $name => $route) {
+                            foreach (null === $this->followed ? [] : $routes->all() as $name => $route) {
                                 $copy = new ReflectionClass($this->followed)->newInstanceWithoutConstructor();
                                 $copy->__unserialize($route->__serialize());
                                 $copy->followAs($load, $this->exposed);
@@ -205,7 +208,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because a loader that copies the routes of a collection into another one leaves the aliases behind, a recorded route without a place, or one of a load a route of which was cloned, could end under any prefix of its loaded name besides its places, so a configured route whose name ends with that name is lost and the gate fails closed.
             $candidates = array_map(strval(...), array_keys($served + $firstLoad));
             $lost = [];
-            $untracked = array_filter($loadedNames, static fn (string $key): bool => !isset($places[$key]) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
+            // Because a loader may move a route away from the name its place ends under, or copy the places to other routes, a place where neither load holds any route tells nothing of where its route went.
+            $untracked = array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($served[$name]) || isset($firstLoad[$name])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
             foreach ($untracked as $loadedName) {
                 foreach (array_filter($candidates, static fn (string $name): bool => str_ends_with($name, $loadedName) && !isset($replaced[$name]) && $configuredAt($name)) as $name) {
                     $lost[$name] = true;
@@ -224,8 +228,10 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return ['_controller' => is_string($controller) || $isPair($controller) ? $controller : null];
             };
-            $listing = array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], ($booted ?? $routes)->all());
-            file_put_contents(%2$s, json_encode(['routes' => json_encode($listing, JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys($lost)), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
+            $listingOf = static fn (RouteCollection $collection): array => array_map(static fn (Route $route): array => ['path' => $route->getPath(), 'host' => '' === $route->getHost() ? 'ANY' : $route->getHost(), 'defaults' => $controllerOf($route), 'pathRegex' => $route->compile()->getRegex()], $collection->all());
+            // Because config may tell the following load's routes from plain ones, the gate compares what each load registered, with priorities and aliases, and refuses routes that differ.
+            $loaded = [$listingOf($routes), array_map(static fn (int|string $name): int => $routes->getPriority((string) $name) ?? 0, array_keys($routes->all())), array_map(strval(...), array_keys($routes->getAliases()))];
+            file_put_contents(%2$s, json_encode(['loaded' => hash('sha256', json_encode($loaded, JSON_THROW_ON_ERROR)), 'routes' => json_encode($listingOf($booted ?? $routes), JSON_THROW_ON_ERROR), 'classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed)), 'replaced' => array_map(strval(...), array_keys($replaced)), 'lost' => array_map(strval(...), array_keys($lost)), 'unobserved' => $unobserved], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -449,7 +455,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
+     * @return array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>, differs: bool}|string
      */
     private function loadedRoutes(?string $kernel, BootedConsole $console): array|string
     {
@@ -457,8 +463,31 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return 'the service list names no kernel class';
         }
 
+        $plain = $this->importsReadIn($console, $kernel, 'plain');
+
+        if (is_string($plain)) {
+            return $plain;
+        }
+
+        $followed = $this->importsReadIn($console, $kernel, 'follow');
+
+        if (is_string($followed)) {
+            return $followed;
+        }
+
+        // Because the plain load registers the routes the application serves and the following one alone sees copies, the routes come from the plain load and each load's verdicts count; routes that differ between the loads fail the gate, since config then tells the following load apart.
+        $both = static fn (string $verdict): array => array_values(array_unique([...$plain[$verdict], ...$followed[$verdict]]));
+
+        return ['routes' => $plain['routes'], 'classes' => $plain['classes'], 'unnamed' => $plain['unnamed'], 'replaced' => $both('replaced'), 'lost' => $both('lost'), 'unobserved' => $both('unobserved'), 'differs' => $plain['loaded'] !== $followed['loaded']];
+    }
+
+    /**
+     * @return array{loaded: string, routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>}|string
+     */
+    private function importsReadIn(BootedConsole $console, string $kernel, string $mode): array|string
+    {
         // Because --help describes the command instead of running it, the console loads no routes before the hook does.
-        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
+        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel, $mode], ['--help']);
 
         if (is_string($answer)) {
             return $answer;
@@ -475,8 +504,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $replaced = $this->stringsIn($answer->replaced ?? null);
         $lost = $this->stringsIn($answer->lost ?? null);
         $unobserved = $this->stringsIn($answer->unobserved ?? null);
+        $loaded = $answer->loaded ?? null;
 
-        return in_array(null, [$classes, $unnamed, $replaced, $lost, $unobserved], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route or of attribute loads the gate did not watch' : ['routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
+        if (!is_string($loaded)) {
+            return 'the answer holds no digest of the loaded routes';
+        }
+
+        return in_array(null, [$classes, $unnamed, $replaced, $lost, $unobserved], true) ? 'the answer holds no list of imported classes, of routes that name no controller, of config routes that replace or may replace an attribute route or of attribute loads the gate did not watch' : ['loaded' => $loaded, 'routes' => $routes, 'classes' => [$kernel, ...$classes], 'unnamed' => $unnamed, 'replaced' => $replaced, 'lost' => $lost, 'unobserved' => $unobserved];
     }
 
     /**
@@ -490,7 +524,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>} $loaded
+     * @param array{routes: RouteCollection, classes: list<string>, unnamed: list<string>, replaced: list<string>, lost: list<string>, unobserved: list<string>, differs: bool} $loaded
      * @param list<array<mixed>>                                                                                                                                 $listings
      *
      * @return list<string>|string
@@ -536,7 +570,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         // Because a lost route may stand where the served collection holds no route, its finding does not wait for the listing.
         $lost = array_map(static fn (string $name): string => sprintf('Route "%s" may replace an attribute route whose final name the gate cannot tell, because a loader kept the route but dropped what the gate follows it by, and its name ends with that route\'s name. Remove the route from config or give it a name that does not end with an attribute route\'s name, and import the class with the "attribute" type.', $name), $loaded['lost']);
 
-        return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes), ...$lost, ...$unobserved];
+        $differs = $loaded['differs'] ? ['The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.'] : [];
+
+        return [...new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'], $loaded['replaced'])->findingsIn($routes), ...$lost, ...$unobserved, ...$differs];
     }
 
     /**
