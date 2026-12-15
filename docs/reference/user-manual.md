@@ -1683,7 +1683,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
 
-  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board do not read the approval yet.
+  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board read the recorded approval: in the pass that records it, they move on from waiting on you on the same head.
 
   A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 

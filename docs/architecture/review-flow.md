@@ -953,7 +953,7 @@ A round whose `verdicts_stale` is set keeps its stored status and owner findings
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-The status, the label and the board still place a round by its stored status alone; they do not read the owner findings.
+The status, the label and the board read the owner findings too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
@@ -965,7 +965,7 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-Open owner findings come after red CI and before these three (issue #5128): a kept publication with `OwnerFindings::Open` is `ReviewStatus::WaitingOnYou` while `WatchedHeads::ownerFindingsOpenAt()` gives that round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), so the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
@@ -1005,9 +1005,7 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
-The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, back after a relisting, matched across spellings of the address but not `/pull/70` for `/pull/7` or another project, and with no listing read for a publication without open owner findings.
-
-Since #5128 it also covers open owner findings under an approval and a request for changes on the listed head, the owner's approval at that head, a replacement head listed with no CI line, a head listed again after a pending line of the head between, an unlisted pull request, other spellings, project and pull request number, red CI first, and no listing read without open owner findings.
+The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, back after a relisting even when the head between had a pending line, red CI or an approved round of its own, an unlisted pull request, matched across spellings of the address but not `/pull/70` for `/pull/7` or another project, red CI on the listed head sending it to the builder, and no listing read for a change without open owner findings.
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 

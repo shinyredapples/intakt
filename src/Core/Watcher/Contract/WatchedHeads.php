@@ -23,7 +23,8 @@ final readonly class WatchedHeads
     }
 
     // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it. It must come after the round's own start line in append order, because the ledger keeps a line's time to the second, so only that order tells a red line from just before the opening from one just after it in the same second. A round without its start line (the opening writes it in the round's own transaction) cannot be placed, so it keeps its publication's status.
-    public function isRedSince(string $project, string $change, string $round): bool
+    // With a head, only that head's CI lines count, because a head listed again is not red for the red CI of the head listed between.
+    public function isRedSince(string $project, string $change, string $round, ?string $head = null): bool
     {
         $opened = false;
         $red = false;
@@ -36,6 +37,10 @@ final readonly class WatchedHeads
             if (LedgerEventKind::ReviewStarted === $line->event->kind) {
                 $opened = $opened || $round === PayloadFields::of($line)->text('round');
 
+                continue;
+            }
+
+            if (null !== $head && $head !== PayloadFields::of($line)->text('head')) {
                 continue;
             }
 

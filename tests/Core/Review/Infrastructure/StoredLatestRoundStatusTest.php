@@ -499,6 +499,41 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    public function testAHeadListedAgainAfterRedCiOfTheHeadBetweenIsWaitingOnYouAgain(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+        $this->listedAt(self::HEAD_B);
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_B]);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAHeadListedAgainAfterAnApprovedRoundOfTheHeadBetweenIsWaitingOnYouAgain(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+        $this->listedAt(self::HEAD_B);
+        $this->ownerRound(HeadStatus::Success, self::HEAD_B, OwnerFindings::None);
+
+        $this->listedAt(self::HEAD_A);
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testTheApprovedRoundOfAReplacementHeadIsApprovedWhileItsHeadIsListed(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+        $this->listedAt(self::HEAD_B);
+
+        $this->ownerRound(HeadStatus::Success, self::HEAD_B, OwnerFindings::None);
+
+        self::assertSame(ReviewStatus::Approved, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
     public function testOpenOwnerFindingsOfAPullRequestNoListingHoldsWaitOnNobody(): void
     {
         $this->ownerRound(HeadStatus::Success);
@@ -560,13 +595,13 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // At head A, because the owner findings wait only at the head the listing holds.
-    private function ownerRound(HeadStatus $status): string
+    // At head A by default, because the owner findings wait only at the head the listing holds.
+    private function ownerRound(HeadStatus $status, string $head = self::HEAD_A, OwnerFindings $findings = OwnerFindings::Open): string
     {
         $vendor = new VerdictPerRole([]);
         $sent = count($this->fixture->bus->messages);
         $judged = count($this->fixture->judgings());
-        $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $roundId = $this->fixture->startAtHead(self::PULL, $head);
         foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
             $this->fixture->deliver($message, $vendor);
         }
@@ -574,7 +609,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
             $this->fixture->judge($vendor)($judging);
         }
         $rounds = $this->fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId), $status, OwnerFindings::Open);
+        $rounds->recordPublication($rounds->stored($roundId), $status, $findings);
 
         return $roundId;
     }
