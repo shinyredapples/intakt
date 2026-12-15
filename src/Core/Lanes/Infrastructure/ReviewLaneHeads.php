@@ -163,7 +163,6 @@ final readonly class ReviewLaneHeads
         return $this->connection()->transactional(new FirstGreenWrite($queued, $at, $look)(...));
     }
 
-    // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.
     // By id, so an entry a push replaced since the look keeps its own unmarked start.
     public function recordBlocker(ReviewLaneHead $queued): void
     {
@@ -174,6 +173,7 @@ final readonly class ReviewLaneHeads
         );
     }
 
+    // Keyed by the entry's id like recordFinished(), so a red look at a replaced head never takes the newer head's finished CI away, and a red look that started earlier never takes away what a later look found green.
     public function recordFailed(ReviewLaneHead $queued, int $look): void
     {
         $this->connection()->executeStatement(

@@ -116,7 +116,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
     private array $asked = [];
     private ?ReviewLaneAdmission $issuer = null;
     private int $completedCycles = 0;
-    // The project whose head the scripted detection confirms a blocker, shaped like the advisory case (#4870 fixed by #4871); none by default.
+    // None by default, because most tests judge admission without a blocker; when set, the scripted detection confirms that project's head as the advisory case's fix.
     private ?string $blocker = null;
 
     public function testAHeadWhoseCiFinishedIsChosenBeforeAnOlderHeadWhoseCiIsPendingAndStaysQueued(): void

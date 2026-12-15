@@ -98,7 +98,7 @@ final class ScriptedBlockerDetection
         return new class implements CiGateEvidence {
             public function failedGatesOnBranch(string $project, ForgeBranch $branch): array
             {
-                return [new FailedCiGate('audit', $branch->head, new CiRunOrigin('CI', 'schedule', null), new DateTimeImmutable('2026-12-06 09:00:00 UTC'))];
+                return [new FailedCiGate('audit', $branch->head, new CiRunOrigin('CI', 'schedule', null), new DateTimeImmutable('2026-12-06T09:00:00Z'))];
             }
 
             public function failedGatesOfChange(string $project, ChangeId $change, CommitId $head): array
@@ -108,7 +108,7 @@ final class ScriptedBlockerDetection
 
             public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): DateTimeImmutable
             {
-                return new DateTimeImmutable('2026-12-06 09:30:00 UTC');
+                return new DateTimeImmutable('2026-12-06T09:30:00Z');
             }
         };
     }
