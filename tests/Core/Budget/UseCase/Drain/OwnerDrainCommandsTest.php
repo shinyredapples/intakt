@@ -21,6 +21,7 @@ use Intakt\Core\Budget\Domain\OwnerHoldEndRefused;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployMark;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
@@ -54,6 +55,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(OwnerHolds::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(DeployMark::class)]
 #[UsesClass(OwnerHoldRecord::class)]
 #[UsesClass(DoctrineHolds::class)]
 #[UsesClass(SharedHold::class)]

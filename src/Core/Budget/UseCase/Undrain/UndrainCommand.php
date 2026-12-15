@@ -28,8 +28,8 @@ final readonly class UndrainCommand
     public function __invoke(SymfonyStyle $io): int
     {
         try {
-            $lifted = $this->deploys->whileOwned($this->admission->liftTheDrain(...));
-        } catch (DeployInProgress|DeployLockUnreadable|DeployMarkUnusable $refused) {
+            $lifted = $this->deploys->whileOwned($this->liftTheDrain(...));
+        } catch (DeployInProgress|DeployLockUnreadable $refused) {
             $lifted = $refused;
         }
 
@@ -48,5 +48,15 @@ final readonly class UndrainCommand
         $io->note('No owner drain was in effect; nothing changed.');
 
         return Command::SUCCESS;
+    }
+
+    // The mark goes after the delete, so a mark that cannot be removed is reported with the drain already lifted and rounds still held back, as its message says.
+    private function liftTheDrain(): bool|DeployMarkUnusable
+    {
+        try {
+            return $this->admission->liftTheDrain();
+        } catch (DeployMarkUnusable $unusable) {
+            return $unusable;
+        }
     }
 }

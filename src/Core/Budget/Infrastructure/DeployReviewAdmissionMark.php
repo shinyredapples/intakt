@@ -33,11 +33,11 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         try {
             $mark = $this->read();
 
-            if (null === $mark || !$mark['closed']) {
+            if (!$mark instanceof DeployMark || !$mark->closed) {
                 return false;
             }
 
-            if ($this->deploys->isTaken() || (null !== $mark['drain'] && $this->holds->inEffect(SharedHold::Drain))) {
+            if ($this->deploys->isTaken() || (null !== $mark->drain && $this->holds->inEffect(SharedHold::Drain))) {
                 return true;
             }
 
@@ -50,32 +50,41 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
     }
 
     // The deploy's drain and the mark that names it land in one hold of the round-start lock, so a mark an earlier deploy left is replaced in the same step and no owner change can come between the two.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function placeTheDeploysDrain(DateTimeImmutable $until): string
     {
         $drain = bin2hex(random_bytes(16));
 
         $this->underTheRoundStartLock(function () use ($until, $drain): void {
             $this->holds->place(SharedHold::Drain, $until);
-            $this->write($drain, false);
+            $this->write(new DeployMark($drain, false));
         });
 
         return $drain;
     }
 
     // The drain lands before the mark is rewritten, so a placement that fails leaves the deploy's drain and its mark as they were; a closed mark stays closed, as the deploy that wrote it may still run.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function placeAnOwnersDrain(DateTimeImmutable $until): void
     {
         $this->underTheRoundStartLock(function () use ($until): void {
             $this->holds->place(SharedHold::Drain, $until);
             $mark = $this->read();
 
-            if (null !== $mark) {
-                $this->write(null, $mark['closed']);
+            if ($mark instanceof DeployMark) {
+                $this->write(new DeployMark(null, $mark->closed));
             }
         });
     }
 
     // Called while the deploy lock is held, so no deploy runs; the mark goes only after the lift, so a lift that fails keeps admission closed.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function liftTheDrain(): bool
     {
         return $this->underTheRoundStartLock(function (): bool {
@@ -87,44 +96,28 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
     }
 
     // Called with the round-start lock held, so a round start that comes after it reads the mark; a drain the owner changed during the wait no longer carries the deploy's token, so the mark then holds rounds back only while the deploy runs.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function close(string $deploysDrain): void
     {
-        $this->write($deploysDrain === ($this->read()['drain'] ?? null) ? $deploysDrain : null, true);
+        $this->write(new DeployMark($deploysDrain === $this->read()?->drain ? $deploysDrain : null, true));
     }
 
-    // Called with the round-start lock held, by a deploy whose stop or deadline came after its mark.
+    // Keeps the token, because the deploy whose stop or deadline came after its mark still owns its drain, and only its own lift or an owner's change may end that.
+    /**
+     * @throws DeployMarkUnusable
+     */
     public function reopen(): void
     {
         $mark = $this->read();
 
-        if (null !== $mark) {
-            $this->write($mark['drain'], false);
+        if ($mark instanceof DeployMark) {
+            $this->write(new DeployMark($mark->drain, false));
         }
     }
 
-    /**
-     * @template T
-     *
-     * @param Closure(): T $change
-     *
-     * @return T
-     */
-    private function underTheRoundStartLock(Closure $change): mixed
-    {
-        $lock = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
-        $lock->acquire(true);
-
-        try {
-            return $change();
-        } finally {
-            $lock->release();
-        }
-    }
-
-    /**
-     * @return array{drain: ?string, closed: bool}|null
-     */
-    private function read(): ?array
+    private function read(): ?DeployMark
     {
         $this->assertSearchable();
 
@@ -146,10 +139,21 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         return $this->decode($raw);
     }
 
-    /**
-     * @return array{drain: ?string, closed: bool}
-     */
-    private function decode(string $raw): array
+    // A folder this user may not search answers every mark as absent, so it is reported instead of read as open admission.
+    private function assertSearchable(): void
+    {
+        if (is_dir($this->directory) && !is_executable($this->directory)) {
+            throw DeployMarkUnusable::unreadable($this->file(), 'its folder cannot be searched by this user');
+        }
+    }
+
+    private function file(): string
+    {
+        return $this->directory.'/'.self::FILE;
+    }
+
+    // Anything else at the path is refused instead of read as some state, because a round start must not guess whether a deploy holds rounds back.
+    private function decode(string $raw): DeployMark
     {
         try {
             $mark = json_decode($raw, true, 2, JSON_THROW_ON_ERROR);
@@ -157,20 +161,11 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
             $mark = null;
         }
 
-        if (!is_array($mark) || !array_key_exists('drain', $mark) || !is_string($mark['drain']) && null !== $mark['drain'] || !is_bool($mark['closed'] ?? null)) {
+        if (!is_array($mark) || !array_key_exists('drain', $mark) || !(is_string($mark['drain']) || null === $mark['drain']) || !is_bool($mark['closed'] ?? null)) {
             throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
         }
 
-        return ['drain' => $mark['drain'], 'closed' => $mark['closed']];
-    }
-
-    private function write(?string $drain, bool $closed): void
-    {
-        try {
-            new Filesystem()->dumpFile($this->file(), json_encode(['drain' => $drain, 'closed' => $closed], JSON_THROW_ON_ERROR));
-        } catch (IOException $failure) {
-            throw DeployMarkUnusable::unwritable($this->file(), $failure->getMessage());
-        }
+        return new DeployMark($mark['drain'], $mark['closed']);
     }
 
     // Removes only a file or a link at the mark's path, never a folder and what it holds, so a mark path the owner put something else at is reported instead of cleared.
@@ -191,16 +186,32 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
         }
     }
 
-    // A folder this user may not search answers every mark as absent, so it is reported instead of read as open admission.
-    private function assertSearchable(): void
+    private function write(DeployMark $mark): void
     {
-        if (is_dir($this->directory) && !is_executable($this->directory)) {
-            throw DeployMarkUnusable::unreadable($this->file(), 'its folder cannot be searched by this user');
+        try {
+            new Filesystem()->dumpFile($this->file(), json_encode(['drain' => $mark->drain, 'closed' => $mark->closed], JSON_THROW_ON_ERROR));
+        } catch (IOException $failure) {
+            throw DeployMarkUnusable::unwritable($this->file(), $failure->getMessage());
         }
     }
 
-    private function file(): string
+    // Waited for, because an owner's command may wait the moment a round start or a deploy's final idle read holds the lock, and neither holds it long.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $change
+     *
+     * @return T
+     */
+    private function underTheRoundStartLock(Closure $change): mixed
     {
-        return $this->directory.'/'.self::FILE;
+        $lock = $this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK);
+        $lock->acquire(true);
+
+        try {
+            return $change();
+        } finally {
+            $lock->release();
+        }
     }
 }

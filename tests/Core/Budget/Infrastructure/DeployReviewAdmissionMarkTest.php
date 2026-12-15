@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployMark;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
@@ -28,6 +29,7 @@ use Symfony\Component\Lock\Store\FlockStore;
 #[CoversClass(DeployReviewAdmissionMark::class)]
 #[CoversClass(DeployMarkUnusable::class)]
 #[CoversClass(ReviewAdmissionUnknown::class)]
+#[CoversClass(DeployMark::class)]
 #[CoversClass(OwnerHolds::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(SharedHold::class)]
@@ -203,20 +205,14 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
     {
         new Filesystem()->mkdir($this->file());
 
-        $this->expectException(ReviewAdmissionUnknown::class);
-        $this->expectExceptionMessage('it is not a regular file');
-
-        $this->mark()->closedByADeploy();
+        self::assertStringContainsString('it is not a regular file', $this->unknownReason());
     }
 
     public function testAMarkIntaktDidNotWriteIsReportedToTheRoundStart(): void
     {
         new Filesystem()->dumpFile($this->file(), 'the drain a deploy found idle under');
 
-        $this->expectException(ReviewAdmissionUnknown::class);
-        $this->expectExceptionMessage('it is not a mark Intakt wrote');
-
-        $this->mark()->closedByADeploy();
+        self::assertStringContainsString('it is not a mark Intakt wrote', $this->unknownReason());
     }
 
     public function testAMarkFolderThisUserCannotSearchIsReportedInsteadOfReadAsOpen(): void
@@ -252,16 +248,6 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function later(string $modifier): DateTimeImmutable
-    {
-        return $this->clock->now()->modify($modifier);
-    }
-
-    private function file(): string
-    {
-        return $this->directory.'/review-admission-closed';
-    }
-
     private function mark(): DeployReviewAdmissionMark
     {
         return $this->markOver($this->holds);
@@ -275,6 +261,27 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
     private function ownership(): DeployOwnership
     {
         return new DeployOwnership($this->directory, new MockClock('2026-12-15 10:00:00 UTC'));
+    }
+
+    private function later(string $modifier): DateTimeImmutable
+    {
+        return $this->clock->now()->modify($modifier);
+    }
+
+    private function file(): string
+    {
+        return $this->directory.'/review-admission-closed';
+    }
+
+    private function unknownReason(): string
+    {
+        try {
+            $this->mark()->closedByADeploy();
+        } catch (ReviewAdmissionUnknown $unknown) {
+            return $unknown->getMessage();
+        }
+
+        self::fail('A mark path Intakt cannot use was read as a state.');
     }
 
     private function connection(): Connection

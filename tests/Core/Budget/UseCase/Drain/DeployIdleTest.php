@@ -11,6 +11,7 @@ use Doctrine\DBAL\Exception\TableNotFoundException;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
+use Intakt\Core\Budget\Infrastructure\DeployMark;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
@@ -32,6 +33,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(IdleWaitEnd::class)]
 #[UsesClass(SlotClaim::class)]
 #[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(DeployMark::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(OwnerHolds::class)]
 #[UsesClass(SharedHold::class)]
