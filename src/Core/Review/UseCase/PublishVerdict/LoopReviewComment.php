@@ -135,7 +135,7 @@ final readonly class LoopReviewComment
             'lane' => $redaction->redact($reviewer->lane->value),
             'tier' => $redaction->redact($reviewer->tier->value),
             'verdict' => $redaction->redact($reviewer->verdict->value),
-            'highest' => null === $reviewer->highest ? null : $redaction->redact($reviewer->highest->value),
+            'highest' => $reviewer->highest instanceof Severity ? $redaction->redact($reviewer->highest->value) : null,
         ];
     }
 }
