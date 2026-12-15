@@ -12,7 +12,6 @@ final readonly class ReviewImageManifestFixture
     /**
      * @param array<string, string> $executables
      */
-    // The commands by package name; returns the manifest's path, which the check reads the lock beside.
     public static function writeInto(string $folder, array $executables): string
     {
         $packages = array_combine(
