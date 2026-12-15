@@ -103,6 +103,12 @@ final readonly class WatcherLedger
         }
     }
 
+    // Names the round, because an approval settles only the findings that round published (WatchedHeads::ownerFindingsOpenAt()).
+    public function ownerApprovedHead(string $project, OpenChange $change, string $round): void
+    {
+        $this->append(LedgerEventKind::OwnerApprovedHead, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'round' => $round]);
+    }
+
     public function changeHandedToIntakt(string $project, OpenChange $change): void
     {
         $this->append(LedgerEventKind::ChangeHandedToIntakt, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);

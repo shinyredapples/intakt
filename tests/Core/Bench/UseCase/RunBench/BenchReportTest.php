@@ -33,21 +33,21 @@ final class BenchReportTest extends TestCase
 {
     public function testAFalseAlarmOnACleanChangeIsCausedByTheReviewerBeforeTheFigures(): void
     {
-        $lines = $this->reportOf(new Finding('F1', Severity::P2, 'src/total.js', 4, null, 'Wrong finding.', FixableBy::Builder, false, null, null));
+        $lines = $this->reportOf(new Finding('F1', Severity::P2, 'src/total.js', 4, null, 'Wrong finding.', FixableBy::Developer, false, null, null));
 
         self::assertSame(['failure causes:', '  clean run 1: reviewer (standard, model big) false alarm F1 at src/total.js:4, cause reviewer', 'figures:'], array_slice($lines, 0, 3));
     }
 
     public function testAFalseAlarmWithoutALineNamesItsFile(): void
     {
-        $lines = $this->reportOf(new Finding('F1', Severity::P2, 'README.md', null, null, 'Wrong finding.', FixableBy::Builder, false, null, null));
+        $lines = $this->reportOf(new Finding('F1', Severity::P2, 'README.md', null, null, 'Wrong finding.', FixableBy::Developer, false, null, null));
 
         self::assertSame('  clean run 1: reviewer (standard, model big) false alarm F1 at README.md, cause reviewer', $lines[1]);
     }
 
     public function testAFalseAlarmWithoutAFileSaysItHasNoPlace(): void
     {
-        $lines = $this->reportOf(new Finding('F1', Severity::P2, null, null, null, 'Wrong finding.', FixableBy::Builder, false, null, null));
+        $lines = $this->reportOf(new Finding('F1', Severity::P2, null, null, null, 'Wrong finding.', FixableBy::Developer, false, null, null));
 
         self::assertSame('  clean run 1: reviewer (standard, model big) false alarm F1 without a place, cause reviewer', $lines[1]);
     }

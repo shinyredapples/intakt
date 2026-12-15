@@ -21,6 +21,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
@@ -32,6 +33,7 @@ use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
@@ -42,6 +44,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[Group('persistence')]
 #[CoversClass(BudgetGuard::class)]
@@ -141,7 +145,7 @@ final class OfflineStartOrderTest extends KernelTestCase
         $lane = self::createStub(ReviewLaneAdmission::class);
         $lane->method('takeAdmitted')->willReturn(true);
         $lane->method('startWithCyclesLeft')->willReturnCallback(static fn (AdmittedReviewHead $admitted, Closure $start): mixed => $start());
-        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()));
+        $this->starts = new RoundStarts($this->watcherStarts, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $this->fixture->guard(), $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), new NullLogger()), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()));
     }
 
     private function watcherLooks(): void

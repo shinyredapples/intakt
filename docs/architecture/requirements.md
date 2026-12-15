@@ -117,6 +117,17 @@ Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `compo
 
 ## Called when a tier maps to `claude_code`
 
+Where each call of a tier that maps to `claude_code` runs (`php bin/console intakt:ai:tiers` prints it per project and tier in the column `Claude Code calls`, read from the configuration alone, so it starts no engine and no CLI; `Plugin\SymfonyAiVendor\Infrastructure\ConfiguredCliCallSites`):
+
+| Caller | Runs | Why |
+|---|---|---|
+| a reviewer (`reviewer <role>`, also a reviewer a rule adds and the technical writer, on every tier a change label can move it to) | in a review job (needs `claude` in the review image) when `INTAKT_CONTAINER_ENGINE` names an engine, in Intakt's own process (needs `claude` on the install) when it is empty; `refused: unsupported container engine` when it holds a value other than `docker`, because `JobReviews::of()` rejects it | `JobReviews::of()`, and `JobRoute` for the provider the tier maps to |
+| the judge (`judge`, tier `light`), sizing (`sizing`, tier `standard`) and the escalation review (`escalation review`, tier `strong`) | in Intakt's own process, with or without an engine | they build the platform through `ClaudeCodePlatformFactory` and have no review job |
+
+A tier that reviewers and one of those callers share lists both, so its `claude` is needed in the review image and in Intakt's process. A tier whose own provider is not `claude_code` lists nothing, also when an enabled `claude_code` substitute could answer for it after an outage.
+
+The provider probe has no tier and is not listed.
+
 | Command | Called by | What for | Needed | Version | In the image |
 |---|---|---|---|---|---|
 | `claude` (Claude Code) | `symfony/ai-claude-code-platform` through `ConfinedClaudeCodeClient` | a reviewer or the judge on a subscription login (the judge's call without `--allowedTools`, `--disallowed-tools` and `--mcp-config`), called as `claude --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --allowedTools <tool>... --disallowed-tools <tool>... --append-system-prompt <instruction> --json-schema <schema> --mcp-config <file> --model <name> -p <prompt>`; a round's reviewer gets `--session-id <uuid>` instead of `--no-session-persistence`, and its resume `--resume <id>` with a short continue prompt ([Network outages](network-outages.md#session-ids-and-resume)) | only for that provider | a release with those flags (2.1.302 accepts them; 2.1.330 was tried with `--resume`) | yes: the release image ships it at `/usr/local/bin/claude` for callers in Intakt's own process, such as the judge (`IsolatedClaudeCodeCli`), pinned to the `@anthropic-ai/claude-code` version in `docker/job/cli/package.json` (#4713) |
