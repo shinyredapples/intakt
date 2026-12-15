@@ -56,7 +56,7 @@ final class RunningRoundQuestionsTest extends TestCase
 
     private function statuses(bool $heldUp): LatestRoundStatus
     {
-        $statuses = $this->createStub(LatestRoundStatus::class);
+        $statuses = self::createStub(LatestRoundStatus::class);
         $statuses->method('heldUpByAQuestion')->willReturn($heldUp);
 
         return $statuses;
