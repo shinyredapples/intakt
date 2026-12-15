@@ -684,6 +684,15 @@ final class BuildScriptTest extends TestCase
         self::assertSame("4\n", (string) file_get_contents($this->history->folder.'/gates'));
     }
 
+    public function testTheBuildersOwnCheckIsAskedToShowOnlyItsFailingGates(): void
+    {
+        $this->givenTheCli('printf "%s\n" "${INTAKT_CHECK_FAILURES_ONLY-unset}" > "$RECORD/failures-only"');
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame("1\n", (string) file_get_contents($this->history->folder.'/failures-only'));
+    }
+
     public function testTheBuildScriptGivenNoGateCountLeavesIntaktGateSlotsUnset(): void
     {
         $this->givenTheCli('printf "%s\n" "${INTAKT_GATE_SLOTS-unset}" > "$RECORD/gates"');
