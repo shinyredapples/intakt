@@ -147,6 +147,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -3167,7 +3168,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class));
+        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger), self::createStub(ChangeHeads::class), NoBlockerDetection::create());
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
