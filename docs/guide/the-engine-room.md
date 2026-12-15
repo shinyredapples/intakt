@@ -195,11 +195,11 @@ A cycle that changes nothing (the Developer couldn't fix the problem because it 
 
 ## Budgets, windows and pace
 
-AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads how much of each is used, as the AI company measures it.
+AI subscriptions come with allowances that refill over time, usually a **five-hour window** and a **weekly window**. Intakt reads each window's use as the AI company measures it.
 
 Before another job starts on an account, Intakt checks: no window at its ceiling (90% by default), a lower five-hour ceiling when your accounts together are ahead of the weekly pace, and a second job only on a fresh reading with room to spare.
 
-The pace compares each account's use with how much of its own week has passed, over accounts read in the last 30 minutes. One behind makes up for one ahead only by its gap, so the ceiling stays only when those behind make up fully. The fallback applies only when no account of the pool has a week reading from the last 30 minutes: the decided account is then paced on its own last week reading, until that reading's week resets. A day replay never counts a week reading taken after the moment it replays.
+The pace compares each account's use with how much of its own week has passed, over accounts read in the last 30 minutes. One behind offsets one ahead only by its gap. Only when no account has a week reading that recent is the decided account paced alone, on its last week reading until that week resets.
 
 A held account starts at the exact second Intakt names; old readings still count, and a start may precede the refill.
 

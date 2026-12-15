@@ -2295,6 +2295,8 @@ php bin/console intakt:budget:replay my-day.txt
 
 It prints each line with its outcome (`recorded`, `cooling-down`, `start` and so on), and the outage warnings where they happen. The steps are `read <account> <window> <percent> <reset>`, `limit <account> <reset>`, `hold <drain|failure-back-off|pause|budget-back-off> <until>`, `start <account> <calls running>`, `merge` and `rank <account> ...` (one account or more), which prints the accounts in the order a model call would try them and each left-out account with its cause and when it ends (`tests/Core/Budget/UseCase/ReplayDay/ranked-day.txt` is an example); the replay leaves out a model's pinned-provider cooldowns, so a real call can still wait where the replay ranks an account; an account is written as company and name, such as `claude_code.main`. The replay runs on your database and your ceilings with its own clock, starting at the first line, and undoes everything when it ends, so your install keeps nothing of it. A line it does not understand stops it with the reason. `tests/Core/Budget/UseCase/ReplayDay/scripted-day.txt` is a whole example day.
 
+A step sees only the week readings taken up to its own moment: a week reading on your install taken later, even one second later, does not change its decision.
+
 ### Pausing and resuming
 
 Pause the whole install until a time you choose:
