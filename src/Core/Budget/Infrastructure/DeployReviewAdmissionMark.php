@@ -127,6 +127,7 @@ final readonly class DeployReviewAdmissionMark implements DeployReviewAdmission
 
         try {
             $this->holds->place(SharedHold::Drain, $until);
+            // Boundary: puts the earlier mark back and rethrows, because whatever failed the placement must leave the mark naming the drain still in effect.
         } catch (Throwable $failure) {
             $before instanceof DeployMark ? $this->write($before) : $this->remove();
 
