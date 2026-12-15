@@ -145,7 +145,7 @@ The counts and Working now still include every card, also those on a later page;
 
 Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
 
-The banners and the project filter's reviews still read the whole history, except the build steps: Working now and the filter's projects with build work come from each task's kept latest state. The board reads its cards, banners and builds at one moment.
+The banners still read the whole history except the build steps, and the project filter's reviews still read the whole history. Working now and the filter's projects with build work come from each task's kept latest state. The board reads its cards, banners and builds at one moment.
 
 Opening any card, also an older one, shows its whole review.
 
