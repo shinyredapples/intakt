@@ -41,7 +41,7 @@ final readonly class MarkdownVisibleText
      */
     private function nextPart(string $text, int $position): array
     {
-        // A backslash-escaped backtick or "<" opens neither a code span nor a comment.
+        // Because CommonMark reads a backslash-escaped backtick or "<" as text, it opens neither a code span nor a comment.
         if ('\\' === $text[$position]) {
             return [substr($text, $position, 2), $position + 2, null];
         }

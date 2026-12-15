@@ -26,11 +26,24 @@ final readonly class OtherProjectReferences
         $references = [];
 
         foreach ($this->prose->paragraphs($text) as $paragraph) {
-            foreach ($this->visibleText->of($paragraph) as $number => [$line, $comments]) {
-                foreach ($this->optedIn($comments) ? [] : $this->referencesOn($line) as $reference) {
-                    $references[] = [$number, $reference];
-                }
-            }
+            $references = [...$references, ...$this->inParagraph($paragraph)];
+        }
+
+        return $references;
+    }
+
+    /**
+     * @param array<int, string> $paragraph
+     *
+     * @return list<array{int, string}>
+     */
+    private function inParagraph(array $paragraph): array
+    {
+        $references = [];
+
+        foreach ($this->visibleText->of($paragraph) as $number => [$line, $comments]) {
+            $found = $this->optedIn($comments) ? [] : $this->referencesOn($line);
+            $references = [...$references, ...array_map(static fn (string $reference): array => [$number, $reference], $found)];
         }
 
         return $references;
@@ -54,18 +67,25 @@ final readonly class OtherProjectReferences
             .'|(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/(?<urlOwner>'.self::OWNER.')/(?<urlRepository>'.self::REPOSITORY.')/'
             .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))~i';
         preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
-        $references = [];
 
-        foreach ($matches as $match) {
-            $repository = ($match['shortOwner'] ?? $match['urlOwner']).'/'.($match['shortRepository'] ?? $match['urlRepository']);
+        return array_values(array_filter(array_map($this->reported(...), $matches)));
+    }
 
-            if (self::THIS_REPOSITORY !== strtolower($repository)) {
-                $references[] = null !== $match['shortId']
-                    ? $repository.$match['shortId']
-                    : 'github.com/'.$repository.'/'.(null !== $match['number'] ? $match['kind'].'/'.$match['number'] : 'commit/'.$match['sha']);
-            }
+    /**
+     * @param array<array-key, ?string> $match
+     */
+    private function reported(array $match): ?string
+    {
+        $repository = ($match['shortOwner'] ?? $match['urlOwner']).'/'.($match['shortRepository'] ?? $match['urlRepository']);
+
+        if (self::THIS_REPOSITORY === strtolower($repository)) {
+            return null;
         }
 
-        return $references;
+        if (null !== $match['shortId']) {
+            return $repository.$match['shortId'];
+        }
+
+        return 'github.com/'.$repository.'/'.(null !== $match['number'] ? $match['kind'].'/'.$match['number'] : 'commit/'.$match['sha']);
     }
 }

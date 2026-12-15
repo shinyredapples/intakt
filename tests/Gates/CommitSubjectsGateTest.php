@@ -192,6 +192,7 @@ final class CommitSubjectsGateTest extends SandboxTestCase
         yield 'after a fence its list item left open' => ["fix: round half up\n\n- Example:\n  ```\n  code\n\nOutside: symfony/ai#12"];
         yield 'after a fence its quote left open' => ["fix: round half up\n\n> ```\n> code\n\nsymfony/ai#12"];
         yield 'in the next list item after an unmatched backtick' => ["fix: round half up\n\n- see `this\n- symfony/ai#12 and `that"];
+        yield 'on the line after a heading with an unmatched backtick' => ["fix: round half up\n\n## see `this\nsymfony/ai#12 and `that"];
     }
 
     public function testAReferenceToAnotherProjectAlreadyOnTheBaseBranchIsNotChecked(): void

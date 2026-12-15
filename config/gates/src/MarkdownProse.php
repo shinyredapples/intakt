@@ -74,26 +74,34 @@ final readonly class MarkdownProse
     private function paragraphsOf(array $run): array
     {
         $outsideCode = array_combine(array_keys($run), $this->codeBlocks->blanked(array_values($run)));
-        $paragraphs = [];
-        $current = [];
+        $paragraphs = [[]];
+        $previous = '';
 
         foreach ($outsideCode as $number => $line) {
-            // Because a code span never reaches past its block, a blank line or a new block ends the text it may span.
-            if ('' === trim($line) || $this->startsABlock($line)) {
-                $paragraphs = [] === $current ? $paragraphs : [...$paragraphs, $current];
-                $current = [];
+            // Because a code span never reaches past its block, a blank line, a new block or the line after a heading ends the text it may span.
+            if ($this->startsABlock($line) || 1 === preg_match(MarkdownLineKinds::HEADING, $previous)) {
+                $paragraphs[] = [];
             }
 
-            if ('' !== trim($line)) {
-                $current[$number] = $line;
-            }
+            $paragraphs[array_key_last($paragraphs)][$number] = $line;
+            $previous = $line;
         }
 
-        return [] === $current ? $paragraphs : [...$paragraphs, $current];
+        return array_values(array_filter(array_map($this->withoutBlankLines(...), $paragraphs)));
     }
 
     private function startsABlock(string $line): bool
     {
-        return array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 1 === preg_match($pattern, $line));
+        return '' === trim($line) || array_any(self::BLOCK_STARTS, static fn (string $pattern): bool => 1 === preg_match($pattern, $line));
+    }
+
+    /**
+     * @param array<int, string> $paragraph
+     *
+     * @return array<int, string>
+     */
+    private function withoutBlankLines(array $paragraph): array
+    {
+        return array_filter($paragraph, static fn (string $line): bool => '' !== trim($line));
     }
 }
