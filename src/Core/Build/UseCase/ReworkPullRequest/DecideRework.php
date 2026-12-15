@@ -81,6 +81,26 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
+    /**
+     * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ReworkNotDecided
+     */
+    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
+    {
+        $runs = $this->runs->countOf($change);
+
+        if ($runs >= self::MAX_RUNS) {
+            $this->runs->recordLimitReached($request, $change, $runs);
+
+            return ReworkDecision::limitReached($change);
+        }
+
+        $this->runs->recordAccepted($request, $change, $runs + 1);
+
+        return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
+    }
+
     // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
     /**
      * @param Closure(): ReworkDecision $decision
@@ -147,25 +167,5 @@ final readonly class DecideRework
         $this->runs->recordRefused($request, $change, ReworkRefusal::ReviewBudgetReached);
 
         return ReworkDecision::reviewBudgetReached($change);
-    }
-
-    /**
-     * @param list<FailedCheck> $failedChecks
-     *
-     * @throws ReworkNotDecided
-     */
-    private function nextRun(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
-    {
-        $runs = $this->runs->countOf($change);
-
-        if ($runs >= self::MAX_RUNS) {
-            $this->runs->recordLimitReached($request, $change, $runs);
-
-            return ReworkDecision::limitReached($change);
-        }
-
-        $this->runs->recordAccepted($request, $change, $runs + 1);
-
-        return ReworkDecision::accepted($runs + 1, $change, $failedChecks);
     }
 }
