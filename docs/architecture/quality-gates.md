@@ -475,6 +475,8 @@ The gate runs this hook twice, in a plain load and a following load (the hook's 
 
 Only the following load adds the aliases (below) and first swaps every route for an exact copy (`Route::__serialize()` into a `Route` subclass of the hook). The copy's `__clone()` marks the load as copied, since PHP tells a copy only to the copy's own class.
 
+That subclass (its `followAs()` hands it the load to mark, its `__clone()` marks it) is an intended exception to the rule against magic methods (`intakt.noMagicMethod`): no named method can see a copy.
+
 Config may tell that subclass or the aliases apart, so `Routing\RouteLoads::merged()` takes the routes, listing and imported classes from the plain load, and the `replaced`, `lost` and `unobserved` answers of both loads count.
 
 Each load also answers a SHA-256 digest of the reloaded routes (listing, priorities and alias names, the hook's own aliases removed). When the digests differ, the gate adds `The routes config registers differ when the gate follows copies of attribute routes, so a config route that replaces a copy cannot be told apart: register no route by the class of a loaded route.`
