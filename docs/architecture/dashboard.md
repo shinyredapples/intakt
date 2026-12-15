@@ -255,13 +255,19 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
 
-  The same build input is also kept as each step is stored (#5084, part 1 of #5054; the board still reads it from the whole ledger until part 2 moves it over). `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task). Outside SQLite, a step stored before the projection's first catch-up is applied by that catch-up instead ([Projections](ledger.md)).
+  The same build input is also kept as each step is stored (#5084, part 1 of #5054; the board still reads it from the whole ledger until part 2 moves it over).
 
-  The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id. `BuildTaskRuns` holds the run rules in `startedBy()` (the first row of a named run) and `continuedBy()` (every other row); `placed()` picks one from the kept set, and `LatestBuildRun::of()` tells it from one set of its own while it folds a task's rows, so the replay copies no set per run and the replay and the kept state share one implementation. The row also holds `in_flight` (`Infrastructure/BuildTaskOfStep::of()`, the rule `LedgerReviewPages` maps with) and the first and last position of a row equal to the shown step.
+  `Infrastructure/CurrentBuildState` is a ledger projection of `build_step_ended` ([Projections](ledger.md)): it reads each row with `LedgerBuildSteps::taskRowOf()` and `stepOf()` and keeps one `Domain/CurrentBuildTask` row per task (table `dashboard_build_task`, keyed by a digest of the length-prefixed project and task). Outside SQLite, a step stored before the projection's first catch-up is applied by that catch-up instead ([Projections](ledger.md)).
+
+  The row holds `Infrastructure/BuildTaskRuns` as JSON: the named runs seen, the latest run's steps (its last is the shown step) and the last step of the open run of unnamed rows. The named runs seen are a set keyed by run id.
+
+  `BuildTaskRuns` holds the run rules in `startedBy()` (the first row of a named run) and `continuedBy()` (every other row); `placed()` picks one from the kept set, and `LatestBuildRun::of()` tells it from one set of its own while it folds a task's rows, so the replay copies no set per run and the replay and the kept state share one implementation.
+
+  The row also holds `in_flight` (`Infrastructure/BuildTaskOfStep::of()`, the rule `LedgerReviewPages` maps with) and the first and last position of a row equal to the shown step.
 
   For steps without a run it also keeps the first position of each distinct step (`firsts`), because a legacy retry in the same second can repeat an earlier step exactly and `LedgerBuildSteps::in()` places the project by the first equal row. Legacy rows are no longer written, so this map does not grow with new runs.
 
-  `apply()` reads the task's row with `SELECT ... FOR UPDATE` outside SQLite, so a stale snapshot cannot overwrite another writer's update. So a late step of an older run, a second row of a step, a malformed first row of a new run and legacy rows without a run give the same task, state and order as `LedgerBuildSteps::in()`.
+  `apply()` reads the task's row with `SELECT ... FOR UPDATE` outside SQLite, so a stale snapshot cannot overwrite another writer's update. Because `BuildTaskRuns` shares the run rules, a late step of an older run, a second row of a step, a malformed first row of a new run and legacy rows without a run give the same task, state and order as `LedgerBuildSteps::in()`.
 
   `Infrastructure/CurrentBuildTasks::all()` catches the projection up, then returns one `BuildTask` per task with a shown step, active and ended alike (so an ended build's project stays in `Board::idleProjects()`), projects ordered by their first shown position and tasks newest first.
 

@@ -90,20 +90,20 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 
 ## Projects: every project at a glance
 
-To see how each project is doing, open **Projects** in the menu. Every project you configured or that has had a review gets one card.
+Open **Projects** in the menu: every project you configured or that has had a review gets one card.
 
 1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
 2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
 4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
 5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
-6. Click **Open project page** to see the project on its own page. It shows its state, its Running, Checked and Failing counts, its open pull requests against its limit, its cost and tokens, each tier's model, the changes in review, how the last decided ones ended, and a link to all its reviews.
+6. Click **Open project page** to see the project on its own page. It shows the card's figures, its open pull requests against its limit, each tier's model and a link to all its reviews.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
 
    The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 
-The cards and the project page update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload.
+The cards and the project page update by themselves as reviews and pull requests change. If the live connection is down, reload.
 
 ## Status for scripts
 
