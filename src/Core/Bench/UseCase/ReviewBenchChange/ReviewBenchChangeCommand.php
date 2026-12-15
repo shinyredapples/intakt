@@ -61,7 +61,7 @@ final readonly class ReviewBenchChangeCommand
         $io->writeln('change: '.$review->change);
         $io->writeln('intakt: '.$provenance->intaktVersion);
         $io->writeln('reviewer prompt: '.$provenance->prompts->reviewer);
-        $io->writeln('verdict step prompt: '.$provenance->prompts->judge);
+        $io->writeln('verdict step prompt: '.$provenance->prompts->verdictStep);
         $io->writeln('bench repository: '.$provenance->benchRepositoryHash);
         $io->writeln('decision: '.$review->decision->value);
 

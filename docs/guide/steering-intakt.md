@@ -85,7 +85,7 @@ When something needs you, the dashboard's "Waiting on you" column says what to d
 
 | What | How |
 |---|---|
-| merge a protected change | on the pull request: an approving review, or a comment `approve <sha>` naming that exact version |
+| merge a protected change | on the pull request, after Intakt's review: a comment `approve <sha>` naming that exact version (planned: an approving review) |
 | an owner finding | `approve <sha>` after its review's comment |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
@@ -108,8 +108,8 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: a protected head awaits your approval, or a finding only you can settle is open on the current version, until you approve it. Any other carries `status:in-review`. Its board card matches ([board](a-tour-of-the-dashboard.md#the-board)). The label is read-only.
+Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: a protected head awaits your approval, or a finding only you can settle is open on the current version. Your `approve <sha>` comment after Intakt's review moves both the label and its board card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass. Otherwise it is `status:in-review`. The label is read-only.
 
-The label is written when the round is queued (as soon as a worker picks up its start message; the write is an attempt) and right after Intakt publishes a verdict. If you change it, every watcher pass that starts online tries to put it back, and the first pass that writes it does. A pass that starts offline reconciles nothing.
+Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
 
 A pass that finds another writer holding the lock, or cannot read the round, leaves the repair to a later pass. When a pass undid your change, it posts one comment saying so; a failed comment is not retried and can leave the repair unfinished until a later pass, which posts no comment.

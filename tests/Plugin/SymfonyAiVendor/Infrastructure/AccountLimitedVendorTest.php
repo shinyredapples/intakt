@@ -76,9 +76,9 @@ final class AccountLimitedVendorTest extends TestCase
     {
         $judgement = new VerdictStepCall([]);
         $vendor = self::createStub(Vendor::class);
-        $vendor->method('judge')->willReturn($judgement);
+        $vendor->method('verdictStep')->willReturn($judgement);
 
-        $result = $this->vendor($vendor)->judge('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
+        $result = $this->vendor($vendor)->verdictStep('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
 
         self::assertSame($judgement, $result);
     }
@@ -106,11 +106,11 @@ final class AccountLimitedVendorTest extends TestCase
     public function testARateLimitedJudgementWhileAnotherAccountOfTheVendorIsFreeMovesThereAtOnce(): void
     {
         $vendor = self::createStub(Vendor::class);
-        $vendor->method('judge')->willThrowException(new ProviderRateLimited(300, new RuntimeException('429')));
+        $vendor->method('verdictStep')->willThrowException(new ProviderRateLimited(300, new RuntimeException('429')));
 
         $this->expectException(VendorAccountOut::class);
 
-        $this->vendor($vendor, $this->waiting(0))->judge('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
+        $this->vendor($vendor, $this->waiting(0))->verdictStep('intakt', new VerdictStepRequest('Add a cart.', [], new UuidV7(), new Paths()));
     }
 
     public function testARateLimitWhileEveryAccountOfTheVendorCoolsDownWaitsUntilTheFirstIsFree(): void
