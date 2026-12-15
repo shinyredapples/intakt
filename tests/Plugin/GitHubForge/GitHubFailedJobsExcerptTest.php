@@ -92,9 +92,10 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $result = $this->resultOf($head);
 
         self::assertSame(1, $result->count);
-        self::assertSame('Run tests', $result->excerpt?->step);
-        self::assertStringContainsString('Error: a test failed', (string) $result->excerpt?->text);
-        self::assertStringNotContainsString('abc123xyz', (string) $result->excerpt?->text);
+        self::assertNotNull($result->excerpt);
+        self::assertSame('Run tests', $result->excerpt->step);
+        self::assertStringContainsString('Error: a test failed', $result->excerpt->text);
+        self::assertStringNotContainsString('abc123xyz', $result->excerpt->text);
         self::assertSame(1, $this->logRequests);
     }
 
@@ -218,6 +219,11 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         $this->repository->remove();
     }
 
+    private function fixture(string $name): string
+    {
+        return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
+    }
+
     private function assertCountAlone(FailedJobsResult $result): void
     {
         self::assertSame(1, $result->count);
@@ -251,7 +257,7 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         ]);
     }
 
-    // Inside the failed step's window of 09:00:10 to 09:00:20, after the checkout lines.
+    // Inside the failed step's window, because only lines of that step are selected.
     private function stamped(string $text): string
     {
         return '2026-11-02T09:00:12.1234567Z '.$text;
@@ -318,17 +324,13 @@ final class GitHubFailedJobsExcerptTest extends TestCase
     private function answer(string $method, string $url): ResponseInterface
     {
         $path = (string) parse_url($url, PHP_URL_PATH);
-        $step = static fn (int $number, string $name, string $conclusion, string $start, string $end): array => [
-            'name' => $name, 'status' => 'completed', 'conclusion' => $conclusion, 'number' => $number,
-            'started_at' => '2026-11-02T09:00:'.$start.'Z', 'completed_at' => '2026-11-02T09:00:'.$end.'Z',
-        ];
 
         return match ($method.' '.$path) {
             'GET /repos/acme/widget/actions/runs' => new MockResponse($this->listing('workflow_runs', [$this->workflowRun()])),
             'GET /repos/acme/widget/actions/runs/701/jobs' => new MockResponse($this->listing('jobs', [
                 ['id' => 42, 'run_id' => 701, 'run_attempt' => 1, 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [
-                    $step(1, 'Checkout', 'success', '01', '02'),
-                    $step(2, 'Run tests', 'failure', '10', '20'),
+                    $this->step(1, 'Checkout', 'success'),
+                    $this->step(2, 'Run tests', 'failure'),
                 ]],
             ])),
             'GET /repos/acme/widget/actions/jobs/42/logs' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: '.self::SIGNED]]),
@@ -358,8 +360,17 @@ final class GitHubFailedJobsExcerptTest extends TestCase
         return json_encode(['total_count' => count($entries), $key => $entries], JSON_THROW_ON_ERROR);
     }
 
-    private function fixture(string $name): string
+    // The failed step runs from 09:00:10 to 09:00:20, the checkout before it, so the log lines stamped 09:00:12 fall inside the failed step.
+    /**
+     * @return array<string, mixed>
+     */
+    private function step(int $number, string $name, string $conclusion): array
     {
-        return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
+        $window = 'success' === $conclusion ? ['01', '02'] : ['10', '20'];
+
+        return [
+            'name' => $name, 'status' => 'completed', 'conclusion' => $conclusion, 'number' => $number,
+            'started_at' => '2026-11-02T09:00:'.$window[0].'Z', 'completed_at' => '2026-11-02T09:00:'.$window[1].'Z',
+        ];
     }
 }

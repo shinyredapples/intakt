@@ -18,7 +18,7 @@ interface FailedJobs
     #[NoDiscard('a count nobody reads sends a red head back without its failed jobs')]
     public function countOf(string $project, ChangeId $change, CiState $ci): int;
 
-    // The count of countOf() plus the redacted excerpt of the first failed job, only when the workflow scan of the head, main and the merge clears it.
+    // The excerpt only when the workflow scan of the head, main and the merge clears it, because the count alone is always safe to send back.
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed

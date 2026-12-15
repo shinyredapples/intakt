@@ -23,7 +23,7 @@ final readonly class CiExcerptEligibility
     ) {
     }
 
-    // Before the log is downloaded, from the revisions known without it: the pinned merge of main and the head stands in for the merge the log will name.
+    // Before the log is downloaded, because a refusal known from the revisions alone must cost no log request; the pinned merge of main and the head stands in for the merge the log will name.
     public function allowsALogOfRun(string $repository, CommitId $head, CommitId $base): bool
     {
         try {

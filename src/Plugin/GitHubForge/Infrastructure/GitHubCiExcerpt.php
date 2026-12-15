@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Domain\CiRunRevisions;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\EligibleJobLog;
+use Intakt\Plugin\GitHubForge\Domain\FailedStepExcerpt;
 use Intakt\Plugin\GitHubForge\Domain\LogCommitIds;
 
 final readonly class GitHubCiExcerpt
@@ -38,17 +39,19 @@ final readonly class GitHubCiExcerpt
     public function excerptOf(FailedJobOfChange $failed): ?RedactedCiExcerpt
     {
         try {
-            $log = $this->clearedLogOf($failed);
-            $excerpt = null === $log ? null : $this->excerpts->of($log->job, $log->lines);
+            $excerpt = $this->failedStepOf($failed);
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|BuildCheckoutFailed|CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
+            return null;
+        }
+        if (!$excerpt instanceof FailedStepExcerpt) {
             return null;
         }
 
         // The lines go through the redactor as one text, so a private key block that starts inside them is replaced up to its end and an unreadable text takes the marker for all of it.
-        return null === $excerpt ? null : new RedactedCiExcerpt($this->redactor->redact($excerpt->step), $this->redactor->redact(implode("\n", $excerpt->lines)));
+        return new RedactedCiExcerpt($this->redactor->redact($excerpt->step), $this->redactor->redact(implode("\n", $excerpt->lines)));
     }
 
-    // Anything unread or unproven answers null.
+    // Anything unread or unproven answers null, because the count alone is always safe to send back.
     public function eligibleLogOf(FailedJobOfChange $failed): ?EligibleJobLog
     {
         try {
@@ -56,6 +59,22 @@ final readonly class GitHubCiExcerpt
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|BuildCheckoutFailed|CommitIdMalformed|CommitNotRead|RepositoryAttributesRefused) {
             return null;
         }
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ChangeNotFound
+     * @throws BuildCheckoutFailed
+     * @throws CommitIdMalformed
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function failedStepOf(FailedJobOfChange $failed): ?FailedStepExcerpt
+    {
+        $log = $this->clearedLogOf($failed);
+
+        return $log instanceof EligibleJobLog ? $this->excerpts->of($log->job, $log->lines) : null;
     }
 
     /**
