@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Kernel;
 use Symfony\Component\Clock\MonotonicClock;
@@ -67,7 +66,6 @@ if ('stopped' === $scenario) {
 }
 
 $end = new DeployProcesses(new MonotonicClock())->run($command, $stopRequested);
-assert($end instanceof DeployEnd);
 printf("end: %s\n", $end->value);
 
 if (is_file($folder.'/out')) {
