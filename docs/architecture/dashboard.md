@@ -201,7 +201,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It then appends one more `task` step of an ended task through the ledger and stops if the append fails. Before any catch-up it checks that `ledger_projection` already holds the new position and row count, and that the task's kept row shows it active at that position, so only the append's own flush can have written it.
 
-  Then it compares again and prints the kept rows. After each rollback it also compares the row counts of `dashboard_build_task` and `ledger_projection` with their counts before (on the default fixture no kept task, and in `ledger_projection` only the build state's position at 0, which the migration `Version20261215120000` adds, see [Projections](ledger.md)).
+  Then it compares again and prints the kept rows. After each rollback it also compares the row counts of `dashboard_build_task` and `ledger_projection` with their counts before (on the default fixture no kept task, and in `ledger_projection` only the build state's position at 0, which the migration `Version20261215170000` adds, see [Projections](ledger.md)).
 
   With `--measure-main-banners`, it adds 10,004 boot lines in a transaction of its own that it rolls back, so the head banner seed keeps its baseline: 2,000 settled cycles of `widgets` (a `main_boot_failed`, a computed failure, a crash, a computed and a stored `booted` line), then a failing `widgets` main with a late computed `booted` line of an old pair, and a stored failure of `gadgets`.
 

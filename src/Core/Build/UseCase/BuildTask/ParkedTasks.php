@@ -49,7 +49,7 @@ final readonly class ParkedTasks
             throw TaskNotParked::for($run->project, $run->task);
         }
 
-        $record = new ParkedTaskRecord($run->project, $run->task, $question, $this->clock->now()->setTimezone(new DateTimeZone('UTC')), $run->id);
+        $record = new ParkedTaskRecord($run->project, $run->task, $question, $this->clock->now()->setTimezone(new DateTimeZone('UTC')), $run->id, $run->pullRequestHead);
 
         if ($this->storedWithItsAskedStep($record, $run, $job)) {
             return;

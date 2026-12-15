@@ -42,6 +42,42 @@ final readonly class MirrorCommits
         return $commit;
     }
 
+    // Objects only, never a ref or a tag's target, because a ref named like an abbreviation would let a log name one commit while the check reads another.
+    /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function onlyCommitNamed(string $repository, string $id): ?string
+    {
+        $repository = $this->absolute($repository);
+        $objects = $this->run($repository, ['rev-parse', '--disambiguate='.$id]);
+        $found = array_values(array_filter(explode("\n", $objects->getOutput()), static fn (string $line): bool => '' !== $line));
+        if (!$objects->isSuccessful() || 1 !== count($found)) {
+            return null;
+        }
+
+        $commit = $this->run($repository, ['rev-parse', '--verify', '--quiet', '--end-of-options', $found[0].'^{commit}']);
+
+        return $commit->isSuccessful() && trim($commit->getOutput()) === $found[0] ? $found[0] : null;
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function parentsOf(string $repository, string $commit): array
+    {
+        $process = $this->run($this->absolute($repository), ['rev-list', '--parents', '--max-count=1', '--end-of-options', $commit]);
+        $listed = explode(' ', trim($process->getOutput()));
+        if (!$process->isSuccessful() || array_shift($listed) !== $commit) {
+            throw CommitNotRead::because(sprintf('git rev-list did not list the parents of %s', $commit));
+        }
+
+        return $listed;
+    }
+
     /**
      * @throws CommitNotRead
      */

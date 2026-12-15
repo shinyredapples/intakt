@@ -92,12 +92,17 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationStillPending;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingKind;
+use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\HeadActList;
 use Intakt\Core\Review\Contract\PromptAssembly;
@@ -106,6 +111,8 @@ use Intakt\Core\Review\Contract\PromptPart;
 use Intakt\Core\Review\Contract\RedCiCause;
 use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
@@ -135,6 +142,8 @@ use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\UseCase\BuildTask\NoRegressionTests;
 use Intakt\Tests\Core\Build\UseCase\HandOverTask\PostedTaskLabels;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
@@ -212,6 +221,9 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[UsesClass(TaskNotHandedOver::class)]
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(KeyedComment::class)]
+#[UsesClass(EscalationsOfChange::class)]
+#[UsesClass(Verdict::class)]
+#[UsesClass(Evidence::class)]
 // On the install's SQLite ledger, so each decision and opening is read back as the next run of the command reads it.
 final class ReworkPullRequestCommandTest extends KernelTestCase
 {
@@ -287,6 +299,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private bool $budgetUnreadable = false;
 
+    // The review lane's own lookup when a test judged real rounds, so the budget is read from them and not from a stub.
+    private ?ChangeEscalations $realEscalations = null;
+
     public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void
     {
         $this->openedHere();
@@ -302,6 +317,27 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([[LedgerEventKind::ReworkRefused, 'review_budget_reached']], $this->recorded());
         self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
         self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAFifthReviewedRejectionHandsTheTaskOverAtTheReviewBudgetThroughTheRealLookup(): void
+    {
+        $fifth = $this->fifthReviewedHeadRejected();
+        $this->opened(self::PULL, Opening::Created, 'alpha');
+        $this->open = [$this->change(self::PULL, $fifth)];
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Failed)];
+
+        $display = $this->rework('alpha')->getDisplay();
+
+        self::assertSame(
+            "rework refused (review_budget_reached): the head of pull request 7 used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $display,
+        );
+        self::assertSame([['alpha', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([$fifth], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'head'));
+        self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::HandOverCompleted)]);
         self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
     }
 
@@ -1258,6 +1294,48 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
+    // A new finding on each head keeps the recurring-P1 route out of the way.
+    private function fifthReviewedHeadRejected(): string
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->realEscalations = $fixture->escalationsOfChange();
+        $head = '';
+
+        foreach (range(1, 5) as $number) {
+            $head = str_repeat(dechex($number), 40);
+            $finding = new Finding(
+                'N'.$number,
+                Severity::P1,
+                sprintf('src/Part%d.php', $number),
+                3,
+                null,
+                sprintf('Part %d loses the order.', $number),
+                FixableBy::Developer,
+                false,
+                'The task asks for the order.',
+                new Evidence('tests/OrderProbeTest.php', 'FAILURES! Tests: 1, Assertions: 1, Failures: 1.'),
+                kind: FindingKind::Logic,
+                tags: [FindingTag::Security],
+            );
+            $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [$finding], [], [])->provedBy(ApprovalProof::CheckoutRead)]);
+            $sent = count($fixture->bus->messages);
+            $judged = count($fixture->judgings());
+            $fixture->startAtHead(self::PULL, $head);
+
+            foreach (array_slice($fixture->bus->messages, $sent) as $message) {
+                $fixture->deliver($message, $vendor);
+            }
+
+            foreach (array_slice($fixture->judgings(), $judged) as $judging) {
+                $fixture->judge($vendor)($judging);
+            }
+        }
+
+        $this->ledger = $this->runsLedger = $fixture->ledger();
+
+        return $head;
+    }
+
     private function finding(string $id): Finding
     {
         return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Developer, false, 'R1', null);
@@ -1338,8 +1416,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
      */
     private function rework(string $project = 'acme', string $number = '7', array $options = []): CommandTester
     {
-        $escalations = self::createStub(ChangeEscalations::class);
-        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => $this->budgetUnreadable ? throw EscalationStillPending::of($change) : 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+        $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
@@ -1353,6 +1430,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
         return $tester;
+    }
+
+    private function stubbedEscalations(): ChangeEscalations
+    {
+        $escalations = self::createStub(ChangeEscalations::class);
+        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => $this->budgetUnreadable ? throw EscalationStillPending::of($change) : 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+
+        return $escalations;
     }
 
     private function decisionOf(CommandTester $tester): string
