@@ -109,6 +109,12 @@ final class PhpLooseScan
         return $this->atTopLevelStart && $this->tokens->is($i, [';']) && (null === $before || $this->tokens->is($before, [';', '{', T_CLOSE_TAG, T_INLINE_HTML]));
     }
 
+    private function markCode(): void
+    {
+        $this->codeBefore = true;
+        $this->statementBefore = true;
+    }
+
     private function startStatement(int $i): int
     {
         $this->atStart = true;
@@ -172,12 +178,6 @@ final class PhpLooseScan
         }
 
         return $close;
-    }
-
-    private function markCode(): void
-    {
-        $this->codeBefore = true;
-        $this->statementBefore = true;
     }
 
     private function import(int $i): int
