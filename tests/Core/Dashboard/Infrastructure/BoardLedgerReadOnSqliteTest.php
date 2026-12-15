@@ -203,8 +203,8 @@ final class BoardLedgerReadOnSqliteTest extends KernelTestCase
     // The given rows are committed right after the board's catch-up and before its snapshot, the one order in which the kept state can be behind the rows the board reads.
     private function boardReadAfterTheCatchUp(Closure $commit): BoardLedgerRead
     {
-        return $this->boardReadOn(new class(new DoctrineLedgerProjections($this->connection), $commit) implements LedgerProjections {
-            public function __construct(private readonly LedgerProjections $projections, private readonly Closure $commit)
+        return $this->boardReadOn(new readonly class(new DoctrineLedgerProjections($this->connection), $commit) implements LedgerProjections {
+            public function __construct(private LedgerProjections $projections, private Closure $commit)
             {
             }
 
