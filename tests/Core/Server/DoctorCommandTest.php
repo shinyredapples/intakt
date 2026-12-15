@@ -377,10 +377,6 @@ final class DoctorCommandTest extends TestCase
     {
         $this->fake = new FakeDockerEngine();
         $this->project = sys_get_temp_dir().'/intakt-doctor-mounts-'.bin2hex(random_bytes(6));
-
-        foreach (DockerJobMountProbe::FOLDERS as $folder) {
-            new Filesystem()->mkdir($this->folder($folder));
-        }
     }
 
     protected function tearDown(): void
@@ -457,6 +453,10 @@ final class DoctorCommandTest extends TestCase
 
     private function dockerMounts(): JobMountsCheck
     {
+        foreach (DockerJobMountProbe::FOLDERS as $folder) {
+            new Filesystem()->mkdir($this->folder($folder));
+        }
+
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
         $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
 

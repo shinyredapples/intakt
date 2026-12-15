@@ -810,7 +810,7 @@ The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-con
 
 A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed.
 
-Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts, so the check is skipped with one line, `skip: job mounts: no container engine is configured (INTAKT_CONTAINER_ENGINE is empty), so jobs run in the app's own process and need no mounts`, which does not change the exit code. Any value other than `docker` fails as `job mounts: cannot run`.
+Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts, so the check is skipped with one line, `skip: job mounts: no container engine is configured (INTAKT_CONTAINER_ENGINE is empty), so jobs run in the app's own process and need no mounts`, which does not change the exit code. Any nonempty value other than `docker` fails as `job mounts: cannot run`.
 
 The `web server` check asks the dashboard's `/status` page at `http://localhost:<SERVER_PORT>` (7781 when unset), named as `localhost:<DASHBOARD_PORT>`, and waits 4 seconds at most. It fails when nothing answers or the answer is not a 2xx status, and as `cannot run`, without a request, when `SERVER_PORT` or `DASHBOARD_PORT` is not a port number from 1 to 65535; the other checks still run.
 
