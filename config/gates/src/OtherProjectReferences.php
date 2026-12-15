@@ -68,7 +68,7 @@ final readonly class OtherProjectReferences
             .'(?:(?<kind>issues|pull)/(?<number>\d+)|commit/(?<sha>[0-9a-f]{7,40}))~i';
         preg_match_all($pattern, $line, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
 
-        return array_values(array_filter(array_map($this->reported(...), $matches)));
+        return array_values(array_filter(array_map($this->reported(...), $matches), static fn (?string $reference): bool => null !== $reference));
     }
 
     /**
