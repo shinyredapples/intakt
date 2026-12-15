@@ -45,7 +45,7 @@ final readonly class DeployIdle
         while (true) {
             $end = $this->tryToClose($deadline, $stopRequested);
 
-            if (null !== $end) {
+            if ($end instanceof IdleWaitEnd) {
                 return $end;
             }
 
@@ -73,7 +73,7 @@ final readonly class DeployIdle
     {
         $end = $this->endedBefore($deadline, $stopRequested);
 
-        if (null !== $end) {
+        if ($end instanceof IdleWaitEnd) {
             return $end;
         }
 
@@ -111,7 +111,7 @@ final readonly class DeployIdle
     {
         $end = $this->endedBefore($deadline, $stopRequested);
 
-        if (null !== $end) {
+        if ($end instanceof IdleWaitEnd) {
             return $end;
         }
 
