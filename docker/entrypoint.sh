@@ -150,6 +150,14 @@ print_provider_notes_once() {
     touch "$mark" 2>/dev/null || true
 }
 
+# After the last warmup, because the container it reads holds the current projects, and before the ready mark and any worker, because a judge or sizing call whose CLI cannot run is a setup error that would otherwise turn every reviewed head into an error status.
+check_startup_clis() {
+    if ! php bin/console intakt:ai:check-startup-clis --no-interaction; then
+        echo "intakt: a tier with a caller in Intakt's own process names a CLI that cannot run in this container, so nothing is started; the project, tier and CLI are named above" >&2
+        exit 1
+    fi
+}
+
 # Set by compose.yaml for the demo. The image's container was built without the provider keys, which arrive only now, so it is built again before the seed reads them and again after it writes the project.
 if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} ]]; then
     : "${INTAKT_CONFIG:?set INTAKT_CONFIG to the project file the sample project is written to}"
@@ -159,6 +167,7 @@ if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} ]]; then
     rebuild_container
     php bin/console intakt:sample:seed "$INTAKT_SAMPLE_REPOSITORY" "$INTAKT_CONFIG"
     rebuild_container
+    check_startup_clis
     # Only when compose runs this service, because a plain docker run of the image with a sample (the CI smoke start) is not the compose demo and the command refuses there.
     [[ -z ${INTAKT_COMPOSE_SERVICE:-} ]] || php bin/console intakt:demo:create
     print_provider_notes_once
@@ -167,6 +176,7 @@ if [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} ]]; then
 # The project file is read only while the container is compiled, so every start builds it again before any worker acts on old projects: the image compiled its own without a project file, and a restart after the file was changed or removed still holds the projects the last start compiled.
 else
     rebuild_container
+    check_startup_clis
 fi
 
 # Before any process starts, because a restart, an update or a host reboot ends workers without their cleanup, and the job containers, egress proxies and networks they left would hold their names until a sweep by hand; what a live job holds keeps its lock and stays. Only for the Docker engine, so an install without one (the demo) starts without a socket.

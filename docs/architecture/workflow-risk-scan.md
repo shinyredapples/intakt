@@ -25,7 +25,23 @@ Red CI goes back to the Developer with a log excerpt only when the workflows tha
 
 A repository whose `HEAD` names no branch, a failed git call, a git that cannot start or times out, an unknown current directory and a refused repository (`RepositoryAttributesRefused`) refuse too. `MirrorCommits::run()` turns the Symfony Process exception of a git that cannot start or times out into `CommitNotRead`. `MirrorWorkflows` runs its git calls through it as well, so `intakt:forge:ci-scan` and the push gate report such a git as a commit not read.
 
-Nothing calls the check yet: the log download, redaction, fencing and the send-back record are the other parts, so a red-CI rework still carries only the count. Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHistoryTest.php`, `MirrorCommitsTest.php` and `MirrorWorkflowsTest.php`, over local git repositories.
+Tests: `tests/Plugin/GitHubForge/CiExcerptEligibilityTest.php`, `MainWorkflowHistoryTest.php`, `MirrorCommitsTest.php` and `MirrorWorkflowsTest.php`, over local git repositories.
+
+## Tying the scan to the exact failed job
+
+`Infrastructure/GitHubCiExcerpt::eligibleLogOf($project, ChangeId, CiState)` (T57, issue #5105, part 1 of #4895) answers the failed job whose log may go back, as `Domain/EligibleJobLog` (the job's answer and the log lines it was checked on), or null. It stays inside the plugin: redaction, publication and its first caller come with #5106 (part 2 of #4895), so the forge's public answer is still `FailedJobs::countOf()` and a red-CI rework still carries only the count.
+
+1. **The job:** the first failed job of `GitHubFailedJobs::failedJobsOfChange()`, the very list `countOf()` counts: the deciding failed runs of the pull request's exact head, and the failed jobs of each run's listed attempt, so a job of a newer attempt is `ForgeReadFailed`.
+2. **The run base:** `GitHubRunBases::baseOf()` reads `base.sha` from the run's own `pull_requests` entry for the pull request, never the pull request's base now. That entry must be the only one with the number and its `head.sha` must be the run's head.
+3. **The log:** read once through `GitHubJobLogs::linesOf()` for that job's ID, kept whole (at most 8 MiB), so the lines checked are the lines returned.
+4. **The merge:** `Infrastructure/LoggedRunMerge` takes it from the log, because only the job's own checkout output says which merge ran. `Domain/LogCommitIds` collects every run of 7 or more hex digits (any case, after GitHub's leading timestamp; a run glued to other letters counts too). IDs that are a prefix of the run's head or base are dropped.
+
+   The collection reads one line and one match at a time and stops at the 101st distinct ID left (`LoggedRunMerge::MOST_COMMIT_IDS` is 100), which gives null without git, so a log full of hex text never holds more IDs than that.
+5. **Each other ID** must resolve in the mirror (`BuildCheckout::mirrorOf()`) to exactly one commit: `MirrorCommits::onlyCommitNamed()` runs `rev-parse --disambiguate=<id>`, which lists objects only (no ref name, no tag target), and requires one object for which `rev-parse --verify <oid>^{commit}` prints the same ID. A missing, ambiguous or non-commit ID gives null, unless it is a prefix of the merge found below.
+6. **Exactly one** resolved commit must be a merge with the run's head among its parents (`MirrorCommits::parentsOf()`, `rev-list --parents --max-count=1`): none, or a second merge of the head (into the same base or any other), gives null.
+7. **The scan:** `CiExcerptEligibility::allowsAnExcerptOfRun()` (above) on the run's head, that base and that merge, so its merge must have exactly the run base and head as parents, and the head's, main's and the merge's workflows must all clear.
+
+Any `ForgeReadFailed`, `ForgeRateLimited`, `ChangeNotFound`, `BuildCheckoutFailed`, `CommitIdMalformed`, `CommitNotRead` or `RepositoryAttributesRefused` gives null. Hex text that is no commit ID of the mirror withholds the excerpt too, such as an action's pinned commit or a long decimal number in the log: that is the accepted cost of failing closed. Tests: `tests/Plugin/GitHubForge/GitHubCiExcerptTest.php` (recorded GitHub answers, a controlled clock, local git repositories) and `LogCommitIdsTest.php`.
 
 ## Holding the push
 

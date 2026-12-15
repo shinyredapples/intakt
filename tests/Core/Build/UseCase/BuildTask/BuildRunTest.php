@@ -6,16 +6,21 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -23,7 +28,12 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(BuildRun::class)]
 #[CoversClass(EndedStep::class)]
+#[CoversClass(BuildTaskRequest::class)]
 #[UsesClass(PrePushResult::class)]
+#[UsesClass(PullRequestHead::class)]
+#[UsesClass(Rework::class)]
+#[UsesClass(BranchHead::class)]
+#[UsesClass(CommitId::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
 #[UsesClass(SessionUsage::class)]
@@ -111,6 +121,27 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(BuildVerdict::NoCommits->reason(), $job));
 
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
+    }
+
+    public function testAReworkClonesTheHeadItsParkedQuestionBelongsTo(): void
+    {
+        $accepted = new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/3'), new CommitId(str_repeat('a', 40)));
+        $request = new BuildTaskRequest('alpha', 7, 'remote', 'feat/task-7', 'clone', 'image', $accepted);
+
+        $cloned = $request->cloned();
+        $run = BuildRun::reworking($request, new Rework([], null, 'text', [], []));
+
+        self::assertInstanceOf(BranchHead::class, $cloned);
+        self::assertSame(['feat/task-7', str_repeat('a', 40)], [$cloned->branch, $cloned->commit]);
+        self::assertSame($accepted, $run->pullRequestHead);
+    }
+
+    public function testAFirstBuildClonesTheBranchWhereverItIsAndParksWithoutAHead(): void
+    {
+        $request = new BuildTaskRequest('alpha', 7, 'remote', 'feat/task-7', 'clone', 'image');
+
+        self::assertSame('feat/task-7', $request->cloned());
+        self::assertNull(BuildRun::startedFor($request)->pullRequestHead);
     }
 
     public function testTheStepPayloadOfABuildJobWhoseLogWasRefusedNamesWhy(): void
