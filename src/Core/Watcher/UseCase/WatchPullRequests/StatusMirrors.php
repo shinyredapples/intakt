@@ -80,6 +80,20 @@ final readonly class StatusMirrors
         return $label ?? $approval;
     }
 
+    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->approvals->recordFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
     private function reconcileLabelOf(string $project, OpenChange $change): ?Throwable
     {
         try {
@@ -91,20 +105,6 @@ final readonly class StatusMirrors
             // Boundary: kept and returned, so the pass goes on with the next pull request and rethrows it once all were tried.
         } catch (Throwable $failure) {
             $this->logger->error('The status label of {change} of {project} was not reconciled: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
-
-            return $failure;
-        }
-    }
-
-    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
-    {
-        try {
-            $this->approvals->recordFor($project, $change);
-
-            return null;
-            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
-        } catch (Throwable $failure) {
-            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

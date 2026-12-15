@@ -428,9 +428,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
      */
     public static function ownerFindingsSettled(): iterable
     {
-        // A split approval, which publishes success beside an owner-only finding.
+        // Success, because a split approval publishes it beside an owner-only finding.
         yield 'owner-only finding under an approval' => [HeadStatus::Success, BoardColumn::Done];
-        // An owner floor finding beside the builder's findings, whose request for changes the builder takes over once the owner settled the floor.
+        // In review after the approval, because the builder takes over the request for changes once the owner settled the floor.
         yield 'owner floor finding under a request for changes' => [HeadStatus::Failure, BoardColumn::InReview];
     }
 

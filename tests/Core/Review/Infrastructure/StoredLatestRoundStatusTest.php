@@ -560,7 +560,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Judged at head A, as a round the watcher queued for the pull request, and published with an owner-only finding open.
+    // At head A, because the owner findings wait only at the head the listing holds.
     private function ownerRound(HeadStatus $status): string
     {
         $vendor = new VerdictPerRole([]);
@@ -579,7 +579,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $roundId;
     }
 
-    // As the watcher's listing records it, one row per pull request that a newer listing moves to its new head.
+    // One row per pull request, as the watcher's listing records it, because a newer listing moves that row to its new head.
     private function listedAt(string $head, string $change = self::PULL, string $project = 'alpha'): void
     {
         $entities = self::getContainer()->get(EntityManagerInterface::class);

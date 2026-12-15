@@ -426,7 +426,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         };
     }
 
-    // Judged at head A and published with an owner-only finding open, as the publication records it.
+    // At head A, because the owner findings wait only at the head the listing holds, and stored as the publication records them, so the shared status reads them as an install does.
     private function ownerRound(RoundFixture $fixture, HeadStatus $published): string
     {
         $vendor = new VerdictPerRole([]);
@@ -454,7 +454,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')));
     }
 
-    // The label as the watcher's pass reconciles it and the Waiting on you count of the board, both read after the same state.
+    // Both read after the same state, because the label and the column must agree on it.
     /**
      * @return array{list<string>, int}
      */
