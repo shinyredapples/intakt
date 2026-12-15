@@ -36,11 +36,12 @@ final readonly class ListReviewsController
     {
         // Handed to the shell as project_names, because the filter would otherwise read the same ledger rows a second time on every load.
         $names = $this->filterProjects->names();
+        [$failing, $cancelled] = $this->failingHeads->snapshot();
 
         return new Response($this->pages->render($request, 'dashboard/reviews.html.twig', [
             'reviews' => $this->rows(),
-            'failing' => $this->failingHeads->now(),
-            'cancelled' => $this->failingHeads->cancelledNow(),
+            'failing' => $failing,
+            'cancelled' => $cancelled,
             'forge_budgets' => $this->forgeBudgets->thisHour(),
             'linked_project' => $project,
             'project_trail' => $this->listed($project, $names),

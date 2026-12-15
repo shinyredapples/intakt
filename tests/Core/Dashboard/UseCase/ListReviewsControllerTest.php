@@ -360,6 +360,29 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
         self::assertStringNotContainsString('Next try', $card->text());
     }
 
+    public function testOnePullRequestHasOneCardWhenTheWatcherWritesDuringTheRequest(): void
+    {
+        $this->ledger->failHead('alpha', '7', 1);
+        $betweenReads = function (DashboardLedger $ledger) use (&$betweenReads): void {
+            foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+                if (LedgerFailingHeads::class === ($frame['class'] ?? null)) {
+                    $ledger->beforeTheNextFullRead(static function (DashboardLedger $ledger): void {
+                        $ledger->cancelCiOfHead('alpha', '7', 'a');
+                    });
+
+                    return;
+                }
+            }
+
+            $ledger->beforeTheNextFullRead($betweenReads);
+        };
+        $this->ledger->beforeTheNextFullRead($betweenReads);
+
+        $cards = $this->browser->request('GET', '/reviews')->filter('#failing-heads article[data-project="alpha"]');
+
+        self::assertCount(1, $cards);
+    }
+
     public function testAnEmptyLedgerShowsNoProjectEmptyLine(): void
     {
         $this->browser->request('GET', '/reviews');

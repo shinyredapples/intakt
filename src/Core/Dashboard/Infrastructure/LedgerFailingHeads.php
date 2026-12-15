@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\RedCiCause;
 
 // Payloads are read by field here, because the Watcher module writes its lines without payload classes, so the card needs nothing from it.
 final readonly class LedgerFailingHeads
@@ -38,6 +39,18 @@ final readonly class LedgerFailingHeads
     }
 
     /**
+     * Both lists from one read, so a watcher line written meanwhile cannot put a pull request in both.
+     *
+     * @return array{list<FailingHead>, list<CancelledCiHead>}
+     */
+    public function snapshot(): array
+    {
+        $events = $this->ledger->readInOrder();
+
+        return [$this->in($events), $this->cancelledIn($events)];
+    }
+
+    /**
      * @return list<CancelledCiHead>
      */
     public function cancelledNow(): array
@@ -49,7 +62,7 @@ final readonly class LedgerFailingHeads
     /**
      * @return list<CancelledCiHead>
      */
-    public function cancelledIn(RecordedEvents $events): array
+    private function cancelledIn(RecordedEvents $events): array
     {
         /** @var array<string, array<string, CancelledCiHead>> $cancelled */
         $cancelled = [];
@@ -130,7 +143,7 @@ final readonly class LedgerFailingHeads
         $change = $payload->text('change');
         $reason = $payload->text('reason');
 
-        if (LedgerEventKind::HeadRed !== $kind || 'ci_cancelled' !== $payload->text('cause') || null === $reason || null === $change) {
+        if (LedgerEventKind::HeadRed !== $kind || RedCiCause::CiCancelled->value !== $payload->text('cause') || null === $reason || null === $change) {
             return [];
         }
 
