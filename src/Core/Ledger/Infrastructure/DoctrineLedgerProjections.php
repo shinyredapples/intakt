@@ -29,7 +29,7 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
 
     public function catchUp(LedgerProjection $projection): void
     {
-        if ($this->storedOf($projection) === $this->appliedOf($projection)) {
+        if ($this->isCaughtUp($projection)) {
             return;
         }
 
@@ -58,6 +58,12 @@ final readonly class DoctrineLedgerProjections implements LedgerProjections
         }
 
         $this->applyAfter($projection, 0 === $applied[0] ? $this->forgotten($projection) : $applied);
+    }
+
+    // The newest position and the count both, because a row committed late below the applied position raises only the count.
+    public function isCaughtUp(LedgerProjection $projection): bool
+    {
+        return $this->storedOf($projection) === $this->appliedOf($projection);
     }
 
     /**

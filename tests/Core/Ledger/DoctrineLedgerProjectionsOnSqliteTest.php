@@ -319,6 +319,35 @@ final class DoctrineLedgerProjectionsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->projection->forgotten);
     }
 
+    public function testAStateThatHoldsEveryRowOfItsKindIsCaughtUp(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+        $this->append(LedgerEventKind::JudgeDone, 'other kind');
+
+        self::assertTrue($this->projections->isCaughtUp($this->projection));
+    }
+
+    public function testARowOfItsKindStoredAfterTheCatchUpLeavesTheStateBehindWithoutApplyingIt(): void
+    {
+        $this->storeWithoutTheListener(1, 'first');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(2, 'second');
+
+        self::assertFalse($this->projections->isCaughtUp($this->projection));
+        self::assertSame([[1, '"first"']], $this->projection->applied);
+        self::assertSame(1, $this->appliedPosition());
+    }
+
+    public function testARowCommittedLateBelowTheAppliedPositionLeavesTheStateBehind(): void
+    {
+        $this->storeWithoutTheListener(2, 'second');
+        $this->projections->catchUp($this->projection);
+        $this->storeWithoutTheListener(1, 'first');
+
+        self::assertFalse($this->projections->isCaughtUp($this->projection));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());

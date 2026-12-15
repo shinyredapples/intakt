@@ -98,14 +98,6 @@ final readonly class LedgerReviewPages
             ?? $this->latestStartIn($this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted), $round, $reviewer);
     }
 
-    /**
-     * @return list<string>
-     */
-    public function builtProjects(): array
-    {
-        return array_values(array_unique(array_map(static fn (array $step): string => $step['project'], $this->buildSteps->in($this->ledger->readInOrder()))));
-    }
-
     public function board(): Board
     {
         return $this->boardOf($this->ledger->readInOrder());
@@ -125,11 +117,25 @@ final readonly class LedgerReviewPages
     // The same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
     public function cardReadOf(RecordedEvents $events): BoardCardRead
     {
+        return $this->cardReadWith($events, $this->tasks($events));
+    }
+
+    // The same cards placed from the moment's rows, with the build tasks read beside them from the kept state, so the board page replays no build step (#5085).
+    public function cardReadAt(BoardLedgerMoment $moment): BoardCardRead
+    {
+        return $this->cardReadWith($moment->events, $moment->tasks);
+    }
+
+    /**
+     * @param list<BuildTask> $tasks
+     */
+    private function cardReadWith(RecordedEvents $events, array $tasks): BoardCardRead
+    {
         $rounds = $this->newRounds();
         $rows = new BoardCardRows($rounds, $this->ledger);
         $rows->place($events);
 
-        return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $this->tasks($events));
+        return new BoardCardRead($rounds, $rows, $this->clock->now(), $rounds->cards(), $tasks);
     }
 
     private function latestStartIn(RecordedEvents $starts, string $round, string $reviewer): ?ReviewerOutcome

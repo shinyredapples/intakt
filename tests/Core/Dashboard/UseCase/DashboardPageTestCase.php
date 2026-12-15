@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Closure;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildState;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -17,6 +19,7 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
+use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -136,6 +139,9 @@ abstract class DashboardPageTestCase extends WebTestCase
     private function serveTheSameFactsIn(TestContainer $container): void
     {
         $container->set(Ledger::class, $this->ledger);
+        // The kept build state is behind that ledger, so the board and the project filter read the build steps from it, as they do when a step commits after their catch-up; in a database of its own, because a page test creates no schema.
+        $unused = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $container->set(CurrentBuildTasks::class, new CurrentBuildTasks($unused, new BehindLedgerProjections(), new CurrentBuildState($unused), $this->ledger));
         $container->set(ReplayMarks::class, new ReplayMarks($this->replayMarks));
         // The published status in memory too, for the same reason; read through a stub, because the container refuses a second replacement.
         $statuses = self::createStub(LatestRoundStatus::class);

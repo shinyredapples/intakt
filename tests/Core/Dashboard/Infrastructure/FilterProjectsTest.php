@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\ProjectSummary;
 use Intakt\Core\Dashboard\Domain\ReviewSummary;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\ConfiguredProjects;
+use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
@@ -34,6 +35,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(ProjectSummary::class)]
 #[CoversClass(ConfiguredProjects::class)]
 #[UsesClass(LedgerReviews::class)]
+#[UsesClass(CurrentBuildTasks::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(RoundPayloads::class)]
@@ -81,13 +83,16 @@ final class FilterProjectsTest extends TestCase
             $events[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, $payload), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
         }
 
+        $steps = [];
+
         foreach ($built as $project) {
             $payload = json_encode(['project' => $project, 'task' => '7', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], JSON_THROW_ON_ERROR);
-            $events[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
+            $steps[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-10T12:00:00+00:00'));
         }
 
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturn(new RecordedEvents($events));
+        $ledger->method('readInOrder')->willReturn(new RecordedEvents([...$events, ...$steps]));
+        $ledger->method('readOfKind')->willReturnCallback(static fn (LedgerEventKind $kind): RecordedEvents => new RecordedEvents(LedgerEventKind::BuildStepEnded === $kind ? $steps : []));
 
         return new FilterProjects(ListedReviews::on($ledger), $this->configured($configured));
     }

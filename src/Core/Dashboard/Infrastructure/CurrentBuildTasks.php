@@ -7,6 +7,8 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerProjections;
 use LogicException;
 
@@ -17,6 +19,8 @@ final readonly class CurrentBuildTasks
         private Connection $connection,
         private LedgerProjections $projections,
         private CurrentBuildState $state,
+        private Ledger $ledger,
+        private LedgerBuildSteps $buildSteps = new LedgerBuildSteps(),
     ) {
     }
 
@@ -26,7 +30,27 @@ final readonly class CurrentBuildTasks
      */
     public function all(): array
     {
+        $this->catchUp();
+
+        return $this->current();
+    }
+
+    // Outside any transaction a reader opens, because catching up writes the state and its position.
+    public function catchUp(): void
+    {
         $this->projections->catchUp($this->state);
+    }
+
+    // Read in the caller's transaction, so its other reads see the same moment; a state behind the build steps that moment holds (a step committed after the catch-up) is replaced by the steps themselves, read by kind, because showing the older state beside newer rows would show the board from two moments.
+    /**
+     * @return list<BuildTask>
+     */
+    public function current(): array
+    {
+        if (!$this->projections->isCaughtUp($this->state)) {
+            return array_map(BuildTaskOfStep::of(...), $this->buildSteps->in($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded)));
+        }
+
         // Only a row with none of its shown fields is a task that shows no step; a row missing some of them is read, so shownOf() refuses it.
         $rows = $this->connection->fetchAllAssociative('SELECT project, task, in_flight, shown_first, shown_last FROM '.CurrentBuildTask::TABLE.' WHERE in_flight IS NOT NULL OR shown_first IS NOT NULL OR shown_last IS NOT NULL');
 

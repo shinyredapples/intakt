@@ -388,7 +388,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
      */
     private function current(): array
     {
-        return new CurrentBuildTasks($this->connection, new DoctrineLedgerProjections($this->connection), new CurrentBuildState($this->connection))->all();
+        return new CurrentBuildTasks($this->connection, new DoctrineLedgerProjections($this->connection), new CurrentBuildState($this->connection), $this->ledger)->all();
     }
 
     /**

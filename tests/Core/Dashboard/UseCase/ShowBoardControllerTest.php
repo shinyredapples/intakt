@@ -462,7 +462,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
     public function testTheCardsArePlacedFromTheSameLedgerReadAsTheBanners(): void
     {
         $this->ledger->startRoundOf('41', 'round-1', 1);
-        $this->ledger->beforeTheNextFullRead(static fn (DashboardLedger $ledger) => $ledger->startRoundOf('42', 'round-2', 1));
+        $this->ledger->beforeTheNextReadOfKinds(static fn (DashboardLedger $ledger) => $ledger->startRoundOf('42', 'round-2', 1));
 
         $page = $this->browser->request('GET', '/');
 
