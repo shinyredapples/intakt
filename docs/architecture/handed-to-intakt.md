@@ -64,7 +64,7 @@ The read and the append run under the change's publication lock (`ChangePublicat
 
 The line is appended right after the forge took the verdict, before the publication is announced and its label reconciled, because the status of the head reads it: while the ask is not approved the label is `status:waiting-on-you` and the card is in Waiting on you, and the watcher pass that reads the owner's `approve <full commit id>` comment records `owner_approved_head` for the ask's round and moves both on (see [Review flow](review-flow.md#the-status-of-a-protected-head)); the merge itself stays part 3 of #353.
 
-A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: reading the owner's approval and the merge are part 3.
+A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: the watcher reads the owner's approval as above, and only the merge is part 3.
 
 The `owner_asked` line also carries `cause` `protected_paths`, see [Outcome causes](outcome-causes.md).
 
