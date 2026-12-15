@@ -245,8 +245,9 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
 
         $findings = $sandbox->gateResult(new RegistrationGate())->findings;
 
-        self::assertCount(2, $findings);
+        self::assertCount(3, $findings);
         self::assertStringStartsWith('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $findings[0]);
+        self::assertContains(sprintf(self::LOST, 'probe_show_probe'), $findings);
     }
 
     #[DataProvider('attributeLoaderSubclassesThatMerge')]
@@ -279,12 +280,116 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         yield 'a named class the application declares under the Symfony namespace' => ["\$container->services()->set(\\Symfony\\Fixture\\MergingLoader::class)->tag('routing.loader', ['priority' => 100]);", "require_once __DIR__.'/MergingLoader.php';", "<?php\n\nnamespace Symfony\\Fixture;\n\nfinal class MergingLoader ".$body."\n"];
     }
 
+    public function testAVendorRouteThatReplacesTheNamePrefixedNameOfAnAttributeRouteFailsTheGate(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
+
+        self::assertContains(self::replacementOf('p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAVendorRouteAtTheUnusedBareNameOfANamePrefixedImportGetsNoReplacementFinding(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('probe_show_probe'));
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([], array_filter($findings, static fn (string $finding): bool => str_contains($finding, 'replaces an attribute route') || str_contains($finding, '"probe_show_probe"')), implode("\n", $findings));
+    }
+
+    public function testControllerlessRoutesThatReplaceBothRoutesInsideAnEnclosingNamePrefixFailTheGateBesideABareImport(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->import(__DIR__.'/../nested/probe.yaml')->namePrefix('p_');\n};\n");
+        $sandbox->write('config/nested/probe.yaml', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\nprobe_show_probe:\n    path: /replaced\nprobe_show_probe_raw:\n    path: /replaced/raw\n");
+
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertSame([self::replacementOf('p_probe_show_probe'), self::replacementOf('p_probe_show_probe_raw')], $findings);
+    }
+
+    #[DataProvider('replacementsUnderAnImportThatSetsTheCanonicalRoute')]
+    public function testAnImportDefaultForTheCanonicalRouteHidesNoReplacement(string $import, string $replacement, string $name): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, $import);
+        $sandbox->write('config/routes/probe.yaml', $replacement);
+
+        self::assertContains(self::replacementOf($name), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function replacementsUnderAnImportThatSetsTheCanonicalRoute(): iterable
+    {
+        $import = "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->defaults(['_canonical_route' => 'other_probe_show_probe'])";
+
+        yield 'a prefixed controllerless replacement' => [$import."->namePrefix('p_');", "p_probe_show_probe:\n    path: /replaced\n", 'p_probe_show_probe'];
+        yield 'a bare-name vendor replacement' => [$import.';', self::vendorRouteAt('probe_show_probe'), 'probe_show_probe'];
+    }
+
+    #[DataProvider('canonicalRoutesOfARouteAddedOnceMore')]
+    public function testAVendorRouteAtTheNameOfAnAttributeRouteThatStillServesUnderASecondNameFailsTheGate(string $canonical, string $attributeDefaults): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, '');
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "name: 'probe_show_probe')]", "name: 'probe_show_probe'".$attributeDefaults.')]');
+        $sandbox->write('config/routes/again.php', "<?php\n\$attribute = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n".$canonical."\$attribute->add('probe_again', \$attribute->get('probe_show_probe'));\n\nreturn \$attribute;\n");
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('probe_show_probe'));
+
+        self::assertContains(self::REPLACEMENT, $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function canonicalRoutesOfARouteAddedOnceMore(): iterable
+    {
+        yield 'no canonical route' => ['', ''];
+        yield 'a canonical route the attribute declares' => ['', ", defaults: ['_canonical_route' => 'other_probe_show_probe']"];
+        yield 'a canonical route the import defaults set' => ["\$attribute->addDefaults(['_canonical_route' => 'other_probe_show_probe']);\n", ''];
+    }
+
+    public function testASiblingAddedOnceMoreUnderASecondNameHidesNoReplacementAtTheDisplacedRoutesPrefixedName(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/../config/again/probe.php')->namePrefix('p_');");
+        $sandbox->write('config/again/probe.php', "<?php\n\$attribute = \$loader->import(__DIR__.'/../../src/ShowProbeController.php', 'attribute');\n\$attribute->add('probe_sibling', \$attribute->get('probe_show_probe_raw'));\n\nreturn \$attribute;\n");
+        $sandbox->write('config/routes/probe.yaml', "p_probe_show_probe:\n    path: /replaced\n");
+
+        self::assertContains(self::replacementOf('p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteEndingWithTheNameOfAnAttributeRouteWhoseFinalNameALoaderHidFailsTheGateAsLost(): void
+    {
+        $sandbox = $this->routeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import('own', 'own')->namePrefix('p_');");
+        $this->addOwnLoader($sandbox->root.'/src/Kernel.php', "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        foreach (\$this->import(__DIR__.'/ShowProbeController.php', 'attribute')->all() as \$name => \$route) {\n            \$routes->add(\$name, \$route);\n        }\n\n        return \$routes;");
+        $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('p_probe_show_probe'));
+
+        self::assertContains(sprintf(self::LOST, 'p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testAVendorRouteALoaderOutsideSymfonyLoadedThatNoConfigRouteReplacesPassesTheGate(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importThroughOwnLoader($sandbox, "\$routes = new \\Symfony\\Component\\Routing\\RouteCollection();\n        \$routes->add('own_redirect', new \\Symfony\\Component\\Routing\\Route('/own', ['_controller' => 'Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction', 'path' => '/elsewhere']));\n\n        ");
 
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    private static function replacementOf(string $name): string
+    {
+        return str_replace('"probe_show_probe"', '"'.$name.'"', self::REPLACEMENT);
+    }
+
+    private static function vendorRouteAt(string $name): string
+    {
+        return $name.":\n    path: /probe\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController::urlRedirectAction\n    defaults: {path: /elsewhere}\n";
     }
 
     // Because a route the kernel's boot loads only on its first load is gone on any later one, the kernel imports the folder config/first-load only until its own boot has loaded the routes.
