@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewerTransition;
@@ -24,6 +25,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use stdClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\UuidV7;
 
 // The clock never moves here, so a reviewer taken again at once proves its hold ended without waiting out the ceiling.
 #[Group('persistence')]
@@ -98,7 +101,7 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
-    // An earlier-release consumer moves started_at but knows nothing of hold_ended_at, so the ended hold of the attempt before stays stored beside its new attempt.
+    // An earlier-release consumer starts a new attempt (a new started_at and conversation_id) but knows nothing of hold_ended_at, so the ended hold of the attempt before stays stored beside its new attempt.
     public function testAnAttemptAnEarlierReleaseStartedAfterTheRecoveryKeepsItsHold(): void
     {
         $this->fixture->start(1);
@@ -106,19 +109,46 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->takeAsDeliveryAndStop($message, '7');
         $this->endHoldsOf($message, '7');
 
-        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET started_at = '2026-10-30 12:05:00'");
+        $this->startAsAnEarlierRelease('2026-10-30 12:05:00');
 
         $this->expectException(ReviewerStillHeld::class);
         $this->fixture->deliver($message, new VerdictPerRole());
     }
 
-    // An earlier-release consumer that takes a duplicate delivery moves started_at but leaves delivery_id naming the delivery of the attempt before, so a recovery of that delivery must not end the hold of the attempt running now.
+    // The fixture's clock stands still, so the earlier-release attempt starts in the very second the recovery ended the hold.
+    public function testAnAttemptAnEarlierReleaseStartedInTheSecondOfTheRecoveryKeepsItsHold(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+        $this->endHoldsOf($message, '7');
+
+        $this->startAsAnEarlierRelease($this->storedStart());
+
+        $this->expectException(ReviewerStillHeld::class);
+        $this->fixture->deliver($message, new VerdictPerRole());
+    }
+
+    // An earlier-release consumer that takes a duplicate delivery starts a new attempt but leaves delivery_id naming the delivery of the attempt before, so a recovery of that delivery must not end the hold of the attempt running now.
     public function testAnAttemptAnEarlierReleaseStartedBeforeTheRecoveryOfTheOldDeliveryKeepsItsHold(): void
     {
         $this->fixture->start(1);
         $message = $this->message();
         $this->fixture->takeAsDeliveryAndStop($message, '7');
-        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET started_at = '2026-10-30 11:59:00'");
+        $this->startAsAnEarlierRelease('2026-10-30 11:59:00');
+
+        $this->endHoldsOf($message, '7');
+
+        $this->expectException(ReviewerStillHeld::class);
+        $this->fixture->deliver($message, new VerdictPerRole());
+    }
+
+    public function testAnAttemptAnEarlierReleaseStartedInTheSameSecondBeforeTheRecoveryOfTheOldDeliveryKeepsItsHold(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->message();
+        $this->fixture->takeAsDeliveryAndStop($message, '7');
+        $this->startAsAnEarlierRelease($this->storedStart());
 
         $this->endHoldsOf($message, '7');
 
@@ -193,6 +223,20 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $connection = $this->fixture->entities->getConnection();
         $connection->transactional(fn () => $this->holds()->endHoldsOf($message, $deliveryId, $connection));
         $this->fixture->entities->clear();
+    }
+
+    // What an earlier-release consumer writes when it starts an attempt: a new start and conversation, nothing of the columns it does not know.
+    private function startAsAnEarlierRelease(string $startedAt): void
+    {
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE round_reviewer SET started_at = ?, conversation_id = ?', [$startedAt, new UuidV7()], [Types::STRING, UuidType::NAME]);
+    }
+
+    private function storedStart(): string
+    {
+        $startedAt = $this->fixture->entities->getConnection()->fetchOne('SELECT started_at FROM round_reviewer');
+        self::assertIsString($startedAt);
+
+        return $startedAt;
     }
 
     private function holds(): AbandonedReviewerHolds
