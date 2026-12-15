@@ -1754,7 +1754,7 @@ A publication of a round is dropped when a later round of the same pull request 
 
 Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published, or the rework of that version stopped with a question for you.
 
-A rework's question waits on you while Intakt keeps it and the pull request's newest listing is at the version the rework was sent to fix. Once the latest review of the pull request is judged, the question comes before every other status. A question of a first build, which names no pull request, waits on no pull request.
+A rework's question waits on you while Intakt keeps it and the pull request's newest listing is at the version the rework was sent to fix. Once the pull request has a review, the question comes before every other status, also while a new review of that same version is queued or running. A question of a first build, which names no pull request, waits on no pull request.
 
 A later build of the task that gets past its build job clears the question, and a newer version listed ends the wait too; the next watcher pass then moves the label and the card on, on the same version, to the status they would have without it. Posting the question on the issue and taking your answer from there are planned.
 
