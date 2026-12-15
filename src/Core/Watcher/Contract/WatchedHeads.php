@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Contract;
 
+use Closure;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -23,31 +24,16 @@ final readonly class WatchedHeads
     }
 
     // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it. It must come after the round's own start line in append order, because the ledger keeps a line's time to the second, so only that order tells a red line from just before the opening from one just after it in the same second. A round without its start line (the opening writes it in the round's own transaction) cannot be placed, so it keeps its publication's status.
-    // With a head, only that head's CI lines count, because a head listed again is not red for the red CI of the head listed between.
-    public function isRedSince(string $project, string $change, string $round, ?string $head = null): bool
+    public function isRedSince(string $project, string $change, string $round): bool
     {
-        $opened = false;
-        $red = false;
+        return $this->redAfter($change, $round, fn (RecordedEvent $line): bool => $this->counts($line, $project, $change));
+    }
 
-        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
-            if (!$this->counts($line, $project, $change)) {
-                continue;
-            }
-
-            if (LedgerEventKind::ReviewStarted === $line->event->kind) {
-                $opened = $opened || $round === PayloadFields::of($line)->text('round');
-
-                continue;
-            }
-
-            if (null !== $head && $head !== PayloadFields::of($line)->text('head')) {
-                continue;
-            }
-
-            $red = $opened && LedgerEventKind::HeadRed === $line->event->kind;
-        }
-
-        return $red;
+    // Only the listed head's CI lines count, because a head listed again is not red for the red CI of the head listed between.
+    public function isListedHeadRedSince(ListedHead $listed, string $round): bool
+    {
+        return $this->redAfter($listed->change, $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
+            && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
     // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
@@ -70,6 +56,31 @@ final readonly class WatchedHeads
         $number = ChangeAddress::pullRequestNumber($change);
 
         return new Mentions(null === $number ? '"change":'.json_encode($change, JSON_THROW_ON_ERROR) : trim(json_encode('/pull/'.$number, JSON_THROW_ON_ERROR), '"'));
+    }
+
+    /**
+     * @param Closure(RecordedEvent): bool $counts
+     */
+    private function redAfter(string $change, string $round, Closure $counts): bool
+    {
+        $opened = false;
+        $red = false;
+
+        foreach ($this->ledger->readOfKindsMentioning($this->mentionOf($change), LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
+            if (!$counts($line)) {
+                continue;
+            }
+
+            if (LedgerEventKind::ReviewStarted === $line->event->kind) {
+                $opened = $opened || $round === PayloadFields::of($line)->text('round');
+
+                continue;
+            }
+
+            $red = $opened && LedgerEventKind::HeadRed === $line->event->kind;
+        }
+
+        return $red;
     }
 
     // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.

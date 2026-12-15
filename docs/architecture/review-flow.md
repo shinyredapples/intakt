@@ -965,7 +965,7 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
 
-Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
@@ -1005,7 +1005,9 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
 
-The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, back after a relisting even when the head between had a pending line, red CI or an approved round of its own, an unlisted pull request, matched across spellings of the address but not `/pull/70` for `/pull/7` or another project, red CI on the listed head sending it to the builder, and no listing read for a change without open owner findings.
+The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
+
+It also covers an unlisted pull request, other spellings of the address but not `/pull/70` for `/pull/7` or another project, red CI on the listed head sending it to the builder, and no listing read for a change without open owner findings.
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 

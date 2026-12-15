@@ -16,6 +16,7 @@ use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -40,6 +41,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReviewStatus::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(ListedHeads::class)]
+#[CoversClass(ListedHead::class)]
 #[UsesClass(SeenChange::class)]
 #[UsesClass(WatcherLedger::class)]
 final class StoredLatestRoundStatusTest extends KernelTestCase

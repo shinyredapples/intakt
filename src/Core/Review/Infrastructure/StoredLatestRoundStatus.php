@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -56,7 +57,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
         if (null !== $waiting) {
-            return $this->heads->isRedSince($project, $change, $waiting['round'], $waiting['head']) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
+            return $this->heads->isListedHeadRedSince($waiting['listed'], $waiting['round']) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
         }
 
         // Before the verdict, because red CI on the head is the builder's to fix whatever the reviewers said, and nobody else can act until it is green again.
@@ -75,13 +76,13 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
     /**
-     * @return array{round: string, head: string}|null
+     * @return array{round: string, listed: ListedHead}|null
      */
     private function ownerWait(string $project, string $change): ?array
     {
         $head = $this->listed->headOf($project, $change);
         $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
 
-        return null === $head || null === $round ? null : ['round' => $round, 'head' => $head];
+        return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
     }
 }
