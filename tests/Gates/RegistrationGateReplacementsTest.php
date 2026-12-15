@@ -293,15 +293,14 @@ final class RegistrationGateReplacementsTest extends RegistrationGateTestCase
         self::assertContains(self::replacementOf('p_probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
-    public function testAVendorRouteAtTheUnusedBareNameOfANamePrefixedImportGetsNoReplacementFinding(): void
+    public function testAVendorRouteAtTheUnusedBareNameOfANamePrefixedImportFailsTheGateByItsRecordedName(): void
     {
         $sandbox = $this->routeSandbox();
         $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('p_');");
         $sandbox->write('config/routes/probe.yaml', self::vendorRouteAt('probe_show_probe'));
 
-        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
-
-        self::assertSame([sprintf(self::UNVERIFIED, 'p_probe_show_probe'), sprintf(self::UNVERIFIED, 'p_probe_show_probe_raw')], $findings);
+        // Because config can read and rename the aliases the final-name check follows, the check by recorded name stays, so a route at the bare name fails closed.
+        self::assertContains(self::replacementOf('probe_show_probe'), $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
     public function testControllerlessRoutesThatReplaceBothRoutesInsideAnEnclosingNamePrefixFailTheGateBesideABareImport(): void

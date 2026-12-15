@@ -162,10 +162,12 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because the recorded route objects are held until the end, no discarded route's ID is reused, so a final route that is none of them is configured.
             $recorded = new SplObjectStorage();
             $loadedNames = [];
+            $recordedAt = [];
             foreach (null === $loads ? [] : array_column($loads->getArrayCopy(), 'routes') as $load => $loadedRoutes) {
                 foreach (array_keys($loadedRoutes) as $position => $name) {
                     $recorded->offsetSet($loadedRoutes[$name]);
                     $loadedNames[$load.'.'.$position] = (string) $name;
+                    $recordedAt[$load.'.'.$position] = $loadedRoutes[$name];
                 }
             }
             // Because a route keeps its place's alias wherever its collection goes, the name before the mark, the prefixes every import applied, joined to the loaded name tells the final name of that place; a place may end under several names when its collection was added more than once, and the aliases are dropped so nothing else reads them.
@@ -200,7 +202,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
                 return null !== $first && (null === $attribute || $valuesOf($first, $booted?->getPriority($name)) !== $valuesOf($attribute, $routes->getPriority($name)));
             };
+            // Because config can read and rename the aliases, a configured route under a name a wrapped load recorded is a replacement whatever the aliases tell, as on the gate before final names; the final-name check only adds to it.
             $replaced = [];
+            foreach (array_unique($loadedNames) as $name) {
+                if ($configuredAt($name)) {
+                    $replaced[$name] = true;
+                }
+            }
             foreach ($places as $names) {
                 foreach (array_filter($names, $configuredAt) as $name) {
                     $replaced[$name] = true;
@@ -209,8 +217,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             // Because a loader that copies the routes of a collection into another one leaves the aliases behind, a recorded route without a place, or one of a load a route of which was cloned, could end under any prefix of its loaded name besides its places, so a configured route whose name ends with that name is lost and the gate fails closed.
             $candidates = array_map(strval(...), array_keys($served + $firstLoad));
             $lost = [];
-            // Because a loader may move a route away from the name its place ends under, or copy the places to other routes, a place where neither load holds any route tells nothing of where its route went.
-            $untracked = array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => isset($served[$name]) || isset($firstLoad[$name])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
+            // Because a loader may move a route away from the name its place ends under, rename the place's alias, or put another route at it, a place counts as tracked only where one of its names serves the very route it recorded or a replacement the gate already names.
+            $untracked = array_filter($loadedNames, static fn (string $key): bool => !array_any($places[$key] ?? [], static fn (string $name): bool => ($served[$name] ?? null) === $recordedAt[$key] || isset($replaced[$name])) || isset($exposed[(int) strtok($key, '.')]), ARRAY_FILTER_USE_KEY);
             foreach ($untracked as $loadedName) {
                 foreach (array_filter($candidates, static fn (string $name): bool => str_ends_with($name, $loadedName) && !isset($replaced[$name]) && $configuredAt($name)) as $name) {
                     $lost[$name] = true;
