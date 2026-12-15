@@ -50,7 +50,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
             return OpenChangeListing::unchanged();
         }
 
-        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId($this->idOf($pull)),new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
+        $open = array_map(fn (array $pull): OpenChange => new OpenChange(new ChangeId($this->idOf($pull)), new CommitId($pull['head']['sha']), $this->momentOf($pull['updated_at'])), $this->read()['pulls']);
 
         return OpenChangeListing::listed($open, $current);
     }
