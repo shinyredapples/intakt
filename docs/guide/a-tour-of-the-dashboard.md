@@ -195,17 +195,17 @@ When a path breaks, it names the step and saves a picture of the page in `var/jo
 
 The first line under the title tells a newcomer what the page is about in one sentence. On a new install it says "Nothing is running yet. Start the first review.", and clicking it opens the setup wizard, whose last step starts the first review. Once reviews exist it says which changes the Code reviewers are reviewing now, for example "The Code reviewers are reviewing change 3 of sample.", "A build is running." while a build works on a task and no reviewer runs, or "Nothing is running."; what waits for you is the Needs you card's, never this line's. While a review runs, the words about what the Code reviewers are reviewing are a link: one click opens that review (the first one named, when several run). While the page has its live connection, the line changes by itself when a reviewer starts or a round moves on. On a phone it counts the changes instead of naming them, for example "The Code reviewers are reviewing 3 changes.", so it stays within two lines; the Working now cards below name them, and the linked words open the first change the line names.
 
-Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every review round.
+Every task in flight is a card, and its column says where it is now. **Waiting on you** is the first column on the left, the only one that needs you. Cards move through the other columns from left to right. The board is the page the dashboard opens on, and **Now** in the menu brings you back to it; **Open the review list** at its top leads to the list of every round.
 
-Each change under review is one card: **In review** while its latest round runs (unless a rework's question to you holds up that version, which keeps it in **Waiting on you** through a new review of it), **Done** once checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so requested changes or red CI on the newest commit keep it in **In review**. The open board moves the cards by itself, also after a new commit or your recorded approval.
+Each change under review is one card: **In review** while its latest round runs, **Done** once checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so requested changes or red CI on the newest commit keep it in **In review**. The open board moves the cards by itself, also after a new commit or your recorded approval.
 
-Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
+Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and clicking it opens its review page.
 
-Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
+Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, since one change can mix real and replayed rounds.
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
 
-**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the other columns, so you see it first. It holds pull requests awaiting your approval or your answer to a rework's question; the rest is on the Waiting on you page.
+**Waiting on you** stays first and, on a laptop or a larger screen, a little wider than the others, so you see it first. It holds pull requests waiting for you; the rest is on the Waiting on you page.
 
 The board always shows **Waiting on you**, **In review** and **Done**. The other six (**Backlog**, **Ready**, **Planned**, **Building**, **Checking** and **Merging**) belong to parts of Intakt that do not run yet, so while one of them is empty it is left out, and a single line above the columns, with a small **Coming next** label in front, lists them instead: "Backlog, Ready, Planned, Building, Checking and Merging show here once a task is in one of them".
 
@@ -323,7 +323,7 @@ On a wide screen the Timeline and the Live log sit side by side, and on a very w
 
 ## Waiting on you
 
-It holds pull requests waiting for you: a protected head to approve, a finding only you can settle on the current version, or a question the rework of that version asked you. The card and the pull request's `status:waiting-on-you` label read the same status, so they always agree. Other cards and phone notifications are planned; the rest is on the page below.
+It holds pull requests waiting for you: a protected head to approve, a finding only you can settle on the current version, or a question its rework asked you. Other cards and phone notifications are planned; the rest is on the page below.
 
 Once they come, a card here and a notification on your phone are the same thing: each card was sent to you once, and nothing is sent that has no card. Each card says exactly what to do, with a link: the label to add, the text to post, the setting to change. Typical cards:
 - a question a Developer asked;

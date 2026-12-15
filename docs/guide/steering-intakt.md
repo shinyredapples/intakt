@@ -108,10 +108,8 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must decide now: a protected head awaits your approval, a finding only you can settle is open on the current version, or the rework of that version asked you a question ([answering a question](#answering-a-question)). Your `approve <sha>` comment after Intakt's review moves the label and its board card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass. Otherwise it is `status:in-review`. The label is read-only.
+Intakt puts one status label on a reviewed pull request. `status:waiting-on-you` means you must act: a protected head awaits your approval, a finding only you can settle is open on the current version, or its rework asked you a question. Your `approve <sha>` comment after Intakt's review moves the label and its board card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass. Otherwise it is `status:in-review`. The label is read-only.
 
-A question holds the label only while Intakt keeps it for that version. A newer version ends the wait, and so does a later build of the task that gets past its build job, which clears the question; the next watcher pass then moves the label and the card on.
-
-Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
+Intakt tries to write the label when a worker starts the round, and again after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
 
 A pass that finds another writer holding the lock, or cannot read the round, leaves the repair to a later pass. When a pass undid your change, it posts one comment saying so; a failed comment is not retried and can leave the repair unfinished until a later pass, which posts no comment.

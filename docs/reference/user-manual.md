@@ -135,7 +135,9 @@ A card whose latest round (the one it shows and opens) was stored as a replay (a
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
 
-Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a rework's question; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you. Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head, a finding only you can settle, or a rework's question.
+
+Hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -1752,7 +1754,9 @@ A publication of a round is dropped when a later round of the same pull request 
 
 ### The status label of a pull request
 
-Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published, or the rework of that version stopped with a question for you.
+Intakt keeps one status label on each open pull request that has a round. `status:waiting-on-you` means you have to decide something on it now: Intakt approved a head that touches protected paths and the forge took its ask for your approval (a `pending` status), or the latest published review of the version the pull request is listed at now left a P1 or P2 finding open that only you can settle (`fixable_by: owner`), whatever verdict it published.
+
+It also means the rework of that version stopped with a question for you.
 
 A rework's question waits on you while Intakt keeps it and the pull request's newest listing is at the version the rework was sent to fix. Once the pull request has a review, the question comes before every other status, also while a new review of that same version is queued or running. A question of a first build, which names no pull request, waits on no pull request.
 
@@ -2998,7 +3002,7 @@ Nothing posts the question to the issue yet. A complete bug task's Developer pro
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
-A valid question parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question; in an `intakt:build:rework` run the event also names the pull request and the head it was sent to fix), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
+A valid question parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question; a rework's event also names its pull request and head), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
 If the database does not store the question, the step fails with `Issue <n> of project "<project>" was not parked: the database did not store its question`. A later run of the same issue whose build job passes removes the stored question; if the database does not remove it, the step fails with `Issue <n> of project "<project>" is still parked: the database did not remove its question`. A question that breaks the question rule fails the step.
 
