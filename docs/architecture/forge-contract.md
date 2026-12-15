@@ -415,7 +415,9 @@ For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound`
 
 Before `HeadsWithoutRound` records a cancelled head, `SettleHead` has `CancelledHeadStatus` publish its failed `intakt/review` status once (#4793), so a loop that waits for that status gets one ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds, with the install's free review slots (`ReviewLaneAdmission::admit()`, [Review slots](lanes.md#review-slots)), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds, with the install's free review slots (`ReviewLaneAdmission::admit()`, [Review slots](lanes.md#review-slots)), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)).
+
+Heads are settled in the lane's order: blockers first, then the other heads, each group with finished CI before age.
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 

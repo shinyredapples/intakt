@@ -2723,6 +2723,23 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([str_repeat(self::NEXT_GREEN, 40), str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
     }
 
+    public function testAMarkedBlockerStartsItsRoundBeforeAHeadWhoseCiFinishedFirst(): void
+    {
+        $heads = $this->reviewLaneHeads();
+        $queue = new QueuePushedHead($heads, $this->clock, $this->logger);
+        $queue->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        $queue->queue('alpha', new ChangeId('9'), new CommitId(str_repeat(self::NEXT_GREEN, 40)));
+        $earlier = $this->queuedInTheReviewLane('7');
+        $heads->recordFinished($earlier, $this->clock->now(), (int) $heads->startLook($earlier));
+        $heads->recordBlocker($this->queuedInTheReviewLane('9'));
+        $this->clock->modify('+1 minute');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('9', self::NEXT_GREEN, '2026-11-02T10:30:00Z'));
+
+        $this->tick();
+
+        self::assertSame([str_repeat(self::NEXT_GREEN, 40), str_repeat(self::GREEN, 40)], array_map(static fn (StartReviewAtHead $start): string => $start->head->hash, $this->commands->started));
+    }
+
     public function testAHeadTheLaneAdmitsByAgeAfterTheWatcherReadItGreenKeepsItsCiReadAndLosesItsApprovalsWhenItTurnsRed(): void
     {
         $this->checks->recordAgain(str_repeat(self::GREEN, 40), 'green-rerun-pending');

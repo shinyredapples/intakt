@@ -107,7 +107,7 @@ The database tests and the slow gate tests that a pull request's own filters lef
 
 The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So the reviewers wait for CI.
 
-Review lane admission picks finished CI first, then CI pending for 30 minutes, runner wait included; red CI after a pending start withdraws its approvals. A chosen head stays queued until its review start is saved.
+Review admission picks [blockers](the-journey-of-a-task.md#when-things-go-wrong) first, then finished CI, then CI pending 30 minutes (runner wait included); red CI after a pending start withdraws approvals. A chosen head stays queued until its review start is saved.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and reviewers start once the lane admits the head. While it runs, the build slot is free for the next task.
 

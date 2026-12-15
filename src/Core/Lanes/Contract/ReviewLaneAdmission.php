@@ -12,7 +12,7 @@ use NoDiscard;
 
 interface ReviewLaneAdmission
 {
-    // Looks only at the due heads of the given changes of the project, so another project's heads get no CI read here, and a caller that admits the changes it holds never chooses again a head another caller's start is taking. At most the caller's free review slots are admitted, finished CI first, then pending CI by age; with none free, none is. The heads stay queued until takeAdmitted() takes each, and an empty list means none is admitted now.
+    // Looks only at the due heads of the given changes of the project, so another project's heads get no CI read here, and a caller that admits the changes it holds never chooses again a head another caller's start is taking. At most the caller's free review slots are admitted, in the order returned: a confirmed blocker first, then finished CI, then pending CI by age; with none free, none is. The heads stay queued until takeAdmitted() takes each, and an empty list means none is admitted now.
     /**
      * @param list<ChangeId> $changes
      *
