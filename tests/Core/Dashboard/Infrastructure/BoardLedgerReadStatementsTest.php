@@ -8,6 +8,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Dashboard\Domain\BuildTask;
 use Intakt\Core\Dashboard\Domain\CurrentBuildTask;
 use Intakt\Core\Dashboard\Infrastructure\BoardLedgerMoment;
@@ -19,6 +20,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\ProjectionPosition;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedgerProjections;
 use Intakt\Tests\Support\ObservedConnection;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -71,14 +73,29 @@ final class BoardLedgerReadStatementsTest extends TestCase
         self::assertSame(['BEGIN', 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'], $this->connection->statements);
     }
 
-    // A nested transaction is a savepoint after its outer transaction's reads, so it takes that transaction's level and asks for none.
-    public function testInsideAnOpenTransactionTheBoardAsksForNoLevel(): void
+    // A nested transaction is a savepoint that keeps its outer transaction's level, which on these engines may be read committed, where the two reads would see two moments.
+    public function testInsideAnOpenTransactionOnMysqlOrPostgresqlTheBoardRefusesToRead(): void
     {
+        $refused = [];
+
         foreach ([new MySQLPlatform(), new PostgreSQLPlatform()] as $platform) {
-            $this->readInsideATransactionOn($platform);
+            try {
+                $this->readInsideATransactionOn($platform);
+            } catch (LogicException $refusal) {
+                $refused[] = $refusal->getMessage();
+            }
         }
 
-        self::assertSame(['BEGIN', 'BEGIN', 'BEGIN', 'BEGIN'], $this->connection->statements);
+        self::assertSame(array_fill(0, 2, 'The board reads the ledger in a transaction of its own, because it cannot set the isolation level of a transaction it did not open.'), $refused);
+        self::assertNotContains('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ', $this->connection->statements);
+    }
+
+    // SQLite keeps one snapshot per transaction, so a savepoint in an open one still reads one moment.
+    public function testInsideAnOpenTransactionOnSqliteTheBoardReadsInASavepoint(): void
+    {
+        $this->readInsideATransactionOn(new SQLitePlatform());
+
+        self::assertSame(['BEGIN', 'BEGIN'], $this->connection->statements);
     }
 
     protected function setUp(): void

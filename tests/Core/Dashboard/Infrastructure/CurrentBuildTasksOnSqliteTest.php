@@ -283,7 +283,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertEquals($this->boardInput(), $this->current());
     }
 
-    // The freshness check does not count the build history (#5085), so such a row waits until a newer build step moves the newest position.
+    // The freshness check does not count the build history (#5085), so a row that no append's listener marked waits until a newer build step moves the newest position. Every writer in Intakt appends through the listener, which marks the state behind; only a process of an older release could store such a row, and a deploy updates the install only once it is idle, with no build left to store a step.
     public function testARowNumberedBelowTheAppliedOnesThatCommitsLaterIsAppliedOnceANewerStepIsStored(): void
     {
         $this->storeWithoutTheState(['project' => 'gadgets', 'task' => '1', 'step' => 'task', 'outcome' => 'passed', 'failure' => null], 2);
@@ -297,7 +297,7 @@ final class CurrentBuildTasksOnSqliteTest extends KernelTestCase
         self::assertEquals($this->boardInput(), $this->current());
     }
 
-    // The demo project's removal deletes its rows of every kind and marks nothing, so a project that built after it must not keep the demo's tasks.
+    // The demo project's removal deletes its rows below the newest build step, which the freshness check alone never sees, because it compares the newest position and counts nothing; the removal marks every projection behind, so a project that built after the demo keeps none of the demo's tasks.
     public function testBuildStepsRemovedWithTheDemoProjectLeaveTheBuildTasks(): void
     {
         $this->step(['project' => 'demo', 'step' => 'task']);

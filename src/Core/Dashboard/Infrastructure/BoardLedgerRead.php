@@ -7,6 +7,8 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use LogicException;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 
@@ -25,12 +27,21 @@ final readonly class BoardLedgerRead
     {
         $this->buildTasks->catchUp();
 
-        // A nested transaction is a savepoint after its outer transaction's reads, so it keeps that transaction's level and asks for none.
         if ($this->connection->isTransactionActive()) {
-            return $this->connection->transactional($this->read(...));
+            return $this->connection->transactional($this->insideAnOpenTransaction(...));
         }
 
         return $this->inOneSnapshot();
+    }
+
+    // A nested transaction is a savepoint, which keeps its outer transaction's level and can ask for none: SQLite keeps one snapshot per transaction, but another engine's outer transaction may run at read committed, where each read sees its own moment, so the board refuses it instead of mixing two moments.
+    private function insideAnOpenTransaction(): BoardLedgerMoment
+    {
+        if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            throw new LogicException('The board reads the ledger in a transaction of its own, because it cannot set the isolation level of a transaction it did not open.');
+        }
+
+        return $this->read();
     }
 
     private function read(): BoardLedgerMoment
