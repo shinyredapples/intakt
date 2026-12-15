@@ -200,6 +200,23 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         }
     }
 
+    public function testTheDrainCommandReportsAMarkItCannotReadAndKeepsWhatStandsAtItsPath(): void
+    {
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        $files = new Filesystem();
+        $files->dumpFile($mark.'/inside', 'the owner\'s file');
+
+        try {
+            $drain = $this->console('intakt:drain', ['until' => '+2 hours']);
+
+            self::assertSame(Command::FAILURE, $drain->getStatusCode());
+            self::assertStringContainsString('(it is not a regular file)', preg_replace('/\s+/', ' ', $drain->getDisplay()) ?? '');
+            self::assertStringEqualsFile($mark.'/inside', 'the owner\'s file');
+        } finally {
+            $files->remove($mark);
+        }
+    }
+
     public function testTheDrainCommandMakesADeploysMarkNoLongerNameTheDeploysDrain(): void
     {
         $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
