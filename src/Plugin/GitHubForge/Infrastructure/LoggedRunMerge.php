@@ -28,15 +28,18 @@ final readonly class LoggedRunMerge
      * @param list<string> $lines
      *
      * @throws ForgeReadFailed
+     */
+    public function idsIn(#[SensitiveParameter] array $lines, CommitId $head, CommitId $base): ?LogCommitIds
+    {
+        return LogCommitIds::in($this->textsOf($lines), self::MOST_COMMIT_IDS, $head->hash, $base->hash);
+    }
+
+    /**
      * @throws CommitNotRead
      * @throws RepositoryAttributesRefused
      */
-    public function of(string $mirror, #[SensitiveParameter] array $lines, CommitId $head, CommitId $base): ?string
+    public function of(string $mirror, LogCommitIds $named, CommitId $head): ?string
     {
-        $named = LogCommitIds::in($this->textsOf($lines), self::MOST_COMMIT_IDS, $head->hash, $base->hash);
-        if (!$named instanceof LogCommitIds) {
-            return null;
-        }
 
         $resolved = array_map(fn (string $id): ?string => $this->commits->onlyCommitNamed($mirror, $id), $named->ids);
         $commits = array_unique(array_filter($resolved, static fn (?string $commit): bool => null !== $commit));

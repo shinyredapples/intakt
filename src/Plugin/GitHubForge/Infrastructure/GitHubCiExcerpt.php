@@ -64,7 +64,8 @@ final readonly class GitHubCiExcerpt
         $base = new CommitId($this->bases->baseOf($repository, $change, $candidate['run']));
         $lines = iterator_to_array($this->logs->linesOf($repository, $this->listing->idOf($candidate['job'])), false);
         $mirror = $this->checkouts->mirrorOf($project);
-        $merge = $this->merges->of($mirror, $lines, $head, $base);
+        $named = $this->merges->idsIn($lines, $head, $base);
+        $merge = null === $named ? null : $this->merges->of($mirror, $named, $head);
 
         return null !== $merge && $this->eligibility->allowsAnExcerptOfRun($mirror, new CiRunRevisions($head->hash, $base->hash, $merge))
             ? new EligibleJobLog($candidate['job'], $lines)

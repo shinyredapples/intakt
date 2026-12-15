@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Domain;
 
+use Generator;
+
 // Every run of hex digits a log names, because only git can tell a commit ID from other hex text, and a commit ID left out could name a merge the scan never read.
 final readonly class LogCommitIds
 {
@@ -27,23 +29,36 @@ final readonly class LogCommitIds
     {
         // Keyed by the ID so a log repeating one ID stays linear; the value keeps the string, as an all-digit key turns into an integer.
         $ids = [];
-        foreach ($texts as $text) {
-            $offset = 0;
-            while (1 === preg_match(self::HEX_RUN, $text, $match, PREG_OFFSET_CAPTURE, $offset)) {
-                $offset = $match[0][1] + strlen($match[0][0]);
-                $id = strtolower($match[0][0]);
-                if (isset($ids[$id]) || self::isAPrefixOfAny($id, $known)) {
-                    continue;
-                }
+        foreach (self::runsIn($texts) as $id) {
+            if (isset($ids[$id]) || self::isAPrefixOfAny($id, $known)) {
+                continue;
+            }
 
-                $ids[$id] = $id;
-                if (count($ids) > $most) {
-                    return null;
-                }
+            $ids[$id] = $id;
+            if (count($ids) > $most) {
+                return null;
             }
         }
 
         return new self(array_values($ids));
+    }
+
+    // One match at a time, so the runs after the limit are never matched.
+
+    /**
+     * @param iterable<string> $texts
+     *
+     * @return Generator<string>
+     */
+    private static function runsIn(iterable $texts): Generator
+    {
+        foreach ($texts as $text) {
+            $offset = 0;
+            while (1 === preg_match(self::HEX_RUN, $text, $match, PREG_OFFSET_CAPTURE, $offset)) {
+                $offset = $match[0][1] + strlen($match[0][0]);
+                yield strtolower($match[0][0]);
+            }
+        }
     }
 
     // A prefix of a commit the check already holds names that commit, so only the others need git.
