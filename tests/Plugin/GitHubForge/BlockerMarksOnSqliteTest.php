@@ -236,7 +236,7 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     {
         $this->listed = [];
         $this->reads = [];
-        $this->labels =[4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
+        $this->labels = [4870 => ['intakt', 'priority:high'], 4871 => ['intakt'], 4872 => ['intakt'], 4873 => ['intakt', 'priority:low']];
         $this->savedServer = [];
         $this->savedEnv = [];
         foreach ([...self::SETTINGS, self::PRIVATE_KEY => AppKey::generate()->private] as $name => $value) {
