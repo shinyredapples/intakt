@@ -2144,10 +2144,10 @@ final class BuildTaskTest extends TestCase
         return $this->taskOf($ledger, [Issues::task(7)]);
     }
 
-    // At the remote's tip when the rework is asked for, because that is the head its decision accepted.
+    // At the remote's tip when the rework is asked for, because that is the head its decision accepted; any head for a rework that ends at the task step before a branch exists.
     private function reworkRequest(): BuildTaskRequest
     {
-        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/1'), new CommitId((string) $this->remoteTip())));
+        return new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/task', $this->clone, self::IMAGE, new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/1'), new CommitId($this->remoteTip() ?? str_repeat('a', 40))));
     }
 
     private function reworkInput(): Rework
