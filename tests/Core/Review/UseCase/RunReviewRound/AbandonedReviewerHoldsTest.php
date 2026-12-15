@@ -225,7 +225,7 @@ final class AbandonedReviewerHoldsTest extends KernelTestCase
         $this->fixture->entities->clear();
     }
 
-    // What an earlier-release consumer writes when it starts an attempt: a new start and conversation, nothing of the columns it does not know.
+    // Only these two columns, because an earlier-release consumer writes a new start and conversation and nothing of the columns it does not know.
     private function startAsAnEarlierRelease(string $startedAt): void
     {
         $this->fixture->entities->getConnection()->executeStatement('UPDATE round_reviewer SET started_at = ?, conversation_id = ?', [$startedAt, new UuidV7()], [Types::STRING, UuidType::NAME]);
