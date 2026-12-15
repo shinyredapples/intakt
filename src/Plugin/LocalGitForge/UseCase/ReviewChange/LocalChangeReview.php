@@ -90,14 +90,6 @@ final readonly class LocalChangeReview
         return $this->start($forge, $input, $change);
     }
 
-    // An open pull request with no diff has nothing to review: that is a fault of the review's input, so it fails the start instead of reaching a panel that would judge the empty patch.
-    private function refuseEmptyPullRequest(ReviewChangeInput $input, Change $change): void
-    {
-        if (null !== ChangeAddress::pullRequestNumber($input->change) && '' === trim($change->diff->patch)) {
-            throw new ForgeReadFailed(\sprintf('The review input is empty: the diff of %s at %s has no changes to review.', $input->change, $change->commits->head->hash));
-        }
-    }
-
     public function identityAt(ReviewChangeInput $input, CommitId $head, CommitId $reviewed): HeadIdentity
     {
         $forge = $this->forgeFor($input);
@@ -109,6 +101,14 @@ final readonly class LocalChangeReview
     public function stop(): void
     {
         $this->onStop->stop();
+    }
+
+    // An open pull request with no diff has nothing to review: that is a fault of the review's input, so it fails the start instead of reaching a panel that would judge the empty patch.
+    private function refuseEmptyPullRequest(ReviewChangeInput $input, Change $change): void
+    {
+        if (null !== ChangeAddress::pullRequestNumber($input->change) && '' === trim($change->diff->patch)) {
+            throw new ForgeReadFailed(sprintf('The review input is empty: the diff of %s at %s has no changes to review.', $input->change, $change->commits->head->hash));
+        }
     }
 
     private function forgeFor(ReviewChangeInput $input): LocalGitForge

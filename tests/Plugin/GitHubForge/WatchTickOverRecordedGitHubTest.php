@@ -523,7 +523,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         }
 
         self::assertSame(1, preg_match_all('/ head_failed \{[^}]*pull\\\\\/8[^}]*review input is empty/', $this->recordedEvents()));
-        self::assertSame(0, (int) $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round'));
+        self::assertSame(0, $this->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM review_round'));
         self::assertSame([], $this->github->writes);
     }
 
