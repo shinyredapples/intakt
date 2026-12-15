@@ -54,8 +54,8 @@ A watched head stays at `error` after a fix: push a new commit (`git commit --al
 
 ## A CI run was cancelled
 
-- **What you see:** no review; a `head_red` line (cause `ci_cancelled`) and a failed `intakt/review` [status](../reference/user-manual.md#a-cancelled-head).
-- **Why:** left unreplaced, it counts as red.
+- **What you see:** no review; Reviews shows "CI cancelled" and the reason, and a pull request Intakt reviews for the loop gets a failed `intakt/review` [status](../reference/user-manual.md#a-cancelled-head).
+- **Why:** an unreplaced cancelled CI run counts as red.
 - **What to do:** rerun CI or push again.
 
 ## The network is down
