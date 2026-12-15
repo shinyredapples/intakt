@@ -28,7 +28,7 @@ final readonly class FailingVerdictStep implements Vendor
     }
 
     #[Override]
-    public function judge(string $project, VerdictStepRequest $request): VerdictStepCall
+    public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
         throw $this->failure;
     }

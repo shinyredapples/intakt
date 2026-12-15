@@ -54,7 +54,7 @@ A marker quoted inside other text or shown in a code example is ignored, and the
 
 GitHub's closing keywords (`close`, `fixes`, `resolved` and the rest) in the section get a word joiner (U+2060) after the word, so a finding that quotes `Fixes #12` neither closes #12 on merge nor makes the pull request a rework of #12 for work intake.
 
-When the text ends inside a fence that was never closed, a line with the opener's fence closes it before the appended section, so the section never lands inside the fence.
+When the text ends inside a fence that was never closed, a line with the opener's fence, indented by the opener's own leading spaces, closes it before the appended section, so the section never lands inside the fence. The indent keeps a fence inside a list item closed within that item: a closer at column 0 would end the item and open a new fence around the section.
 
 When the text holds more than one complete section, the last one is replaced; a lone start marker below it changes nothing.
 
@@ -171,10 +171,12 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 ### Failed gates of an exact head
 
-`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether a candidate fix's head passed the gate step (issue #5093, part 1 of #5000). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate. Nothing calls it yet: its production caller comes with marking blockers from main's CI in part 2 of #5000.
+`Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether and when a candidate fix's head passed the gate step (issue #5093, part 1 of #5000; the moment since #5108). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
+
+Its production caller is the lane's blocker detection (#5108, part 2 of #5094): at a queued head's first green look it reads `failedGatesOnBranch` for main and `gatePassStartedAt` for the head, then calls [marking a blocker pair](#marking-a-blocker-pair) (see [Review lane](lanes.md)). When main shows no audit failure, the same detection reads `failedGatesOfChange` for other open pull requests whose heads hold the audit's inputs as main does (#4893, part 3 of #4882; see [Changed files between two commits](#changed-files-between-two-commits)).
 
 - **`failedGatesOnBranch(project, ForgeBranch)`:** the branch's own runs at its pinned `head`: `push`, `schedule` and `workflow_dispatch`, because a push to main that reuses a pull request's pass skips the gates and the nightly run may be the first to meet a new advisory. It asks `GET .../actions/runs?head_sha=<sha>&branch=<name>&per_page=100` and keeps only runs whose `head_sha`, `event` and `head_branch` match, so a pull request run or another branch's run on the same commit is no evidence for the branch.
-- **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them; a pull request of another repository is `ChangeNotFound` with nothing read.
+- **`failedGatesOfChange(project, ChangeId, CommitId)`:** the runs of that head whose `pull_requests` list the pull request, as `FailedJobs` keeps them, and only of `.github/workflows/ci.yml` (as `gatePassStartedAt` reads them); a pull request of another repository is `ChangeNotFound` with nothing read.
 - **The runs and jobs:** `GitHubCiJobs` picks the runs of both reads (`runsOnBranch()`, and `runsOfChange()`, which `FailedJobs` uses too) and applies the rules of [Counting failed CI jobs](#counting-failed-ci-jobs): the newest run of each `workflow_id` and `event` decides, and of each failed one the failed jobs of the latest attempt are read, with a rerun started between the two reads `ForgeReadFailed`.
 - **The gate step:** only a failed job whose `steps` list `Run the gates` (the step of `.github/workflows/ci.yml` that runs `bin/check`) with conclusion `failure` is read; any other failed job names no gate and its log is not downloaded. A job listed without its `steps`, or whose failed gate step has no `started_at` or `completed_at`, is `ForgeReadFailed`.
 - **The gates:** `CheckSummary` reads that job's log through `GitHubJobLogs`, each line's GitHub timestamp read by `LogStamps` (shared with `CiLogExcerpt`). Inside the step whose `##[group]Run ` header echoes `bin/check`, it takes a line starting with `{"result":` only when nothing but runner lines (`##[...]`) follow it up to the step's own `##[error]Process completed with exit code 1.`, the exit `bin/check` gives after its summary.
@@ -188,18 +190,39 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 - **A failure behind that header:** a later step's output after that header changes nothing, but a line starting with `##[error]` after it, still in that second, names no gate: it is the next step's failure when the header is real and the gate step's own kill, timeout or cancel when code under test printed the header. A later step that fails or prints another summary after that second changes nothing.
 - **Unvouched summaries:** one a step before the gate step prints, one followed by other output, and one after which the step is killed, times out or is cancelled (a later `##[error]` line, or another exit code) name no gate. A summary printed before a printed exit and a printed step header is replaced by the check's own summary when the check prints one after it.
 - **Untrusted summaries:** that line must be JSON with `result` `pass` and an empty `failed`, or `fail` and a non-empty `failed` JSON array of names matching `[a-z][a-z0-9-]*` (at most 64 characters); anything else is `ForgeReadFailed`, without the log text in the exception or its trace. A failed job whose log holds no vouched summary names no gate.
-- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, and the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch). No log text leaves the plugin.
-- **`gatePassesOfChange(project, ChangeId, CommitId)`:** `true` when the candidate head passed the gate step. It takes the runs `runsOfChange()` keeps and drops every run whose `path` is not `.github/workflows/ci.yml` before any job is read, so a `Run the gates` step in another workflow is no pass and that run's jobs are never asked for.
-- **The passed step:** of the newest run of each `workflow_id` and `event` left, it reads the jobs of the listed attempt (`jobsOfListedAttempt()`, shared with the failure count) and looks for a `Run the gates` step with status `completed` and conclusion `success`; no log is read. A later step's failure leaves the pass, and a newer run whose gate step was skipped or did not finish replaces an older pass.
+- **The answer:** a list of `FailedCiGate`: the gate, the exact head asked for, the run's `CiRunOrigin` (the `workflow_id`, the event, and the pull request asked for or null on a branch), `failedAt`, the whole second the failed gate step completed (the latest one when the gate fails in more than one job of the run), and `base`. No log text leaves the plugin.
+- **The tested base:** for `failedGatesOfChange`, `base` is the `TestedBase` (branch and commit) of the run's own `pull_requests` entry for that pull request (`RunBaseOfPullRequest`), because the run tested the head merged into it. It is null on a branch, when that entry lists no `base`, or when another entry of the run lists a different `base` (one run tests one merge, so it cannot show which); a `base` without a branch name or a full commit hash is `ForgeReadFailed`.
+- **`gatePassStartedAt(project, ChangeId, CommitId)`:** the whole second the latest passing gate step on the candidate head started (its `started_at`), or null when no gate step passed, so the caller can tell a pass from before a failure elsewhere; a passed step without `started_at` is `ForgeReadFailed`.
+- **The runs it reads:** it takes the runs `runsOfChange()` keeps and drops every run whose `path` is not `.github/workflows/ci.yml` before any job is read, so a `Run the gates` step in another workflow is no pass and that run's jobs are never asked for.
+- **The passed step:** of every newest run of each `workflow_id` and `event` left, it reads the jobs of the listed attempt (`jobsOfListedAttempt()`, shared with the failure count) and looks for a `Run the gates` step with status `completed` and conclusion `success`; no log is read. A later step's failure leaves the pass, and a newer run whose gate step was skipped or did not finish replaces an older pass.
 - **Its failures:** a run without `path`, a job without its `steps` (every listed job of a read run is checked before a pass counts, whatever the order), a job of another run or attempt (a rerun begun between the two reads) are `ForgeReadFailed`; a pull request of another repository is `ChangeNotFound` with nothing read.
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
-On a pull request's head it was not: that head's code can print a summary, end the step with exit code 1 and so name any gate. The reader does not try to authenticate log text against the code under test. Every `FailedCiGate` carries its origin, and part 3 of #4882 decides how much weight evidence from a pull request's head gets.
+On a pull request's head it was not: that head's code can print a summary and so name any gate. The reader does not authenticate log text against the code under test. Every `FailedCiGate` carries its origin and base, and the caller weighs evidence from a pull request's head: the lane's blocker detection counts it only for heads and bases that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
 
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 
 Tests: `tests/Plugin/GitHubForge/CiGateEvidenceOnSqliteTest.php`, on the SQLite test install's container with GitHub's answers and the log download scripted in `MockHttpClient`, labels shaped like the advisory case (#4870, #4871, #4872) and `tests/Plugin/GitHubForge/Fixtures/gate_evidence/`.
+
+### Changed files between two commits
+
+`Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
+
+- **GitHub:** `GitHubForge` asks `GET /repos/<owner>/<repo>/compare/<base>...<head>` of the project's watched repository and maps the files as `change()` does: a rename is a deletion of its old path and an addition of its new one.
+- **Incomplete:** a comparison without `files`, or with 300 files or more (GitHub's cap), is null. No comparison (404), or `files` that is not a JSON list (an object, even an empty one), is `ForgeReadFailed`.
+
+### Marking a blocker pair
+
+`Plugin/Forge/Contract/BlockerMarks::markBlocker(project, issue, ChangeId)` (issue #4999, part 1 of #4892) marks an issue and its pull request that the caller already identified as a [blocker](../design/05-architecture/08-merge.md#blockers). It detects nothing; its caller is the lane's blocker detection from main's own CI or from other heads (#5108 and #4893, see [Review lane](lanes.md)).
+
+- **GitHub:** `Infrastructure/GitHubBlockerMarks` adds the label `blocker` through `GitHubLabelWrites`: `POST /repos/<owner>/<repo>/issues/<issue>/labels`, then the same call on the pull request's issue number, each with `max_retries: 0`. Adding a label keeps the object's other labels.
+- **Permission:** the issue's write needs the installation's `issues:write` permission, the one filing a part needs; the pull request's write needs only `pull_requests:write`. The first caller, the lane's blocker detection (#5108), needs `issues:write`; granting it on a real installation is set-up outside the repository, and without it the issue's write fails and the lane logs a warning.
+- **The label:** when the repository has no `blocker` label yet, GitHub creates it on the first mark with its default color and no description; an owner who wants a color or description creates the label beforehand.
+- **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
+- **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
+
+Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Forge budget
 
@@ -259,7 +282,7 @@ An edit from one empty or whitespace-only description to another leaves the task
 
 In the test environment, `tests/Core/Watcher/services.yaml` gives `WatchedProjects` the `RecordedPullRequests` service as its `ChangeTexts`, so a tick reads titles and descriptions from the recording and not from GitHub. Only that argument is bound, because `tests/Core/Build/services.yaml` binds `ChangeTexts` to its own recording. `WatchTickWithFailedBootTest` also puts its own `WatchedProjects` into the test container, built on the same service, to name its watched project.
 
-`RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start.
+`RecordedPullRequests` answers a recorded pull request's `title`, its `body` (empty when left out or null) and its `author_trusted` flag (false when left out); a trusted recorded pull request without a title fails the start. It names a recorded pull request by its `html_url` when the recording gives one, as GitHub lists it, and by its number otherwise.
 
 Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only description, one of only Unicode whitespace (also over the ceiling), and Unicode whitespace around text and a description that is not valid UTF-8, both kept.
 
@@ -389,7 +412,9 @@ A round start on a head the review lane admitted by age is a further case that k
 
 For every decision that goes back (red CI or a failed boot), `HeadsWithoutRound` first has Lanes clear the finished mark of the review lane entry with exactly that commit (`Contract\ReviewLaneQueue::clearFinishedMark()`), so the head stops holding the review cap (#4810). A red or cancelled head uses `clearFinishedMarkOfRedHead()`, which keeps the entry due, so the lane's own look still sends it back.
 
-Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds (`ReviewLaneAdmission::admit()`), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)). Heads admitted by age are settled last, so a finished-CI head starts first.
+Between the decisions and `SettleHeads::settleEach()`, `LookAtHeads` asks the review lane's admission once for the changes it holds, with the install's free review slots (`ReviewLaneAdmission::admit()`, [Review slots](lanes.md#review-slots)), and a head starts its round only with its own admission, on finished CI for a head read green, by age for one read green or pending ([Lanes](lanes.md#admission-in-the-watchers-tick)).
+
+Heads are settled in the lane's order: blockers first, then the other heads, each group with finished CI before age.
 
 Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read green again unless its round already started (`ReviewLaneQueue::requeueUnlessSuperseded()`), so a rerun that turns a red head green, or a stale round's head, is admitted in that same tick.
 
@@ -398,6 +423,8 @@ Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read gre
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 
 After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
+
+Between the commit and the queue, `ChangedHeads` dispatches `Watcher\Contract\ListedHeadsChanged` when the listing moved a pull request to another commit than the one listed before, or listed one for the first time; a new timestamp or title at the same commit dispatches nothing. A rolled-back listing dispatches nothing either. The board pushes on it ([Dashboard](dashboard.md)).
 
 Inside that transaction, `ChangedHeads` also hands the open pull requests to Lanes' `Contract\ClosedChangeCleanup::forgetClosed()`, which takes the entries of every other pull request of the project out of the queue, so a closed or merged pull request no longer holds the review cap ([Closed pull requests](lanes.md#the-review-lanes-queue)).
 
@@ -473,7 +500,7 @@ The `status:` label is derived from the round state Intakt stores, never from la
 
 The step first tries a lock keyed by the project and the change id in lower case without waiting, the id first made canonical with `ChangeAddress::canonical()` so every alias of a GitHub pull request takes one lock. A writer that finds it held logs at info level and writes nothing; a lock store that fails is logged as a warning and writes nothing; a release that fails is logged as a warning and the lock expires on its own.
 
-It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`. The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`, an owner ask on an approved protected head.
+It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`. The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, or owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
 
 A round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
@@ -489,6 +516,12 @@ The one restoration comment (through `GitHubIssueComments`) is posted after the 
 
 The watcher's tick calls the step for every open pull request with a round (issue #3944). Two more callers run it once for one change (issue #3945): Review's `MirrorOpenedRoundStatusHandler`, from the queue after a round is opened and its transaction committed, and `PublishVerdictHandler`, after the publication is recorded; both call the non-throwing `reconcile()` and leave a failure or a busy lock to the next tick (see [Review flow](review-flow.md)). `WatchPullRequestsHandler` runs the head step (the listing and `LookAtHeads::lookAtDue()`) inside `Core/Watcher/UseCase/WatchPullRequests/StatusMirrors::reconcileAfter()`, which then goes over every open pull request of the project as the last completed listing holds them (`FindChangedPullRequests::openOf()`), changed or not and due or not, and calls `RoundStatusMirror::reconcileOrThrow()` for each one that has a round at any head, stale or not (`StartedRounds::hasRoundOf()`). The watcher never passes a status. So a write skipped on a busy lock, or a read that failed, is repaired by the next tick even when the pull request did not change, and a round queued in a tick shows in that tick. On GitHub this costs at least one labels read per open pull request with a round on every tick, with no ETag check, and an events read and the writes when the labels must change; these count against the installation's rate limit like any other request.
 
+For every open pull request, with a round or not, the same pass first records the owner's approval of a round whose owner findings are open at its head, or whose protected-head ask is (`OwnerApprovedHeads::recordFor()`, issue #5040, see [Review flow](review-flow.md#owner-approvals)), apart from the label, and then reconciles the label, so an approval moves the label on in the pass that reads it, at the same head (issue #5128).
+
+A failure of one is logged (`The owner approval of {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's.
+
+Every open pull request costs two ledger reads, one for its open owner findings and one for its protected ask. One with neither waiting at its head costs no forge read; each waiting round (open owner findings, or a protected ask not yet approved) costs one forge read on every tick until its approval is recorded.
+
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 
 When the round lookup or the step throws for one pull request (a round that cannot be read, a lock store that fails, a labels or events read GitHub refuses or a forge pause, `ForgeRateLimited`, among them), the pass logs an error with the project and the change, goes on with the others and rethrows the first failure at the end, so the tick fails with it.
@@ -503,4 +536,8 @@ It also covers a judged round that stays `status:in-review` until its publicatio
 
 It also covers a stored round that moves on replacing `status:in-review` without a comment, and a published approval that keeps `status:in-review`.
 
-The same test covers a judged round in Review's store that keeps `status:in-review` until an owner ask's publication is recorded and becomes `status:waiting-on-you` on the next tick. `RoundStatusMirrorTest` shows that `reconcileOrThrow()` rethrows a failed labels read and a lock store that fails, and skips a busy lock without a failure. `StartedRoundsTest` shows that a round at an earlier stale head counts and another change or project does not.
+The same test covers a judged round in Review's store that keeps `status:in-review` until an owner ask's publication is recorded and becomes `status:waiting-on-you` on the next tick.
+
+For an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, it shows `status:waiting-on-you` and a Waiting on you card, then `status:in-review` and the card out of Waiting on you after the tick whose fake forge reports the owner's approval of that head.
+
+`RoundStatusMirrorTest` shows that `reconcileOrThrow()` rethrows a failed labels read and a lock store that fails, and skips a busy lock without a failure. `StartedRoundsTest` shows that a round at an earlier stale head counts and another change or project does not.

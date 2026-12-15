@@ -56,18 +56,15 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         return $this->admitAmong($this->heads->due($this->clock->now()), $freeSlots);
     }
 
-    // Every due head of the given changes gets a slot, because no review slot count exists yet; the admission rules still decide which heads are let in and in which order.
     /**
      * @param list<ChangeId> $changes
      *
      * @return list<AdmittedHead>
      */
     #[NoDiscard]
-    public function admit(string $project, array $changes): array
+    public function admit(string $project, array $changes, int $freeSlots): array
     {
-        $due = $this->heads->dueIn($project, $changes, $this->clock->now());
-
-        $admitted = $this->admitAmong($due, count($due));
+        $admitted = $this->admitAmong($this->heads->dueIn($project, $changes, $this->clock->now()), $freeSlots);
 
         foreach ($admitted as $head) {
             $this->issued[$head] = true;
@@ -120,7 +117,7 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
     private function lookAt(array $due): array
     {
         return array_map(
-            fn (ReviewLaneHead $queued): LookedHead => new LookedHead($queued, ($this->look)($queued)),
+            $this->look->lookedAt(...),
             $due,
         );
     }

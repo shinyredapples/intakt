@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Severity;
@@ -22,6 +23,9 @@ final readonly class CountedVote
     /** @var list<string> */
     private array $actIds;
 
+    /** @var list<DroppedFinding> */
+    private array $refuted;
+
     // The reported findings are under the ledger's ids, because the judge's lists name those; the shown ids are the open ones the round's reviewers were given, the only ids a repeat can name.
     /**
      * @param list<Finding> $reported
@@ -37,9 +41,10 @@ final readonly class CountedVote
             ...$judged->rejected,
         ]);
         $this->actIds = array_map(static fn (Finding $finding): string => $finding->id, $judged->actList);
+        $this->refuted = array_values(array_filter($judged->dropped, static fn (DroppedFinding $dropped): bool => $dropped->isRefuted()));
     }
 
-    // A changes verdict counts as changes only with a finding on the act list, as approval when the judge deferred or rejected every one of its findings and all are P3, and otherwise as blocked, because the builder would be sent back with nothing to act on; a changes verdict without findings, which the vendor already refuses, counts as given.
+    // A changes verdict counts as changes only with a finding on the act list, as approval when each of its findings is either a P3 the judge deferred or rejected or a claim the head's declaration refuted, and otherwise as blocked, because the builder would be sent back with nothing to act on; a changes verdict without findings, which the vendor already refuses, counts as given.
     public function of(Verdict $verdict): Decision
     {
         if (Decision::Changes !== $verdict->verdict) {
@@ -60,12 +65,12 @@ final readonly class CountedVote
 
         return match (true) {
             array_any($all, fn (Finding $reported): bool => in_array($reported->id, $this->actIds, true)) => Decision::Changes,
-            array_all($matches, $this->isJudgedFollowUp(...)) => Decision::Approve,
+            array_all($verdict->findings, fn (Finding $finding, int $at): bool => $this->isSetAside($finding, $matches[$at])) => Decision::Approve,
             default => Decision::Blocked,
         };
     }
 
-    // A repeat of a shown id by that id alone, because the ledger keeps it under that id; a new finding by every field the ledger keeps except its id and the repeat flag (severity, file, line, symbol, text, requirement, fixable_by, regression, gate_gap, and evidence by its probe and output), because the ledger gives it an id of its own (the stored verdict already holds the severity the goalpost rule left it), so another reviewer's finding differing in any kept field never counts for this one. The ledger does not record which reviewer reported which id, so two reports alike in every kept field both match, and every match stays in view so no act mark is missed.
+    // A repeat of a shown id by that id alone, because the ledger keeps it under that id; a new finding by every field the ledger keeps except its id and the repeat flag (severity, file, line, symbol, text, requirement, fixable_by, regression, gate_gap, evidence by its probe and output, and the search target by its kind and value), because the ledger gives it an id of its own (the stored verdict already holds the severity the goalpost rule left it), so another reviewer's finding differing in any kept field never counts for this one. The ledger does not record which reviewer reported which id, so two reports alike in every kept field both match, and every match stays in view so no act mark is missed.
     /**
      * @return list<Finding>
      */
@@ -85,15 +90,29 @@ final readonly class CountedVote
             && $finding->regression === $reported->regression
             && $finding->gate_gap === $reported->gate_gap
             && $finding->evidence?->probe === $reported->evidence?->probe
-            && $finding->evidence?->output === $reported->evidence?->output));
+            && $finding->evidence?->output === $reported->evidence?->output
+            && $finding->search_target?->kind === $reported->search_target?->kind
+            && $finding->search_target?->value === $reported->search_target?->value));
     }
 
-    // Only by the judge's own defer or reject mark, because a finding the quote check dropped was never judged and a judge answer that could not be read marks nothing, and neither may turn a changes verdict into an approval; from the ledger's finding, because its severity is the one the judge and the act list go by.
+    // By the judge's own defer or reject mark, or by the head's declaration of the name the finding says is missing, because a finding the quote check dropped was never judged and a judge answer that could not be read marks nothing, and neither may turn a changes verdict into an approval; the mark from the ledger's finding, because its severity is the one the judge and the act list go by.
     /**
      * @param list<Finding> $matches
      */
-    private function isJudgedFollowUp(array $matches): bool
+    private function isSetAside(Finding $finding, array $matches): bool
     {
-        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => Severity::P3 === $reported->severity && in_array($reported->id, $this->setAsideIds, true));
+        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => (Severity::P3 === $reported->severity && in_array($reported->id, $this->setAsideIds, true)) || $this->isRefutedFor($finding, $reported));
+    }
+
+    // Only for the reviewer whose finding it is, by the same text, the same search target and the same cited file as the refuted one, because another reviewer repeating the id may claim something the declaration does not disprove, and the cited file's namespace and imports decide which name a target resolves to.
+    private function isRefutedFor(Finding $finding, Finding $reported): bool
+    {
+        return array_any($this->refuted, static fn (DroppedFinding $refuted): bool => $refuted->id === $reported->id
+            && $refuted->text === $finding->text
+            && $refuted->file === $finding->file
+            && $reported->text === $finding->text
+            && $reported->file === $finding->file
+            && $finding->search_target?->kind === $reported->search_target?->kind
+            && $finding->search_target?->value === $reported->search_target?->value);
     }
 }

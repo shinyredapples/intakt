@@ -32,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
@@ -557,6 +558,6 @@ final class HandleMissedCiStartTest extends KernelTestCase
 
     private function looking(HeadChecks $forge): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class));
+        return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart($this->pull, $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), $this->ledger, self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger()), self::createStub(ChangeHeads::class), NoBlockerDetection::create());
     }
 }

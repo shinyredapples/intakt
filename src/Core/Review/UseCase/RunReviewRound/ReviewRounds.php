@@ -166,15 +166,24 @@ final readonly class ReviewRounds
 
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
      */
     public function latestPublicationOf(string $project, string $change): ?array
     {
-        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt', $project, $change)->getArrayResult();
-        $latest = array_first($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change));
+        /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt', $project, $change)->getArrayResult();
+        $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        $latest = array_first($ofChange);
 
-        return null === $latest ? null : ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $this->keptStatusOf($latest)];
+        if (null === $latest) {
+            return null;
+        }
+
+        $kept = $this->keptPublicationOf($latest);
+        // Of any round, because a head listed again brings back the open findings of an earlier round of that head.
+        $leftOpen = array_any($ofChange, fn (array $row): bool => OwnerFindings::Open === $this->keptPublicationOf($row)->ownerFindings());
+
+        return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
@@ -204,18 +213,17 @@ final readonly class ReviewRounds
      */
     public function laterOnItsHead(ReviewRound $round): array
     {
-        $later = [
-            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
-            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
-        ];
-
-        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later)));
+        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $this->laterRoundsOnItsHead($round))));
     }
 
-    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
+    // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile; the owner findings' ledger line in the same transaction, so no approval is read against a publication that rolled back.
     public function recordPublication(ReviewRound $round, HeadStatus $status, OwnerFindings $ownerFindings): void
     {
-        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->recordPublication($this->clock->now(), $status, $ownerFindings));
+        $this->withLockedRound($round->id(), function (ReviewRound $locked) use ($status, $ownerFindings): void {
+            $before = $locked->publishedOwnerFindings();
+            $locked->recordPublication($this->clock->now(), $status, $ownerFindings);
+            $this->ledger->ownerFindingsPublished($locked, $before);
+        });
     }
 
     // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
@@ -235,14 +243,40 @@ final readonly class ReviewRounds
     public function recoverOwnerFindings(Uuid $roundId, OwnerFindings $ownerFindings): bool
     {
         $recovered = false;
-        $this->withLockedRound($roundId, static function (ReviewRound $locked) use ($ownerFindings, &$recovered): void {
+        $this->withLockedRound($roundId, function (ReviewRound $locked) use ($ownerFindings, &$recovered): void {
             if ($locked->publishedBeforeOwnerFindingsWereKept()) {
                 $locked->recoverOwnerFindings($ownerFindings);
+                $this->recordRecoveredPublication($locked);
                 $recovered = true;
             }
         });
 
         return $recovered;
+    }
+
+    // Narrowed by the columns only, because whether the round's ledger line is missing is read from the ledger (RoundLedger::listsOwnerFindingsOf()).
+    /**
+     * @return list<Uuid>
+     */
+    public function idsPublishedWithOpenOwnerFindings(): array
+    {
+        /** @var list<array{id: Uuid}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT r.id AS id FROM %s r WHERE r.publication.ownerFindings = :open ORDER BY r.id', ReviewRound::class))
+            ->setParameter('open', OwnerFindings::Open->value)
+            ->getArrayResult();
+
+        return array_column($rows, 'id');
+    }
+
+    // Under the round's row lock, and only while its kept owner findings are still open, because a publication recorded since replaced them and wrote its own line.
+    public function listUnlistedOwnerFindings(Uuid $roundId): bool
+    {
+        $listed = false;
+        $this->withLockedRound($roundId, function (ReviewRound $locked) use (&$listed): void {
+            $listed = OwnerFindings::Open === $locked->publishedOwnerFindings() && $this->recordRecoveredPublication($locked);
+        });
+
+        return $listed;
     }
 
     /**
@@ -307,13 +341,36 @@ final readonly class ReviewRounds
         return $changes;
     }
 
+    // Skipped once a later round of the head was published, because the watcher takes the head's newest publication line as the one in force, and a recovered older round appended after it would replace the newer round's findings with obsolete ones; the later round's own line, or its own recovery, speaks for the head. The check holds only because the caller (OwnerFindingsRecovery) holds the change's publication lock, which a publication of any round of the change holds through its record; this round's row lock alone does not stop another round's publication. For a round left under an old spelling, the later rounds include the canonical sequence's (laterRoundsOnItsHead()), because those are stored canonically and come after it.
+    private function recordRecoveredPublication(ReviewRound $locked): bool
+    {
+        if (array_any($this->laterRoundsOnItsHead($locked), static fn (ReviewRound $other): bool => $other->publishedAt() instanceof DateTimeImmutable)) {
+            return false;
+        }
+
+        $this->ledger->ownerFindingsPublished($locked, null);
+
+        return true;
+    }
+
+    /**
+     * @return list<ReviewRound>
+     */
+    private function laterRoundsOnItsHead(ReviewRound $round): array
+    {
+        return [
+            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
+            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
+        ];
+    }
+
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.
     /**
-     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable} $row
+     * @param array{published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable} $row
      */
-    private function keptStatusOf(array $row): ?HeadStatus
+    private function keptPublicationOf(array $row): KeptPublication
     {
-        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'])->status();
+        return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'], $row['ownerFindings'], $row['ownerFindingsAt']);
     }
 
     // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.

@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
@@ -19,6 +20,7 @@ final readonly class LookAtHeads
         private ReviewLaneAdmission $lane,
         private SettleHeads $settle,
         private LoggerInterface $logger,
+        private ReviewSlots $slots,
     ) {
     }
 
@@ -49,7 +51,7 @@ final readonly class LookAtHeads
         }
     }
 
-    // Only the changes this tick holds, because an admission chooses its heads again, which would make stale the admission another tick's start of a head it holds is still taking.
+    // Only the changes this tick holds, because an admission chooses its heads again, which would make stale the admission another tick's start of a head it holds is still taking. With the review slots free now, install-wide; the round start counts them again, because another project's tick may fill one first.
     /**
      * @param list<OpenChange> $heads
      *
@@ -62,7 +64,7 @@ final readonly class LookAtHeads
         }
 
         try {
-            return $this->lane->admit($project->name, array_map(static fn (OpenChange $head): ChangeId => $head->id, $heads));
+            return $this->lane->admit($project->name, array_map(static fn (OpenChange $head): ChangeId => $head->id, $heads), $this->slots->free());
             // Boundary: records the failed admission and settles the heads without it, so red, pending and failed heads never wait for the lane and every green head stays due for the next tick.
         } catch (Throwable $failure) {
             $this->logger->error('The review lane could not admit heads, so no green head starts this tick.', ['project' => $project->name, 'exception' => $failure]);

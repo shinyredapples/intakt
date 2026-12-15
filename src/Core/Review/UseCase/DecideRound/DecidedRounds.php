@@ -7,6 +7,8 @@ namespace Intakt\Core\Review\UseCase\DecideRound;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\CheckoutNotADirectory;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -23,9 +25,12 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\DeclarationSearch;
+use Intakt\Core\Review\Infrastructure\DeclaredNames;
 use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
+use Intakt\Core\Review\Infrastructure\SoughtName;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -34,6 +39,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
+use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
 
 final readonly class DecidedRounds
 {
@@ -53,6 +59,7 @@ final readonly class DecidedRounds
         private RejectedFindings $rejected,
         private RoundLedgerReading $judgedRounds,
         private ChangeDecision $decision,
+        private ReviewRoundEnds $ends,
         private ScopedFindings $scoped = new ScopedFindings(),
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
@@ -121,12 +128,24 @@ final readonly class DecidedRounds
         return $this->scoped->movedClaimIdsOf($this->scoped->outOfScope($change, $recorded, $previous), $findings);
     }
 
+    // Uncertain when the round's checkout is gone, because only a declaration read in the head may refute a claim.
+    public function declarationOf(ReviewRound $round, SoughtName $sought, ?string $citedPath): DeclarationSearch
+    {
+        try {
+            $checkout = new Checkout($round->checkoutRoot());
+        } catch (CheckoutNotADirectory) {
+            return DeclarationSearch::Uncertain;
+        }
+
+        return DeclaredNames::find($checkout, $sought, $citedPath ?? '');
+    }
+
     public function changeOf(ReviewRound $round): string
     {
         return $this->change->of($round->diff(), $round->checkoutRoot());
     }
 
-    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send.
+    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send. The round's review slot is freed in it too, so it is free exactly when the verdict commits.
     /**
      * @param list<SettleRejectedFinding> $settle
      */
@@ -140,6 +159,7 @@ final readonly class DecidedRounds
                 $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
                 $this->recurringP1s->of($locked);
                 $this->rejected->send(...$settle);
+                $this->ends->ended($locked->id()->toRfc4122());
                 $recorded = true;
             }
         });

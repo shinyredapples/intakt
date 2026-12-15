@@ -37,7 +37,7 @@ final class ReviewCapTest extends TestCase
     }
 
     #[DataProvider('headsNoReviewerIsDueFor')]
-    public function testAHeadNoReviewerIsDueForDoesNotHoldABuilderAtTheReviewCap(HeadWait $wait): void
+    public function testAHeadNoReviewerIsDueForDoesNotHoldADeveloperAtTheReviewCap(HeadWait $wait): void
     {
         $cap = new ReviewCap(1);
 
@@ -45,14 +45,14 @@ final class ReviewCapTest extends TestCase
     }
 
     #[DataProvider('headsWaitingForAReviewer')]
-    public function testAHeadWaitingForAReviewerHoldsABuilderAtTheReviewCap(HeadWait $wait): void
+    public function testAHeadWaitingForAReviewerHoldsADeveloperAtTheReviewCap(HeadWait $wait): void
     {
         $cap = new ReviewCap(1);
 
         self::assertFalse($cap->admitsABuildBeside([$wait]));
     }
 
-    public function testABuilderMayStartWhileFewerHeadsThanTheCapWaitForAReviewer(): void
+    public function testADeveloperMayStartWhileFewerHeadsThanTheCapWaitForAReviewer(): void
     {
         $cap = new ReviewCap(2);
 
@@ -65,14 +65,14 @@ final class ReviewCapTest extends TestCase
         ]));
     }
 
-    public function testHeadsWaitingForAReviewerUpToTheCapHoldABuilder(): void
+    public function testHeadsWaitingForAReviewerUpToTheCapHoldADeveloper(): void
     {
         $cap = new ReviewCap(2);
 
         self::assertFalse($cap->admitsABuildBeside([HeadWait::ForReviewer, HeadWait::InReview, HeadWait::ForCi]));
     }
 
-    public function testABuilderMayStartWhenNoHeadIsInFlight(): void
+    public function testADeveloperMayStartWhenNoHeadIsInFlight(): void
     {
         $cap = new ReviewCap(1);
 

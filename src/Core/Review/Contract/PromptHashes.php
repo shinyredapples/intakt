@@ -9,7 +9,7 @@ final readonly class PromptHashes
 {
     public function __construct(
         public string $reviewer,
-        public string $judge,
+        public string $verdictStep,
     ) {
     }
 }

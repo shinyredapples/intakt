@@ -68,7 +68,7 @@ final class JourneyVendorTest extends TestCase
     {
         $findings = [$this->finding('A', Severity::P1), $this->finding('B', Severity::P3)];
 
-        $judgement = new JourneyVendor()->judge('sample', new VerdictStepRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
+        $judgement = new JourneyVendor()->verdictStep('sample', new VerdictStepRequest('Add a cart.', $findings, new UuidV7(), new Paths()));
 
         self::assertEquals([new DecidedFinding('A', Mark::Act)], $judgement->marks);
     }
@@ -80,6 +80,6 @@ final class JourneyVendorTest extends TestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 }

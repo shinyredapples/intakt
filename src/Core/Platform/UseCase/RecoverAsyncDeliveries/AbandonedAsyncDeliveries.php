@@ -7,6 +7,7 @@ namespace Intakt\Core\Platform\UseCase\RecoverAsyncDeliveries;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Platform\Contract\AbandonedDeliveryHolds;
 use Intakt\Core\Platform\Infrastructure\AsyncDeliveryLocks;
 use Intakt\Core\Platform\Infrastructure\HeldDelivery;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -25,8 +26,7 @@ final readonly class AbandonedAsyncDeliveries
         #[Autowire(service: 'messenger.default_serializer')]
         private SerializerInterface $serializer,
         private AsyncDeliveryLocks $locks,
-        // Wired in config/services.yaml, because the reviewer's hold must be ended with its delivery and Platform knows no Review class.
-        private string $messageLeftToItsTimeout,
+        private AbandonedDeliveryHolds $holds,
     ) {
     }
 
@@ -54,11 +54,6 @@ final readonly class AbandonedAsyncDeliveries
     {
         if (!str_starts_with($this->dsn, 'doctrine://')) {
             throw AsyncQueueNotRecoverable::notOnDoctrine();
-        }
-
-        // Checked here, because a renamed class would otherwise give back the deliveries it was meant to keep.
-        if (!class_exists($this->messageLeftToItsTimeout)) {
-            throw AsyncQueueNotRecoverable::unknownMessage($this->messageLeftToItsTimeout);
         }
 
         ['connection' => $name, 'table_name' => $table, 'queue_name' => $queueName] = DoctrineQueue::buildConfiguration($this->dsn);
@@ -116,15 +111,17 @@ final readonly class AbandonedAsyncDeliveries
         return ['body' => $row['body'], 'headers' => $named, 'delivered_at' => $row['delivered_at']];
     }
 
-    // Every free lock file is removed once judged, because it either proved its row abandoned or proves nothing any more; a reviewer's is kept with its row for the recovery that ends its hold.
+    // Every free lock file is removed once judged, because it either proved its row abandoned or proves nothing any more.
     /**
      * @param array<string, ?array{body: string, headers: array<string, string>, delivered_at: string}> $delivered
      */
     private function judged(AsyncQueue $queue, string $deliveryId, array $delivered): bool
     {
         $row = $delivered[$deliveryId] ?? null;
+        $message = null === $row ? null : $this->decoded($row);
 
-        if (array_key_exists($deliveryId, $delivered) && (null === $row || $this->leftToItsTimeout($row))) {
+        // A row that does not read or decode is left alone with its files, because the holds its message may carry cannot be ended without it.
+        if (array_key_exists($deliveryId, $delivered) && null === $message) {
             return false;
         }
 
@@ -135,7 +132,7 @@ final readonly class AbandonedAsyncDeliveries
         }
 
         try {
-            if (null === $row) {
+            if (null === $message) {
                 $held->release();
 
                 return false;
@@ -143,7 +140,10 @@ final readonly class AbandonedAsyncDeliveries
 
             // Read again under the free lock, because a consumer that kept the row alive and died after the first read has moved delivered_at, and only the current value matches its marker.
             $deliveredAt = $this->currentDeliveredAt($queue, $deliveryId);
-            $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt);
+            // In one transaction, so a delivery is never given back with its hold left standing, nor a hold ended for a delivery kept.
+            $givenBack = null !== $deliveredAt && $this->abandoned($held, $deliveredAt) && $queue->connection->transactional(
+                fn (): bool => $this->givenBackToTheQueue($queue, $deliveryId, $deliveredAt) && $this->holdsEnded($queue, $deliveryId, $message),
+            );
             // Boundary: a failed read or update keeps the files, because a transient database failure must not destroy the proof the next run needs.
         } catch (Throwable $failure) {
             $held->leaveFiles();
@@ -156,19 +156,19 @@ final readonly class AbandonedAsyncDeliveries
         return $givenBack;
     }
 
-    // A body that cannot be decoded is left alone too, because it might be the very message that must wait.
     /**
      * @param array{body: string, headers: array<string, string>, delivered_at: string} $row
      */
-    private function leftToItsTimeout(array $row): bool
+    private function decoded(array $row): ?object
     {
         try {
             $message = $this->serializer->decode(['body' => $row['body'], 'headers' => $row['headers']])->getMessage();
         } catch (MessageDecodingFailedException) {
-            return true;
+            return null;
         }
 
-        return $message instanceof $this->messageLeftToItsTimeout;
+        // Messenger's serializers wrap a body they cannot decode instead of throwing, so the worker can park it; that wrapper names no message whose hold could be ended.
+        return $message instanceof MessageDecodingFailedException ? null : $message;
     }
 
     private function currentDeliveredAt(AsyncQueue $queue, string $deliveryId): ?string
@@ -195,5 +195,13 @@ final readonly class AbandonedAsyncDeliveries
             sprintf('UPDATE %s SET delivered_at = NULL WHERE id = ? AND queue_name = ? AND delivered_at = ?', $queue->connection->quoteSingleIdentifier($queue->table)),
             [$deliveryId, $queue->name, $deliveredAt],
         );
+    }
+
+    // On the queue's connection, inside the reset's transaction, so a hook that throws rolls the reset back with it.
+    private function holdsEnded(AsyncQueue $queue, string $deliveryId, object $message): true
+    {
+        $this->holds->endHoldsOf($message, $deliveryId, $queue->connection);
+
+        return true;
     }
 }

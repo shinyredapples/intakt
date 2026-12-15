@@ -41,6 +41,7 @@ final readonly class BuildClaimedTaskHandler
         private HeldClaims $claims,
         private FinishedClaims $finished,
         private NewestBuildStep $steps,
+        private ClaimRunLock $running,
         private Filesystem $files = new Filesystem(),
     ) {
     }
@@ -62,15 +63,9 @@ final readonly class BuildClaimedTaskHandler
             throw ClaimedBuildStillRunning::of($claimed);
         }
 
+        // The claim's marker too, taken before the check under the lock, so a deploy that finds it free knows this build has not passed that check yet.
         try {
-            // Read before the check, so none of this handler's reads sits between the check and the build.
-            $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
-            $revision = $this->stillToBuild($claimed);
-            if (!$revision instanceof DateTimeImmutable) {
-                return;
-            }
-
-            $this->run($claimed, $this->requestFor($claimed, $revision), $newestBefore);
+            $this->running->whileRunning($this->slotClaimOf($claimed), fn () => $this->buildIfStillToBuild($claimed));
         } finally {
             $lock->release();
         }
@@ -96,7 +91,7 @@ final readonly class BuildClaimedTaskHandler
             return null;
         }
 
-        $standing = $this->claims->standingOf(new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt));
+        $standing = $this->claims->standingOf($this->slotClaimOf($claimed));
         if (ClaimStanding::Unread === $standing) {
             throw ClaimedTaskListingShort::of($claimed);
         }
@@ -110,6 +105,23 @@ final readonly class BuildClaimedTaskHandler
         }
 
         return $standing instanceof DateTimeImmutable ? $standing : null;
+    }
+
+    private function slotClaimOf(BuildClaimedTask $claimed): SlotClaim
+    {
+        return new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt);
+    }
+
+    private function buildIfStillToBuild(BuildClaimedTask $claimed): void
+    {
+        // Read before the check, so none of this handler's reads sits between the check and the build.
+        $newestBefore = $this->steps->of($claimed->project, $claimed->issue);
+        $revision = $this->stillToBuild($claimed);
+        if (!$revision instanceof DateTimeImmutable) {
+            return;
+        }
+
+        $this->run($claimed, $this->requestFor($claimed, $revision), $newestBefore);
     }
 
     private function requestFor(BuildClaimedTask $claimed, DateTimeImmutable $revision): BuildTaskRequest

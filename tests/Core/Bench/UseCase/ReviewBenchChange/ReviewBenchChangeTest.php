@@ -130,7 +130,7 @@ final class ReviewBenchChangeTest extends KernelTestCase
 
     private function findingAt(string $id, int $line): Finding
     {
-        return new Finding($id, Severity::P1, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new Finding($id, Severity::P1, 'src/A.php', $line, null, 'Text of '.$id.'.', FixableBy::Developer, false, null, null);
     }
 
     private function defectAt(int $line): Expectations
@@ -173,8 +173,8 @@ final class ReviewBenchChangeTest extends KernelTestCase
                 ++$delivered;
             }
 
-            foreach ($this->fixture->judgings() as $judging) {
-                $this->fixture->judge($vendor)($judging);
+            foreach ($this->fixture->judgings() as $verdictStep) {
+                $this->fixture->judge($vendor)($verdictStep);
             }
         };
         $serializer = self::getContainer()->get('serializer.stored');

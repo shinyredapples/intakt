@@ -36,6 +36,12 @@ final readonly class ActiveCeilingOverrides
         return $ceilings;
     }
 
+    // First in the list, because an override about to be placed is the newest of its window.
+    public function withNewest(CeilingOverrideRecord $override): self
+    {
+        return new self([['window' => $override->usageWindow, 'ceiling' => $override->ceiling, 'until' => $override->until], ...$this->placements]);
+    }
+
     /**
      * @return list<DateTimeImmutable>
      */

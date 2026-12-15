@@ -70,5 +70,6 @@ Tests:
 - `BenchReportTest`: a false alarm's cause and its place with and without a line or file.
 - `RoundLedgerReadingTest`: a reviewer's models, a started row without a model, each reviewer's own tokens, the duration to a verdict, a blocked, failed or stopped end, none without an end or with an end of another round, and two ledger reads per round however many reviewers it has.
 - `RunBenchTest` (scripted vendor on SQLite): the figures per reviewer, the model each ran on, a false alarm, and repeated runs that agree or, with another answer in the second round, do not.
+- `BenchCommandOnScriptedVendorTest` (the command on a scripted vendor on SQLite): its result file and path, the totals per reviewer over 24 rounds, every round stored, and the planted finding recorded in the result format (`prompts` keys, `caught`, the `act_list` fields).
 
 `docs/bench.md` (summed up in the root `README.md`) quotes the latest real run in one table (the panel, then each reviewer alone: defects found, false alarms, tokens per change, with the date, the models and the command). Nothing generates it: it is filled by hand from a result file, the panel row included, because `BenchReport` totals per reviewer and model only. Until a real run is recorded the table says that nothing is measured yet and holds no figure.

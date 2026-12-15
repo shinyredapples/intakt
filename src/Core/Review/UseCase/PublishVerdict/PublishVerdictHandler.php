@@ -90,29 +90,30 @@ final readonly class PublishVerdictHandler
     {
         $publication = $this->verdicts->publicationOf($round);
         $ask = $this->ownerAsks->askFor($round, $publication->verdict);
-        $published = $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings));
-
-        if ($published && $ask instanceof OwnerAsk) {
-            $this->ownerAsks->record($round, $ask);
-        }
+        $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings), $ask);
     }
 
     // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued keeps what the forge showed before (a stale mark alone leaves it too); never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
-    private function publish(ReviewRound $round, LoopPublication $publication): bool
+    private function publish(ReviewRound $round, LoopPublication $publication, ?OwnerAsk $ask): void
     {
         $verdict = $publication->verdict;
         $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
 
-        if ($published && HeadStatus::Error !== $verdict->status) {
+        if (!$published) {
+            return;
+        }
+
+        // Before the publication is announced and the label follows, because the status of a protected head reads the ask: without its line the head would show in review until the next pass.
+        if ($ask instanceof OwnerAsk) {
+            $this->ownerAsks->record($round, $ask);
+        }
+
+        if (HeadStatus::Error !== $verdict->status) {
             $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.
-        if ($published) {
-            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
-        }
-
-        return $published;
+        $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
     }
 
     // Announced after the record's own transaction committed, so a board read on the announcement already holds the new status, also when the publication comes after the judged update.

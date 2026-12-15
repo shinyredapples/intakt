@@ -77,7 +77,7 @@ final class BuildScriptTest extends TestCase
         self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
     }
 
-    public function testTheSessionSeesTheTasksBranchAndItsStartingCommitForTheBuildersOwnCheck(): void
+    public function testTheSessionSeesTheTasksBranchAndItsStartingCommitForTheDevelopersOwnCheck(): void
     {
         $base = $this->history->commit('feat: the pushed head');
         $this->givenTheCli('printf "%s %s\n" "$INTAKT_BUILD_BRANCH" "$INTAKT_BUILD_BASE" > "$RECORD/start"');
@@ -87,7 +87,7 @@ final class BuildScriptTest extends TestCase
         self::assertSame("task {$base}\n", (string) file_get_contents($this->history->folder.'/start'));
     }
 
-    public function testARefusalTheBuildersOwnCheckRaisesInTheSessionIsFixedThereAndTheBundleHoldsTheFix(): void
+    public function testARefusalTheDevelopersOwnCheckRaisesInTheSessionIsFixedThereAndTheBundleHoldsTheFix(): void
     {
         $this->givenTheCli(<<<'SH'
             git checkout --quiet -b side
@@ -545,7 +545,7 @@ final class BuildScriptTest extends TestCase
         self::assertSame('', $this->outputFile('usage.log'));
     }
 
-    public function testAnAwkTheBuilderCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
+    public function testAnAwkTheDeveloperCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
     {
         $awk = (string) new ExecutableFinder()->find('awk');
         file_put_contents($this->work.'/awk', "#!/bin/sh\ntouch \"\$RECORD/planted-awk\"\nexec '{$awk}' \"\$@\"\n");
@@ -2064,7 +2064,7 @@ final class BuildScriptTest extends TestCase
         $this->thenTheJobEndedBeforeTheSessionBecauseOfItsTimeout($run);
     }
 
-    public function testATimeoutWhoseLinksAllStayOutsideTheFoldersTheBuilderCanWriteIsStillUsed(): void
+    public function testATimeoutWhoseLinksAllStayOutsideTheFoldersTheDeveloperCanWriteIsStillUsed(): void
     {
         // A relative link, a folder link and a step back up, none in a folder the builder can write, because an image may link its commands this way and the walk must not refuse them.
         mkdir($this->history->folder.'/image/tools', recursive: true);
@@ -2735,7 +2735,7 @@ final class BuildScriptTest extends TestCase
             'INTAKT_JOB_OUTPUT' => $this->output,
             'PATH' => ($this->pathHead ?? $this->bin).':'.getenv('PATH'),
             'RECORD' => $this->history->folder,
-            // Where the job mounts it at BuilderPrompt::PRECHECK, which the test cannot write.
+            // Where the job mounts it at DeveloperPrompt::PRECHECK, which the test cannot write.
             'PRECHECK' => (string) realpath(self::PRECHECK),
             'INTAKT_GATE_SLOTS' => $this->inherited,
             'BASH_DEFAULT_TIMEOUT_MS' => $this->inheritedTimeout,

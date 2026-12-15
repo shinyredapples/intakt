@@ -29,6 +29,8 @@ use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
+use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\FailedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
@@ -39,6 +41,7 @@ use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger as WatcherRecordingLogger;
 use Intakt\Tests\Support\KernelTestCase;
@@ -55,6 +58,8 @@ use Psr\Log\NullLogger;
 use RuntimeException;
 use Stringable;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
@@ -82,6 +87,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(DiskHold::class)]
 #[UsesClass(FreeSpaceUnreadable::class)]
 #[UsesClass(HeadNotFetched::class)]
+#[UsesClass(ReviewSlots::class)]
+#[UsesClass(StartedRound::class)]
 final class FailedHeadsTest extends KernelTestCase
 {
     use AssertsLoggedErrors;
@@ -353,6 +360,34 @@ final class FailedHeadsTest extends KernelTestCase
         self::assertSame(1, $this->pending->failuresOf('alpha', $head));
     }
 
+    public function testAHeadHandedOverFreesTheReviewSlotOfItsRound(): void
+    {
+        [$head] = $this->twoQueuedHeads();
+        $this->startedRoundOf($head);
+        $this->pending->backOff(new HeadFailure('alpha', $head, 'RuntimeException: down'), 3, $this->clock->now());
+
+        $this->failedHeads(new DashboardLedger())->backOff('alpha', $head, new RuntimeException('down'));
+
+        self::assertSame([true], $this->roundsEnded());
+    }
+
+    public function testAHandOverTheLedgerRefusesKeepsTheReviewSlotOfItsRoundHeld(): void
+    {
+        [$head] = $this->twoQueuedHeads();
+        $this->startedRoundOf($head);
+        $this->pending->backOff(new HeadFailure('alpha', $head, 'RuntimeException: down'), 3, $this->clock->now());
+
+        try {
+            $this->failedHeads($this->refusingLedger())->backOff('alpha', $head, new RuntimeException('down'));
+            self::fail('The refused hand-over was swallowed.');
+        } catch (WatcherEventNotRecorded) {
+            // Expected: the hand-over rolls back, so its end of the round does too.
+        }
+
+        self::assertSame([false], $this->roundsEnded());
+        self::assertLoggedError('error', 'The install-wide failure back-off started because a hand-over failed.');
+    }
+
     public function testAHandOverTheLedgerRefusesStartsTheFailureBackOffAndFailsTheTick(): void
     {
         [$head] = $this->twoQueuedHeads();
@@ -474,6 +509,21 @@ final class FailedHeadsTest extends KernelTestCase
         return array_map(static fn (OpenChange $due): string => $due->id->value, $this->pending->dueFor('alpha'));
     }
 
+    private function startedRoundOf(OpenChange $head): void
+    {
+        $this->entities->persist(new StartedRound('alpha', $head, 'round-1'));
+        $this->entities->flush();
+        $this->entities->clear();
+    }
+
+    /**
+     * @return list<bool>
+     */
+    private function roundsEnded(): array
+    {
+        return array_map(static fn (mixed $ended): bool => (bool) $ended, $this->entities->getConnection()->fetchFirstColumn('SELECT round_ended FROM watcher_started_round'));
+    }
+
     private function refusingLedger(): Ledger
     {
         $ledger = self::createStub(Ledger::class);
@@ -501,6 +551,6 @@ final class FailedHeadsTest extends KernelTestCase
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
 
-        return new FailedHeads($this->pending, new WatcherLedger($ledger), $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine);
+        return new FailedHeads($this->pending, new WatcherLedger($ledger), $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, new ReviewSlots($this->entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds()));
     }
 }

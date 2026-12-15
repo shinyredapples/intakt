@@ -6,8 +6,13 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Component\Uid\Uuid;
@@ -18,6 +23,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     public function __construct(
         private ReviewRounds $rounds,
         private WatchedHeads $heads,
+        private ListedHeads $listed,
     ) {
     }
 
@@ -41,12 +47,19 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 
     // A judged round without a status the forge took with its latest publication (not published yet, published before migration Version20261212110000, or published again by the release before after a rollback) is in review, so the judge's call places it on the board until its next publication keeps the status.
     /**
-     * @param array{id: Uuid, state: RoundState, published: ?HeadStatus} $latest
+     * @param array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool} $latest
      */
     private function statusOf(string $project, string $change, array $latest): ReviewStatus
     {
         if (RoundState::Judged !== $latest['state']) {
             return ReviewStatus::InReview;
+        }
+
+        // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so every other card costs no read more.
+        $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
+
+        if (null !== $waiting) {
+            return $this->heads->isListedHeadRedSince($waiting['listed'], $waiting['round']) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
         }
 
         // Before the verdict, because red CI on the head is the builder's to fix whatever the reviewers said, and nobody else can act until it is green again.
@@ -57,9 +70,33 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return match ($latest['published']) {
             HeadStatus::Success => ReviewStatus::Approved,
             HeadStatus::Failure => ReviewStatus::WithBuilder,
-            // Waiting on you, because only an owner ask publishes pending: an approved protected head that needs the owner's approval (docs/architecture/handed-to-intakt.md).
-            HeadStatus::Pending => ReviewStatus::WaitingOnYou,
+            HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
+    }
+
+    // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
+    /**
+     * @return array{round: string, listed: ListedHead}|null
+     */
+    private function ownerWait(string $project, string $change): ?array
+    {
+        $head = $this->listed->headOf($project, $change);
+        $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
+
+        return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
+    }
+
+    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    private function protectedStatusOf(string $project, string $change): ReviewStatus
+    {
+        $head = $this->listed->headOf($project, $change);
+        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
+
+        if (!$ask instanceof ProtectedAsk) {
+            return ReviewStatus::InReview;
+        }
+
+        return ProtectedAskState::Approved === $ask->state ? ReviewStatus::Approved : ReviewStatus::WaitingOnYou;
     }
 }

@@ -39,14 +39,14 @@ final class BuildObservationTest extends TestCase
         self::assertSame(1500, $progress->tokensUsed);
     }
 
-    public function testTheBuildersFiguresReachTheProgressAsTheyAre(): void
+    public function testTheDevelopersFiguresReachTheProgressAsTheyAre(): void
     {
         $progress = $this->observation($this->figures('tips', ['testA' => 'failed'], true))->progress(1);
 
         self::assertSame(['tips', ['testA' => 'failed'], true], [$progress->contentFingerprint, $progress->failingTests, $progress->checkRunning]);
     }
 
-    public function testForgedProgressFromTheBuilderNeverKeepsABuildPastTheCeiling(): void
+    public function testForgedProgressFromTheDeveloperNeverKeepsABuildPastTheCeiling(): void
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
@@ -69,7 +69,7 @@ final class BuildObservationTest extends TestCase
         self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
     }
 
-    public function testForgedProgressFromTheBuilderNeverKeepsABuildPastTheTaskTotal(): void
+    public function testForgedProgressFromTheDeveloperNeverKeepsABuildPastTheTaskTotal(): void
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);

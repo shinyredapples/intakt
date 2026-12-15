@@ -11,6 +11,7 @@ Worth knowing:
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
+- A finding whose `search_target` has the kind `name` skips the quote check, because its quote is the name it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
 - `DecideRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `VerdictStepCall::agreed()` marks every finding `act` in plain code (a moved claim still `defer`, see [A repeated claim on a new head](#a-repeated-claim-on-a-new-head)), with no model call, and the round records `judge_done` with `path` set to `plain_code`.
@@ -45,7 +46,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, and the declaration check drops a claim that a name is missing when the head declares it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -102,15 +103,23 @@ A reviewer without a verdict still votes `blocked`. A reviewer missing from `vot
 
 A `changes` verdict is a failed review when one of its findings carries a reserved failure id such as `no-tools`, which a model can name itself in its answer (`Verdict::isFailedReview()`). It counts as `blocked` because `FindingLedger::recordVerdict()` records none of its findings, so nothing of it can be on the act list. An `approve` or `blocked` verdict keeps its decision.
 
-Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when its findings are all P3 and the verdict step marked every one `defer` or `reject`, or `act` for a gate gap or an owner's proposal. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+Any other `changes` verdict counts as `changes` when one of its findings is on the act list. It counts as approval when each of its findings is either a P3 the verdict step marked `defer` or `reject` (or `act` for a gate gap or an owner's proposal), or a finding the declaration check refuted. Otherwise it counts as `blocked`, so the Developer is never sent back with nothing to act on.
+
+A refutation sets a finding aside only for the reviewer whose finding it is: the reviewer's finding must carry the same text, the same search target (kind and value) and the same file as the reported finding, and the refuted finding's text and file must match too, because the file's namespace and imports decide which name the target resolves to. Another reviewer repeating the id with a different claim, or citing another file, still counts.
+
+`Verdict::mayCountAsApproval()` treats a `changes` verdict whose findings are each a P3 or a `name` search target as one that may become approval, so the guards that refuse an approval (such as the required read guard) refuse it before it is stored.
+
+It does so for every `name` finding, of any severity and also one the declaration check will keep, because the guards run before that check: such an unread `changes` is then shown as `unread-approval` rather than as `changes`, which still never approves.
 
 That rule decides only the vote. Deferred findings, and gate gaps or owner proposals marked `act`, become follow-ups (`DecidedFindings::$followUps`). Rejected findings stay rejected (`DecidedFindings::$rejected`) and are not follow-ups.
 
-That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back. It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
+That covers a verdict whose finding the quote check dropped: the verdict step never saw it, so a dropped P3 never approves and a dropped P2 does not send the round back; only a refuted finding, never a quote drop, sets a vote aside.
+
+It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
 A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
 
-Those fields are severity, file, line, symbol, text, requirement, who can fix it (`fixable_by`), `regression`, `gate_gap` and evidence (probe and output, compared by value; no evidence matches only no evidence). Other stored fields, such as the title and the kind, are not compared.
+Those fields are severity, file, line, symbol, text, requirement, who can fix it (`fixable_by`), `regression`, `gate_gap`, evidence (probe and output, compared by value; no evidence matches only no evidence) and the search target (kind and value). Other stored fields, such as the title and the kind, are not compared.
 
 The change's finding ledger does not keep which reviewer reported which id. The `reviewer_findings_recorded` rows of the event ledger, written when the round completes, are read only by the dashboard's Trends page. So every match counts: a reported finding alike in all those fields that is on the act list keeps a new finding's vote at `changes`, but never a repeat's.
 
@@ -118,7 +127,7 @@ Another reviewer's finding of the same text that differs in any of those fields 
 
 Only the counted vote changes. The verdicts `ChangeReview` shows, the stored verdict JSON and each `ReviewerOutcome` keep the reviewer's own decision, and a replay, stale verdicts and a missing quorum end as before. The approvals count in the comment `VerdictForTheLoop` publishes (`N of M Code reviewers approve`) counts such a reviewer as approving.
 
-Because a P3-only `changes` verdict can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
+Because a `changes` verdict of only P3 and `name` search target findings can count as approval, the guards that refuse an approval refuse it too (`Verdict::mayCountAsApproval()`, which treats a reviewer's `blocked` with findings as the `changes` it is recorded as).
 
 A subscription CLI that read nothing through the review server gets `unread-approval`, and a reviewer shown cut input gets `cut-approval`. The exception is a review job whose cut input is only the diff and whose own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A cut task still gets `cut-approval`.
 
@@ -128,6 +137,7 @@ Tests: `tests/Core/Review/Domain/CountedVoteTest.php` covers both sides of each 
 
 - Deferred or rejected P3s approve; a P3 on the act list or a P2 gives `changes`.
 - A dropped P2, a dropped P3, an unmatched P3 or a P3 without a mark gives `blocked`; a dropped finding beside an act one gives `changes`.
+- A refuted finding approves for its own reviewer, also as an exact repeat of its id; a repeat with other text, another search target or another cited file, a quote drop of a name claim, and a refuted finding beside an act one do not. Through a real `FindingLedger`, a refuted new finding approves beside another reviewer's finding on the act list that differs only in its search target, and that one gives `changes`.
 - A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives each new finding an id of its own.
 - A deferred P3 approves beside another reviewer's P2 of the same text, and that P2 still gives `changes`.
 - Through a real `FindingLedger`, a deferred P3 approves beside another reviewer's P3 on the act list that differs only in its evidence, or only in `regression`, or only in `gate_gap`, and that one gives `changes`.
@@ -156,7 +166,7 @@ The split also needs every reviewer outside the Code lane to have voted and appr
 
 The P2 entries of the act list, merged one per place and cause by `OnePerPlace` as publication reads it, are recorded as `open_p2s` in `judge_done` beside `votes`, so the console, the page and the loop count the same approval. The Technical writer's vote is left to `ChangeDecision`. `VerdictForTheLoop` hands the P2s to `LoopReviewComment::openP2Section()`, which `GitHubForge` writes into the pull request text through `PullRequestOpenFindings` (see [Forge contract](forge-contract.md)).
 
-Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section, a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
+Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section (at the opener's indent inside a list item), a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
 
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
@@ -186,7 +196,7 @@ Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged defer
 
 In it, a second round on one head, a head every Code reviewer was blocked on, a replay rejection and an earlier replay spend nothing, an approval records nothing, the stored row leaves out an unset `budget`, and a newer head releases the hand-over. An unreadable latest head, or an undecodable `judge_done` on it, leaves the rework pending; one on an older head does not.
 
-`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once.
+`ShowBuildTierCommandTest`: no tier is printed; `ChooseBuildModelCommandTest`: no model is chosen or recorded; `ReworkPullRequestCommandTest`: the rework is refused and the task handed over once, also on a head a later round approved with green CI, where an unreadable budget leaves the rework undecided instead of `nothing_to_rework`.
 
 **One entry per place and per cause in the act list.** The act ids (every P1 and P2 finding the quote check kept, whatever the Code reviewers' verdict step marked, and the P3 findings it marked `act`, gate gaps apart, from `DecidedFindings::of`) name findings.
 
@@ -198,7 +208,7 @@ The class and test names in this section are the ones in the code: #4458 and #46
 
 A merged entry keeps its own note, or else the first note of a finding it merged. The `review_act_list` and `start_review` answers show it as `verdict_note`, fenced (see the note of a `Finding` in [Review verdicts](review-verdicts.md)).
 
-The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `verdict step: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/JudgeNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
+The text output of `intakt:review` (`ReviewReport::asLines()`) prints it on the line after the entry as `verdict step: <note>`, escaped like the finding's text, and each `act_list` row of its JSON carries it as `verdict_note` (listed in `ReviewOutput::FIELDS`, unfenced, as console output for the owner and not a prompt), only when the entry has one (`ReadRoundToolsTest`, `OnePerPlaceTest`, `RoundLedgerReadingTest`, `ReviewReportTest`, and `tests/Plugin/LocalGitForge/VerdictStepNoteInReviewOutputTest.php`, which decides a scripted round through `ReviewChange` and prints it).
 
 Reported findings at one file and line, both among the act ids, become one entry: the highest severity, the id and text of the first reviewer in panel order (when that finding is a P3, of the first P1 or P2 that joins it, so a P3's text never shows under a higher severity), and the ids of the others in `merged`, each listed once and never the entry's own id (a finding reported twice with one id merges nothing).
 
@@ -250,7 +260,7 @@ For `claude_code` that means the CLI's stream reports the server `connected` in 
 
 ## The proof of an approval
 
-The check that lets an approval (or a changes verdict of only P3 findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
+The check that lets an approval (or a changes verdict of only P3 and `name` search target findings) count also names its proof (#3402): `Contract\ApprovalProof`, `checkout-read` ("read the checkout") or `change-cited` ("cited the change").
 
 - A `claude_code` job's confirmed read and a confirmed read through the review server in Intakt's own process (`claude_code`, `codex`) give `CheckoutRead`; a `codex` job's cited changed line gives `ChangeCited` (`JobVerdict::counted()`, `SymfonyAiVendor::readOrRefused()`).
 - A provider that reads the checkout through its own tools (an API-key reviewer) passes no check, so its verdict has no proof.
@@ -280,7 +290,7 @@ For a `claude_code` or `codex` reviewer whose diff the prompt cuts, it first wri
 
 **Reading the answer.** `ReviewerInJob` reads the job's text through `VerdictInText` in the form `AnswerForm::ProseAroundBlock`, because the job's CLI cannot hold its answer to a schema; a `codex` answer is read as `ReviewerAnswer\CitingVerdict` (`VerdictInText::citingVerdictOf()`), the verdict plus its `cited` places. It then validates the answer with `ValidatorInterface` in code, as no platform's validator sees it. After that it applies the same rules as `ReviewerAgent`: `OwnerProposals` on the docs lane, the cut-approval refusal through `Verdict::cutApproval()`, and `OpenFindingIds`.
 
-**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
+**A read is confirmed from the head, not from the text.** `HeadClones::holdsARegularFileOf()` checks that the CLI's own `readFiles` name a regular file of the head. `SymfonyAiVendor::jobReadOrRefused()` turns a verdict that `Verdict::mayCountAsApproval()` accepts (an approve, or `changes` with only P3 and `name` search target findings) from a `claude_code` job into `Verdict::unreadApproval()` when that read is missing. A part of a file counts as such a read. The answer's `completelyReadFiles` tells a whole read apart ([Review job](review-job.md)).
 
 `ReviewerInJob::readWhole()` uses that list to lift the cut-diff refusal when the named diff file was read whole; for a `codex` job it uses `ReviewJobAnswer::showsAWholeDiffRead()`, a completed `read_diff` call, logged before the answering message, whose result is exactly the file's text. That untracked diff file does not replace this check: a `claude_code` approval also needs a read of a regular file of the head, and a `codex` approval its cited line.
 
@@ -355,9 +365,11 @@ In the decisions, `Invoice::total`, a bare `total()`, "Wiring `Cart::total` into
 
 A code fence opens only on a line indented at most three spaces from its container's content (a fence under a list item such as `10.` or a nested bullet is measured from that item's content column, in `ExampleFences`), and ends where Markdown ends it (#5065): at a line indented at most three spaces that holds only the opener's character, at least as many times as the opener, and blanks.
 
-A backtick opener holds no backtick after its run, while a tilde opener may. A list marker counts only when a blank or the line end follows it, so `---` is a thematic break and opens no item. Markers that start nested items on one line (`- - `) each open their own content column.
+A backtick opener holds no backtick after its run, while a tilde opener may. A list marker counts only when a blank or the line end follows it, so `---` is a thematic break and opens no item. Markers that start nested items on one line (`- - `) each open their own content column. An item with nothing after its marker ends at a blank line right after it, so a later fence is measured from the column around it (#5099).
 
-A marker indented four spaces or a tab, a shorter one, one of the other character or one followed by text stays inside the example, so a decision after it moves nothing; a decision after a longer valid closer counts. A fence left open runs to the end of the task. Tests: `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`, `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`.
+A fence left open under a list item ends when that item ends: at the first non-blank line indented less than the item's content column (`ExampleFences::leftItem`). Only a top-level fence left open runs to the end of the task.
+
+A marker indented four spaces or a tab, a shorter one, one of the other character or one followed by text stays inside the example, so a decision after it moves nothing; a decision after a longer valid closer counts. Tests: `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`, `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`.
 
 `ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
 
@@ -407,7 +419,7 @@ A run of the same length in prose may pair with its run, so it is such a span as
 
 `Finding::$symbol` is never read: it is place, like file and line, so a finding without a checked quote goes to the verdict step whatever its symbol. A round whose every finding is dropped is recorded as decided (state `judged`) without a verdict step call. `ReviewRound::reportedFindingsJson()` keeps every finding as reported.
 
-The handler keeps the reason `reasonToDrop()` returns (such as `none of its 1 quoted code fragments is in the change`) with the finding as a `Contract\DroppedFinding` (`id`, `severity`, `text`, `file`, `line`, `reason`, `nearest`, `gateGap`) and hands the list to `DecidedFindings::of()` as `dropped`.
+The handler keeps the reason `reasonToDrop()` returns (such as `none of its 1 quoted code fragments is in the change`) with the finding as a `Contract\DroppedFinding` (`id`, `severity`, `text`, `file`, `line`, `reason`, `nearest`, `gateGap`, and `kind` `quote`) and hands the list to `DecidedFindings::of()` as `dropped`.
 
 `RoundLedger::judgeDone()` writes it under `dropped` in the round's `judge_done` event (empty when nothing was dropped; a row written before the key existed reads with none, through the default of `VerdictStepDone::$dropped`).
 
@@ -452,6 +464,20 @@ Tests: `tests/Core/Review/Domain/QuotesInChangeTest.php` (also what `countedQuot
 `RoundLedgerReadingTest`: the drops of the round's row are read with their reasons, an older row reads with none and keeps its act ids, and another round's drops are not read.
 
 `ReadRoundToolsTest`: `review_status` of a `judged` round lists a finding quoting a name absent from the change with its reason, lists none for a finding without a quote and an absent symbol, which is on the act list, and none before the verdict step answers.
+
+## Declaration check
+
+`DecideRoundHandler` sends a finding whose `search_target` has the kind `name` (a moved claim apart) past the quote check to the declaration check. `claimOf()` reads the claim with `Domain\MissingNameClaim::of()` and turns it into an `Infrastructure\SoughtName`.
+
+Only the reviewer's own plain statement that the name is undeclared counts: a quoted error or diagnostic, a text that also says the name exists, a text that calls the name not implemented, and a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save") give no claim, and the finding stays for the verdict step.
+
+For a claim, `DecidedRounds::declarationOf()` asks `Infrastructure\DeclaredNames::find()` in the round's checkout, with the finding's file as the cited path. Only `DeclarationSearch::Declared` refutes the finding; `Uncertain` (also when the checkout is gone) and `NotFound` keep it for the verdict step, where it is judged like any other finding.
+
+A refuted finding is recorded as `DroppedFinding::refuted()`: no `nearest` lines, `kind` `declared_name`, and a reason such as ``the head declares the class `VerdictStepDone` that the finding says is missing``, redacted by the platform `Redactor` because the name comes from the reviewer's text. A quote drop has `kind` `quote` (`Contract\DropKind`), and a row written before the key existed reads as `quote`. The vote rule for a refuted finding is under **The outcome and the act list agree** above.
+
+The review page shows a refuted finding's card as "Refuted by the head's code" with its reason, without the **Quoted code** disclosure (`RoundFinding::isRefuted()`).
+
+Tests: `tests/Core/Review/UseCase/DecideRound/RefutedFindingTest.php` (a refuted class, its reviewer's approve vote, and an uncertain lookup, a quoted error, a text saying the name exists, a missing call and an undeclared name each staying for the verdict step), `tests/Core/Review/Domain/CountedVoteTest.php`, `tests/Core/Review/Contract/VerdictTest.php`, `RoundLedgerPayloadsTest` (the kind round trip and an older row) and `tests/Core/Dashboard/UseCase/MergedActEntryPageTest.php` (a replayed round that approves on a declared class and one that still requests changes on a class the head only references).
 
 ## P1 keys
 
@@ -765,7 +791,7 @@ In the same test, spellings that would collide keep their rows, the new round co
 
 ## Refused before it starts
 
-`ReviewChange::start()`, which `review()` calls too, so the console, the MCP tool and the dashboard button all pass through it, first collects the tiers the round needs: each panel reviewer's `ReviewerModel::$tier` and the verdict step's tier, `Plugin/Vendor/Contract/Vendor::JUDGE_TIER` (the light tier, on which the verdict step calls `judge()`). For each, in that order, it asks `Vendor::mapsAModelTo(project, tier)`.
+`ReviewChange::start()`, which `review()` calls too, so the console, the MCP tool and the dashboard button all pass through it, first collects the tiers the round needs: each panel reviewer's `ReviewerModel::$tier` and the verdict step's tier, `Plugin/Vendor/Contract/Vendor::VERDICT_STEP_TIER` (the light tier, on which the verdict step calls `judge()`). For each, in that order, it asks `Vendor::mapsAModelTo(project, tier)`.
 
 The first tier answered false throws `Review/Contract/RoundTierNotMapped` (a `ReportableFailure`, declared on `ChangeReviews::start()` and `review()`) with the message `Project "<project>" maps no model to the "<tier>" tier, which this round needs: map a model to it in the project's tiers and review again.`
 
@@ -893,7 +919,41 @@ A later write for the same round, such as a stale mark's withdrawal, sets all fi
 
 Not in the migration, because the rule needs the ledger and the act list services. The command writes `published_owner_findings_at` as the round's `published_status_at` (`KeptPublication::withOwnerFindings()`; a status time in whole seconds, which is all the release before writes, gets one microsecond added to both columns, see below), under the round's row lock, which the publication's record takes too.
 
+Each round is recovered while the command holds the change's publication lock (`ChangePublications::whileHeld()`), which a publication of any round of the change holds through its record. The round's row lock alone would let another round of the head publish between the check for a later publication (`ReviewRounds::recordRecoveredPublication()`) and the recovered `owner_findings_published` line, which would then come last.
+
+The lock is not waited for: a change whose publication is on the way stops the run with `PublicationBusy` (`Another verdict of <change> is being published.`). Rounds recovered before it stay committed, so running the command again finishes the rest. For a round of the same change spelled the old way, the later rounds checked include the canonical sequence's on the same head (`ReviewRounds::laterRoundsOnItsHead()`), as `laterOnItsHead()` counts them.
+
+The same command then writes the missing `owner_findings_published` line (`OwnerFindingsRecovery::listUnlisted()`): a release before that line existed stored open owner findings in the columns only, and the watcher awaits no approval of a round without its line.
+
+It takes each round whose kept owner findings are `open` (`ReviewRounds::idsPublishedWithOpenOwnerFindings()`) and has no line naming its id (`RoundLedger::listsOwnerFindingsOf()`), under the same publication lock and then the round's row lock (`ReviewRounds::listUnlistedOwnerFindings()`), and skips it when a later round of its head was published. It prints how many lines it wrote.
+
 It writes only while the row still has both columns null, so a withdrawal recorded since keeps its `none`. It prints how many rounds it filled; a second run fills none. A round published before `Version20261212110000` has no status that counts, so it has nothing to fill.
+
+<a id="owner-findings-published"></a>Both writes also append an `owner_findings_published` ledger line (issue #5040; `RoundLedger::ownerFindingsPublished()`, payload `OwnerFindingsPublished`: round, project, change as stored, head and `findings` `open` or `none`) in the same transaction, under the round's row lock, but only when the stored owner findings change.
+
+So a publication taken again with the same value (a Messenger retry, an owner ask's `pending` over its approval) writes no line, and a round whose head cannot be read writes none.
+
+A recovery writes no line once a later round of the same change on the same head has been published (`ReviewRounds::recoverOwnerFindings()`), because the watcher takes the head's newest line as the one in force and an older round's line would replace the newer round's findings; the later round's own line, or its own recovery, stands for the head.
+
+The line is the boundary the watcher counts the owner's approval from ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has no line, so no approval is recorded for it until its next publication changes them.
+
+<a id="owner-approvals"></a>**Owner approvals** (issue #5040, part 3 of #4920). `Watcher/Contract/WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose open owner findings still wait on the owner at that head, or null. It reads the change's `owner_findings_published` and `owner_approved_head` lines in append order (every spelling, compared canonically, only that head).
+
+The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
+
+`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)).
+
+On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, and reads both waits again under it: the open owner findings (`ownerFindingsOpenAt()`) and the protected ask (`protectedAskAt()`).
+
+It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits. When the forge read of one round fails, it still asks about the other round and rethrows the first failure afterwards.
+
+So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The shared status reads these lines at the pull request's listed head, so the label and the board show open owner findings as waiting on you until such a line or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+
+Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock, and a failed read of one round's approval that still records the protected ask's approval of another round.
+
+They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the newer round's approval), which changes neither.
+
+`WatchPullRequestsHandlerTest` runs it in a tick: an approval recorded beside the label, an approval read that fails for one pull request while the next is still approved and both labeled (logged, and rethrown at the end), and a label read that fails while the approval is still recorded and the label's failure is the one the tick reports.
 
 The five columns are the round's `KeptPublication` embeddable. `KeptPublication::status()` gives the stored status only while `published_at` still holds the marker. A rollback keeps the database, and the release before `Version20261212110000` updates only `published_at`, to its clock's time, when it publishes a round again (a withdrawal, say). No worker's clock reads the epoch, so that write always replaces the marker and the status no longer counts, however far apart the workers' clocks are.
 
@@ -915,23 +975,31 @@ Before rounding, the way back sets `published_owner_findings` to null on every r
 
 That release reads `published_at` only as set or not, so the marker keeps its rounds published.
 
-A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval stays approved with its open owner findings, while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testAPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
+A round whose `verdicts_stale` is set keeps its stored status and owner findings until the withdrawal is published, because the forge still shows them until then; the withdrawal's publication stores `failure` and `none` in their place. So a published owner ask stays waiting on the owner, and an approval keeps its `success` status with its open owner findings (so it still waits on the owner at the listed head), while the withdrawal is queued or refused (tests `StoredLatestRoundStatusTest` and `PublishVerdictTest::testAPublishedRoundKeepsItsOpenOwnerFindingsUntilTheForgeTakesItsWithdrawal`).
 
 The recovery ignores the stale mark too, so an upgraded round waits the same way (`PublishVerdictTest::testTheRecoveryKeepsTheOpenOwnerFindingsOfAStaleRoundUntilItsWithdrawalIsTaken`). A stale upgraded round whose withdrawal the release before already published also recovers its act list's owner findings: its row cannot tell that withdrawal from a request for changes, so the recovery keeps what may still be open rather than drop it.
 
-The status, the label and the board still place a round by its stored status alone; they do not read the owner findings.
+The status, the label and the board read the owner findings and the protected-head ask too: while a round's open owner findings wait at the listed head, the shared status is waiting on you (see `StoredLatestRoundStatus` below).
 
 It stays null when the forge took only an `Error` status for the round (a replay, a blocked decision, a secret in the review text), when the round's publication is skipped (a `live` project's pull request not handed to Intakt, or a later decided round of the same head), when the forge refuses it (`false`, `ForgeWriteFailed`), when the change is no pull request (`ChangeNotFound`), and while the publication is still queued.
 
-`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at` and `published_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
+`Review/Contract/LatestRoundStatus::of(project, change)` reads the status of a change from its latest round (issue #4932). `Infrastructure/StoredLatestRoundStatus` asks `ReviewRounds::latestPublicationOf()`, which reads only the id, change (`change_ref`), state, `published_status`, `published_status_at`, `published_at`, `published_owner_findings` and `published_owner_findings_at` columns of the change's rounds, newest first in the order of `ReviewRounds::ofEverySpelling()`, straight from the database, so it sees what other workers committed and never loads a diff. It writes nothing. A change with no round has none (`null`).
 
 `LatestRoundStatus::ofRound(project, change, round)` gives the same status only when `round` is the id of that latest round, and `null` otherwise (also for a value that is no round id), so the dashboard never shows a newer round's status on a card read from an older ledger snapshot. For a decided round:
 
 - `success` (a published approval, which waits for CI or the merge) is `ReviewStatus::Approved`;
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
-- `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) is `ReviewStatus::WaitingOnYou`.
+- `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) says nothing alone: the ledger decides, as [below](#the-status-of-a-protected-head).
 
-<a id="red-ci-on-the-head"></a>Red CI on the head comes first (issue #4933): a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
+<a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head), found by the head because the ask and the approval write the pull request address with different escaping.
+
+No ask for the listed head (a replacement head, or an ask the ledger never took) is `InReview`; an ask without an `owner_approved_head` line naming its round after it is `WaitingOnYou`; with one it is `Approved`, like any approval. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+
+In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
+
+Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+
+<a id="red-ci-on-the-head"></a>Red CI on the head comes next (issue #4933): without open owner findings at the listed head, a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
 It reads the pull request's `head_pending`, `head_red` and `round_queued` lines and the round's own `review_started` line in append order (every spelling, compared canonically). It skips a `head_red` with a `cause` (a failed boot, no CI result) and takes the newest of the rest: it must be `head_red` and appended after that `review_started` line.
 
@@ -968,6 +1036,12 @@ In `PublishVerdictTest`, a published approval and a published request for change
 In the same test, a refused write, a skipped publication, a local branch, a failed status write and the `Error` status of a replay, of a blocked decision and of a review text that holds a secret leave it null, and the replay and blocked rounds read `in-review`.
 
 `tests/Core/Review/Infrastructure/StoredLatestRoundStatusTest.php` (`persistence` group): no round, a queued round, a decided round whose publication has not run, a published approval, request for changes and owner ask, a publication another worker commits after the reader read the round, a new round after a published one, another project, and a status read that selects no diff.
+
+The same test covers a protected ask at the listed head (waiting on you, approved by the owner's approval of its round and not by one of another head or round, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+
+The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
+
+It also covers an unlisted pull request, other spellings of the address but not `/pull/70` for `/pull/7` or another project, red CI on the listed head sending it to the builder, and no listing read for a change without open owner findings.
 
 The same test reads a round published before its status was kept as in review, with one query and no write; reads an approval the release before published again as in review, and keeps the status of the next publication; and gives `ofRound()` a status for the latest round only (none for an older round or a value that is no round id).
 

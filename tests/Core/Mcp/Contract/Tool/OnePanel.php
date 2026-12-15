@@ -6,7 +6,9 @@ namespace Intakt\Tests\Core\Mcp\Contract\Tool;
 
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\ChangeDescription;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
@@ -22,5 +24,10 @@ final readonly class OnePanel implements Panels
         $reviewer = new PanelReviewer(new ReviewerRole('core', 'Review the change.'), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10);
 
         return new Panel([$reviewer], QuorumPolicy::All);
+    }
+
+    public function reachableReviewers(string $project): array
+    {
+        return $this->panelForChange($project, new ChangeDescription(0, new Paths(), new Labels()))->reviewers;
     }
 }

@@ -98,7 +98,7 @@ final readonly class ReviewChange implements ChangeReviews
     {
         $reviewerTiers = array_map(static fn (PanelReviewer $reviewer): Tier => $reviewer->model->tier, $panel->reviewers);
 
-        return [...$reviewerTiers, Vendor::JUDGE_TIER];
+        return [...$reviewerTiers, Vendor::VERDICT_STEP_TIER];
     }
 
     // The last state seen is returned at the upper wait, so what the reviewers did finish is still reported.

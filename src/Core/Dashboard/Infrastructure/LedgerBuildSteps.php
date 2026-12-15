@@ -39,6 +39,51 @@ final readonly class LedgerBuildSteps
         return LatestBuildRun::of($this->rowsOf($events, $project, $task));
     }
 
+    // Null for a row that names no project or task, because no task's run reads it; its run row is null when the run rules leave the row out entirely.
+    /**
+     * @return array{project: string, task: string, row: array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}}|null}|null
+     */
+    public function taskRowOf(RecordedEvent $recorded): ?array
+    {
+        $payload = PayloadFields::of($recorded);
+        $project = $payload->text('project') ?? '';
+        $task = $payload->text('task') ?? '';
+
+        if ('' === $project || '' === $task) {
+            return null;
+        }
+
+        return ['project' => $project, 'task' => $task, 'row' => $this->rowOf($recorded, $project, $task)];
+    }
+
+    // A row whose step, outcome or failure is not one the build writes is left out, so a malformed row cannot reach the status as it was stored.
+    /**
+     * @return array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}|null
+     */
+    public function stepOf(RecordedEvent $recorded): ?array
+    {
+        $payload = PayloadFields::of($recorded);
+        $project = $payload->text('project');
+        $task = $payload->text('task');
+        $step = BuildStep::tryFrom($payload->text('step') ?? '');
+        $outcome = BuildStepOutcome::tryFrom($payload->text('outcome') ?? '');
+        $failure = $payload->text('failure');
+
+        if (null === $project || '' === $project || null === $task || '' === $task || null === $step || null === $outcome) {
+            return null;
+        }
+
+        if (null === $failure && !$payload->lacks('failure')) {
+            return null;
+        }
+
+        if (!$this->isWrittenByTheBuild($step, $outcome, $failure)) {
+            return null;
+        }
+
+        return ['project' => $project, 'task' => $task, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'ended_at' => $recorded->recordedAt->format(DATE_ATOM), 'run' => $this->namedRunOf($recorded), 'final' => FinalBuildStep::is($step, $outcome, $payload)];
+    }
+
     /**
      * @return list<array{?string, ?array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}}>
      */
@@ -97,34 +142,6 @@ final readonly class LedgerBuildSteps
         return null !== $run && Uuid::isValid($run) ? strtolower($run) : false;
     }
 
-    // A row whose step, outcome or failure is not one the build writes is left out, so a malformed row cannot reach the status as it was stored.
-    /**
-     * @return array{project: string, task: string, step: string, outcome: string, failure: ?string, ended_at: string, run: ?string, final: bool}|null
-     */
-    private function stepOf(RecordedEvent $recorded): ?array
-    {
-        $payload = PayloadFields::of($recorded);
-        $project = $payload->text('project');
-        $task = $payload->text('task');
-        $step = BuildStep::tryFrom($payload->text('step') ?? '');
-        $outcome = BuildStepOutcome::tryFrom($payload->text('outcome') ?? '');
-        $failure = $payload->text('failure');
-
-        if (null === $project || '' === $project || null === $task || '' === $task || null === $step || null === $outcome) {
-            return null;
-        }
-
-        if (null === $failure && !$payload->lacks('failure')) {
-            return null;
-        }
-
-        if (!$this->isWrittenByTheBuild($step, $outcome, $failure)) {
-            return null;
-        }
-
-        return ['project' => $project, 'task' => $task, 'step' => $step->value, 'outcome' => $outcome->value, 'failure' => $failure, 'ended_at' => $recorded->recordedAt->format(DATE_ATOM), 'run' => $this->namedRunOf($recorded), 'final' => FinalBuildStep::is($step, $outcome, $payload)];
-    }
-
     private function isRowOf(RecordedEvent $recorded, string $project, string $task): bool
     {
         $payload = PayloadFields::of($recorded);
@@ -159,17 +176,10 @@ final readonly class LedgerBuildSteps
         $rows = [];
 
         foreach ($events as $recorded) {
-            if (LedgerEventKind::BuildStepEnded !== $recorded->event->kind) {
-                continue;
-            }
+            $row = LedgerEventKind::BuildStepEnded === $recorded->event->kind ? $this->taskRowOf($recorded) : null;
 
-            $payload = PayloadFields::of($recorded);
-            $project = $payload->text('project') ?? '';
-            $task = $payload->text('task') ?? '';
-            $row = '' === $project || '' === $task ? null : $this->rowOf($recorded, $project, $task);
-
-            if (null !== $row) {
-                $rows[$project][$task][] = $row;
+            if (null !== $row && null !== $row['row']) {
+                $rows[$row['project']][$row['task']][] = $row['row'];
             }
         }
 

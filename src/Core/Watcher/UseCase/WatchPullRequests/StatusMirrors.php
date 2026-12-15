@@ -11,13 +11,14 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing.
+// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing; the owner's approval of a head is read in the same pass, because it is posted as a comment that changes no head.
 final readonly class StatusMirrors
 {
     public function __construct(
         private FindChangedPullRequests $find,
         private StartedRounds $rounds,
         private RoundStatusMirror $mirror,
+        private OwnerApprovedHeads $approvals,
         private LoggerInterface $logger,
     ) {
     }
@@ -70,7 +71,30 @@ final readonly class StatusMirrors
         }
     }
 
+    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round. The approval first, so the label written after it already shows the status moving on, at the same head and in the same pass.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
+    {
+        $approval = $this->recordOwnerApprovalOf($project, $change);
+        $label = $this->reconcileLabelOf($project, $change);
+
+        return $approval ?? $label;
+    }
+
+    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->approvals->recordFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    private function reconcileLabelOf(string $project, OpenChange $change): ?Throwable
     {
         try {
             if ($this->rounds->hasRoundOf($project, $change)) {

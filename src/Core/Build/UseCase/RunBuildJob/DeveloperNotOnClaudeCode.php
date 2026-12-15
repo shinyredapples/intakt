@@ -9,7 +9,7 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
 
-final class BuilderNotOnClaudeCode extends RuntimeException implements ReportableFailure
+final class DeveloperNotOnClaudeCode extends RuntimeException implements ReportableFailure
 {
     public function __construct(string $project, Tier $tier, Provider $provider)
     {

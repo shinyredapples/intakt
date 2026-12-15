@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Ledger\Contract;
+
+use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
+
+// State another module keeps from the rows of one kind, applied inside the transaction that stores each row, so it never shows a row the database took back, and caught up from the ledger for rows stored without it (before it existed, or by a release that did not know it).
+#[AutoconfigureTag]
+interface LedgerProjection
+{
+    public function kind(): LedgerEventKind;
+
+    // Each row once, in ledger position order, since the last forget(); the position orders the row among all rows of the ledger.
+    public function apply(RecordedEvent $recorded, int $position): void;
+
+    // Before the rows are applied again from the ledger's first one, because a row stored below the applied ones cannot be applied out of order.
+    public function forget(): void;
+}

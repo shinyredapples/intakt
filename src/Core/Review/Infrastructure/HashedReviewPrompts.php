@@ -15,7 +15,7 @@ final readonly class HashedReviewPrompts implements ReviewPrompts
 
     public function __construct(
         private string $reviewer = ReviewerPrompt::INSTRUCTIONS,
-        private string $judge = VerdictStepPrompt::INSTRUCTIONS,
+        private string $verdictStep = VerdictStepPrompt::INSTRUCTIONS,
         private string $writer = ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS,
     ) {
     }
@@ -23,7 +23,7 @@ final readonly class HashedReviewPrompts implements ReviewPrompts
     #[Override]
     public function hashes(): PromptHashes
     {
-        return new PromptHashes($this->reviewerHash(), hash(self::HASH, $this->judge));
+        return new PromptHashes($this->reviewerHash(), hash(self::HASH, $this->verdictStep));
     }
 
     // Hashed over both texts, because the Technical writer reviews with its own instructions and a change to them must make its verdicts stale too; each part is hashed first, so the fixed-length parts cannot run into each other.

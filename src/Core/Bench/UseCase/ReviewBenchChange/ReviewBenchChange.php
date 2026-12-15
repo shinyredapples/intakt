@@ -13,7 +13,7 @@ use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\ReviewerOutcome;
 use Intakt\Core\Review\Contract\Verdict;
 
-// Reviews through the normal path (panel, judge, ledger), because a bench of another path would measure nothing a user gets.
+// Reviews through the normal path (panel, verdict step, ledger), because a bench of another path would measure nothing a user gets.
 final readonly class ReviewBenchChange
 {
     public function __construct(

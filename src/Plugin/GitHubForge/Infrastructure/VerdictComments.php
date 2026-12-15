@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+// One rule for the publisher and the owner approval reader, so the comment that counts as the verdict cannot drift apart between them.
+final class VerdictComments
+{
+    // The marker only at the end, where the post puts it, so a comment that quotes a marker earlier in its text never counts.
+    public static function endsWithMarker(string $body, string $marker): bool
+    {
+        return str_ends_with(rtrim($body), $marker);
+    }
+}

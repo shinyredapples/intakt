@@ -72,6 +72,8 @@ ENV APP_ENV=prod \
 COPY --from=vendor /app /app
 COPY docker/entrypoint.sh /usr/local/bin/intakt-entrypoint
 COPY docker/healthcheck.sh /usr/local/bin/intakt-healthcheck
+# PHP's hard memory_limit above the worker ceiling, so --memory-limit stops a consumer between messages before PHP kills it mid-message (ReleaseImageMemoryTest).
+COPY docker/php-memory.ini /usr/local/etc/php/conf.d/intakt-memory.ini
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude

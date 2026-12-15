@@ -90,13 +90,13 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(Finding::class)]
 #[UsesClass(Fence::class)]
 #[UsesClass(Kernel::class)]
-final class ClaudeCodeJudgeTest extends KernelTestCase
+final class ClaudeCodeVerdictStepTest extends KernelTestCase
 {
     private const string NOW = '2026-11-14 12:00:00.000 UTC';
 
     public function testTheJudgeCallOnClaudeCodeReadsTheMarksFromTheRecordedStructuredOutput(): void
     {
-        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'))->judge('alpha', $this->request());
+        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'))->verdictStep('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Defer)], $judgement->marks);
     }
@@ -105,7 +105,7 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
     {
         $cli = RecordedClaudeCodeCli::replaying('judgement-structured');
 
-        $this->vendor($cli)->judge('alpha', $this->request());
+        $this->vendor($cli)->verdictStep('alpha', $this->request());
 
         self::assertSame(json_encode(new ResponseFormatFactory()->create(VerdictStepCall::class)['json_schema']['schema'], JSON_THROW_ON_ERROR), $cli->options['json_schema']);
     }
@@ -114,7 +114,7 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
     {
         $ledger = new InMemoryLedger();
 
-        $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'), $ledger)->judge('alpha', $this->request());
+        $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured'), $ledger)->verdictStep('alpha', $this->request());
 
         self::assertSame(['started', 'settled'], array_column($ledger->payloads(), 'phase'));
         /** @var list<array<string, int>> $usages */
@@ -124,14 +124,14 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
     public function testAStructuredOutputThatIsNoJudgementMakesEveryBlockingFindingAct(): void
     {
-        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-not-a-judgement'))->judge('alpha', $this->request());
+        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-not-a-judgement'))->verdictStep('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
     }
 
     public function testAStructuredOutputThatLeavesOutAFindingMakesEveryBlockingFindingAct(): void
     {
-        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-only-f1'))->judge('alpha', $this->request());
+        $judgement = $this->vendor(RecordedClaudeCodeCli::replaying('judgement-structured-only-f1'))->verdictStep('alpha', $this->request());
 
         self::assertEquals([new DecidedFinding('F1', Mark::Act)], $judgement->marks);
     }
@@ -156,6 +156,6 @@ final class ClaudeCodeJudgeTest extends KernelTestCase
 
     private function finding(string $id, Severity $severity): Finding
     {
-        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Builder, false, null, null);
+        return new Finding($id, $severity, null, null, null, 'A finding.', FixableBy::Developer, false, null, null);
     }
 }

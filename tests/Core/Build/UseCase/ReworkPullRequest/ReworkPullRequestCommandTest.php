@@ -20,9 +20,9 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
-use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildStopRule;
+use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
@@ -180,7 +180,7 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[UsesClass(TaskAdmission::class)]
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(RunBuildJob::class)]
-#[UsesClass(BuilderPrompt::class)]
+#[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(Rework::class)]
 #[UsesClass(Decisions::class)]
@@ -303,6 +303,38 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
         self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
         self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAnApprovedHeadTheReviewBudgetHandedOverIsRefusedAtTheBudgetAndHandedOverWithoutABuild(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->budgetHandedOverHead = self::HEAD;
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(
+            "rework refused (review_budget_reached): the head of pull request 7 used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $tester->getDisplay(),
+        );
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'review_budget_reached']], $this->recorded());
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['review_budget'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAReviewBudgetThatCannotBeReadLeavesAnApprovedHeadUndecidedWithoutAHandOver(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->budgetUnreadable = true;
+
+        $display = $this->rework()->getDisplay();
+
+        self::assertSame("rework not decided: The review budget of pull request 7 of project \"acme\" cannot be read, so it may have handed the task over; the rework waits until its review rounds read again.\n", $display);
+        self::assertSame([[], null, []], [$this->recorded(), $this->clonedBranch, $this->labels->added]);
     }
 
     public function testAReworkRefusedAtTheReviewBudgetAgainHandsTheTaskOverOnlyOnce(): void
@@ -1228,7 +1260,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     private function finding(string $id): Finding
     {
-        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Builder, false, 'R1', null);
+        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Developer, false, 'R1', null);
     }
 
     private function listRedPullRequest(): void
@@ -1316,7 +1348,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $handOverLedger = $this->handOverLedger ?? $this->ledger;
         $current = new CurrentHandOver($handOverLedger);
         $handOver = new HandOverTask($handOverLedger, $this->labels, $this->comments, $this->locks, $this->repositories(), $current, new NewestBuildStep($handOverLedger), self::createStub(Notices::class));
-        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
+        $application->addCommand(new ReworkPullRequestCommand($decide, $input, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $build, new PushRemoteCheck($this->repositories()), $tasks, $handOver, new UnfinishedHandOvers($handOverLedger, $current), new NewestBuildStep($this->ledger)));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
@@ -1405,7 +1437,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
         $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
-        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder);
         $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch): void {

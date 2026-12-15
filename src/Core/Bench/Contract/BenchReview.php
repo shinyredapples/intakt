@@ -20,7 +20,7 @@ final readonly class BenchReview
         public string $change,
         public Decision $decision,
         public array $reviewers,
-        // The judge's for the whole round, because it merges the reviewers' findings.
+        // The act list of the Code reviewers' verdict step for the whole round, because it merges the reviewers' findings.
         public array $actList,
     ) {
     }

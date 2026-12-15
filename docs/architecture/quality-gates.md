@@ -388,7 +388,7 @@ A controller outside such a folder, also one in a `UseCase` folder nested deeper
 
 Only a name mismatch, and a class alias whose route has another name than its declared class's use case, also names the expected name. The fix is to rename the route, or to move the controller into the matching `UseCase/<Name>/` folder; a second action of a controller gets its own use case folder and invokable controller. A controller outside a use case folder gets the required folder instead.
 
-The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()` (the `registration` gate also uses `commandListings()`), and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet.
+The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()` (the `registration` gate also uses `commandListings()`), and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet. The `registration` gate reads its routes with `listedRoutesIn()` instead of `routes()` ([below](#routes-use-their-attributes)).
 
 It runs the checked tree's `bin/console debug:router --format=json --env=prod` with the running PHP and without the caller's `APP_DEBUG` and `SHELL_VERBOSITY`. `APP_CACHE_DIR` and `APP_BUILD_DIR` are set to a new temporary folder that is removed afterwards, because a warmed `prod` container is never compiled again, so the tree's own `var/cache/prod` could still hold renamed routes.
 
@@ -434,6 +434,8 @@ Tests of the rule, in `tests/Gates/RouteNamesFollowUseCasesTest.php`:
 
 Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes, a `null` host refused, a string host kept).
 
+The same file tests the route listing a hook answers (read with its numeric name and its `null` controller; refused when it is invalid JSON, JSON that is no array, or holds a route without a path).
+
 Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `tests/Gates/Fixtures/routes-misnamed/` (a small kernel with one route that borrows this repository's `vendor/autoload.php`):
 
 - a console that prints no JSON, named with its error line, and a tree whose classes cannot be reflected;
@@ -449,7 +451,9 @@ Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `te
 
 ### Routes use their attributes
 
-The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own. `BootedConsole::routes()` reads the routes, `containerListing()` the services and `commandListings()` the commands. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
+The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own.
+
+`BootedConsole::containerListing()` reads the services first and `commandListings()` the commands. The routes come from the hooked run that reads the imports (below), not from a `debug:router` listing of its own. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
 
 The rule `Intakt\Gates\Routing\RoutesUseTheirAttributes` takes each route's `_controller`: `Class`, `Class::method`, `[Class, method]` or a service ID, where no method means `__invoke`. It normalizes the name the way the locked Symfony does: `ControllerResolver::getController()` and `createController()` first, then `ContainerControllerResolver::instantiateController()`.
 
@@ -459,7 +463,9 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, that an attribute import loaded does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-Only a class an attribute import loaded counts as declaring its routes. A run of its own before the attribute run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS` loads the routes once, in the hook, so a PHP route file may declare a function or class (unless the kernel's boot loads routes, below).
+Only a class an attribute import loaded counts as declaring its routes. The first hooked run answers those classes: `debug:router --help` with the hook `RegistrationGate::READ_IMPORTS`, for the kernel class of the `kernel` service, loads the routes once, in the hook, so a PHP route file may declare a function or class (unless the kernel's boot loads routes, below). It runs on every gate run, also when no route names a controller.
+
+That run also lists the routes the router serves, so no other console boots only to list them. The answer's `routes` member is a JSON text of its own: each route's `path`, `host` (`ANY` for none) and `defaults`, every object among them sent as `null`, so no serialization code of the change runs. Each route is compiled as `debug:router` compiles it. `BootedConsole::listedRoutesIn()` reads that text like the output of `debug:router`.
 
 The hook boots the kernel untouched (it never calls `preBoot()`). When the router is Symfony's own or the routing component's `Router`, it then wraps each `AttributeClassLoader` of every `LoaderResolver` behind the container's public `routing.loader` service and the router's loader, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, and loads the routes.
 
@@ -473,15 +479,15 @@ The imported classes are those whose `ReflectionClassResource` both a wrapped lo
 
 Because a config route could replace such a route under a name no wrapped load recorded, the hook also answers each class whose `ReflectionClassResource` the final collection holds but no wrapped load recorded. The gate refuses each with `Routes of <class> were loaded past the attribute loaders the gate watches, so a config route that replaces one of them cannot be told apart: import the class with the "attribute" type.`
 
-A final route under a recorded name whose object is none of the recorded ones, and that has a `_controller` default, replaces an attribute route. The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
+A final route under a recorded name whose object is none of the recorded ones replaces an attribute route, also one that names no controller. The hook answers its name, and the rule refuses it whatever it repeats or changes (path, method, a default, a vendor controller), with a finding that names only the route, unless another finding already names it:
 
 ```
 Route "x" replaces an attribute route of the same name: a route registered in config may not replace one an attribute import loaded, whatever it repeats or changes. Remove the route from config, or give it a name of its own and declare #[Route] on its controller method.
 ```
 
-A route of the collection boot loaded is a replacement too when a wrapped load recorded its name, it has a `_controller` default, and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
+A route of the collection boot loaded is a replacement too when a wrapped load recorded its name and it differs in any value (path, host, defaults, requirements, options, schemes, methods, condition or its priority in the collection; an object compared by identity) from the recorded route the reload kept under that name.
 
-The debug listing and the check for controllers that name no class read that collection, since it is the one the router serves.
+The route listing and the check for controllers that name no class read that collection, since it is the one the router serves.
 
 So a config route that only the boot's first load registers, and that equals the attribute route it replaces in every value, passes: it serves exactly what the attribute route serves, and telling it apart would mean recording that first load, which would change the boot. This is a documented limit.
 
@@ -499,7 +505,11 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. JSON could not tell an object from a function's name or two strings, so the gate judges the type on the PHP value.
+
+The route listing sends no default but `_controller`, and sends that one as `null` when it is neither (a route without it lists no default, so it stays apart from one whose controller is `null`). No other default is encoded, so an object or an array that holds itself never reaches JSON.
+
+The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
 A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
 
@@ -533,10 +543,11 @@ These fail the gate:
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a console that does not boot, named by its exit code alone;
 - output that is no JSON route, service or command list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
-- a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
-- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
-- a route name or controller that is no UTF-8, because the console prints no JSON then;
-- a run that answers the imported classes without an `unnamed`, a `replaced` or an `unobserved` list.
+- a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service;
+- a service list without a `kernel` class, since the routes are listed in a run that boots that class;
+- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or one that writes no `classes` list or no `routes` object;
+- a route name or controller that is no UTF-8, because the run that lists the routes cannot write them as JSON then and exits with an error;
+- a run that answers the imported classes without a valid route listing or an `unnamed`, a `replaced` or an `unobserved` list.
 
 Tests: the files `tests/Gates/RegistrationGate*Test.php`, split by theme on the shared helpers of `RegistrationGateTestCase`, so the `tests` gate, which hands out whole files, runs them on several workers at once. They use the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`).
 
@@ -551,6 +562,7 @@ Each case boots the fixture's console several times. A route case declares no ap
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
 - rejected as a replacement: a YAML or PHP config route under an attribute route's name that changes only a default, one that repeats the attribute exactly, one with a vendor controller, one at the attribute's bare path that replaces a route of a `prefix` import, and a vendor route a loader outside Symfony returns under an attribute route's name;
+- rejected as a replacement: YAML routes that name no controller under both attribute route names, and, with the first-load kernel below, one that names no controller only the first load registers;
 - rejected as configured: the routes of an import whose own loader makes its `AttributeClassLoader`, those of a loader outside Symfony that merges a YAML route changing only a default into an attribute import and drops the class resource, and those of an `AttributeClassLoader` subclass, named or anonymous, that merges such a route into its own load;
 - with a kernel whose `boot()` loads the routes and imports `config/first-load/` only on that first load: rejected as a replacement, a route only the first load registers that changes the methods, requirements, condition, a default or its priority, or has a vendor controller, and an exact repeat the reload registers again;
 - with that kernel: rejected as unnamed, one only the first load registers with an object controller; rejected as a replacement, one only the reload registers; rejected as loaded past the watched loaders, a class only the first load imports; passing, an exact repeat only the first load registers;
@@ -558,6 +570,8 @@ Each case boots the fixture's console several times. A route case declares no ap
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
+- passing, with a single `debug:router` run: a route that names no controller in a tree without attribute imports;
+- passing, behind the routing component's router in a tree without attribute imports: a route whose other default is an array that holds itself (Symfony's own router and its `debug:router` listing walk every default, so there the console fails and the gate fails closed);
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 
 ### Commands use their attribute
