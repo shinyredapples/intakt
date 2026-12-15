@@ -480,6 +480,25 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([['status:waiting-on-you'], 1, 0, []], [$this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview), $this->status->comments]);
     }
 
+    // Regression of #4922: a rework that asked before the first round was judged must hold the card where the label is, and both move on after the answer.
+    public function testAQuestionParkedBeforeTheFirstJudgmentKeepsTheLabelAndTheCardTogether(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $this->latest = $fixture->latestStatus();
+        $commands = new RecordingCommandBus();
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $this->parkedTasks($fixture)->park($this->reworkOfTheGreenHead(), BuildQuestion::fromHandedBack('{"question":"Keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}'), null);
+        $fixture->startAtHead(self::GREEN_PULL, self::GREEN);
+
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+        $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
+        $this->parkedTasks($fixture)->clear($this->reworkOfTheGreenHead());
+        $this->handler($commands)(new WatchPullRequests('alpha'));
+
+        $board = $this->pages()->cardRead()->board();
+        self::assertSame([[['status:waiting-on-you'], 1], ['status:in-review'], 0, 1], [$waiting, $this->status->labels, $board->countOf(BoardColumn::WaitingOnYou), $board->countOf(BoardColumn::InReview)]);
+    }
+
     /**
      * @return iterable<string, array{HeadStatus, BoardColumn}>
      */

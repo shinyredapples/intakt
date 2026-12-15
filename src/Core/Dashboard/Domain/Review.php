@@ -16,7 +16,7 @@ final readonly class Review
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private ChangeState $pullRequest = ChangeState::Open)
+    public function __construct(public array $rounds, private Timeline $timeline = Timeline::Current, private ?ReviewStatus $status = null, private ChangeState $pullRequest = ChangeState::Open, private bool $questioned = false)
     {
         $this->project = $rounds[0]->project;
         $this->change = $rounds[0]->change;
@@ -60,8 +60,8 @@ final readonly class Review
             return BoardColumn::Done;
         }
 
-        // Except the owner's wait during a re-review of an open pull request, because a rework's question on the head holds whatever the running round decides, and the label shows it too.
-        if (!$this->latest()->isChecked() && ReviewStatus::WaitingOnYou === $this->status && ChangeState::Closed !== $this->pullRequest && $this->lastCheckedRound() instanceof ReviewedRound) {
+        // Except a rework's question on the head of an open pull request, first round or re-review alike, because it holds whatever the running round decides, and the label shows it too.
+        if (!$this->latest()->isChecked() && $this->questioned && ReviewStatus::WaitingOnYou === $this->status && ChangeState::Closed !== $this->pullRequest) {
             return BoardColumn::WaitingOnYou;
         }
 

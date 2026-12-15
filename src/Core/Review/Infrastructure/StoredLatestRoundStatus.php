@@ -84,7 +84,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     }
 
     // At the head of the newest listing, read only when a question holds up some head of the pull request, so every other card costs no read of the listing, and a replacement head ends the wait as soon as it is listed.
-    private function heldUpByAQuestion(string $project, string $change): bool
+    public function heldUpByAQuestion(string $project, string $change): bool
     {
         $questioned = $this->questions->headsHeldUpOn($project, $change);
 

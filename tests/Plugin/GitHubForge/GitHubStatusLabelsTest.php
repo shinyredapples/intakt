@@ -473,6 +473,11 @@ final class GitHubStatusLabelsTest extends TestCase
             {
                 return $this->of($project, $change);
             }
+
+            public function heldUpByAQuestion(string $project, string $change): bool
+            {
+                return false;
+            }
         };
     }
 

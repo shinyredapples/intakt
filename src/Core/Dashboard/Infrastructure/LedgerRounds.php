@@ -424,7 +424,9 @@ final class LedgerRounds
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        $status = $this->statusOf(array_last($rounds), $timeline);
+
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questioned(array_last($rounds), $status));
     }
 
     /**
@@ -434,7 +436,15 @@ final class LedgerRounds
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        $status = $this->statusOf(array_last($rounds), $timeline);
+
+        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $status, $this->closedAfter(array_last($rounds)), $this->questioned(array_last($rounds), $status));
+    }
+
+    // Asked only for a waiting status of a round the read does not show judged, because only that card needs to know where the wait comes from, and every other card costs no read of the parked questions.
+    private function questioned(ReviewedRound $latest, ?ReviewStatus $status): bool
+    {
+        return ReviewStatus::WaitingOnYou === $status && !$latest->isChecked() && true === $this->statuses?->heldUpByAQuestion($latest->project, $latest->change);
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.
