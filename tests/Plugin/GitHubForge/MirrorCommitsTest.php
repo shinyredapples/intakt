@@ -129,6 +129,35 @@ final class MirrorCommitsTest extends TestCase
         $this->mergesOf($base, $head);
     }
 
+    public function testAStoredCommitGitCannotReadIsRefusedBecauseTheListingWouldMissIt(): void
+    {
+        $repository = $this->repository();
+        $base = $repository->commitFile('a.txt', "a\n");
+        $repository->checkoutNewBranch('head');
+        $head = $repository->commitFile('b.txt', "b\n");
+        $repository->checkoutDetached($base);
+        $crafted = $repository->craftMerge($head, 'c.txt', "c\n");
+        $repository->checkout('main');
+        $repository->corruptObject($crafted);
+
+        $this->expectException(CommitNotRead::class);
+
+        $this->mergesOf($base, $head);
+    }
+
+    public function testEveryStoredMergeOfTheBaseAndHeadIsListedInASha256Repository(): void
+    {
+        $repository = $this->repository('sha256');
+        $base = $repository->commitFile('a.txt', "a\n");
+        $repository->checkoutNewBranch('head');
+        $head = $repository->commitFile('b.txt', "b\n");
+        $repository->checkoutDetached($base);
+        $merged = $repository->merge($head);
+        $repository->checkout('main');
+
+        self::assertSame([$merged], $this->mergesOf($base, $head));
+    }
+
     protected function tearDown(): void
     {
         $this->repository?->remove();

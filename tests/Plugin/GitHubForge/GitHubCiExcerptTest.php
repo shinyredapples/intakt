@@ -279,6 +279,19 @@ final class GitHubCiExcerptTest extends TestCase
         self::assertNull($this->eligibleLogOf($head));
     }
 
+    public function testAStoredCommitGitCannotReadWithholdsEligibilityBecauseItCouldBeAnotherMergeOfTheRun(): void
+    {
+        $head = $this->repository->commitFile('src/app.php', "<?php\n");
+        $merge = $this->forgeMerge($head);
+        $this->repository->checkoutDetached($this->base);
+        $crafted = $this->repository->craftMerge($head, '.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+        $this->repository->checkout('main');
+        $this->repository->corruptObject($crafted);
+        $this->log = $this->checkoutLog($merge, $head);
+
+        self::assertNull($this->eligibleLogOf($head));
+    }
+
     public function testAMergeOfTheHeadIntoAnOlderBaseInTheLogWithholdsEligibility(): void
     {
         $head = $this->repository->commitFile('src/app.php', "<?php\n");
