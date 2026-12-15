@@ -85,7 +85,6 @@ final class DockerJobMountProbeTest extends TestCase
             self::assertSame('intakt-egress-proxy', $definition['Image']);
             self::assertSame(sprintf('%d:%d', posix_getuid(), posix_getgid()), $definition['User']);
             self::assertTrue($definition['NetworkDisabled']);
-            self::assertIsArray($definition['HostConfig']);
             self::assertSame(['ReadonlyRootfs' => true, 'NetworkMode' => 'none', 'CapDrop' => ['ALL'], 'SecurityOpt' => ['no-new-privileges']], array_diff_key($definition['HostConfig'], ['Mounts' => true]));
         }
     }
@@ -136,7 +135,7 @@ final class DockerJobMountProbeTest extends TestCase
         $this->probe();
         $this->probe();
 
-        $markers = array_map(static fn (array $definition): mixed => is_array($definition['Entrypoint']) ? $definition['Entrypoint'][4] : null, $this->fake->mountProbeDefinitions());
+        $markers = array_map(static fn (array $definition): string => $definition['Entrypoint'][4], $this->fake->mountProbeDefinitions());
 
         self::assertCount(2 * count(DockerJobMountProbe::FOLDERS), array_unique($markers));
     }
@@ -151,14 +150,13 @@ final class DockerJobMountProbeTest extends TestCase
         $this->probe();
 
         self::assertSame(array_fill(0, count(DockerJobMountProbe::FOLDERS), true), $held);
-        self::assertTrue($this->locks->createLock('intakt-job-'.$this->labelOf($this->fake->mountProbeDefinitions()[0]))->acquire());
+        self::assertTrue($this->locks->createLock('intakt-job-'.$this->fake->mountProbeDefinitions()[0]['Labels']['intakt.job'])->acquire());
     }
 
     public function testTheCheckPassesOnlyForTheMarkerItWasGiven(): void
     {
         $this->probe();
         $entrypoint = $this->fake->mountProbeDefinitions()[0]['Entrypoint'];
-        self::assertIsArray($entrypoint);
         $marker = $this->folder('var/jobs').'/marker';
         new Filesystem()->dumpFile($marker, "right\n");
 
@@ -191,18 +189,6 @@ final class DockerJobMountProbeTest extends TestCase
         return new DockerJobMountProbe($engine, new JobLocks($this->locks), new Filesystem(), $this->project, 'intakt-egress-proxy')->probeEveryFolder();
     }
 
-    /**
-     * @param array<string, mixed> $definition
-     */
-    private function labelOf(array $definition): string
-    {
-        $labels = $definition['Labels'];
-        self::assertIsArray($labels);
-        self::assertIsString($labels['intakt.job']);
-
-        return $labels['intakt.job'];
-    }
-
     private function folder(string $folder): string
     {
         return $this->project.'/'.$folder;
@@ -219,12 +205,12 @@ final class DockerJobMountProbeTest extends TestCase
     }
 
     /**
-     * @param array<mixed> $entrypoint
+     * @param list<string> $entrypoint
      */
     // Run here with the host's /bin/sh, because the build sandbox has no engine to run the probe image in.
     private function check(array $entrypoint, string $marker, string $token): bool
     {
-        $process = new Process([...array_slice(array_map(strval(...), $entrypoint), 0, 4), $marker, $token]);
+        $process = new Process([...array_slice($entrypoint, 0, 4), $marker, $token]);
         $process->run();
 
         return $process->isSuccessful();

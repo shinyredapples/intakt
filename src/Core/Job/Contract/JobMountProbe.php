@@ -8,7 +8,8 @@ namespace Intakt\Core\Job\Contract;
 interface JobMountProbe
 {
     /**
-     * @return list<JobMountProbeResult> one per folder a job is handed, also after a folder failed
+     * @return list<JobMountProbeResult>
      */
+    // One result per folder a job is handed, so a failed folder never hides the ones after it.
     public function probeEveryFolder(): array;
 }
