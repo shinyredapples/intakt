@@ -319,9 +319,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testAFifthReviewedRejectionHandsTheTaskOverAtTheReviewBudgetThroughTheRealLookup(): void
     {
         $fifth = $this->fifthReviewedHeadRejected();
+        $this->opened(self::PULL, Opening::Created, 'alpha');
         $this->open = [$this->change(self::PULL, $fifth)];
         $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Failed)];
-        $this->opened(self::PULL, Opening::Created, 'alpha');
 
         $display = $this->rework('alpha')->getDisplay();
 
@@ -1412,8 +1412,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
      */
     private function rework(string $project = 'acme', string $number = '7', array $options = []): CommandTester
     {
-        $escalations = $this->realEscalations ?? self::createStub(ChangeEscalations::class);
-        $this->realEscalations instanceof ChangeEscalations || $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => $this->budgetUnreadable ? throw EscalationStillPending::of($change) : 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+        $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks, $escalations);
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
@@ -1427,6 +1426,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tester->execute(['project' => $project, 'number' => $number, ...$this->buildOptions], $options);
 
         return $tester;
+    }
+
+    private function stubbedEscalations(): ChangeEscalations
+    {
+        $escalations = self::createStub(ChangeEscalations::class);
+        $escalations->method('handedOverAtReviewBudget')->willReturnCallback(fn (string $project, string $change, string $head): bool => $this->budgetUnreadable ? throw EscalationStillPending::of($change) : 'acme' === $project && self::PULL === $change && $head === $this->budgetHandedOverHead);
+
+        return $escalations;
     }
 
     private function decisionOf(CommandTester $tester): string
