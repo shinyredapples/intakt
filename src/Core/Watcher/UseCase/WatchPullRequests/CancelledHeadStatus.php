@@ -9,6 +9,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
+use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -37,7 +38,7 @@ final readonly class CancelledHeadStatus
         }
 
         // A head with a round has its status from Review, whose withdrawal turns it to failure, so a second status would race it.
-        if (null !== $this->rounds->roundAt($project, $decision->change)) {
+        if ($this->rounds->roundAt($project, $decision->change) instanceof StartedRound) {
             return;
         }
 
