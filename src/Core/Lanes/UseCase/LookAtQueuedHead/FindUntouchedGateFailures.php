@@ -54,21 +54,13 @@ final readonly class FindUntouchedGateFailures
         }
 
         $failures = [];
-        // Kept by base commit, because the other heads' runs mostly share a few bases and each comparison costs a forge read.
-        $basesHolding = [];
         foreach ($this->peersOf($fix) as $peer) {
-            if (!$this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
-                continue;
-            }
-            foreach ($this->failuresOn($fix->project, $peer, $gate) as $failed) {
-                $base = $this->mainBaseOf($failed, $main);
-                if ($base instanceof CommitId && ($basesHolding[$base->hash] ??= $this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $base), $inputs))) {
-                    $failures[] = $failed;
-                }
+            if ($this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
+                $failures = [...$failures, ...$this->failuresOn($fix->project, $peer, $gate)];
             }
         }
 
-        return $this->latestWhenSeenOnEnoughHeads($failures);
+        return $this->latestWhenSeenOnEnoughHeads($this->testedOnMainsInputs($fix->project, $main, $failures));
     }
 
     // A list the forge could not give whole says nothing (null), because a cut-off list proves no path untouched.
@@ -135,6 +127,29 @@ final readonly class FindUntouchedGateFailures
             $this->evidence->failedGatesOfChange($project, $peer->id, $peer->head),
             static fn (FailedCiGate $failed): bool => $gate === $failed->gate && $failed->head->equals($peer->head) && $failed->origin->change instanceof ChangeId && $failed->origin->change->value === $peer->id->value,
         ));
+    }
+
+    // The base must hold the inputs as main's pinned head does too, because the merge the run tested took them from the head and the base. Kept by base commit, because the other heads' runs mostly share a few bases and each comparison costs a forge read.
+    /**
+     * @param list<FailedCiGate> $failures
+     *
+     * @return list<FailedCiGate>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function testedOnMainsInputs(string $project, ForgeBranch $main, array $failures): array
+    {
+        $basesHolding = [];
+        $tested = [];
+        foreach ($failures as $failed) {
+            $base = $this->mainBaseOf($failed, $main);
+            if ($base instanceof CommitId && ($basesHolding[$base->hash] ??= $this->holdsInputsAsMain($project, new CommitRange($main->head, $base), self::INPUTS[$failed->gate] ?? []))) {
+                $tested[] = $failed;
+            }
+        }
+
+        return $tested;
     }
 
     // A pull request's run tests its head merged into its base, so only a run merged into main says anything about main; a run that names no base proves nothing.
