@@ -122,7 +122,7 @@ final readonly class MirrorCommits
                 }
 
                 $parents = explode(' ', $line);
-                $commit = (string) array_shift($parents);
+                $commit = array_shift($parents);
                 hash_update($read, $commit."\n");
                 ++$parentsRead;
                 if (in_array($base->hash, $parents, true) && in_array($head->hash, $parents, true)) {
@@ -203,7 +203,7 @@ final readonly class MirrorCommits
             $process->start();
             foreach ($process->getIterator(Process::ITER_SKIP_ERR) as $chunk) {
                 $lines = explode("\n", $pending.$chunk);
-                $pending = (string) array_pop($lines);
+                $pending = array_pop($lines);
                 yield from $lines;
             }
 
