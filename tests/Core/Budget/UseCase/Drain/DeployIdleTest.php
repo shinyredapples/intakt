@@ -78,6 +78,21 @@ final class DeployIdleTest extends TestCase
         new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
     }
 
+    public function testALaterClaimsFailingCheckEndsTheWaitWhileAnEarlierBuildStillRuns(): void
+    {
+        $claims = self::createStub(CurrentBuildClaims::class);
+        $claims->method('held')->willReturn([$this->running(), $this->parked()]);
+        $running = self::createStub(RunningBuildClaims::class);
+        $failure = new RuntimeException('lock store unreadable');
+        $running->method('isRunning')->willReturnCallback(
+            static fn (SlotClaim $claim): bool => 'beta' === $claim->project ? true : throw $failure,
+        );
+
+        $this->expectExceptionObject($failure);
+
+        new DeployIdle($claims, $running, new MockClock())->waitUntilIdle();
+    }
+
     /**
      * @param list<SlotClaim> $held
      * @param list<bool>      $answers

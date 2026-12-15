@@ -227,10 +227,12 @@ final class DeployDrainTest extends TestCase
         new PDO('sqlite:'.$this->directory.'/intakt.db')->exec('DROP TABLE build_slot');
 
         $deploy = $this->runTheFixture(['--deploy=+1 hour', '--wait-idle']);
+        $drainsAfterTheFailure = $this->drainsInTheDatabase();
         $undrain = $this->console(['intakt:undrain']);
 
         self::assertSame(1, $deploy->getExitCode(), $deploy->getOutput());
         self::assertMatchesRegularExpression('/^claimed\nfailed: .*build_slot/', $deploy->getOutput());
+        self::assertSame(1, $drainsAfterTheFailure);
         self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
         self::assertSame(0, $this->drainsInTheDatabase());
     }

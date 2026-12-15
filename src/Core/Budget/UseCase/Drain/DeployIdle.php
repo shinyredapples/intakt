@@ -6,7 +6,6 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Build\Contract\RunningBuildClaims;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
-use Intakt\Core\Lanes\Contract\SlotClaim;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -35,6 +34,13 @@ final readonly class DeployIdle
 
     public function isIdle(): bool
     {
-        return array_all($this->claims->held(), fn (SlotClaim $claim): bool => !$this->running->isRunning($claim));
+        $anyRunning = false;
+
+        // Every claim is probed on each pass, so a failing probe of a later claim surfaces while an earlier build still runs.
+        foreach ($this->claims->held() as $claim) {
+            $anyRunning = $this->running->isRunning($claim) || $anyRunning;
+        }
+
+        return !$anyRunning;
     }
 }
