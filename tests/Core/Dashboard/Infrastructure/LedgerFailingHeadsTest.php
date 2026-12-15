@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Domain\CancelledCiHead;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
@@ -16,6 +17,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(LedgerFailingHeads::class)]
 #[CoversClass(FailingHead::class)]
 #[UsesClass(HeadFault::class)]
+#[UsesClass(CancelledCiHead::class)]
 #[UsesClass(PayloadFields::class)]
 final class LedgerFailingHeadsTest extends TestCase
 {
@@ -162,9 +164,50 @@ final class LedgerFailingHeadsTest extends TestCase
         self::assertSame(['2026-02-28T23:59:00+02:00'], array_map(static fn (FailingHead $head): string => $head->fault->retryAt->format(DATE_ATOM), $this->failing()));
     }
 
+    public function testTheLatestCancelledCiDecisionCarriesItsRecordedReason(): void
+    {
+        $this->ledger->cancelCiOfHead('alpha', '7', 'a');
+
+        $cancelled = $this->cancelled();
+
+        self::assertCount(1, $cancelled);
+        self::assertSame(['alpha', '7', 'The CI run was cancelled and no newer run replaced it.'], [$cancelled[0]->project, $cancelled[0]->change, $cancelled[0]->reason]);
+        self::assertSame([], $this->failing());
+    }
+
+    public function testAnOrdinaryRedCiDecisionAddsNoCancelledHead(): void
+    {
+        $this->ledger->recordRedHead('alpha', '7', 'a');
+
+        self::assertSame([], $this->cancelled());
+    }
+
+    public function testALaterLineOfTheWatcherClearsAnEarlierCancellation(): void
+    {
+        $this->ledger->cancelCiOfHead('alpha', '1', 'a');
+        $this->ledger->keepHeadPending('alpha', '1', 'b');
+        $this->ledger->cancelCiOfHead('alpha', '2', 'a');
+        $this->ledger->recordRedHead('alpha', '2', 'a');
+        $this->ledger->cancelCiOfHead('alpha', '3', 'a');
+        $this->ledger->queueRoundOf('alpha', '3', 'b');
+        $this->ledger->cancelCiOfHead('alpha', '4', 'a');
+        $this->ledger->forgetHead('alpha', '4', 'a');
+        $this->ledger->cancelCiOfHead('beta', '5', 'a');
+
+        self::assertSame(['beta/5'], array_map(static fn (CancelledCiHead $head): string => $head->project.'/'.$head->change, $this->cancelled()));
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
+    }
+
+    /**
+     * @return list<CancelledCiHead>
+     */
+    private function cancelled(): array
+    {
+        return new LedgerFailingHeads($this->ledger)->cancelledNow();
     }
 
     /**

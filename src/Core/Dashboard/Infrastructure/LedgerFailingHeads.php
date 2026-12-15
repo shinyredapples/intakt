@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Dashboard\Domain\CancelledCiHead;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -34,6 +35,49 @@ final readonly class LedgerFailingHeads
     public function now(): array
     {
         return $this->in($this->ledger->readInOrder());
+    }
+
+    /**
+     * @return list<CancelledCiHead>
+     */
+    public function cancelledNow(): array
+    {
+        return $this->cancelledIn($this->ledger->readInOrder());
+    }
+
+    // The watcher's newest line of a pull request decides: a later pending, red, queued or forgotten line of it clears the cancellation.
+    /**
+     * @return list<CancelledCiHead>
+     */
+    public function cancelledIn(RecordedEvents $events): array
+    {
+        /** @var array<string, array<string, CancelledCiHead>> $cancelled */
+        $cancelled = [];
+
+        foreach ($events as $recorded) {
+            $kind = $recorded->event->kind;
+
+            if (!in_array($kind, WatcherLines::ALL, true)) {
+                continue;
+            }
+
+            $payload = PayloadFields::of($recorded);
+            $project = $payload->text('project');
+            $change = $payload->text('change');
+            $reason = $payload->text('reason');
+
+            if (null === $project || null === $change) {
+                continue;
+            }
+
+            unset($cancelled[$project][$change]);
+
+            if (LedgerEventKind::HeadRed === $kind && 'ci_cancelled' === $payload->text('cause') && null !== $reason) {
+                $cancelled[$project][$change] = new CancelledCiHead($project, $change, $reason);
+            }
+        }
+
+        return array_merge(...array_map(array_values(...), array_values($cancelled)));
     }
 
     /**

@@ -40,6 +40,7 @@ final readonly class ListReviewsController
         return new Response($this->pages->render($request, 'dashboard/reviews.html.twig', [
             'reviews' => $this->rows(),
             'failing' => $this->failingHeads->now(),
+            'cancelled' => $this->failingHeads->cancelledNow(),
             'forge_budgets' => $this->forgeBudgets->thisHour(),
             'linked_project' => $project,
             'project_trail' => $this->listed($project, $names),
