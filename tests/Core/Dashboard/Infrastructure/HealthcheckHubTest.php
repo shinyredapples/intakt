@@ -29,7 +29,6 @@ final class HealthcheckHubTest extends TestCase
 
     private const string PUBLISHED_PORT = '8080';
 
-    // The reverse-proxy setup of #4489: the hub, and the dashboard the proxy forwards, on a name of their own.
     private const array PUBLIC_HUB_ON_ITS_OWN_HOST = [
         'MERCURE_PUBLIC_URL' => 'http://intakt.example/.well-known/mercure',
         'DASHBOARD_HOSTS' => 'intakt.example',
@@ -85,7 +84,6 @@ final class HealthcheckHubTest extends TestCase
     {
         $this->start(self::PUBLIC_HUB_ON_ITS_OWN_HOST);
 
-        // On a host that shares no domain with the public hub, the way a visitor who skips the reverse proxy opens the board.
         $response = HttpClient::create()->request('GET', 'http://localhost:'.$this->port.'/', ['headers' => ['Host' => 'localhost:'.self::PUBLISHED_PORT]]);
 
         self::assertSame(200, $response->getStatusCode());
