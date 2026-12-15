@@ -34,7 +34,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 final readonly class WatcherLedger
 {
     private const string STORE = 'store';
-    private const string CI_CANCELLED_REASON = 'The CI run was cancelled and no newer run replaced it.';
+    // Also the description of the head's intakt/review status, so the line and the status tell the owner the same cause.
+    public const string CI_CANCELLED_REASON = 'The CI run was cancelled and no newer run replaced it.';
     // Only the lines that set a pull request's watcher state, because the dashboard shows that state from the latest of them.
     private const array STATE_LINES = [
         LedgerEventKind::HeadPending,
@@ -64,6 +65,19 @@ final readonly class WatcherLedger
         if (null !== $kind && !$this->stillRed($project, $decision)) {
             $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
         }
+    }
+
+    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
+    public function stillRed(string $project, HeadDecision $decision): bool
+    {
+        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
+            return false;
+        }
+
+        $subject = $this->subjectOf($project, $decision->change->id->value);
+        $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
+
+        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
     // A pending line, so it settles an earlier failure as a pending head does; its cause tells the views it waits for its head, not for CI.
@@ -236,19 +250,6 @@ final readonly class WatcherLedger
         $payload = $newest instanceof RecordedEvent ? json_decode($newest->event->payload, true, 512, JSON_THROW_ON_ERROR) : null;
 
         return is_array($payload) && $step->interruption === ($payload['interruption'] ?? null);
-    }
-
-    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
-    private function stillRed(string $project, HeadDecision $decision): bool
-    {
-        if (!in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true)) {
-            return false;
-        }
-
-        $subject = $this->subjectOf($project, $decision->change->id->value);
-        $red = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadRed, $subject);
-
-        return $red instanceof RecordedEvent && $this->isSameRedOn($red, $decision) && !$this->anyStateLineSince($red, $subject);
     }
 
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool

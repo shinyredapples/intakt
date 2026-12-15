@@ -68,6 +68,7 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\CancelledHeadStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -174,6 +175,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 {
     private const string GREEN = '2222222222222222222222222222222222222222';
+
+    private const string CANCELLED = '1111111111111111111111111111111111111111';
 
     private const string GREEN_PULL = 'https://github.com/acme/widgets/pull/8';
 
@@ -562,6 +565,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(self::GREEN, $commands->started[0]->head->hash);
     }
 
+    // Evidence E1 of #4793 over the real GitHub forge, because a build has no forge access: the tick posts the red status on the cancelled head itself, with no comment, and nothing on the green head beside it.
+    public function testAnUnreplacedCancellationPublishesAFailedReviewStatusOnTheExactHead(): void
+    {
+        $this->firstHeadRuns = 'runs_cancelled.json';
+
+        $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+
+        self::assertSame([['POST https://api.github.com/repos/acme/widgets/statuses/'.self::CANCELLED, ['state' => 'failure', 'context' => 'intakt/review', 'description' => 'The CI run was cancelled and no newer run replaced it.']]], $this->github->writes);
+    }
+
     // The repository is configured in another case than GitHub lists it, because the push builds its address from the configuration and the listing takes GitHub's.
     public function testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated(): void
     {
@@ -711,7 +724,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         // Main's boot and canary lines go to ledgers of their own, because the test counts only the lines of the two heads.
         $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts), $starts, $backOff, $decisions);
+        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledgerStore), $ledger, $this->github->forge());
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, $cancelled), $starts, $backOff, $decisions);
         $projects = new WatchedProjects(['alpha' => ['repository' => $this->repository, 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
 
         $latest = $this->latest;

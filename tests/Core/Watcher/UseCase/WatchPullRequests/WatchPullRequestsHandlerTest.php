@@ -80,6 +80,8 @@ use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
@@ -97,6 +99,7 @@ use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\CancelledHeadStatus;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
@@ -186,6 +189,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 #[CoversClass(SettleHeads::class)]
 #[CoversClass(SettleHead::class)]
 #[CoversClass(HeadsWithoutRound::class)]
+#[CoversClass(CancelledHeadStatus::class)]
 #[CoversClass(HeadBackOff::class)]
 #[CoversClass(FailedHeads::class)]
 #[CoversClass(HeadFailure::class)]
@@ -308,6 +312,9 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private int $reviewSlots = 10;
     // The rounds a test lets stall at their wait ceiling, because the recorded starts carry ids without a start time.
     private StalledRounds $stalledRounds;
+    private RecordingForgeWrites $forgeWrites;
+    // A project whose heads get Intakt's status, unless a test is about one that gets none.
+    private string $mode = 'reviewer-for-loop';
 
     public function testANewHeadWithPendingCiStartsNoRound(): void
     {
@@ -1798,6 +1805,79 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame([null, 'ci_cancelled'], array_map(static fn (array $payload): mixed => $payload['cause'] ?? null, $this->ledger->payloads()));
     }
 
+    public function testAnUnreplacedCancellationPublishesAFailedStatusOnTheExactHeadBesideItsCancelledLine(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([['7', str_repeat(self::RED, 40), HeadStatus::Failure, 'The CI run was cancelled and no newer run replaced it.']], $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+    }
+
+    public function testACancelledHeadWhoseStatusTheForgeTookIsPublishedOnceWhileItsCiIsReadEveryInterval(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+
+        $this->tickEvery('+60 seconds', 3);
+
+        self::assertCount(3, $this->checks->asked);
+        self::assertCount(1, $this->publishedStatuses());
+    }
+
+    public function testACancelledHeadWhoseStatusTheForgeRefusedGetsItOnTheNextTickOverAnUnchangedListing(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->forgeWrites->refuses = true;
+        $this->tick();
+        $this->forgeWrites->refuses = false;
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+
+        self::assertCount(1, $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::HeadFailed, LedgerEventKind::HeadRed], $this->ledger->kinds());
+    }
+
+    public function testACancelledRunThatANewerRunOfTheSameOriginReplacedPublishesNoStatus(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('5', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->publishedStatuses());
+        self::assertCount(1, $this->commands->started);
+    }
+
+    public function testACancelledHeadThatAPushMovedOnRightAfterItsCiReadPublishesNoStatus(): void
+    {
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+        $this->watcherChecks = new PushDuringCiRead($this->checks, fn () => $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T10:00:00Z')));
+        $this->handler = $this->handler();
+
+        $this->tick();
+
+        self::assertSame([], $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::HeadPending], $this->ledger->kinds(), 'The moved head waits for the next listing.');
+    }
+
+    public function testACancelledHeadOfALiveProjectThatWasNotHandedToIntaktGetsItsCancelledLineButNoStatus(): void
+    {
+        $this->mode = 'live';
+        $this->handler = $this->handler();
+        $this->checks->recordAgain(str_repeat(self::RED, 40), 'red-rerun-cancelled');
+        $this->listing->opens('alpha', RecordedForge::change('7', self::RED, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([], $this->publishedStatuses());
+        self::assertSame([LedgerEventKind::HeadRed], $this->ledger->kinds());
+    }
+
     public function testARedHeadWhoseSettlingFailedWritesItsRedLineAgainOnItsNextRead(): void
     {
         $this->startRoundOnGreenHead();
@@ -3011,6 +3091,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $latest = self::createStub(LatestRoundStatus::class);
         $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         $this->latest = $latest;
+        $this->forgeWrites = new RecordingForgeWrites();
         $this->handler = $this->handler();
     }
 
@@ -3411,7 +3492,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)));
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts), $starts, $backOff, $decisions);
+        $cancelled = new CancelledHeadStatus(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger()), $ledger, $this->forgeWrites);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger)), $starts, $cancelled), $starts, $backOff, $decisions);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->titleReader ?? $texts, $authors, $logger);
@@ -3421,6 +3503,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $logger);
 
         return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity);
+    }
+
+    /**
+     * @return list<array{string, string, HeadStatus, string}>
+     */
+    private function publishedStatuses(): array
+    {
+        return array_map(static fn (array $published): array => [$published['change'], $published['verdict']->head->hash, $published['verdict']->status, $published['verdict']->description], $this->forgeWrites->published);
     }
 
     // Counted, so a test sees how often a tick reads the title.
