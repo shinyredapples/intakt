@@ -33,6 +33,20 @@ final readonly class BoardLedgerRead
         return $this->inOneSnapshot();
     }
 
+    private function read(): BoardLedgerMoment
+    {
+        return new BoardLedgerMoment($this->ledger->readOfKinds(...$this->kindsBesideTheBuild()), $this->buildTasks->current());
+    }
+
+    // Every kind but the build steps, because the cards and banners read none and the build tasks come from the kept state, so old build history does not grow the board's read; derived from the kinds, so a new kind reaches the banners without a second list.
+    /**
+     * @return list<LedgerEventKind>
+     */
+    private function kindsBesideTheBuild(): array
+    {
+        return array_values(array_filter(LedgerEventKind::cases(), static fn (LedgerEventKind $kind): bool => LedgerEventKind::BuildStepEnded !== $kind));
+    }
+
     // MySQL and MariaDB set the level of the next transaction only and refuse to change a running one, so they ask before it begins; PostgreSQL takes it only as the transaction's first statement. Both may run a connection at read committed, which reads each statement at its own moment; SQLite keeps one snapshot per transaction.
     private function inOneSnapshot(): BoardLedgerMoment
     {
@@ -49,19 +63,5 @@ final readonly class BoardLedgerRead
 
             return $this->read();
         });
-    }
-
-    private function read(): BoardLedgerMoment
-    {
-        return new BoardLedgerMoment($this->ledger->readOfKinds(...$this->kindsBesideTheBuild()), $this->buildTasks->current());
-    }
-
-    // Every kind but the build steps, because the cards and banners read none and the build tasks come from the kept state, so old build history does not grow the board's read; derived from the kinds, so a new kind reaches the banners without a second list.
-    /**
-     * @return list<LedgerEventKind>
-     */
-    private function kindsBesideTheBuild(): array
-    {
-        return array_values(array_filter(LedgerEventKind::cases(), static fn (LedgerEventKind $kind): bool => LedgerEventKind::BuildStepEnded !== $kind));
     }
 }
