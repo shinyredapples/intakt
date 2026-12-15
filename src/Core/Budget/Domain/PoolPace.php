@@ -28,7 +28,7 @@ final readonly class PoolPace
     ) {
     }
 
-    // The other enabled accounts of every provider, each with its weekly reading and its owner's overrides; a weekly reading without a named reset gives no pace, so it is left out.
+    // The other enabled accounts of every provider, each with its weekly reading and its owner's overrides; a weekly reading without a named reset gives no pace, and one taken after the decided moment did not exist then, so both are left out.
     /**
      * @return list<array{use: WindowUse, overrides: ActiveCeilingOverrides}>
      */
@@ -37,7 +37,7 @@ final readonly class PoolPace
         $peers = [];
         foreach ($this->othersThan($account) as $peer) {
             $use = $this->measured->of($peer, UsageWindow::Weekly, $at);
-            if (true === $use?->pacesAt($at)) {
+            if ($use instanceof WindowUse && $use->takenAt <= $at && $use->pacesAt($at)) {
                 $peers[$peer->key()] = ['use' => $use, 'overrides' => $this->overrides->activeFor($peer, $at)];
             }
         }

@@ -10,7 +10,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
+use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Domain\ActiveCeilingOverrides;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingOverrideRecord;
@@ -26,6 +28,7 @@ use Intakt\Core\Budget\Infrastructure\DoctrineCeilingOverrides;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
+use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Intakt\Core\Budget\UseCase\ReplayDay\DayReplay;
 use Intakt\Core\Budget\UseCase\ReplayDay\ReplayDayCommand;
 use Intakt\Core\Budget\UseCase\ReplayDay\RolledBackReplay;
@@ -330,6 +333,27 @@ final class ReplayDayCommandTest extends KernelTestCase
         });
 
         self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start', '2026-11-02T08:01 start claude_code.main 0: at-ceiling'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
+    }
+
+    // The 10:00 peer reading is stored before the 08:00 decision, as a replay of an earlier moment over a later install sees it; it would put the pool 25 points ahead of its pace.
+    public function testAReplayDecisionIgnoresAPeerWeekReadingTakenAfterItsMoment(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $entities->persist(new WindowReadingRecord(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::Weekly, new Usage(80.0, new DateTimeImmutable('2026-11-07T05:00'))), new DateTimeImmutable('2026-11-02T10:00')));
+        $entities->flush();
+        $replay = new RolledBackReplay($entities, new LockFactory(new InMemoryStore()), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory(), new NoCeilingOverrides(), new ConfiguredAccounts(['claude_code' => ['main', 'team']]));
+        $lines = [];
+
+        $replay->replay(array_map(ScriptedStep::parse(...), [
+            '2026-11-02T08:00 read claude_code.main five-hour 50 2026-11-02T13:00',
+            '2026-11-02T08:00 read claude_code.main weekly 10 2026-11-08T08:00',
+            '2026-11-02T08:00 start claude_code.main 0',
+        ]), new NullLogger(), static function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+
+        self::assertSame(['2026-11-02T08:00 start claude_code.main 0: start'], array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, ' start '))));
     }
 
     protected function setUp(): void

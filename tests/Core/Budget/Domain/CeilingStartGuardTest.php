@@ -706,6 +706,17 @@ final class CeilingStartGuardTest extends TestCase
         self::assertSame([StartDecision::Start], array_values($admitting));
     }
 
+    // A weekly reading taken two hours after the decision (the store is read at 10:00, the guard decides at 08:00) is not part of the 08:00 pace, which would otherwise drop the short ceiling below the 70 in use.
+    public function testAnOwnWeekReadingTakenAfterTheDecisionDoesNotLowerTheShortCeiling(): void
+    {
+        $decidedAt = $this->clock->now();
+        $this->clock->sleep(7200);
+        $this->readWindow(UsageWindow::Weekly, 60.0, $decidedAt->modify('+4 days'));
+        $this->readWindow(UsageWindow::FiveHour, 70.0, $decidedAt->modify('+3 hours'));
+
+        self::assertSame(StartDecision::Start, new CeilingStartGuard($this->readings, new MockClock($decidedAt), ['five-hour' => 90.0, 'weekly' => 90.0])->decide($this->account(), 0));
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
