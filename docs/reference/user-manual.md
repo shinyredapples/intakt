@@ -1437,6 +1437,12 @@ When a listed entry is no longer needed, the gate asks you to remove it. A liste
 
 On a pull request, GitHub checks out a merge of the branch into the base branch, with a subject such as `Merge <sha> into <sha>`, which is not a Conventional Commit. CI names that merge and the pull request's head with `--test-merge=<merge>:<head>`, and the `commits` gate skips it when its second parent is the pull request's head and its first parent is on the base branch, also when the base branch moved after the pull request's last update. Every other commit, merges included, still needs a conforming subject.
 
+## References to other projects in commit messages
+
+GitHub turns a plain `owner/repo#123`, `owner/repo@<sha>` or `github.com/<owner>/<repo>/issues/...`, `/pull/...` or `/commit/...` address into a link and puts an entry on that project's timeline. The `commits` gate fails a commit of your branch whose subject or body holds one for another repository, and names the commit, the line and the reference. References to this repository stay as they are.
+
+To fix it before you push, write the reference in backticks (`` `symfony/symfony#68358` ``) or in a fenced block, which GitHub does not link, and reword that commit (`git commit --amend`, or an interactive rebase for an older one); a new commit on top does not help, since the gate reads every commit of the branch. Only where a real link absolutely makes sense, add `<!-- upstream-link: <reason> -->` on the same line; reviewers judge the reason. Commits already on the base branch are not checked.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.
