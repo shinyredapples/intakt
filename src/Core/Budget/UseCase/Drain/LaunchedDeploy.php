@@ -7,8 +7,7 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use UnexpectedValueException;
 
-// Known limit: a descendant that starts a session of its own and also clears its environment is neither in a tracked process group nor marked, so it is not tracked.
-// Built per launch around its process handle, so the container has no reason to hold it.
+// Built per launch around its process handle, so the container has no reason to hold it. Known limit: a descendant that starts a session of its own and also clears its environment is neither in a tracked process group nor marked, so it is not tracked.
 #[Exclude]
 final class LaunchedDeploy
 {
