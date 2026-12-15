@@ -53,11 +53,6 @@ final class GlossaryTermTest extends TestCase
         self::assertStringContainsString("every P1 and P2 finding that passed the quote check and that no declaration in the head refuted, whatever the Code reviewers' verdict step marked", GlossaryTerm::ToFix->explanation());
     }
 
-    public function testTheToFixTermLeavesOutAFindingTheHeadsDeclarationRefuted(): void
-    {
-        self::assertStringContainsString('no declaration in the head refuted', GlossaryTerm::ToFix->explanation());
-    }
-
     public function testTheReviewPassTermIntroducesTheVerdictStepAsFormerlyTheJudge(): void
     {
         self::assertStringContainsString('by the Code reviewers and then their verdict step (formerly the judge)', GlossaryTerm::ReviewPass->explanation());

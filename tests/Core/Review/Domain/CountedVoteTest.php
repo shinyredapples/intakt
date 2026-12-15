@@ -314,6 +314,35 @@ final class CountedVoteTest extends TestCase
         self::assertSame(Decision::Blocked, $vote);
     }
 
+    public function testARepeatOfARefutedIdCitingAnotherFileStillCountsAsBlocked(): void
+    {
+        $ledger = new FindingLedger();
+        $ledger->recordRound(1, [$this->claimIn('src/Shop/Caller.php', SearchTargetKind::Name, false)]);
+        $refutedOne = $this->changes($this->claimIn('src/Shop/Caller.php', SearchTargetKind::Name, true));
+        $otherFile = $this->changes($this->claimIn('src/Other/Caller.php', SearchTargetKind::Name, true));
+        $ledger->recordVerdict(2, $refutedOne);
+        $ledger->recordVerdict(2, $otherFile);
+        $reported = $ledger->openReportedIn(2);
+
+        $counted = new CountedVote($reported, ['F1'], $this->judgedRefuting($reported, $reported));
+
+        self::assertSame([Decision::Approve, Decision::Blocked], [$counted->of($refutedOne), $counted->of($otherFile)]);
+    }
+
+    public function testARefutedNewFindingCountsAsApprovalThoughOneDifferingOnlyInItsSearchTargetIsOnTheActList(): void
+    {
+        $ledger = new FindingLedger();
+        $refutedOne = $this->changes($this->claimIn('src/A.php', SearchTargetKind::Name, false));
+        $fileTarget = $this->changes($this->claimIn('src/A.php', SearchTargetKind::File, false));
+        $ledger->recordVerdict(1, $refutedOne);
+        $ledger->recordVerdict(1, $fileTarget);
+        [$refuted, $kept] = $ledger->openReportedIn(1);
+
+        $counted = new CountedVote([$refuted, $kept], [], $this->judgedRefuting([$refuted, $kept], [$refuted]));
+
+        self::assertSame([Decision::Approve, Decision::Changes], [$counted->of($refutedOne), $counted->of($fileTarget)]);
+    }
+
     public function testAnApprovalIsCountedAsItIs(): void
     {
         self::assertSame(Decision::Approve, $this->counted([], [])->of(new Verdict(Decision::Approve, [], [], [])));
@@ -382,6 +411,11 @@ final class CountedVoteTest extends TestCase
     private function repeatedClaim(string $id, string $text, string $target): Finding
     {
         return new Finding($id, Severity::P1, 'src/A.php', 7, null, $text, FixableBy::Builder, true, null, null, search_target: new SearchTarget(SearchTargetKind::Name, $target));
+    }
+
+    private function claimIn(string $file, SearchTargetKind $kind, bool $repeat): Finding
+    {
+        return new Finding('F1', Severity::P1, $file, 7, null, 'The class `Helper` does not exist.', FixableBy::Builder, $repeat, null, null, search_target: new SearchTarget($kind, 'Helper'));
     }
 
     /**

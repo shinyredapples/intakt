@@ -70,17 +70,19 @@ final readonly class CountedVote
         };
     }
 
-    // Only for the reviewer whose finding it is, by the same text and the same search target as the refuted one, because another reviewer repeating the id may claim something the declaration does not disprove.
-    public function isRefutedFor(Finding $finding, Finding $reported): bool
+    // Only for the reviewer whose finding it is, by the same text, the same search target and the same cited file as the refuted one, because another reviewer repeating the id may claim something the declaration does not disprove, and the cited file's namespace and imports decide which name a target resolves to.
+    private function isRefutedFor(Finding $finding, Finding $reported): bool
     {
         return array_any($this->refuted, static fn (DroppedFinding $refuted): bool => $refuted->id === $reported->id
             && $refuted->text === $finding->text
+            && $refuted->file === $finding->file
             && $reported->text === $finding->text
+            && $reported->file === $finding->file
             && $finding->search_target?->kind === $reported->search_target?->kind
             && $finding->search_target?->value === $reported->search_target?->value);
     }
 
-    // A repeat of a shown id by that id alone, because the ledger keeps it under that id; a new finding by every field the ledger keeps except its id and the repeat flag (severity, file, line, symbol, text, requirement, fixable_by, regression, gate_gap, and evidence by its probe and output), because the ledger gives it an id of its own (the stored verdict already holds the severity the goalpost rule left it), so another reviewer's finding differing in any kept field never counts for this one. The ledger does not record which reviewer reported which id, so two reports alike in every kept field both match, and every match stays in view so no act mark is missed.
+    // A repeat of a shown id by that id alone, because the ledger keeps it under that id; a new finding by every field the ledger keeps except its id and the repeat flag (severity, file, line, symbol, text, requirement, fixable_by, regression, gate_gap, evidence by its probe and output, and the search target by its kind and value), because the ledger gives it an id of its own (the stored verdict already holds the severity the goalpost rule left it), so another reviewer's finding differing in any kept field never counts for this one. The ledger does not record which reviewer reported which id, so two reports alike in every kept field both match, and every match stays in view so no act mark is missed.
     /**
      * @return list<Finding>
      */
@@ -100,7 +102,9 @@ final readonly class CountedVote
             && $finding->regression === $reported->regression
             && $finding->gate_gap === $reported->gate_gap
             && $finding->evidence?->probe === $reported->evidence?->probe
-            && $finding->evidence?->output === $reported->evidence?->output));
+            && $finding->evidence?->output === $reported->evidence?->output
+            && $finding->search_target?->kind === $reported->search_target?->kind
+            && $finding->search_target?->value === $reported->search_target?->value));
     }
 
     // By the judge's own defer or reject mark, or by the head's declaration of the name the finding says is missing, because a finding the quote check dropped was never judged and a judge answer that could not be read marks nothing, and neither may turn a changes verdict into an approval; the mark from the ledger's finding, because its severity is the one the judge and the act list go by.
