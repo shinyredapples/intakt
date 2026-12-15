@@ -90,6 +90,12 @@ final class HealthcheckHubTest extends TestCase
         self::assertStringContainsString(self::WITHOUT_LIVE_UPDATES, $this->serverLogUpToAMarker());
     }
 
+    // Removed once per class, not per test, so the tests of one process share the copy that ProjectCopy::refresh only updates.
+    public static function tearDownAfterClass(): void
+    {
+        new Filesystem()->remove(self::projectCopy());
+    }
+
     protected function tearDown(): void
     {
         if (isset($this->server)) {
@@ -99,12 +105,6 @@ final class HealthcheckHubTest extends TestCase
         if (isset($this->directory)) {
             new Filesystem()->remove($this->directory);
         }
-    }
-
-    // Removed once per class, not per test, so the tests of one process share the copy that ProjectCopy::refresh only updates.
-    public static function tearDownAfterClass(): void
-    {
-        new Filesystem()->remove(self::projectCopy());
     }
 
     private static function projectCopy(): string
