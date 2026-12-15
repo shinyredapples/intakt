@@ -8,7 +8,7 @@ Worth knowing:
 
 - `--fast`, `--only=<gate,...>` and `--skip=<gate,...>` narrow a run; `--base=<ref>` sets the base of the change (by default `origin/main`).
 - With `--reuse`, a run that stands on an earlier pass prints only the `audit` line, when that gate is selected, and the result line.
-- With `INTAKT_CHECK_FAILURES_ONLY=1`, which a build job sets for its builder, `bin/check` prints only the lines and stderr of the gates that fail, then the result line.
+- With `INTAKT_CHECK_FAILURES_ONLY=1`, which a build job sets for its builder, `bin/check` prints only the lines and stderr of the gates that fail, then the result line. A passing gate, a passing `audit` of a `--reuse` run included, still runs and is in the report, but prints no line.
 - The `journeys` gate is not part of a normal run; it runs only with `bin/check --journeys`.
 - The gates that run the change's code (`tests`, `container`, `routes`, `registration` and `phpstan`, and `journeys` in its own run) start only once every static gate has ended.
 - No gate can be weakened inline: the `comments` gate refuses suppression directives such as `@phpstan-ignore*`.
@@ -16,7 +16,9 @@ Worth knowing:
 
 The rest of this page is the detailed reference.
 
-`bin/check` runs every gate below and prints one JSON line per gate, then a result line, unless `--reuse` asked it to reuse the passed result of an identical tree (see below), when it prints the `audit` line, if that gate is selected, and the result line alone. CI runs the same command, without `--reuse`. The `journeys` gate is not one of them: it runs only alone, with `bin/check --journeys` (see [Journeys](journeys.md)).
+`bin/check` runs every gate below and prints one JSON line per gate, then a result line, unless `--reuse` asked it to reuse the passed result of an identical tree (see below), when it prints the `audit` line, if that gate is selected, and the result line alone.
+
+With `INTAKT_CHECK_FAILURES_ONLY=1`, a passing gate, that `audit` included, runs and is in the report but prints no line ([Lines of failing gates only](#lines-of-failing-gates-only)). CI runs the same command, without `--reuse`. The `journeys` gate is not one of them: it runs only alone, with `bin/check --journeys` (see [Journeys](journeys.md)).
 
 Each selected gate runs in a child process of its own (`GateChildren`, started through `ProcessRunner::startToItsEndWithToolsFrom()` and polled through `ProcessRunner::endOf()`). The child is stopped after 3600 seconds, keeping what it printed before, also when a signal kills it. It needs the `posix` extension, else it fails with `cannot run ...: the PHP posix extension is missing`.
 
@@ -162,9 +164,9 @@ Tests:
   - a crashing child; a child's stderr passed on, tagged with its gate; a gate beside the `tests` gate asked to run at low priority with two slots, and none asked with one slot, without the `tests` gate or by an ask `bin/check` inherited; a PHP warning of the real child entry stays off its result line.
 - `tests/Gates/GateLinesAsTheyFinishTest.php`, through a fixture whose `cs` child waits for a release marker the test writes only after it has read another gate's line:
   - with two slots, the line of a gate that ended is on stdout while `cs` still runs, and a `bin/check` stopped at that point keeps that line and prints no result line;
-  - `FailingGatesOnlyTest`: with `INTAKT_CHECK_FAILURES_ONLY=1`, a failing gate's line and stderr are printed (also while `cs` still runs) and a passing gate's are not, the report still holds both gates, an all-green run prints only its result line and exits with 0, the value `0` prints every gate, and a gate child does not see the variable;
   - a `bin/check` stopped while it writes a large stderr into a pipe the test does not read keeps that gate's line; with two slots and stdout and stderr in one pipe, the first gate's large stderr does not come before the line of the gate still running;
   - in a log that merges stdout and stderr, a child's unterminated stderr that forges another gate's line stays one tagged line, and `CheckResultLine` counts only the gate that ran.
+- `tests/Gates/FailingGatesOnlyTest.php`, through a fixture with a passing, a failing and a reporting gate, and the `gate-lines` fixture above: with `INTAKT_CHECK_FAILURES_ONLY=1`, a failing gate's line and stderr are printed (also while `cs` still runs) and a passing gate's are not, the report still holds both gates, an all-green run prints only its result line and exits with 0, the value `0` prints every gate, and a gate child does not see the variable.
 - `tests/Gates/ChildStderrTest.php` (each line tagged and ended by a newline, nothing for an empty stderr, nothing written before every child has ended, two gates' lines in the order their children ended, leading and inner empty lines tagged, a line or a run of empty lines longer than one read kept whole, over 8 MB of short lines and one 12 MiB line written whole, tagged and in order by a child under a low `memory_limit`).
 - `tests/Gates/ChildStderrTest.php`, in a child under a file-size limit with `SIGXFSZ` ignored: a short spool write throws, and a cut record stops the drain instead of hanging. With the system temp directory inside the checked tree the queue leaves no spill file there, and eight batches of about 2 MB under a 16 MiB memory limit still come out whole and in order; outside it the spill file lands in that directory.
 - `tests/Gates/GateStderrSpoolFailureTest.php`: when the queue cannot keep a gate's stderr, the collection stops the forked worker of the gate still running and gives back the stop-signal handlers.

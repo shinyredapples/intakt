@@ -1043,7 +1043,7 @@ When every gate passed and the report was written, `bin/check` also notes that p
 {"result":"pass","failed":[],"reused":true}
 ```
 
-and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate.
+and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate. With `INTAKT_CHECK_FAILURES_ONLY=1`, a passing `audit` still runs and is in that report, but prints no line.
 
 Every other gate, `environment` included, does not run in such a run. Without `--reuse`, `bin/check` never reads the note and runs every gate: CI and every step that gates a change run it that way, because the note is a file anyone working in the tree can write and proves nothing.
 
@@ -1113,7 +1113,7 @@ Each module in the dashboard's import map also carries a sha384 integrity hash o
 
 `bin/check` runs each selected gate in a process of its own, several at the same time, and prints each gate's line as soon as that gate ends, then, once all have ended, the result line, whose `failed` list keeps the usual gate order.
 
-A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it.
+A run you stop or CI cancels still shows the line of every gate whose end `bin/check` had already seen and printed; a gate without a line had not started, was still running, or ended too close to the stop for `bin/check` to print it. With `INTAKT_CHECK_FAILURES_ONLY=1`, a gate without a line may also have passed before the stop.
 
 A gate whose process crashes, runs longer than 3600 seconds, or prints anything but that gate's own result line fails with the finding `gate process ended with exit code <n> and no valid result line: ...`, followed by what the process wrote to its output and then to its error output.
 
