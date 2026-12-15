@@ -95,7 +95,7 @@ final readonly class LedgerFailingHeads
         };
     }
 
-    // The watcher's newest line of a pull request decides: any later watcher line for it (WatcherLines::ALL) clears the cancellation.
+    // The watcher's newest line of a pull request decides, because any later watcher line for it (WatcherLines::ALL) clears the cancellation.
     /**
      * @return list<CancelledCiHead>
      */
