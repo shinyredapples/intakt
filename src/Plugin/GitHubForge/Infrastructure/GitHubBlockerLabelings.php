@@ -38,11 +38,7 @@ final readonly class GitHubBlockerLabelings
         $path = $repository->path().'/issues/'.$number.'/events';
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $read = $this->calls->readInPlace($path, ['per_page' => self::PAGE_SIZE, 'page' => $page]);
-            foreach ($this->eventsOf($read->body) as $event) {
-                if (self::LABELED === ($event['event'] ?? null) && $this->namesTheMark($event)) {
-                    $latest = $event;
-                }
-            }
+            $latest = $this->latestMarkIn($this->eventsOf($read->body)) ?? $latest;
 
             // Only the `Link` header ends the scan, because a page can come back short and still name a next one.
             if (!$read->hasNextPage) {
@@ -72,6 +68,18 @@ final readonly class GitHubBlockerLabelings
         }
 
         return array_map(static fn (mixed $event): array => is_array($event) ? $event : throw new ForgeReadFailed('GitHub listed an event that is not an object.'), $events);
+    }
+
+    /**
+     * @param list<array<mixed>> $events
+     *
+     * @return array<mixed>|null
+     */
+    private function latestMarkIn(array $events): ?array
+    {
+        $marks = array_values(array_filter($events, fn (array $event): bool => self::LABELED === ($event['event'] ?? null) && $this->namesTheMark($event)));
+
+        return [] === $marks ? null : $marks[count($marks) - 1];
     }
 
     /**

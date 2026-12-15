@@ -365,6 +365,18 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
     }
 
+    private function openListing(string $method, string $url): ?MockResponse
+    {
+        $address = new Uri($url);
+        if ('/repos/acme/widget/issues' !== $address->getPath()) {
+            return null;
+        }
+
+        $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
+
+        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR));
+    }
+
     private function eventListing(string $url): ?MockResponse
     {
         if (1 !== preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', new Uri($url)->getPath(), $issue)) {
@@ -382,18 +394,6 @@ final class BlockerMarksOnSqliteTest extends KernelTestCase
     private function labeled(?int $app, string $label = 'blocker'): array
     {
         return ['event' => 'labeled', 'label' => ['name' => $label], 'performed_via_github_app' => null === $app ? null : ['id' => $app]];
-    }
-
-    private function openListing(string $method, string $url): ?MockResponse
-    {
-        $address = new Uri($url);
-        if ('/repos/acme/widget/issues' !== $address->getPath()) {
-            return null;
-        }
-
-        $this->reads[] = sprintf('%s %s?%s', $method, $address->getPath(), $address->getQuery());
-
-        return new MockResponse(null === $this->listed ? '{"message":"not a list"}' : json_encode($this->listed, JSON_THROW_ON_ERROR));
     }
 
     /**
