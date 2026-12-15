@@ -51,6 +51,21 @@ final class CheckStartupClisCommandTest extends TestCase
         self::assertStringContainsString('Project "alpha", tier "light": the claude CLI runs in Intakt\'s container.', $tester->getDisplay());
     }
 
+    public function testEveryTierOfEveryProjectIsCheckedButEachCliIsStartedOnce(): void
+    {
+        $this->cli('claude', 'echo "$*" >> "${0%/*}/calls"');
+        $resolver = self::createStub(TierResolver::class);
+        $resolver->method('projects')->willReturn(new ProjectNames('alpha', 'beta'));
+        $resolver->method('configured')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'm'));
+        $callSites = self::createStub(CliCallSites::class);
+        $callSites->method('of')->willReturn([new CliCallSite('judge', CliCallLocation::InProcess)]);
+
+        $tester = $this->executeWith($resolver, $callSites);
+
+        self::assertSame(6, substr_count($tester->getDisplay(), 'the claude CLI runs'));
+        self::assertSame("--version\n", file_get_contents($this->clis.'/calls'));
+    }
+
     public function testACliThatExitsWithAnErrorFailsWithItsStatus(): void
     {
         $this->cli('codex', 'exit 3');
@@ -108,6 +123,11 @@ final class CheckStartupClisCommandTest extends TestCase
         $callSites = self::createStub(CliCallSites::class);
         $callSites->method('of')->willReturnCallback(static fn (string $project, Tier $tier): array => Tier::Light === $tier ? $sites : []);
 
+        return $this->executeWith($resolver, $callSites);
+    }
+
+    private function executeWith(TierResolver $resolver, CliCallSites $callSites): CommandTester
+    {
         $application = new Application();
         $application->addCommand(new CheckStartupClisCommand($resolver, $callSites));
         $tester = new CommandTester($application->find('intakt:ai:check-startup-clis'));
@@ -116,7 +136,7 @@ final class CheckStartupClisCommandTest extends TestCase
         return $tester;
     }
 
-    // The error block wraps its text at the terminal width.
+    // Flattened, because the error block wraps its text at the terminal width.
     private function flat(string $output): string
     {
         return (string) preg_replace('/\s*\n\s*(?:!\s+)?/', ' ', $output);

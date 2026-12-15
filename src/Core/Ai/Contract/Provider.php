@@ -54,7 +54,7 @@ enum Provider: string
         return in_array($this, [self::Anthropic, self::ClaudeCode], true);
     }
 
-    // The name the subscription CLI's bridge starts from PATH; null for an API provider, which runs no CLI.
+    // Null for an API provider, because it runs no CLI; a subscription CLI's bridge starts this name from PATH.
     public function cliCommand(): ?string
     {
         return match ($this) {

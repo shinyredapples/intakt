@@ -425,7 +425,7 @@ final class EntrypointProcessesTest extends TestCase
     /**
      * @param array<string, false|string> $environment
      */
-    // The kernel compiles its container from this project file into the test's cache folder on SQLite, as the start after a warmup does.
+    // A real project file and SQLite database in the test's folder, because the real check compiles its container from them as the start after a warmup does.
     private function startTheRealCliCheck(string $tiers, array $environment = []): void
     {
         new Filesystem()->dumpFile($this->directory.'/intakt.yaml', "codex: { model: gpt-6.3-astra, effort: high }\nprojects:\n    alpha:\n        tiers:\n            strong: { provider: anthropic, model: big }\n            ".$tiers."\n");

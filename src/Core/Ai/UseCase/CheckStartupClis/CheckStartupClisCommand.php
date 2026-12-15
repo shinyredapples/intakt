@@ -48,51 +48,77 @@ final readonly class CheckStartupClisCommand
      */
     private function failures(SymfonyStyle $io): array
     {
-        $reasons = [];
+        $needs = $this->inProcessNeeds();
+        $reasons = $this->probed(array_values(array_unique(array_column($needs, 'cli'))));
         $failures = [];
 
-        foreach ($this->resolver->projects() as $project) {
-            foreach (Tier::cases() as $tier) {
-                $callers = $this->inProcessCallers($project, $tier);
-                $cli = [] === $callers ? null : $this->cliOf($project, $tier);
+        foreach ($needs as $need) {
+            $reason = $reasons[$need['cli']];
 
-                if (null === $cli) {
-                    continue;
-                }
+            if (null === $reason) {
+                $io->writeln(sprintf('Project "%s", tier "%s": the %s CLI runs in Intakt\'s container.', $need['project'], $need['tier']->value, $need['cli']));
 
-                if (!array_key_exists($cli, $reasons)) {
-                    $reasons[$cli] = $this->whyItCannotRun($cli);
-                }
-
-                if (null === $reasons[$cli]) {
-                    $io->writeln(sprintf('Project "%s", tier "%s": the %s CLI runs in Intakt\'s container.', $project, $tier->value, $cli));
-
-                    continue;
-                }
-
-                $failures[] = sprintf(
-                    'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.',
-                    $project,
-                    $tier->value,
-                    $cli,
-                    $reasons[$cli],
-                    implode(', ', $callers),
-                    $cli,
-                );
+                continue;
             }
+
+            $failures[] = sprintf(
+                'Project "%s", tier "%s": the %s CLI cannot run in Intakt\'s container (%s); its callers in Intakt\'s own process: %s. Install %s in the container, or map the tier to another provider.',
+                $need['project'],
+                $need['tier']->value,
+                $need['cli'],
+                $reason,
+                implode(', ', $need['callers']),
+                $need['cli'],
+            );
         }
 
         return $failures;
     }
 
     /**
-     * @return list<string>
+     * @return list<array{project: string, tier: Tier, cli: string, callers: list<string>}>
      */
-    private function inProcessCallers(string $project, Tier $tier): array
+    private function inProcessNeeds(): array
+    {
+        $needs = [];
+
+        foreach ($this->resolver->projects() as $project) {
+            foreach (Tier::cases() as $tier) {
+                $need = $this->needOf($project, $tier);
+
+                if (null !== $need) {
+                    $needs[] = $need;
+                }
+            }
+        }
+
+        return $needs;
+    }
+
+    /**
+     * @param list<string> $clis
+     *
+     * @return array<string, ?string>
+     */
+    // Once per CLI, because every tier that names it gets the same binary from PATH.
+    private function probed(array $clis): array
+    {
+        return array_combine($clis, array_map($this->whyItCannotRun(...), $clis));
+    }
+
+    /**
+     * @return array{project: string, tier: Tier, cli: string, callers: list<string>}|null
+     */
+    private function needOf(string $project, Tier $tier): ?array
     {
         $inProcess = array_filter($this->callSites->of($project, $tier), static fn (CliCallSite $site): bool => CliCallLocation::InProcess === $site->location);
+        $cli = [] === $inProcess ? null : $this->cliOf($project, $tier);
 
-        return array_values(array_map(static fn (CliCallSite $site): string => $site->caller, $inProcess));
+        if (null === $cli) {
+            return null;
+        }
+
+        return ['project' => $project, 'tier' => $tier, 'cli' => $cli, 'callers' => array_values(array_map(static fn (CliCallSite $site): string => $site->caller, $inProcess))];
     }
 
     private function cliOf(string $project, Tier $tier): ?string
